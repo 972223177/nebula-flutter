@@ -71,7 +71,7 @@ class GrpcIsolate {
 
   Future<void> _connect(ConnectCommand cmd) async {
     try {
-      _log.info('========== 连接流程开始 ==========');
+      _log.info('连接流程开始');
       _log.info('目标地址: ${cmd.host}:${cmd.port}');
       _log.info('gRPC 方法路径: /nebula.chat.ChatService/chat');
       _log.info('Metadata 数量: ${cmd.metadata.length} (authorization=${cmd.metadata.containsKey("authorization") ? "已设置" : "未设置"})');
@@ -139,7 +139,7 @@ class GrpcIsolate {
       _channelConnectionSub = _channel!.onConnectionStateChanged.listen(
         (state) {
           final stateName = state.name;
-          _log.info('========== [HTTP/2 传输层] ClientChannel 状态变化: $stateName ==========');
+          _log.info('[HTTP/2 传输层] ClientChannel 状态变化: $stateName');
           switch (stateName) {
             case 'connecting':
               _log.info('  含义: 正在建立 HTTP/2 连接（TCP 握手 + PREFACE + SETTINGS）');
@@ -190,7 +190,7 @@ class GrpcIsolate {
       // 兜底定时器处理（见下方）。
       _handshakeTimeoutTimer?.cancel();
       _handshakeTimeoutTimer = Timer(_handshakeTimeout, _onHandshakeTimeout);
-      _log.info('========== 连接流程初始化完成（等待 ready + PONG） ==========');
+      _log.info('连接流程初始化完成（等待 ready + PONG）');
     } catch (e, st) {
       _log.error('连接失败: $e', error: e, stackTrace: st);
       _log.error('失败时状态: channel=${_channel != null}, call=${_call != null}, requestController=${_requestController != null}');
@@ -208,15 +208,8 @@ class GrpcIsolate {
       protocolVersion: _protocolVersion,
     );
     final bytes = env.writeToBuffer();
-    _log.info('========== 发送握手 PING ==========');
-    _log.info('Envelope 内容: direction=${env.direction.name} (值=${env.direction.value}), protocolVersion=${env.protocolVersion}, requestId="${env.requestId}"');
-    _log.info('字节长度: ${bytes.length} bytes');
-    _log.info('Hex: ${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}');
-    // 诊断：写入前确认订阅者状态。修复前因 gRPC 库尚未订阅 stream，
-    // broadcast controller 的 add() 会静默丢弃，导致 PING 永远到不了 socket。
-    _log.info('[_handshake] add() 诊断: hasListener=${_requestController?.hasListener}, isClosed=${_requestController?.isClosed}');
+    _log.info('发送握手 PING (${bytes.length} bytes, hasListener=${_requestController?.hasListener})');
     _requestController?.add(bytes);
-    _log.info('已写入 _requestController，等待 gRPC 库消费并通过 HTTP/2 发到 socket');
     // 真正发出 PING 后，重置超时定时器（从 ready 回调触发时才会计时）
     _handshakeTimeoutTimer?.cancel();
     _handshakeTimeoutTimer = Timer(_handshakeTimeout, _onHandshakeTimeout);
@@ -225,14 +218,8 @@ class GrpcIsolate {
   void _onHandshakeTimeout() {
     _handshakeTimeoutTimer = null;
     if (_disposed || _handshakeDone) return;
-    _log.error('========== 握手超时（${_handshakeTimeout.inSeconds}s 未收到 PONG）==========');
+    _log.error('握手超时（${_handshakeTimeout.inSeconds}s 未收到 PONG）');
     _log.error('当前状态: call.isCancelled=${_call?.isCancelled}, requestController.isClosed=${_requestController?.isClosed}');
-    // _log.error('诊断:');
-    // _log.error('  1) PING envelope 已构造并写入 _requestController（见上面的 Hex）');
-    // _log.error('  2) gRPC Dart 库是否消费了 _requestController.stream 并写入 HTTP/2 stream？');
-    // _log.error('  3) HTTP/2 SETTINGS/PREFACE 协商是否完成？');
-    // _log.error('  4) 服务端是否注册了 nebula.chat.ChatService/chat 方法？');
-    // _log.error('  5) 防火墙/proxy 是否拦截了 HTTP/2 stream？');
     _emit(ConnectionStateEvent(type: 'error', message: '握手超时：未收到 PONG'));
   }
 
@@ -255,10 +242,8 @@ class GrpcIsolate {
 
   void _onResponse(List<int> data) {
     try {
-      _log.info('========== 收到 _call.response 数据（${data.length} bytes）==========');
-      _log.info('Hex: ${data.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}');
       final env = Envelope.fromBuffer(data);
-      _log.info('反序列化成功: direction=${env.direction.name} (值=${env.direction.value}), requestId="${env.requestId}", protocolVersion=${env.protocolVersion}');
+      _log.info('收到 envelope: direction=${env.direction.name}, requestId="${env.requestId}"');
 
       if (env.direction == Direction.RESPONSE) {
         // 收到任何业务响应 = transport 双向流通；
@@ -284,7 +269,7 @@ class GrpcIsolate {
           _handshakeDone = true;
           _cancelHandshakeTimeout();
           _emit(const ConnectionStateEvent(type: 'connected'));
-          _log.info('========== gRPC 握手成功（收到 PONG）==========');
+          _log.info('gRPC 握手成功（收到 PONG）');
           // 握手成功后启动业务层心跳定时器
           _startPingTimer();
         } else {
@@ -299,7 +284,6 @@ class GrpcIsolate {
       }
     } catch (e, st) {
       _log.error('解析 Envelope 失败: $e', error: e, stackTrace: st);
-      _log.error('原始字节 Hex: ${data.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}');
     }
   }
 
@@ -307,7 +291,7 @@ class GrpcIsolate {
     // 握手未完成时收到错误 → 整个 connect 流程失败
     if (!_handshakeDone) {
       _cancelHandshakeTimeout();
-      _log.error('========== 握手阶段流错误 ==========');
+      _log.error('握手阶段流错误');
       _log.error('错误类型: ${error.runtimeType}');
       _log.error('错误内容: $error');
       _log.error('含义: gRPC 库已经判定 HTTP/2 stream 不可用（TCP 失败 / 协议错误 / 服务端拒绝）');
@@ -316,7 +300,7 @@ class GrpcIsolate {
     }
     // 握手后运行时断连
     _handshakeDone = false;
-    _log.error('========== 运行时流错误 ==========');
+    _log.error('运行时流错误');
     _log.error('错误类型: ${error.runtimeType}');
     _log.error('错误内容: $error');
     _emit(ConnectionStateEvent(type: 'error', message: '$error'));
@@ -324,7 +308,7 @@ class GrpcIsolate {
   }
 
   void _onDone() {
-    _log.warning('========== 流已关闭（onDone）==========');
+    _log.warning('流已关闭（onDone）');
     _log.warning('含义: gRPC 库主动关闭了 _call.response 流（可能是服务端 COMPLETE/RST/网络中断）');
     _cancelHandshakeTimeout();
     _handshakeDone = false;
