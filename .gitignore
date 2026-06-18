@@ -1,0 +1,73 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# VS Code
+.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+*.g.dart
+*.freezed.dart
+
+# Flutter version management
+.fvm/
+
+# Flutter run logs
+/flutter_*.log
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio
+/android/app/debug
+/android/app/profile
+/android/app/release
+/android/.gradle/
+/android/local.properties
+/android/key.properties
+
+# iOS/macOS CocoaPods
+/ios/Pods/
+/ios/.symlinks/
+/macos/Pods/
+
+# Linux ephemeral
+/linux/flutter/ephemeral/
+
+# Windows ephemeral
+/windows/flutter/ephemeral/
+
+# Web icons (auto-generated)
+/web/icons/
+
+# AI tooling metadata (not project code)
+.codegraph/
+.workbuddy/
+skills-lock.json
