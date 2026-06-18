@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/auth_status.dart';
 import '../../../core/services/auth/token_manager.dart';
+import '../../../core/services/app_init.dart';
 import '../../../core/services/grpc/grpc_codec_provider.dart';
 import '../../../core/utils/providers.dart';
 import '../data/repositories/auth_repository.dart';
@@ -34,7 +35,7 @@ class AuthAuthenticated extends AuthState {
 
 /// Provider：TokenManager
 final tokenManagerProvider = Provider<TokenManager>((ref) {
-  throw UnimplementedError('TokenManager needs SharedPreferences init');
+  return AppInit.tokenManager;
 });
 
 /// Provider：AuthRepository

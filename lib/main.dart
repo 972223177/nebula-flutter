@@ -2,13 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'core/services/auth/token_manager.dart';
+import 'core/services/app_init.dart';
 import 'core/services/local/hive_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/services/grpc/grpc_codec_provider.dart';
-import 'core/utils/providers.dart';
 import 'core/utils/nebula_logger.dart';
-import 'features/auth/providers/auth_provider.dart';
 import 'router/app_router.dart';
 
 /// Nebula 品牌色（与 AppTheme._seedColor 一致）
@@ -23,7 +21,7 @@ void main() {
 /// 启动引导器。
 ///
 /// 在后台完成全部初始化（Hive → SharedPreferences → gRPC），
-/// 期间显示品牌骨架屏。全部就绪后注入 Provider 并渲染 NebulaApp。
+/// 期间显示品牌骨架屏。全部就绪后直接渲染 NebulaApp。
 class NebulaBootstrap extends ConsumerStatefulWidget {
   const NebulaBootstrap({super.key});
 
@@ -34,7 +32,6 @@ class NebulaBootstrap extends ConsumerStatefulWidget {
 class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
   static final _log = NebulaLogger('Bootstrap');
 
-  SharedPreferences? _prefs;
   Object? _error;
 
   @override
@@ -53,10 +50,11 @@ class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
 
       // 2. SharedPreferences（Token、配置）
       final prefs = await SharedPreferences.getInstance();
-      _prefs = prefs;
+      // 立即设置 AppInit，后续所有 Provider 读取不会报错
+      AppInit.init(prefs: prefs);
       _log.info('SharedPreferences 初始化完成');
 
-      // 3. gRPC 连接（建立双向流，传递 Token 前只建连不认证）
+      // 3. gRPC 连接（建立双向流）
       await initializeGrpcConnection(ref);
       _log.info('gRPC 连接初始化完成');
 
@@ -73,17 +71,11 @@ class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
     if (_error != null) {
       return _buildErrorScreen();
     }
-    if (_prefs == null) {
+    if (!AppInit.isReady) {
       return _buildSplashScreen();
     }
-    // 初始化完成：嵌套 ProviderScope 注入依赖，渲染真实应用
-    return ProviderScope(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(_prefs!),
-        tokenManagerProvider.overrideWithValue(TokenManager(_prefs!)),
-      ],
-      child: const NebulaApp(),
-    );
+    // 初始化完成：直接渲染真实应用（AppInit 已就绪，无需嵌套 ProviderScope）
+    return const NebulaApp();
   }
 
   /// 品牌骨架屏
