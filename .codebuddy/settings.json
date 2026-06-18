@@ -1,0 +1,25 @@
+{
+  "enabledPlugins": {
+    "api-scaffolding@codebuddy-plugins-official": false,
+    "backend-development@codebuddy-plugins-official": false,
+    "blockchain-web3@codebuddy-plugins-official": false,
+    "business-analytics@codebuddy-plugins-official": false,
+    "data-engineering@codebuddy-plugins-official": false,
+    "database-design@codebuddy-plugins-official": false,
+    "framework-migration@codebuddy-plugins-official": false,
+    "frontend-mobile-development@codebuddy-plugins-official": false,
+    "game-development@codebuddy-plugins-official": false,
+    "hr-legal-compliance@codebuddy-plugins-official": false,
+    "javascript-typescript@codebuddy-plugins-official": false,
+    "machine-learning-ops@codebuddy-plugins-official": false,
+    "nextjs-expert@codebuddy-plugins-official": false,
+    "payment-processing@codebuddy-plugins-official": false,
+    "python-development@codebuddy-plugins-official": false,
+    "quantitative-trading@codebuddy-plugins-official": false,
+    "startup-business-analyst@codebuddy-plugins-official": false,
+    "systems-programming@codebuddy-plugins-official": false
+  },
+  "env": {
+    "CODEBUDDY_PLUGIN_DIRS": "${CODEBUDDY_PROJECT_DIR}/nebula-flutter-workflow"
+  }
+}

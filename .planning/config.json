@@ -1,0 +1,35 @@
+{
+  "project_name": "Nebula Chat Flutter",
+  "version": "0.1.0",
+  "created_at": "2026-06-18T00:00:00+08:00",
+  "workflow": {
+    "mode": "interactive",
+    "parallelism": {
+      "max_agents_per_wave": 4
+    },
+    "quality_gates": {
+      "plan_review": {
+        "enabled": true,
+        "auto_skip_warnings": false
+      },
+      "code_validation": {
+        "enabled": true
+      },
+      "goal_verification": {
+        "enabled": true
+      }
+    },
+    "build": {
+      "command": "dart analyze",
+      "auto_build_check": true
+    }
+  },
+  "agents": {
+    "planner": { "model": "default" },
+    "executor": { "model": "default" },
+    "researcher": { "model": "lite" },
+    "validator": { "model": "lite" },
+    "verifier": { "model": "default" },
+    "plan_checker": { "model": "lite" }
+  }
+}
