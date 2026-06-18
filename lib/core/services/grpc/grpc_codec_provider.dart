@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../utils/nebula_logger.dart';
 import '../../../features/chat/providers/connection_provider.dart';
+import '../../utils/nebula_logger.dart';
 import 'grpc_codec.dart';
 
 /// GrpcCodec 单例 Provider。

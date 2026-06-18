@@ -1,12 +1,9 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:isolate';
 
-import 'package:flutter/foundation.dart';
 import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 
 import '../../utils/nebula_logger.dart';
-
 import 'grpc_host_resolver.dart';
 import 'grpc_isolate.dart';
 import 'grpc_isolate_command.dart';
@@ -34,6 +31,7 @@ class GrpcEngine {
   bool _startingIsolate = false;
 
   final Map<String, Completer<GrpcResponse>> _pendingRequests = {};
+
   /// 记录 pending request 的发送时间，用于重连后施加额外超时窗口，
   /// 避免晚到响应无限等待（重连退避最坏 30s，加上服务端处理时间约 1~2s，30s 足够）。
   final Map<String, DateTime> _pendingRequestSentAt = {};
@@ -41,6 +39,7 @@ class GrpcEngine {
 
   /// 重连后用于"超时清理" pending request 的定时器句柄。
   Timer? _latePendingTimer;
+
   /// 等待晚到响应的最大窗口（重连成功后开始计时）。
   static const Duration _lateResponseWindow = Duration(seconds: 30);
 
@@ -59,7 +58,10 @@ class GrpcEngine {
 
   final StreamController<bool> _connectionStateController =
       StreamController.broadcast();
-  Stream<bool> get onConnectionStateChanged => _connectionStateController.stream;
+
+  Stream<bool> get onConnectionStateChanged =>
+      _connectionStateController.stream;
+
   bool get isConnected => _connected;
 
   void configure({required String host, int port = 9090, String? token}) {
@@ -98,7 +100,11 @@ class GrpcEngine {
       direction: Direction.REQUEST,
       requestId: requestId,
       protocolVersion: _protocolVersion,
-      request: Request(method: method, params: requestBytes, metadata: metadata.entries),
+      request: Request(
+        method: method,
+        params: requestBytes,
+        metadata: metadata.entries,
+      ),
     );
 
     _isolateSendPort?.send(
@@ -157,10 +163,7 @@ class GrpcEngine {
     try {
       final receivePort = ReceivePort();
       _isolateReceivePort = receivePort;
-      _isolate = await Isolate.spawn(
-        grpcIsolateMain,
-        receivePort.sendPort,
-      );
+      _isolate = await Isolate.spawn(grpcIsolateMain, receivePort.sendPort);
 
       // 用 Completer + listen 替代 .first + .listen，避免单订阅流被重复监听
       final sendPortCompleter = Completer<SendPort>();
@@ -177,11 +180,9 @@ class GrpcEngine {
       final metadata = <String, String>{};
       if (_token != null) metadata['authorization'] = _token!;
 
-      _isolateSendPort!.send(ConnectCommand(
-        host: _host!,
-        port: _port,
-        metadata: metadata,
-      ));
+      _isolateSendPort!.send(
+        ConnectCommand(host: _host!, port: _port, metadata: metadata),
+      );
     } catch (e) {
       _log.error('启动 GrpcIsolate 失败: $e', error: e);
       _connected = false;
@@ -205,8 +206,9 @@ class GrpcEngine {
       case ErrorEvent e:
         _log.error('GrpcIsolate 错误: ${e.message}');
         if (e.requestId != null) {
-          _pendingRequests[e.requestId]
-              ?.complete(GrpcResponse(code: 1005, message: e.message));
+          _pendingRequests[e.requestId]?.complete(
+            GrpcResponse(code: 1005, message: e.message),
+          );
           _pendingRequests.remove(e.requestId);
           _pendingRequestSentAt.remove(e.requestId);
         }
@@ -220,11 +222,13 @@ class GrpcEngine {
       try {
         final envelope = Envelope.fromBuffer(event.data);
         final resp = envelope.response;
-        completer.complete(GrpcResponse(
-          code: resp.code,
-          message: resp.msg,
-          resultBytes: resp.result.isEmpty ? null : resp.result,
-        ));
+        completer.complete(
+          GrpcResponse(
+            code: resp.code,
+            message: resp.msg,
+            resultBytes: resp.result.isEmpty ? null : resp.result,
+          ),
+        );
       } catch (e, st) {
         // 反序列化失败：记录日志便于排查，再以 1005 兜底返回（避免业务侧永久 hang）。
         _log.error(
@@ -287,10 +291,7 @@ class GrpcEngine {
         final completer = _pendingRequests.remove(id);
         _pendingRequestSentAt.remove(id);
         if (completer != null && !completer.isCompleted) {
-          completer.complete(GrpcResponse(
-            code: 1005,
-            message: '重连后未在窗口内收到响应',
-          ));
+          completer.complete(GrpcResponse(code: 1005, message: '重连后未在窗口内收到响应'));
         }
       }
     });
@@ -321,11 +322,9 @@ class GrpcEngine {
     if (_isolate == null || _isolateSendPort == null) return;
     final metadata = <String, String>{};
     if (_token != null) metadata['authorization'] = _token!;
-    _isolateSendPort!.send(ConnectCommand(
-      host: _host!,
-      port: _port,
-      metadata: metadata,
-    ));
+    _isolateSendPort!.send(
+      ConnectCommand(host: _host!, port: _port, metadata: metadata),
+    );
   }
 
   void _cancelReconnect() {

@@ -3,8 +3,8 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'package:grpc/grpc.dart';
-
 import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
+
 import '../../utils/nebula_logger.dart';
 import 'grpc_isolate_command.dart';
 import 'grpc_isolate_event.dart';
