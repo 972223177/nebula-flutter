@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nebula_flutter/core/constants/auth_status.dart';
-import 'package:nebula_flutter/router/auth_guard.dart';
 
 /// AuthGuard.redirect 的纯逻辑测试。
 ///
@@ -12,7 +11,7 @@ import 'package:nebula_flutter/router/auth_guard.dart';
 /// 1. /splash 不拦截
 /// 2. status == unknown 不拦截（等待 Splash 初始化）
 /// 3. unauthenticated 且不在 auth 路由 → /auth/login
-/// 4. authenticated 且在 login/register → /home
+/// 4. authenticated 且在 login/register → /conversations
 /// 5. 其他放行
 String? redirectDecision(AuthStatus status, String location) {
   final isAuthRoute = location.startsWith('/auth');
@@ -26,7 +25,7 @@ String? redirectDecision(AuthStatus status, String location) {
   }
   if (status == AuthStatus.authenticated &&
       (isLoginRoute || location == '/auth/register')) {
-    return '/home';
+    return '/conversations';
   }
   return null;
 }
@@ -38,12 +37,12 @@ void main() {
     });
 
     test('状态 unknown 时不拦截（等待 Splash 初始化）', () {
-      expect(redirectDecision(AuthStatus.unknown, '/home'), isNull);
+      expect(redirectDecision(AuthStatus.unknown, '/conversations'), isNull);
     });
 
     test('未登录访问非 auth 路由跳转到 /auth/login', () {
       expect(
-        redirectDecision(AuthStatus.unauthenticated, '/home'),
+        redirectDecision(AuthStatus.unauthenticated, '/contacts'),
         equals('/auth/login'),
       );
     });
@@ -62,23 +61,23 @@ void main() {
       );
     });
 
-    test('已登录访问 /auth/login 跳转到 /home', () {
+    test('已登录访问 /auth/login 跳转到 /conversations', () {
       expect(
         redirectDecision(AuthStatus.authenticated, '/auth/login'),
-        equals('/home'),
+        equals('/conversations'),
       );
     });
 
-    test('已登录访问 /auth/register 跳转到 /home', () {
+    test('已登录访问 /auth/register 跳转到 /conversations', () {
       expect(
         redirectDecision(AuthStatus.authenticated, '/auth/register'),
-        equals('/home'),
+        equals('/conversations'),
       );
     });
 
-    test('已登录访问 /home 不拦截', () {
+    test('已登录访问 /contacts 不拦截', () {
       expect(
-        redirectDecision(AuthStatus.authenticated, '/home'),
+        redirectDecision(AuthStatus.authenticated, '/contacts'),
         isNull,
       );
     });
@@ -86,13 +85,6 @@ void main() {
     test('已登录访问 /conversations 不拦截', () {
       expect(
         redirectDecision(AuthStatus.authenticated, '/conversations'),
-        isNull,
-      );
-    });
-
-    test('已登录访问 /contacts 不拦截', () {
-      expect(
-        redirectDecision(AuthStatus.authenticated, '/contacts'),
         isNull,
       );
     });

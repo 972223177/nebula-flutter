@@ -7,6 +7,7 @@ import 'core/services/local/hive_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/services/grpc/grpc_codec_provider.dart';
 import 'core/utils/nebula_logger.dart';
+import 'features/chat/providers/connection_provider.dart';
 import 'router/app_router.dart';
 
 /// Nebula 品牌色（与 AppTheme._seedColor 一致）
@@ -55,7 +56,13 @@ class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
       _log.info('SharedPreferences 初始化完成');
 
       // 3. gRPC 连接（建立双向流）
-      await initializeGrpcConnection(ref);
+      // 显式配置 host：先让 engine 用 resolver 解析默认 host，
+      // 再交给 initializeGrpcConnection 真正 connect()。
+      // 任何模式下都会执行，release 包不再因 kDebugMode 跳过而抛 StateError。
+      if (!mounted) return;
+      final container = ProviderScope.containerOf(context, listen: false);
+      container.read(grpcEngineProvider).initHostByDefault();
+      await initializeGrpcConnection(container);
       _log.info('gRPC 连接初始化完成');
 
       // 全部就绪 → 触发骨架屏到 NebulaApp 的过渡

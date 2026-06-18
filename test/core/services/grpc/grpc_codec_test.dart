@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_host_resolver.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 
@@ -15,6 +16,9 @@ class FakeGrpcEngine implements GrpcEngine {
   @override
   Stream<bool> get onConnectionStateChanged =>
       const Stream.empty();
+
+  @override
+  GrpcHostResolver get defaultHostResolver => GrpcHostResolver();
 
   GrpcResponse? _sendResponse;
   Map<String, GrpcResponse>? _sendResponsesByMethod;
@@ -30,6 +34,9 @@ class FakeGrpcEngine implements GrpcEngine {
 
   @override
   void configure({required String host, int port = 9090, String? token}) {}
+
+  @override
+  void initHostByDefault() {}
 
   @override
   Future<void> connect() async {}

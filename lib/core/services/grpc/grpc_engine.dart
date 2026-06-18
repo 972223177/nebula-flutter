@@ -7,10 +7,13 @@ import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 
 import '../../utils/nebula_logger.dart';
 
+import 'grpc_host_resolver.dart';
 import 'grpc_isolate.dart';
 import 'grpc_isolate_command.dart';
 import 'grpc_isolate_event.dart';
 import 'grpc_response.dart';
+
+/// 复用 [GrpcHostResolver] 的单例引用，host 配置统一从 resolver 解析。
 
 /// gRPC 引擎单例。
 /// 管理 GrpcIsolate 生命周期、请求-响应匹配、推送分发、重连。
@@ -31,7 +34,15 @@ class GrpcEngine {
   bool _startingIsolate = false;
 
   final Map<String, Completer<GrpcResponse>> _pendingRequests = {};
+  /// 记录 pending request 的发送时间，用于重连后施加额外超时窗口，
+  /// 避免晚到响应无限等待（重连退避最坏 30s，加上服务端处理时间约 1~2s，30s 足够）。
+  final Map<String, DateTime> _pendingRequestSentAt = {};
   int _requestIdCounter = 0;
+
+  /// 重连后用于"超时清理" pending request 的定时器句柄。
+  Timer? _latePendingTimer;
+  /// 等待晚到响应的最大窗口（重连成功后开始计时）。
+  static const Duration _lateResponseWindow = Duration(seconds: 30);
 
   final Map<int, StreamController<List<int>>> _subscribers = {};
 
@@ -71,10 +82,12 @@ class GrpcEngine {
     final requestId = _generateRequestId();
     final completer = Completer<GrpcResponse>();
     _pendingRequests[requestId] = completer;
+    _pendingRequestSentAt[requestId] = DateTime.now();
 
     final timeout = Timer(const Duration(seconds: 30), () {
       if (!completer.isCompleted) {
         _pendingRequests.remove(requestId);
+        _pendingRequestSentAt.remove(requestId);
         completer.complete(GrpcResponse(code: 1005, message: '请求超时: $method'));
       }
     });
@@ -113,14 +126,27 @@ class GrpcEngine {
   }
 
   // ──────── host 管理 ────────
-  void initHostByDefault(){
-    //host已经有了就不用初始化了
-     if(_host?.isNotEmpty == true){
-       return;
-     }
 
-     //这里接入debug环境
-    _host = "192.168.1.102";
+  /// 默认 host 解析器（单例）。
+  static final GrpcHostResolver _defaultHostResolver = GrpcHostResolver();
+
+  /// 默认 host 解析器（供外部覆盖/读取）。
+  GrpcHostResolver get defaultHostResolver => _defaultHostResolver;
+
+  /// 使用 [GrpcHostResolver] 解析 host 并写入配置。
+  ///
+  /// 若 [_host] 已存在（非空且非空串），跳过解析避免覆盖显式配置。
+  /// 由 [GrpcHostResolver.resolve] 解析的 URL 形如 `http://host:port`，
+  /// 此处仅取 host 部分传给 [configure]（port 走 [configure] 默认值）。
+  void initHostByDefault() {
+    if (_host != null && _host!.isNotEmpty) {
+      // host 已经有了就用显式配置，不再覆盖
+      return;
+    }
+    final url = _defaultHostResolver.resolve();
+    // url 形如 http://host:port；提取 host 部分
+    final uri = Uri.parse(url);
+    _host = uri.host;
   }
 
   // ──────── Isolate 管理 ────────
@@ -182,12 +208,14 @@ class GrpcEngine {
           _pendingRequests[e.requestId]
               ?.complete(GrpcResponse(code: 1005, message: e.message));
           _pendingRequests.remove(e.requestId);
+          _pendingRequestSentAt.remove(e.requestId);
         }
     }
   }
 
   void _handleResponse(ResponseBytesEvent event) {
     final completer = _pendingRequests.remove(event.requestId);
+    _pendingRequestSentAt.remove(event.requestId);
     if (completer != null && !completer.isCompleted) {
       try {
         final envelope = Envelope.fromBuffer(event.data);
@@ -197,9 +225,19 @@ class GrpcEngine {
           message: resp.msg,
           resultBytes: resp.result.isEmpty ? null : resp.result,
         ));
-      } catch (e) {
+      } catch (e, st) {
+        // 反序列化失败：记录日志便于排查，再以 1005 兜底返回（避免业务侧永久 hang）。
+        _log.error(
+          '响应 Envelope 解析失败: requestId=${event.requestId}',
+          error: e,
+          stackTrace: st,
+        );
         completer.complete(GrpcResponse(code: 1005, message: '响应解析失败'));
       }
+    } else if (completer == null) {
+      // 晚到响应：completer 已被超时清理或从未注册（重连后服务端仍按 requestId 回包）。
+      // 仅记日志，不复活（避免错误地"成功"已失败的请求）。
+      _log.warning('收到晚到响应: requestId=${event.requestId}');
     }
   }
 
@@ -218,6 +256,9 @@ class GrpcEngine {
         _retryTimestamps.clear();
         _cancelGracePeriod();
         _connectionStateController.add(true);
+        // 重连成功后，给仍 pending 的 requests 设置晚到响应最大等待窗口：
+        // 超时未到响应则强制 complete 错误 + 清理，避免内存泄漏。
+        _scheduleLatePendingTimeout();
       case 'disconnected':
       case 'error':
         _connected = false;
@@ -228,6 +269,31 @@ class GrpcEngine {
           _scheduleReconnect();
         }
     }
+  }
+
+  /// 重连成功后启动一次性定时器，到期清理仍未响应的 pending requests。
+  /// 窗口大小 = [_lateResponseWindow]（30s），覆盖最坏重连退避（30s）+ 服务端处理。
+  void _scheduleLatePendingTimeout() {
+    _latePendingTimer?.cancel();
+    if (_pendingRequests.isEmpty) return;
+    _latePendingTimer = Timer(_lateResponseWindow, () {
+      _latePendingTimer = null;
+      final now = DateTime.now();
+      final expired = <String>[];
+      _pendingRequestSentAt.forEach((id, sentAt) {
+        if (now.difference(sentAt) >= _lateResponseWindow) expired.add(id);
+      });
+      for (final id in expired) {
+        final completer = _pendingRequests.remove(id);
+        _pendingRequestSentAt.remove(id);
+        if (completer != null && !completer.isCompleted) {
+          completer.complete(GrpcResponse(
+            code: 1005,
+            message: '重连后未在窗口内收到响应',
+          ));
+        }
+      }
+    });
   }
 
   // ──────── 重连 ────────
@@ -291,12 +357,10 @@ class GrpcEngine {
     _isolateReceivePort = null;
     _isolate?.kill(priority: Isolate.immediate);
     _isolate = null;
-    for (final entry in _pendingRequests.entries) {
-      if (!entry.value.isCompleted) {
-        entry.value.complete(GrpcResponse(code: 1005, message: '连接已断开'));
-      }
-    }
-    _pendingRequests.clear();
+    // 关键：不再 complete completer，让 pending request 继续等待重连后的"晚到响应"。
+    // 取消已存在的延迟清理定时器（重连成功后会重新启动）。
+    _latePendingTimer?.cancel();
+    _latePendingTimer = null;
   }
 
   String _generateRequestId() {
@@ -305,6 +369,9 @@ class GrpcEngine {
   }
 
   void dispose() {
+    // 顺序：先显式 cancel timer，避免 dispose 后 timer 仍触发回调；再 disconnect；最后关 controller
+    _cancelReconnect();
+    _cancelGracePeriod();
     unawaited(disconnect());
     for (final c in _subscribers.values) {
       unawaited(c.close());

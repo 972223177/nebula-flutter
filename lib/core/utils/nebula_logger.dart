@@ -314,4 +314,4 @@ class NebulaLogger {
 /// final log = $nebulaLogger('GrpcEngine');
 /// log.info('消息');
 /// ```
-NebulaLogger $nebulaLogger(String tag) => NebulaLogger(tag);
+NebulaLogger nebulaLogger(String tag) => NebulaLogger(tag);

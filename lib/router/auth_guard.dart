@@ -8,7 +8,7 @@ import '../core/constants/auth_status.dart';
 /// redirect 逻辑：
 /// 1. 在 /splash 不拦截
 /// 2. 未登录且不在 auth 页 → /auth/login
-/// 3. 已登录且在 auth 页 → /home
+/// 3. 已登录且在 auth 页 → /conversations（StatefulShellRoute 第一个 branch）
 /// 4. 其他放行
 class AuthGuard {
   static String? redirect(Ref ref, GoRouterState state) {
@@ -29,7 +29,7 @@ class AuthGuard {
 
     if (status == AuthStatus.authenticated &&
         (isLoginRoute || state.matchedLocation == '/auth/register')) {
-      return '/home';
+      return '/conversations';
     }
 
     return null;

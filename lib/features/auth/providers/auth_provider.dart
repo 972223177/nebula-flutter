@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/auth_status.dart';
+import '../../../core/error/app_exceptions.dart';
 import '../../../core/services/auth/token_manager.dart';
 import '../../../core/services/app_init.dart';
 import '../../../core/services/grpc/grpc_codec_provider.dart';
@@ -65,7 +66,12 @@ class AuthNotifier extends Notifier<AuthState> {
       try {
         await _repository.tokenReconnect(token);
         state = const AuthAuthenticated();
+      } on UnauthorizedException {
+        // Token 已失效（1101/1102），清 Token 并切到未登录态，由 AuthGuard 自动跳登录页
+        await _tokenManager.clearToken();
+        state = const AuthUnauthenticated();
       } catch (_) {
+        // 其他错误（网络等），按未登录处理，等待后续重试
         state = const AuthUnauthenticated();
       }
     } else {
@@ -78,6 +84,10 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       await _repository.login(username, password);
       state = const AuthAuthenticated();
+    } on UnauthorizedException {
+      // 极少见：服务端判定为 1101/1102。清 Token 并切到未登录态，由 AuthGuard 跳登录页
+      await _tokenManager.clearToken();
+      state = const AuthUnauthenticated();
     } catch (e) {
       state = AuthError('$e');
     }
@@ -92,6 +102,10 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       await _repository.register(username: username, password: password, nickname: nickname);
       state = const AuthAuthenticated();
+    } on UnauthorizedException {
+      // 极少见：服务端判定为 1101/1102。清 Token 并切到未登录态，由 AuthGuard 跳登录页
+      await _tokenManager.clearToken();
+      state = const AuthUnauthenticated();
     } catch (e) {
       state = AuthError('$e');
     }
