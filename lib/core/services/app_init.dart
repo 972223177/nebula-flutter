@@ -1,16 +1,31 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/chat/providers/connection_provider.dart';
+import '../utils/nebula_logger.dart';
 import 'auth/token_manager.dart';
+import 'grpc/grpc_codec_provider.dart';
+import 'local/hive_service.dart';
 
-/// 延迟初始化的应用服务持有者。
+/// 应用初始化器。
 ///
-/// NebulaBootstrap 完成全部初始化后调用 [init] 设置，
-/// Provider 读取时保证已就绪，不再需要嵌套 ProviderScope + overrideWithValue。
+/// 负责在 [runApp] 之后、业务 Provider 被读取之前完成所有跨 Feature 的
+/// 工具初始化（Hive 本地存储、SharedPreferences 配置、gRPC 连接），
+/// 并将初始化后的服务实例以静态字段形式对外暴露。
+///
+/// 职责边界：
+///   - 真正"做初始化"的入口（本类的 [run] 方法）。
+///   - 仅做 splash UI 与状态切换的引导逻辑应放在 `NebulaBootstrap`，不应
+///     再直接调用 `HiveService.init()` / `initializeGrpcConnection()`。
 class AppInit {
   AppInit._();
 
+  static final _log = NebulaLogger('AppInit');
+
   static SharedPreferences? _prefs;
   static TokenManager? _tokenManager;
+  static bool _grpcInitialized = false;
 
   /// SharedPreferences 实例（调用前必须已初始化）。
   static SharedPreferences get sharedPreferences {
@@ -24,14 +39,47 @@ class AppInit {
     return _tokenManager!;
   }
 
-  /// 是否已完成初始化。
+  /// 是否已完成前置初始化（SharedPreferences / TokenManager）。
   static bool get isReady => _prefs != null;
 
-  /// 设置初始化数据。
+  /// gRPC 是否已初始化。
+  static bool get isGrpcReady => _grpcInitialized;
+
+  /// 执行完整应用初始化：Hive → SharedPreferences → gRPC。
   ///
-  /// 在 [NebulaBootstrap._bootstrap] 中调用，早于任何 Provider 读取。
-  static void init({required SharedPreferences prefs}) {
+  /// 必须在 [runApp] 之后、任何业务 Provider 被读取之前调用一次。
+  /// [container] 用于读取 gRPC 相关 Provider。
+  static Future<void> run(ProviderContainer container) async {
+    _log.info('应用初始化开始');
+
+    // 1. Hive 本地存储（消息/会话缓存）
+    await HiveService().init();
+    _log.info('Hive 初始化完成');
+
+    // 2. SharedPreferences（Token、配置）
+    final prefs = await SharedPreferences.getInstance();
+    _setServices(prefs);
+    _log.info('SharedPreferences 初始化完成');
+
+    // 3. gRPC 连接（建立双向流）
+    // host 解析由 grpcEngineProvider.initHostByDefault() 完成。
+    container.read(grpcEngineProvider).initHostByDefault();
+    await initializeGrpcConnection(container);
+    _grpcInitialized = true;
+    _log.info('gRPC 连接初始化完成');
+
+    _log.info('应用初始化完成');
+  }
+
+  /// 设置前置服务（SharedPreferences / TokenManager）。
+  static void _setServices(SharedPreferences prefs) {
     _prefs = prefs;
     _tokenManager = TokenManager(prefs);
+  }
+
+  /// 直接注入 SharedPreferences（仅供测试或特殊场景使用）。
+  @visibleForTesting
+  static void debugSetPrefs(SharedPreferences prefs) {
+    _setServices(prefs);
   }
 }

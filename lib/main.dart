@@ -1,13 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/services/app_init.dart';
-import 'core/services/grpc/grpc_codec_provider.dart';
-import 'core/services/local/hive_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/nebula_logger.dart';
-import 'features/chat/providers/connection_provider.dart';
 import 'router/app_router.dart';
 
 /// Nebula 品牌色（与 AppTheme._seedColor 一致）
@@ -19,10 +15,10 @@ void main() {
   runApp(const ProviderScope(child: NebulaBootstrap()));
 }
 
-/// 启动引导器。
+/// 启动引导器（仅负责 UI：骨架屏 / 错误页 / 切到 NebulaApp）。
 ///
-/// 在后台完成全部初始化（Hive → SharedPreferences → gRPC），
-/// 期间显示品牌骨架屏。全部就绪后直接渲染 NebulaApp。
+/// 真正的工具初始化由 [AppInit.run] 承担，本 Widget 不再直接调用
+/// `HiveService.init()` 或 `initializeGrpcConnection()`。
 class NebulaBootstrap extends ConsumerStatefulWidget {
   const NebulaBootstrap({super.key});
 
@@ -43,29 +39,8 @@ class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
 
   Future<void> _bootstrap() async {
     try {
-      _log.info('启动初始化开始');
-
-      // 1. Hive 本地存储（消息/会话缓存）
-      await HiveService().init();
-      _log.info('Hive 初始化完成');
-
-      // 2. SharedPreferences（Token、配置）
-      final prefs = await SharedPreferences.getInstance();
-      // 立即设置 AppInit，后续所有 Provider 读取不会报错
-      AppInit.init(prefs: prefs);
-      _log.info('SharedPreferences 初始化完成');
-
-      // 3. gRPC 连接（建立双向流）
-      // 显式配置 host：先让 engine 用 resolver 解析默认 host，
-      // 再交给 initializeGrpcConnection 真正 connect()。
-      // 任何模式下都会执行，release 包不再因 kDebugMode 跳过而抛 StateError。
-      if (!mounted) return;
-      final container = ProviderScope.containerOf(context, listen: false);
-      container.read(grpcEngineProvider).initHostByDefault();
-      await initializeGrpcConnection(container);
-      _log.info('gRPC 连接初始化完成');
-
-      // 全部就绪 → 触发骨架屏到 NebulaApp 的过渡
+      // 工具初始化由 AppInit 全权负责，本 Widget 仅做 UI 切换
+      await AppInit.run(ProviderScope.containerOf(context, listen: false));
       if (mounted) setState(() {});
     } catch (e, st) {
       _log.error('启动初始化失败', error: e, stackTrace: st);
