@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nebula 品牌色（与 AppTheme._seedColor #4A90D9 一致） -->
+    <color name="launch_background_color">#4A90D9</color>
+</resources>

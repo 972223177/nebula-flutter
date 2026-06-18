@@ -13,19 +13,17 @@ import 'router/app_router.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 1. 初始化 Hive 本地存储（全局 Hive.init）
-  final hiveService = HiveService();
-  await hiveService.init();
-
-  // 2. 初始化 SharedPreferences
-  final prefs = await SharedPreferences.getInstance();
+  // 并行初始化 Hive 和 SharedPreferences，减少等待时间
+  final results = await Future.wait([
+    HiveService().init().then((_) => null), // 只需确保初始化完成
+    SharedPreferences.getInstance(),
+  ]);
+  final prefs = results[1] as SharedPreferences;
 
   runApp(
     ProviderScope(
       overrides: [
-        // 注入 SharedPreferences 实例，使 tokenManagerProvider 等可用
         sharedPreferencesProvider.overrideWithValue(prefs),
-        // 注入 TokenManager 实例，避免 UnimplementedError
         tokenManagerProvider.overrideWithValue(TokenManager(prefs)),
       ],
       child: const NebulaApp(),
