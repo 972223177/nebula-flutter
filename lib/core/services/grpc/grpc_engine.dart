@@ -86,6 +86,7 @@ class GrpcEngine {
 
   Future<void> connect() async {
     if (_host == null) throw StateError('GrpcEngine 未配置 host');
+    _log.info('connect() 启动: host=$_host, port=$_port, token=${_token != null ? "已配置" : "未配置"}, connected=$_connected');
     await _startIsolate();
   }
 
@@ -95,6 +96,7 @@ class GrpcEngine {
     List<int> requestBytes, [
     Map<String, String> metadata = const {},
   ]) async {
+    _log.info('send() 入口: method=$method, bytes=${requestBytes.length}, isConnected=$_connected');
     final requestId = _generateRequestId();
     final completer = Completer<GrpcResponse>();
     _pendingRequests[requestId] = completer;
@@ -124,6 +126,7 @@ class GrpcEngine {
     _isolateSendPort?.send(
       SendBytesCommand(requestId: requestId, data: envelope.writeToBuffer()),
     );
+    _log.info('send() 已注册 pending 并发送到 isolate: requestId=$requestId, method=$method');
 
     return completer.future;
   }
@@ -175,9 +178,12 @@ class GrpcEngine {
     if (_startingIsolate) return;
     _startingIsolate = true;
     try {
+      _log.info('启动 GrpcIsolate: host=$_host, port=$_port, token=${_token != null ? "已配置 (长度=${_token!.length})" : "未配置"}');
+
       final receivePort = ReceivePort();
       _isolateReceivePort = receivePort;
       _isolate = await Isolate.spawn(grpcIsolateMain, receivePort.sendPort);
+      _log.info('Isolate.spawn 完成, isolate=${_isolate}');
 
       // 用 Completer + listen 替代 .first + .listen，避免单订阅流被重复监听
       final sendPortCompleter = Completer<SendPort>();
@@ -190,13 +196,16 @@ class GrpcEngine {
       });
 
       _isolateSendPort = await sendPortCompleter.future;
+      _log.info('收到 isolate 的 SendPort');
 
       final metadata = <String, String>{};
       if (_token != null) metadata['authorization'] = _token!;
 
+      _log.info('发送 ConnectCommand 到 isolate: host=$_host, port=$_port, metadataKeys=${metadata.keys.toList()}');
       _isolateSendPort!.send(
         ConnectCommand(host: _host!, port: _port, metadata: metadata),
       );
+      _log.info('ConnectCommand 已发送，等待 isolate 处理（发 PING → 等 PONG）');
     } catch (e) {
       _log.error('启动 GrpcIsolate 失败: $e', error: e);
       _connected = false;
@@ -267,6 +276,7 @@ class GrpcEngine {
   }
 
   void _handleConnectionState(ConnectionStateEvent event) {
+    _log.info('Engine 收到连接状态事件: ${event.type}${event.message != null ? " (msg=${event.message})" : ""}');
     _connectionEventController.add(event);
     switch (event.type) {
       case 'connected':
@@ -279,6 +289,8 @@ class GrpcEngine {
           _retryCount = 0;
           _retryTimestamps.clear();
           _consecutiveFailureCount = 0;
+        } else {
+          _log.info('首次连接成功（不重置重试计数）');
         }
         _cancelGracePeriod();
         _connectionStateController.add(true);
@@ -287,15 +299,20 @@ class GrpcEngine {
         _scheduleLatePendingTimeout();
       case 'disconnected':
       case 'error':
+        _log.warning('连接断开/出错: ${event.type}, message=${event.message}');
+        _log.warning('  当前状态: connected=$_connected, inGracePeriod=$_inGracePeriod, retryCount=$_retryCount, consecutiveFailureCount=$_consecutiveFailureCount');
         _connected = false;
         _connectionStateController.add(false);
         if (!_inGracePeriod) {
+          _log.info('未在宽限期 → 启动 ${_gracePeriod.inSeconds}s 宽限期（期间不会重连）');
           _startGracePeriod();
         } else {
+          _log.info('已在宽限期内 → 直接调度重连');
           _scheduleReconnect();
         }
       case 'fatal':
         // fatal 由 _scheduleReconnect 自行处理；这里只确保 bool 状态为 false
+        _log.error('收到 FATAL 事件: ${event.message}');
         _connected = false;
         _connectionStateController.add(false);
     }
@@ -326,17 +343,26 @@ class GrpcEngine {
   // ──────── 重连 ────────
 
   void _scheduleReconnect() {
-    if (_reconnectTimer != null) return;
+    if (_reconnectTimer != null) {
+      _log.info('重连定时器已在运行，跳过本次调度');
+      return;
+    }
     // 若 isolate 已被销毁（disconnect/dispose），则不发起重连
-    if (_isolate == null || _isolateSendPort == null) return;
+    if (_isolate == null || _isolateSendPort == null) {
+      _log.warning('isolate 已销毁，跳过重连');
+      return;
+    }
     final now = DateTime.now();
     _retryTimestamps.removeWhere((ts) => now.difference(ts).inMinutes >= 60);
-    if (_retryTimestamps.length >= _maxRetriesPerHour) return;
+    if (_retryTimestamps.length >= _maxRetriesPerHour) {
+      _log.error('已达每小时最多重连次数（$_maxRetriesPerHour），停止调度');
+      return;
+    }
 
     // 连续失败超过阈值，停止自动重连，发出 fatal 事件，交给用户/UI 决策
     if (_consecutiveFailureCount >= _consecutiveFailureFatalThreshold) {
       _log.error(
-        '连续重连失败 $_consecutiveFailureCount 次，停止自动重连',
+        '连续重连失败 $_consecutiveFailureCount 次（阈值=$_consecutiveFailureFatalThreshold），停止自动重连',
       );
       _connectionEventController.add(
         ConnectionStateEvent(
@@ -348,12 +374,14 @@ class GrpcEngine {
       return;
     }
 
-    final delay = Duration(seconds: _backoff(_retryCount));
-    _reconnectTimer = Timer(delay, () {
+    final delaySeconds = _backoff(_retryCount);
+    _log.info('调度重连: 第 ${_retryCount + 1} 次, 延迟 ${delaySeconds}s, consecutiveFailureCount=$_consecutiveFailureCount, 过去 1 小时已重试 ${_retryTimestamps.length} 次');
+    _reconnectTimer = Timer(Duration(seconds: delaySeconds), () {
       _reconnectTimer = null;
       _retryCount++;
       _retryTimestamps.add(DateTime.now());
       _consecutiveFailureCount++;
+      _log.info('发起第 $_retryCount 次重连');
       _reconnect();
     });
   }
@@ -361,9 +389,13 @@ class GrpcEngine {
   /// 复用现有 isolate 重新连接 gRPC：仅发新 ConnectCommand，
   /// 由 GrpcIsolate._connect() 清理旧 ClientChannel 并重建双向流。
   void _reconnect() {
-    if (_isolate == null || _isolateSendPort == null) return;
+    if (_isolate == null || _isolateSendPort == null) {
+      _log.warning('_reconnect: isolate 已销毁，跳过');
+      return;
+    }
     final metadata = <String, String>{};
     if (_token != null) metadata['authorization'] = _token!;
+    _log.info('发送 ConnectCommand 到 isolate: host=$_host, port=$_port');
     _isolateSendPort!.send(
       ConnectCommand(host: _host!, port: _port, metadata: metadata),
     );
@@ -372,14 +404,17 @@ class GrpcEngine {
   void _cancelReconnect() {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _log.info('重连定时器已取消');
   }
 
   int _backoff(int n) => (1 << n).clamp(1, 30);
 
   void _startGracePeriod() {
     _inGracePeriod = true;
+    _log.info('启动 ${_gracePeriod.inSeconds}s 宽限期（_inGracePeriod=true），到期后若仍未连接则调度重连');
     _gracePeriodTimer = Timer(_gracePeriod, () {
       _inGracePeriod = false;
+      _log.info('宽限期到期: connected=$_connected → ${_connected ? "已连接，不重连" : "未连接，调度重连"}');
       if (!_connected) _scheduleReconnect();
     });
   }
