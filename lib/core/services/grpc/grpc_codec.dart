@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:protobuf/protobuf.dart';
-import 'package:logging/logging.dart';
 
 import '../../error/app_exceptions.dart';
 import '../../error/error_mapper.dart';
+import '../../utils/nebula_logger.dart';
 import 'grpc_engine.dart';
 
 /// 编解码层，作为 Repository 访问后端的唯一入口。
@@ -16,7 +16,7 @@ import 'grpc_engine.dart';
 ///
 /// Uint8List 可见性边界：Repository 只接触强类型 Proto。
 class GrpcCodec {
-  static final Logger _log = Logger('GrpcCodec');
+  static final _log = NebulaLogger('GrpcCodec');
   final GrpcEngine _engine;
 
   GrpcCodec(this._engine);
@@ -55,7 +55,7 @@ class GrpcCodec {
     try {
       return fromBuffer(result);
     } catch (e) {
-      _log.severe('Failed to deserialize response for $method: $e');
+      _log.error('Failed to deserialize response for $method: $e', error: e);
       throw ServerException('响应反序列化失败: $e', code: 1005);
     }
   }
@@ -72,7 +72,7 @@ class GrpcCodec {
       try {
         return fromBuffer(bytes);
       } catch (e) {
-        _log.severe('Failed to deserialize push event type=$eventType: $e');
+        _log.error('Failed to deserialize push event type=$eventType: $e', error: e);
         rethrow;
       }
     });

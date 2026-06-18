@@ -3,9 +3,9 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'package:grpc/grpc.dart';
-import 'package:logging/logging.dart';
 
 import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
+import '../../utils/nebula_logger.dart';
 import 'grpc_isolate_command.dart';
 import 'grpc_isolate_event.dart';
 
@@ -16,7 +16,7 @@ void grpcIsolateMain(SendPort mainSendPort) {
 
 /// 在独立线程中运行 gRPC 双向流。
 class GrpcIsolate {
-  static final Logger _log = Logger('GrpcIsolate');
+  static final _log = NebulaLogger('GrpcIsolate');
   static const int _protocolVersion = 1;
   static const int _minPingSeconds = 30;
   static const int _maxPingSeconds = 60;
@@ -99,7 +99,7 @@ class GrpcIsolate {
       _emit(const ConnectionStateEvent(type: 'connected'));
       _log.info('gRPC 已连接: ${cmd.host}:${cmd.port}');
     } catch (e) {
-      _log.severe('连接失败: $e');
+      _log.error('连接失败: $e', error: e);
       _emit(ConnectionStateEvent(type: 'error', message: '$e'));
     }
   }
@@ -139,12 +139,12 @@ class GrpcIsolate {
         _sendPong();
       }
     } catch (e) {
-      _log.severe('解析 Envelope 失败: $e');
+      _log.error('解析 Envelope 失败: $e', error: e);
     }
   }
 
   void _onError(Object error) {
-    _log.severe('流错误: $error');
+    _log.error('流错误: $error', error: error);
     _emit(ConnectionStateEvent(type: 'error', message: '$error'));
     _stopPingTimer();
   }

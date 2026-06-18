@@ -1,9 +1,9 @@
-import 'package:logging/logging.dart';
+import '../../utils/nebula_logger.dart';
 import 'hive_service.dart';
 
 /// 业务友好的缓存抽象服务，支持 TTL 过期。
 class CacheService {
-  static final Logger _log = Logger('CacheService');
+  static final _log = NebulaLogger('CacheService');
   final HiveService _hiveService;
 
   CacheService(this._hiveService);
@@ -24,14 +24,14 @@ class CacheService {
       if (age < ttl.inMilliseconds) {
         final cached = _hiveService.get<T>(boxName, key);
         if (cached != null) {
-          _log.fine('Cache hit: $boxName/$key');
+          _log.debug('Cache hit: $boxName/$key');
           return cached;
         }
       }
     }
 
     // 缓存未命中或已过期
-    _log.fine('Cache miss: $boxName/$key, fetching...');
+    _log.debug('Cache miss: $boxName/$key, fetching...');
     final value = await fetcher();
     await _hiveService.put(boxName, key, value);
     await _hiveService.put(

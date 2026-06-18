@@ -1,11 +1,12 @@
 import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:logging/logging.dart';
+
+import '../../utils/nebula_logger.dart';
 
 /// Hive 本地存储服务。
 /// 负责初始化 Hive、按 feature_entity 命名模式管理 Box。
 class HiveService {
-  static final Logger _log = Logger('HiveService');
+  static final _log = NebulaLogger('HiveService');
   static const int _currentSchemaVersion = 1;
   static const String _schemaVersionKey = 'schema_version';
 

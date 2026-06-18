@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:logging/logging.dart';
 
+import '../../utils/nebula_logger.dart';
 import '../../../features/chat/providers/connection_provider.dart';
 import 'grpc_codec.dart';
 
@@ -12,12 +12,12 @@ final grpcCodecProvider = Provider<GrpcCodec>((ref) {
 
 /// 初始化 gRPC 连接。
 Future<void> initializeGrpcConnection(WidgetRef ref) async {
-  final log = Logger('GrpcInit');
+  final log = NebulaLogger('GrpcInit');
   try {
     final engine = ref.read(grpcEngineProvider);
     await engine.connect();
     log.info('gRPC 连接初始化完成');
   } catch (e) {
-    log.severe('gRPC 连接初始化失败: $e');
+    log.error('gRPC 连接初始化失败: $e', error: e);
   }
 }

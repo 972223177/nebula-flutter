@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import 'package:logging/logging.dart';
-
 import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
+
+import '../../utils/nebula_logger.dart';
 
 import 'grpc_isolate.dart';
 import 'grpc_isolate_command.dart';
@@ -13,7 +13,7 @@ import 'grpc_response.dart';
 /// gRPC 引擎单例。
 /// 管理 GrpcIsolate 生命周期、请求-响应匹配、推送分发、重连。
 class GrpcEngine {
-  static final Logger _log = Logger('GrpcEngine');
+  static final _log = NebulaLogger('GrpcEngine');
 
   String? _host;
   int _port = 9090;
@@ -128,7 +128,7 @@ class GrpcEngine {
         metadata: metadata,
       ));
     } catch (e) {
-      _log.severe('启动 GrpcIsolate 失败: $e');
+      _log.error('启动 GrpcIsolate 失败: $e', error: e);
       _connected = false;
       _connectionStateController.add(false);
       _scheduleReconnect();
@@ -146,7 +146,7 @@ class GrpcEngine {
       case ConnectionStateEvent e:
         _handleConnectionState(e);
       case ErrorEvent e:
-        _log.severe('GrpcIsolate 错误: ${e.message}');
+        _log.error('GrpcIsolate 错误: ${e.message}');
         if (e.requestId != null) {
           _pendingRequests[e.requestId]
               ?.complete(GrpcResponse(code: 1005, message: e.message));
