@@ -1,0 +1,80 @@
+import 'dart:async';
+
+import 'package:protobuf/protobuf.dart';
+import 'package:logging/logging.dart';
+
+import '../../error/app_exceptions.dart';
+import '../../error/error_mapper.dart';
+import 'grpc_engine.dart';
+
+/// 编解码层，作为 Repository 访问后端的唯一入口。
+///
+/// 职责：
+/// 1. 序列化 Request Proto → 调用 GrpcEngine → 反序列化 Response
+/// 2. Response.code 检查（code≠200 抛出 AppException）
+/// 3. 推送事件订阅，返回强类型 Stream
+///
+/// Uint8List 可见性边界：Repository 只接触强类型 Proto。
+class GrpcCodec {
+  static final Logger _log = Logger('GrpcCodec');
+  final GrpcEngine _engine;
+
+  GrpcCodec(this._engine);
+
+  /// 发送请求：传入 Proto Request，返回 Proto Response。
+  ///
+  /// [method] 为 `模块/方法` 格式，如 `user/login`。
+  /// [request] 为 Proto Request 对象，将被序列化为 bytes。
+  /// [fromBuffer] 为 Response 的反序列化工厂函数。
+  /// [metadata] 为 gRPC 元数据，如 {"authorization": "token"}。
+  ///
+  /// 自动检查 Response.code：
+  /// - code==200：反序列化 result 并返回
+  /// - code≠200：通过 ErrorMapper 抛出对应 AppException
+  Future<R> sendRequest<T extends GeneratedMessage, R extends GeneratedMessage>({
+    required String method,
+    required T request,
+    required R Function(List<int>) fromBuffer,
+    Map<String, String> metadata = const {},
+  }) async {
+    final requestBytes = request.writeToBuffer();
+    final response = await _engine.send(method, requestBytes, metadata);
+
+    // 检查 Response.code
+    if (!response.isSuccess) {
+      _log.warning('Request failed: $method code=${response.code} msg=${response.message}');
+      throw ErrorMapper.map(response.code, response.message ?? '请求失败');
+    }
+
+    // 反序列化 result bytes
+    final result = response.resultBytes;
+    if (result == null) {
+      throw const ServerException('响应结果为空', code: 1005);
+    }
+
+    try {
+      return fromBuffer(result);
+    } catch (e) {
+      _log.severe('Failed to deserialize response for $method: $e');
+      throw ServerException('响应反序列化失败: $e', code: 1005);
+    }
+  }
+
+  /// 订阅推送事件，返回强类型 Stream。
+  ///
+  /// [eventType] 为推送事件类型 ID。
+  /// [fromBuffer] 为消息 payload 的反序列化工厂函数。
+  Stream<T> subscribe<T>({
+    required int eventType,
+    required T Function(List<int>) fromBuffer,
+  }) {
+    return _engine.subscribe(eventType).map((bytes) {
+      try {
+        return fromBuffer(bytes);
+      } catch (e) {
+        _log.severe('Failed to deserialize push event type=$eventType: $e');
+        rethrow;
+      }
+    });
+  }
+}
