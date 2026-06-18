@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
 import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 
 import '../../utils/nebula_logger.dart';
@@ -23,6 +25,10 @@ class GrpcEngine {
   Isolate? _isolate;
   SendPort? _isolateSendPort;
   ReceivePort? _isolateReceivePort;
+
+  /// 守卫 _startIsolate 整体流程（spawn + 等 SendPort + 发 ConnectCommand），
+  /// 防止重入时多个调用抢同一个 ReceivePort。
+  bool _startingIsolate = false;
 
   final Map<String, Completer<GrpcResponse>> _pendingRequests = {};
   int _requestIdCounter = 0;
@@ -106,18 +112,41 @@ class GrpcEngine {
     _connectionStateController.add(false);
   }
 
+  // ──────── host 管理 ────────
+  void initHostByDefault(){
+    //host已经有了就不用初始化了
+     if(_host?.isNotEmpty == true){
+       return;
+     }
+
+     //这里接入debug环境
+    _host = "192.168.1.102";
+  }
+
   // ──────── Isolate 管理 ────────
 
   Future<void> _startIsolate() async {
+    if (_startingIsolate) return;
+    _startingIsolate = true;
     try {
-      _isolateReceivePort = ReceivePort();
+      final receivePort = ReceivePort();
+      _isolateReceivePort = receivePort;
       _isolate = await Isolate.spawn(
         grpcIsolateMain,
-        _isolateReceivePort!.sendPort,
+        receivePort.sendPort,
       );
 
-      _isolateSendPort = await _isolateReceivePort!.first as SendPort;
-      _isolateReceivePort!.listen(_onIsolateEvent);
+      // 用 Completer + listen 替代 .first + .listen，避免单订阅流被重复监听
+      final sendPortCompleter = Completer<SendPort>();
+      receivePort.listen((msg) {
+        if (!sendPortCompleter.isCompleted && msg is SendPort) {
+          sendPortCompleter.complete(msg);
+        } else {
+          _onIsolateEvent(msg);
+        }
+      });
+
+      _isolateSendPort = await sendPortCompleter.future;
 
       final metadata = <String, String>{};
       if (_token != null) metadata['authorization'] = _token!;
@@ -132,6 +161,8 @@ class GrpcEngine {
       _connected = false;
       _connectionStateController.add(false);
       _scheduleReconnect();
+    } finally {
+      _startingIsolate = false;
     }
   }
 
@@ -203,6 +234,8 @@ class GrpcEngine {
 
   void _scheduleReconnect() {
     if (_reconnectTimer != null) return;
+    // 若 isolate 已被销毁（disconnect/dispose），则不发起重连
+    if (_isolate == null || _isolateSendPort == null) return;
     final now = DateTime.now();
     _retryTimestamps.removeWhere((ts) => now.difference(ts).inMinutes >= 60);
     if (_retryTimestamps.length >= _maxRetriesPerHour) return;
@@ -212,8 +245,21 @@ class GrpcEngine {
       _reconnectTimer = null;
       _retryCount++;
       _retryTimestamps.add(DateTime.now());
-      _cleanupIsolate().then((_) => _startIsolate());
+      _reconnect();
     });
+  }
+
+  /// 复用现有 isolate 重新连接 gRPC：仅发新 ConnectCommand，
+  /// 由 GrpcIsolate._connect() 清理旧 ClientChannel 并重建双向流。
+  void _reconnect() {
+    if (_isolate == null || _isolateSendPort == null) return;
+    final metadata = <String, String>{};
+    if (_token != null) metadata['authorization'] = _token!;
+    _isolateSendPort!.send(ConnectCommand(
+      host: _host!,
+      port: _port,
+      metadata: metadata,
+    ));
   }
 
   void _cancelReconnect() {

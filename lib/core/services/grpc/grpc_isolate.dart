@@ -61,6 +61,22 @@ class GrpcIsolate {
     try {
       _emit(const ConnectionStateEvent(type: 'connecting'));
 
+      // 清理旧 gRPC 资源（重连场景）：新 ConnectCommand 到来时复用 isolate，
+      // 但 channel/call/订阅/心跳 timer 都属于上一次连接，需要先释放
+      _stopPingTimer();
+      await _responseSubscription?.cancel();
+      _responseSubscription = null;
+      await _requestController?.close();
+      _requestController = null;
+      try {
+        _call?.cancel();
+      } catch (_) {/* call 已结束 */}
+      _call = null;
+      try {
+        await _channel?.shutdown();
+      } catch (_) {/* channel 已关闭 */}
+      _channel = null;
+
       _channel = ClientChannel(
         cmd.host,
         port: cmd.port,
