@@ -50,6 +50,11 @@ class GrpcEngine {
   static const int _maxRetriesPerHour = 10;
   final List<DateTime> _retryTimestamps = [];
 
+  /// 连续失败计数：每次重连失败递增；成功连接时清零。
+  /// 超过 [_consecutiveFailureFatalThreshold] 后停止自动重连，emit fatal 事件。
+  int _consecutiveFailureCount = 0;
+  static const int _consecutiveFailureFatalThreshold = 5;
+
   Timer? _gracePeriodTimer;
   static const Duration _gracePeriod = Duration(seconds: 60);
   bool _inGracePeriod = false;
@@ -59,8 +64,17 @@ class GrpcEngine {
   final StreamController<bool> _connectionStateController =
       StreamController.broadcast();
 
+  /// 详细连接状态事件流（含 type: 'connected' | 'disconnected' | 'error' | 'fatal'）。
+  /// UI 端应监听此流以获取 'fatal' 等告警信息。
+  final StreamController<ConnectionStateEvent> _connectionEventController =
+      StreamController.broadcast();
+
   Stream<bool> get onConnectionStateChanged =>
       _connectionStateController.stream;
+
+  /// 详细连接状态事件流，包含 fatal 等告警。
+  Stream<ConnectionStateEvent> get onConnectionEvent =>
+      _connectionEventController.stream;
 
   bool get isConnected => _connected;
 
@@ -253,11 +267,19 @@ class GrpcEngine {
   }
 
   void _handleConnectionState(ConnectionStateEvent event) {
+    _connectionEventController.add(event);
     switch (event.type) {
       case 'connected':
+        // 仅在确实是从未连接/重连状态恢复时才清零重试计数，
+        // 避免被误判的 early connected 清零（参见 GrpcIsolate._connect 注释）。
+        final wasRetrying = _retryCount > 0;
         _connected = true;
-        _retryCount = 0;
-        _retryTimestamps.clear();
+        if (wasRetrying) {
+          _log.info('重连成功，清零重试计数 (was=$_retryCount)');
+          _retryCount = 0;
+          _retryTimestamps.clear();
+          _consecutiveFailureCount = 0;
+        }
         _cancelGracePeriod();
         _connectionStateController.add(true);
         // 重连成功后，给仍 pending 的 requests 设置晚到响应最大等待窗口：
@@ -272,6 +294,10 @@ class GrpcEngine {
         } else {
           _scheduleReconnect();
         }
+      case 'fatal':
+        // fatal 由 _scheduleReconnect 自行处理；这里只确保 bool 状态为 false
+        _connected = false;
+        _connectionStateController.add(false);
     }
   }
 
@@ -307,11 +333,27 @@ class GrpcEngine {
     _retryTimestamps.removeWhere((ts) => now.difference(ts).inMinutes >= 60);
     if (_retryTimestamps.length >= _maxRetriesPerHour) return;
 
+    // 连续失败超过阈值，停止自动重连，发出 fatal 事件，交给用户/UI 决策
+    if (_consecutiveFailureCount >= _consecutiveFailureFatalThreshold) {
+      _log.error(
+        '连续重连失败 $_consecutiveFailureCount 次，停止自动重连',
+      );
+      _connectionEventController.add(
+        ConnectionStateEvent(
+          type: 'fatal',
+          message: '连续重连失败 $_consecutiveFailureCount 次，请检查网络或后端服务',
+        ),
+      );
+      _connectionStateController.add(false);
+      return;
+    }
+
     final delay = Duration(seconds: _backoff(_retryCount));
     _reconnectTimer = Timer(delay, () {
       _reconnectTimer = null;
       _retryCount++;
       _retryTimestamps.add(DateTime.now());
+      _consecutiveFailureCount++;
       _reconnect();
     });
   }
@@ -377,5 +419,6 @@ class GrpcEngine {
     }
     _subscribers.clear();
     unawaited(_connectionStateController.close());
+    unawaited(_connectionEventController.close());
   }
 }

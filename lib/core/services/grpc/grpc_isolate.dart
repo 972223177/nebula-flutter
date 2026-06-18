@@ -30,6 +30,12 @@ class GrpcIsolate {
   StreamController<List<int>>? _requestController;
   StreamSubscription<List<int>>? _responseSubscription;
   Timer? _pingTimer;
+  /// 短延迟确认定时器：[ClientChannel] 在 Dart gRPC 是惰性连接，
+  /// `createCall` 不会立即抛错。真实错误在 `response.listen.onError` 异步触发。
+  /// 必须在调用真正建立后才 emit `connected`，否则 engine 会误判为成功并
+  /// 把退避计数器清零，导致 1s 一次无限重试。
+  Timer? _connectConfirmTimer;
+  bool _connectedEmitted = false;
   bool _disposed = false;
 
   GrpcIsolate._(this._mainSendPort);
@@ -112,12 +118,31 @@ class GrpcIsolate {
       );
 
       _startPingTimer();
-      _emit(const ConnectionStateEvent(type: 'connected'));
-      _log.info('gRPC 已连接: ${cmd.host}:${cmd.port}');
+      // 短延迟确认：gRPC dart 客户端是惰性连接，真正的 EPERM / 拒绝错误
+      // 会在下一个 microtask 通过 onError 触发。延迟 emit 'connected'，
+      // 若 200ms 内出现 onError 则取消确认，state 走 error 分支。
+      _scheduleConnectConfirm();
     } catch (e) {
       _log.error('连接失败: $e', error: e);
       _emit(ConnectionStateEvent(type: 'error', message: '$e'));
     }
+  }
+
+  void _scheduleConnectConfirm() {
+    _connectConfirmTimer?.cancel();
+    _connectedEmitted = false;
+    _connectConfirmTimer = Timer(const Duration(milliseconds: 200), () {
+      _connectConfirmTimer = null;
+      if (_disposed) return;
+      _connectedEmitted = true;
+      _emit(const ConnectionStateEvent(type: 'connected'));
+      _log.info('gRPC 已连接（确认）');
+    });
+  }
+
+  void _cancelConnectConfirm() {
+    _connectConfirmTimer?.cancel();
+    _connectConfirmTimer = null;
   }
 
   // ──────── 发送 ────────
@@ -137,11 +162,23 @@ class GrpcIsolate {
       final env = Envelope.fromBuffer(data);
 
       if (env.direction == Direction.RESPONSE) {
+        // 收到第一帧数据 = 连接真正建立，立即确认（不等 200ms）
+        if (!_connectedEmitted) {
+          _cancelConnectConfirm();
+          _connectedEmitted = true;
+          _emit(const ConnectionStateEvent(type: 'connected'));
+          _log.info('gRPC 已连接（首帧确认）');
+        }
         _emit(ResponseBytesEvent(
           requestId: env.requestId,
           data: data,
         ));
       } else if (env.direction == Direction.PUSH) {
+        if (!_connectedEmitted) {
+          _cancelConnectConfirm();
+          _connectedEmitted = true;
+          _emit(const ConnectionStateEvent(type: 'connected'));
+        }
         if (env.hasMessage()) {
           final msg = env.message;
           _emit(PushBytesEvent(
@@ -150,8 +187,18 @@ class GrpcIsolate {
           ));
         }
       } else if (env.direction == Direction.PONG) {
+        if (!_connectedEmitted) {
+          _cancelConnectConfirm();
+          _connectedEmitted = true;
+          _emit(const ConnectionStateEvent(type: 'connected'));
+        }
         _emit(const PongEvent());
       } else if (env.direction == Direction.PING) {
+        if (!_connectedEmitted) {
+          _cancelConnectConfirm();
+          _connectedEmitted = true;
+          _emit(const ConnectionStateEvent(type: 'connected'));
+        }
         _sendPong();
       }
     } catch (e) {
@@ -160,6 +207,9 @@ class GrpcIsolate {
   }
 
   void _onError(Object error) {
+    // 取消未触发的 connected 确认；如已确认则视为运行时断连
+    _cancelConnectConfirm();
+    _connectedEmitted = false;
     _log.error('流错误: $error', error: error);
     _emit(ConnectionStateEvent(type: 'error', message: '$error'));
     _stopPingTimer();
@@ -167,6 +217,8 @@ class GrpcIsolate {
 
   void _onDone() {
     _log.warning('流已关闭');
+    _cancelConnectConfirm();
+    _connectedEmitted = false;
     _emit(const ConnectionStateEvent(type: 'disconnected'));
     _stopPingTimer();
   }
@@ -215,6 +267,8 @@ class GrpcIsolate {
   void _disconnect() {
     _disposed = true;
     _stopPingTimer();
+    _cancelConnectConfirm();
+    _connectedEmitted = false;
     _responseSubscription?.cancel();
     _requestController?.close();
     _call?.cancel();
