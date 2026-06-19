@@ -59,7 +59,8 @@ class ConnectionStateEvent extends IsolateEvent {
 class ErrorEvent extends IsolateEvent {
   final String message;
   final String? requestId;
-  const ErrorEvent(this.message, {this.requestId});
+  final String? stackTrace;
+  const ErrorEvent(this.message, {this.requestId, this.stackTrace});
 }
 
 /// 重连成功事件（CONN-06 断连补偿 5 步触发点）。
