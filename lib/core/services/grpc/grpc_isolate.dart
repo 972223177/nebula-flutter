@@ -117,7 +117,10 @@ class GrpcIsolate {
         options: ChannelOptions(
           credentials: ChannelCredentials.insecure(),
           keepAlive: ClientKeepAliveOptions(
-            pingInterval: const Duration(seconds: 30),
+            // 传输层 keepalive: 30~45s jitter（HTTP/2 PING/PONG）
+            // 设计目的：避免心跳风暴、扩大探测窗口、规避 NAT/防火墙老化识别
+            // 与应用层 PING (Direction.PING, 30~60s jitter) 形成双重心跳
+            pingInterval: Duration(seconds: 30 + _random.nextInt(15)),
             timeout: const Duration(seconds: 10),
             permitWithoutCalls: true,
           ),
