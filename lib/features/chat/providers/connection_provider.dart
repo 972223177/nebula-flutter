@@ -31,13 +31,18 @@ final globalScaffoldMessengerKeyProvider = Provider<GlobalKey<ScaffoldMessengerS
 
 /// 连接状态 Notifier（Riverpod 3.x）。
 ///
-/// 维护客户端视角的"是否处于连接态"标志，供 [PushEventRouter] 等在收到
-/// 服务端 DISCONNECT 推送时显式标记断连（[onServerDisconnected]）。
-/// UI 层仍优先 [connectionStatusProvider]（直接来自 GrpcEngine 状态流），
-/// 本类作为系统级推送事件的接收点。
+/// 从 [connectionStatusProvider]（GrpcEngine.onConnectionStateChanged）自动
+/// 同步连接状态，确保与引擎层一致。
+/// 额外暴露 [onServerDisconnected] 供系统级推送事件处理使用。
 class ConnectionNotifier extends Notifier<bool> {
   @override
-  bool build() => false;
+  bool build() {
+    // 自动跟随引擎层连接状态流，消除双状态源不一致风险
+    ref.listen(connectionStatusProvider, (_, next) {
+      state = next.value ?? false;
+    });
+    return false;
+  }
 
   /// 服务端推送 DISCONNECT 时调用：将连接态标记为 false。
   void onServerDisconnected() {
