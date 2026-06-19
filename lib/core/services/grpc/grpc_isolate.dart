@@ -14,6 +14,16 @@ void grpcIsolateMain(SendPort mainSendPort) {
   GrpcIsolate._(mainSendPort)._start();
 }
 
+/// 应用层可达性探测（probe）的三态生命周期。
+///
+/// - [probing]：等待 PONG（连接刚建立 / 重连后）
+/// - [established]：PONG 已收到，连接可用
+/// - [failed]：探测超时 / 流错误 / 服务端 onDone，连接不可用
+///
+/// 转换表集中体现在 `GrpcIsolate._onPong` / `_onError` / `_onDone` / `_onHandshakeTimeout`
+/// 四个入口，确保每次状态变更都经过单一职责路径。
+enum _HandshakeState { probing, established, failed }
+
 /// 在独立线程中运行 gRPC 双向流。
 class GrpcIsolate {
   static final _log = NebulaLogger('GrpcIsolate');
@@ -31,18 +41,17 @@ class GrpcIsolate {
   StreamSubscription<List<int>>? _responseSubscription;
   StreamSubscription? _channelConnectionSub;
   Timer? _pingTimer;
-  /// 握手 PING 超时定时器：_connect() 发出握手 PING 后启动，
-  /// 在 [_handshakeTimeout] 内未收到 PONG 则判定连接失败。
-  /// 替代旧的固定 200ms 启发式延迟——连接确认的延迟 = 1 个 RTT（典型 < 1ms），
-  /// 不依赖任何拍脑袋的固定常量。
   Timer? _handshakeTimeoutTimer;
   static const Duration _handshakeTimeout = Duration(seconds: 5);
-  bool _handshakeDone = false;
-  /// 握手 PING 待发标志：true 表示 _connect() 已完成 createCall 但尚未发送握手 PING，
-  /// 等待 ClientChannel.onConnectionStateChanged 触发 ready 后再发送。
-  /// 修复 broadcast StreamController 在无订阅者时静默丢弃事件的根因。
-  bool _handshakePending = false;
   bool _disposed = false;
+
+  // ──────── 握手状态机 ────────
+  // 详见文件顶部 [_HandshakeState] 注释。
+  // 状态机初始为 failed（_connect 显式重置为 probing），dispose 也置为 failed。
+  // 任意业务事件走 [_onPong] / [_onError] / [_onDone] / [_onHandshakeTimeout]
+  // 四个入口，确保每次状态变更都经过单一职责路径。
+  _HandshakeState _handshakeState = _HandshakeState.failed;
+  bool _handshakePending = false;
 
   GrpcIsolate._(this._mainSendPort);
 
@@ -77,8 +86,9 @@ class GrpcIsolate {
       _log.info('Metadata 数量: ${cmd.metadata.length} (authorization=${cmd.metadata.containsKey("authorization") ? "已设置" : "未设置"})');
       _emit(const ConnectionStateEvent(type: 'connecting'));
 
-      // 重置握手待发标志：进入新连接流程时立即清零，
-      // 防止旧 channel 的 onConnectionStateChanged 'ready' 回调在切换瞬间误触新连接的握手 PING
+      // 重置握手状态机为 probing：每次新连接都重新探测应用层可达性。
+      // 同时清零 _handshakePending，避免旧 channel 的 'ready' 回调误触新连接。
+      _handshakeState = _HandshakeState.probing;
       _handshakePending = false;
 
       // 清理旧 gRPC 资源（重连场景）：新 ConnectCommand 到来时复用 isolate，
@@ -176,18 +186,9 @@ class GrpcIsolate {
       // 这避开了 Dart gRPC ClientChannel 惰性连接导致 createCall 立即成功的陷阱——
       // 真正的 EPERM/UNAVAILABLE 会在 PING 发不出去或 PONG 超时时显现。
       //
-      // 时序修复：不立即发握手 PING，而是设置 _handshakePending = true，
-      // 等到 onConnectionStateChanged 触发 'ready' 状态后再发。
-      // 原因：_requestController 是 broadcast StreamController，在没有订阅者时
-      // add() 会静默丢弃事件；而 gRPC 库内部订阅 stream 发生在 HTTP/2 ready 之后。
-      // 立即发 PING 会落入"无订阅者"的窗口期被默默丢弃，导致 5s 后握手超时。
-      _handshakeDone = false;
-      _log.info('createCall 完成，等待 HTTP/2 ready 后再发握手 PING');
-      _handshakePending = true;
-      // 注意：不在此处启动握手超时定时器。超时由 _sendHandshakePing() 在
-      // HTTP/2 ready 真正发出 PING 后启动，避免"还没发就倒数"的语义错误。
-      // 若 ready 事件 5s 内未触发，_onHandshakeTimeout 由 _connect() 启动的
-      // 兜底定时器处理（见下方）。
+      // 启动兜底超时定时器（HTTP/2 ready 未在 5s 内触发 → 探测失败）。
+      // 真正发出握手 PING 后，_sendHandshakePing() 会重置该定时器，
+      // 让超时窗口从"PING 已发出"开始计时，避免"还没发就倒数"的语义错误。
       _handshakeTimeoutTimer?.cancel();
       _handshakeTimeoutTimer = Timer(_handshakeTimeout, _onHandshakeTimeout);
       _log.info('连接流程初始化完成（等待 ready + PONG）');
@@ -203,6 +204,10 @@ class GrpcIsolate {
       _log.warning('握手 PING 取消发送: disposed=$_disposed, call==null=${_call == null}, isCancelled=${_call?.isCancelled}');
       return;
     }
+    if (_handshakeState != _HandshakeState.probing) {
+      _log.warning('握手 PING 取消发送: 当前态=$_handshakeState（非 probing）');
+      return;
+    }
     final env = Envelope(
       direction: Direction.PING,
       protocolVersion: _protocolVersion,
@@ -213,14 +218,6 @@ class GrpcIsolate {
     // 真正发出 PING 后，重置超时定时器（从 ready 回调触发时才会计时）
     _handshakeTimeoutTimer?.cancel();
     _handshakeTimeoutTimer = Timer(_handshakeTimeout, _onHandshakeTimeout);
-  }
-
-  void _onHandshakeTimeout() {
-    _handshakeTimeoutTimer = null;
-    if (_disposed || _handshakeDone) return;
-    _log.error('握手超时（${_handshakeTimeout.inSeconds}s 未收到 PONG）');
-    _log.error('当前状态: call.isCancelled=${_call?.isCancelled}, requestController.isClosed=${_requestController?.isClosed}');
-    _emit(ConnectionStateEvent(type: 'error', message: '握手超时：未收到 PONG'));
   }
 
   void _cancelHandshakeTimeout() {
@@ -235,7 +232,7 @@ class GrpcIsolate {
   /// Envelope 类型不外泄到主 Isolate，保留 CONN-02 边界约束。
   void _sendRequest(SendRequestCommand cmd) {
     if (_call == null || _call!.isCancelled || _disposed) {
-      _emit(ErrorEvent('连接未就绪', requestId: cmd.requestId));
+      _emit(ErrorEvent('连接未就绪', requestId: cmd.requestId, stackTrace: StackTrace.current.toString()));
       return;
     }
     final envelope = Envelope(
@@ -259,9 +256,8 @@ class GrpcIsolate {
       _log.info('收到 envelope: direction=${env.direction.name}, requestId="${env.requestId}"');
 
       if (env.direction == Direction.RESPONSE) {
-        // 收到任何业务响应 = transport 双向流通；
-        // 严格意义上要等服务端响应一个 RPC 才算业务层握手完成。
-        // 实战中：PING/PONG 握手独立运行，这里仅透传响应。
+        // 业务响应只透传，不参与连接状态判定。
+        // 连接状态由 PING/PONG 探测（_HandshakeState）单独控制。
         final resp = env.response;
         _log.info('→ 透传 RESPONSE 到主 Isolate (requestId=${env.requestId}, code=${resp.code})');
         _emit(DecodedResponseEvent(
@@ -280,19 +276,10 @@ class GrpcIsolate {
           ));
         }
       } else if (env.direction == Direction.PONG) {
-        // 收到 PONG = 握手成功
-        if (!_handshakeDone) {
-          _handshakeDone = true;
-          _cancelHandshakeTimeout();
-          _emit(const ConnectionStateEvent(type: 'connected'));
-          _log.info('gRPC 握手成功（收到 PONG）');
-          // 握手成功后启动业务层心跳定时器
-          _startPingTimer();
-        } else {
-          _log.info('收到 PONG（业务层心跳）');
-        }
-        _emit(const PongEvent());
+        // 收到 PONG → 状态机入口：按当前态决定语义
+        _onPong();
       } else if (env.direction == Direction.PING) {
+        // 服务端 PING → 立即回 PONG（不参与状态机：服务端主动 PING 已是 established 的隐式证据）
         _log.info('→ 收到服务端 PING（不回 PONG 会导致服务端 90s 后断开），立即回 PONG');
         _sendPong();
       } else {
@@ -303,33 +290,75 @@ class GrpcIsolate {
     }
   }
 
-  void _onError(Object error) {
-    // 握手未完成时收到错误 → 整个 connect 流程失败
-    if (!_handshakeDone) {
-      _cancelHandshakeTimeout();
-      _log.error('握手阶段流错误');
-      _log.error('错误类型: ${error.runtimeType}');
-      _log.error('错误内容: $error');
-      _log.error('含义: gRPC 库已经判定 HTTP/2 stream 不可用（TCP 失败 / 协议错误 / 服务端拒绝）');
-      _emit(ConnectionStateEvent(type: 'error', message: '$error'));
-      return;
+  /// 状态机入口：收到 PONG。
+  /// probing → established：emit 'connected'、启动业务心跳
+  /// established → established：业务心跳，debug 日志
+  /// failed → failed：丢弃（连接已被判定为不可用，迟到 PONG 不可信）
+  void _onPong() {
+    switch (_handshakeState) {
+      case _HandshakeState.probing:
+        _handshakeState = _HandshakeState.established;
+        _cancelHandshakeTimeout();
+        _emit(const ConnectionStateEvent(type: 'connected'));
+        _log.info('探测成功：probing → established（收到 PONG，连接可用）');
+        _startPingTimer();
+        _emit(const PongEvent());
+      case _HandshakeState.established:
+        _log.debug('业务层心跳 PONG（established）');
+        _emit(const PongEvent());
+      case _HandshakeState.failed:
+        _log.warning('收到迟到 PONG，但连接已被判定为 failed，丢弃');
     }
-    // 握手后运行时断连
-    _handshakeDone = false;
-    _log.error('运行时流错误');
-    _log.error('错误类型: ${error.runtimeType}');
-    _log.error('错误内容: $error');
-    _emit(ConnectionStateEvent(type: 'error', message: '$error'));
-    _stopPingTimer();
   }
 
+  /// 状态机入口：探测超时（5s 内未收到 PONG）。
+  void _onHandshakeTimeout() {
+    _handshakeTimeoutTimer = null;
+    if (_disposed || _handshakeState != _HandshakeState.probing) return;
+    _handshakeState = _HandshakeState.failed;
+    _log.error('探测超时（${_handshakeTimeout.inSeconds}s 未收到 PONG）：probing → failed');
+    _log.error('当前状态: call.isCancelled=${_call?.isCancelled}, requestController.isClosed=${_requestController?.isClosed}');
+    _emit(ConnectionStateEvent(type: 'error', message: '探测超时：未收到 PONG'));
+  }
+
+  /// 状态机入口：流错误（HTTP/2 stream 不可用）。
+  void _onError(Object error) {
+    if (_disposed) return;
+    _log.error('流错误: ${error.runtimeType}: $error');
+    switch (_handshakeState) {
+      case _HandshakeState.probing:
+        _handshakeState = _HandshakeState.failed;
+        _cancelHandshakeTimeout();
+        _log.error('含义: 探测阶段 gRPC 库已判定 stream 不可用（TCP 失败 / 协议错误 / 服务端拒绝）');
+        _emit(ConnectionStateEvent(type: 'error', message: '$error'));
+      case _HandshakeState.established:
+        _handshakeState = _HandshakeState.failed;
+        _log.error('含义: 已 established 后流中断（网络断开 / 服务端主动 RST）');
+        _emit(ConnectionStateEvent(type: 'error', message: '$error'));
+        _stopPingTimer();
+      case _HandshakeState.failed:
+        _log.warning('failed 态再次收到流错误，忽略');
+    }
+  }
+
+  /// 状态机入口：流结束（服务端 COMPLETE / 主动关闭 / 网络中断）。
   void _onDone() {
-    _log.warning('流已关闭（onDone）');
-    _log.warning('含义: gRPC 库主动关闭了 _call.response 流（可能是服务端 COMPLETE/RST/网络中断）');
-    _cancelHandshakeTimeout();
-    _handshakeDone = false;
-    _emit(const ConnectionStateEvent(type: 'disconnected'));
-    _stopPingTimer();
+    if (_disposed) return;
+    switch (_handshakeState) {
+      case _HandshakeState.probing:
+        _handshakeState = _HandshakeState.failed;
+        _cancelHandshakeTimeout();
+        _log.warning('onDone：探测阶段流被关闭（服务端拒绝 / 网络中断）');
+        _emit(const ConnectionStateEvent(type: 'disconnected'));
+      case _HandshakeState.established:
+        _handshakeState = _HandshakeState.failed;
+        _cancelHandshakeTimeout();
+        _log.warning('onDone：established 后流被关闭（服务端 COMPLETE / RST / 网络中断）');
+        _emit(const ConnectionStateEvent(type: 'disconnected'));
+        _stopPingTimer();
+      case _HandshakeState.failed:
+        _log.debug('failed 态收到 onDone，忽略');
+    }
   }
 
   // ──────── 心跳 ────────
@@ -388,7 +417,7 @@ class GrpcIsolate {
     _disposed = true;
     _stopPingTimer();
     _cancelHandshakeTimeout();
-    _handshakeDone = false;
+    _handshakeState = _HandshakeState.failed;
     _channelConnectionSub?.cancel();
     _channelConnectionSub = null;
     _responseSubscription?.cancel();
