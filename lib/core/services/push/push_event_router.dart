@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../features/auth/providers/auth_provider.dart';
@@ -28,10 +27,6 @@ class PushEventRouter {
 
   /// 注册所有系统级路由。建议在 [AppInit] 中、gRPC 连接建立后调用一次。
   void start() {
-    if (kIsWeb) {
-      _log.info('Web 平台跳过推送事件路由注册（gRPC 不可用）');
-      return;
-    }
     _log.info('注册推送事件系统级路由...');
 
     // 系统级：LOGOUT → AuthNotifier.logout
@@ -50,46 +45,22 @@ class PushEventRouter {
       }),
     );
 
-    // 业务级：13 类事件暂以日志占位，Phase 2 业务 Notifier 实现后切换为路由
-    _subscriptions.add(_dispatcher.onChatMessage.listen((msg) {
-      _log.debug('收到 CHAT_MESSAGE: $msg');
-    }));
-    _subscriptions.add(_dispatcher.onFriendRequest.listen((payload) {
-      _log.debug('收到 FRIEND_REQUEST: $payload');
-    }));
-    _subscriptions.add(_dispatcher.onFriendAccepted.listen((payload) {
-      _log.debug('收到 FRIEND_ACCEPTED: $payload');
-    }));
-    _subscriptions.add(_dispatcher.onGroupCreated.listen((payload) {
-      _log.debug('收到 GROUP_CREATED: $payload');
-    }));
-    _subscriptions.add(_dispatcher.onGroupInvited.listen((payload) {
-      _log.debug('收到 GROUP_INVITED: $payload');
-    }));
-    _subscriptions.add(_dispatcher.onGroupDissolved.listen((payload) {
-      _log.debug('收到 GROUP_DISSOLVED: $payload');
-    }));
-    _subscriptions.add(_dispatcher.onGroupUpdated.listen((payload) {
-      _log.debug('收到 GROUP_UPDATED: $payload');
-    }));
-    _subscriptions.add(_dispatcher.onMemberJoined.listen((payload) {
-      _log.debug('收到 MEMBER_JOINED: $payload');
-    }));
-    _subscriptions.add(_dispatcher.onMemberLeft.listen((payload) {
-      _log.debug('收到 MEMBER_LEFT: $payload');
-    }));
-    _subscriptions.add(_dispatcher.onMemberKicked.listen((payload) {
-      _log.debug('收到 MEMBER_KICKED: $payload');
-    }));
-    _subscriptions.add(_dispatcher.onReadReceipt.listen((payload) {
-      _log.debug('收到 READ_RECEIPT: $payload');
-    }));
-    _subscriptions.add(_dispatcher.onDeliveryAck.listen((payload) {
-      _log.debug('收到 DELIVERY_ACK: $payload');
-    }));
-    _subscriptions.add(_dispatcher.onStatusChanged.listen((payload) {
-      _log.debug('收到 STATUS_CHANGED: $payload');
-    }));
+    // 业务级：13 类事件暂不订阅（Phase 2 业务 Notifier 接入后再激活）。
+    // 跳过 listen 避免全量 Proto 反序列化后丢弃的 CPU 浪费。
+    // 激活方式：取消对应行注释，并将 _log.debug 替换为业务 Notifier 调用。
+    // _subscriptions.add(_dispatcher.onChatMessage.listen((msg) { ... }));
+    // _subscriptions.add(_dispatcher.onFriendRequest.listen((payload) { ... }));
+    // _subscriptions.add(_dispatcher.onFriendAccepted.listen((payload) { ... }));
+    // _subscriptions.add(_dispatcher.onGroupCreated.listen((payload) { ... }));
+    // _subscriptions.add(_dispatcher.onGroupInvited.listen((payload) { ... }));
+    // _subscriptions.add(_dispatcher.onGroupDissolved.listen((payload) { ... }));
+    // _subscriptions.add(_dispatcher.onGroupUpdated.listen((payload) { ... }));
+    // _subscriptions.add(_dispatcher.onMemberJoined.listen((payload) { ... }));
+    // _subscriptions.add(_dispatcher.onMemberLeft.listen((payload) { ... }));
+    // _subscriptions.add(_dispatcher.onMemberKicked.listen((payload) { ... }));
+    // _subscriptions.add(_dispatcher.onReadReceipt.listen((payload) { ... }));
+    // _subscriptions.add(_dispatcher.onDeliveryAck.listen((payload) { ... }));
+    // _subscriptions.add(_dispatcher.onStatusChanged.listen((payload) { ... }));
 
     _log.info('推送事件系统级路由注册完成（合计 ${_subscriptions.length} 条订阅）');
   }
