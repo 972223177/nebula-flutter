@@ -66,9 +66,8 @@ class AppInit {
     // 3. gRPC 连接（建立双向流）
     // host 解析由 grpcEngineProvider.initHostByDefault() 完成。
     container.read(grpcEngineProvider).initHostByDefault();
-    await initializeGrpcConnection(container);
-    _grpcInitialized = true;
-    _log.info('gRPC 连接初始化完成');
+    _grpcInitialized = await initializeGrpcConnection(container);
+    _log.info('gRPC 连接初始化: ${_grpcInitialized ? "成功" : "失败"}');
 
     // 4. 注册推送事件系统级路由（LOGOUT → AuthNotifier.logout，
     //    DISCONNECT → ConnectionNotifier.onServerDisconnected，
