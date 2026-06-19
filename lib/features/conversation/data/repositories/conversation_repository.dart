@@ -10,7 +10,9 @@ import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dar
 /// 业务转换（Proto → Domain Model、缓存写入、Provider 状态更新）
 /// 留待 Phase 2 由 ConversationList / GroupNotifier 消费本仓库输出后完成。
 class ConversationRepository {
-  ConversationRepository({required GrpcCodec codec}) : _codec = codec;
+  ConversationRepository({required GrpcCodec codec})
+      // ignore: prefer_initializing_formals
+      : _codec = codec;
 
   final GrpcCodec _codec;
 
