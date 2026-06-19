@@ -17,10 +17,27 @@ class ConnectCommand extends IsolateCommand {
   });
 }
 
-/// 发送 bytes 到 gRPC 流
-class SendBytesCommand extends IsolateCommand {
-  final List<int> data;
-  const SendBytesCommand({super.requestId, required this.data});
+/// 业务请求描述：GrpcIsolate 内部从 method/paramsBytes/metadata 重建 Envelope。
+///
+/// CONN-02 重构：主 Isolate 不再 import Envelope，也不再自己拼包。
+/// GrpcIsolate 拿到该命令后组装 `Envelope(direction: REQUEST, requestId,
+/// request: Request(method, params, metadata))` 并写入双向流。
+class SendRequestCommand extends IsolateCommand {
+  /// gRPC 方法路径（如 `user/login`、`chat/send`）。
+  final String method;
+
+  /// Protobuf 序列化后的请求载荷。
+  final List<int> paramsBytes;
+
+  /// 请求 metadata（authorization 等）。
+  final Map<String, String> metadata;
+
+  const SendRequestCommand({
+    required super.requestId,
+    required this.method,
+    required this.paramsBytes,
+    this.metadata = const {},
+  });
 }
 
 /// 断开连接

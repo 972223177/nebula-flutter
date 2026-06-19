@@ -56,8 +56,8 @@ class GrpcIsolate {
     switch (message) {
       case ConnectCommand c:
         _connect(c);
-      case SendBytesCommand c:
-        _sendBytes(c);
+      case SendRequestCommand c:
+        _sendRequest(c);
       case DisconnectCommand _:
         _disconnect();
     }
@@ -230,12 +230,25 @@ class GrpcIsolate {
 
   // ──────── 发送 ────────
 
-  void _sendBytes(SendBytesCommand cmd) {
+  /// 主 Isolate 发来的是结构化请求描述（method + params + metadata），
+  /// 在此内部组装 Envelope 并写入双向流。
+  /// Envelope 类型不外泄到主 Isolate，保留 CONN-02 边界约束。
+  void _sendRequest(SendRequestCommand cmd) {
     if (_call == null || _call!.isCancelled || _disposed) {
       _emit(ErrorEvent('连接未就绪', requestId: cmd.requestId));
       return;
     }
-    _requestController?.add(cmd.data);
+    final envelope = Envelope(
+      direction: Direction.REQUEST,
+      requestId: cmd.requestId,
+      protocolVersion: _protocolVersion,
+      request: Request(
+        method: cmd.method,
+        params: cmd.paramsBytes,
+        metadata: cmd.metadata.entries,
+      ),
+    );
+    _requestController?.add(envelope.writeToBuffer());
   }
 
   // ──────── 接收 ────────
@@ -249,18 +262,21 @@ class GrpcIsolate {
         // 收到任何业务响应 = transport 双向流通；
         // 严格意义上要等服务端响应一个 RPC 才算业务层握手完成。
         // 实战中：PING/PONG 握手独立运行，这里仅透传响应。
-        _log.info('→ 透传 RESPONSE 到主 Isolate (requestId=${env.requestId})');
-        _emit(ResponseBytesEvent(
+        final resp = env.response;
+        _log.info('→ 透传 RESPONSE 到主 Isolate (requestId=${env.requestId}, code=${resp.code})');
+        _emit(DecodedResponseEvent(
           requestId: env.requestId,
-          data: data,
+          code: resp.code,
+          message: resp.msg,
+          resultBytes: resp.result,
         ));
       } else if (env.direction == Direction.PUSH) {
         if (env.hasMessage()) {
           final msg = env.message;
           _log.info('→ 收到 PUSH 事件 (eventType=${msg.eventType.name}, 值=${msg.eventType.value})');
-          _emit(PushBytesEvent(
+          _emit(DecodedPushEvent(
             eventType: msg.eventType.value,
-            data: data,
+            data: msg.payload,
           ));
         }
       } else if (env.direction == Direction.PONG) {

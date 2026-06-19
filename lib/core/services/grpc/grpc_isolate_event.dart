@@ -3,18 +3,44 @@ sealed class IsolateEvent {
   const IsolateEvent();
 }
 
-/// 收到响应 bytes
-class ResponseBytesEvent extends IsolateEvent {
+/// GrpcIsolate 解析 RESPONSE envelope 后回传的业务字段。
+///
+/// CONN-02 重构：主 Isolate 不再接触 Envelope 字节流，GrpcIsolate 内部完成
+/// `Envelope.fromBuffer` 拆包，把 `Response.code/msg/result` 提取为结构化字段。
+/// GrpcEngine 直接用这些字段构造 `GrpcResponse`。
+class DecodedResponseEvent extends IsolateEvent {
   final String requestId;
-  final List<int> data;
-  const ResponseBytesEvent({required this.requestId, required this.data});
+
+  /// Response.code（业务错误码，200 表示成功）。
+  final int code;
+
+  /// Response.msg（人类可读的错误描述，可能为空）。
+  final String message;
+
+  /// Response.result（业务载荷的 Protobuf 字节）。空数组表示无 result。
+  final List<int> resultBytes;
+
+  const DecodedResponseEvent({
+    required this.requestId,
+    required this.code,
+    required this.message,
+    required this.resultBytes,
+  });
 }
 
-/// 收到推送 bytes
-class PushBytesEvent extends IsolateEvent {
+/// GrpcIsolate 解析 PUSH envelope 后回传。
+///
+/// CONN-02 重构：原先 `PushBytesEvent.data` 是完整 envelope 字节流，订阅者需要
+/// 再次反序列化才能拿到 message.payload。重构后直接传 message.payload 字节，
+/// 订阅者用 fromBuffer 强类型反序列化（这层职责归属 GrpcCodec.subscribe）。
+class DecodedPushEvent extends IsolateEvent {
+  /// Message.eventType 值（见 message_type.proto）。
   final int eventType;
+
+  /// Message.payload 字节。订阅者通过 GrpcCodec 拿到 `Stream<T>`。
   final List<int> data;
-  const PushBytesEvent({required this.eventType, required this.data});
+
+  const DecodedPushEvent({required this.eventType, required this.data});
 }
 
 /// 收到应用层心跳响应

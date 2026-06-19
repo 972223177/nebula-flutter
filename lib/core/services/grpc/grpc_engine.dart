@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
-import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 
 import '../../utils/nebula_logger.dart';
 import 'grpc_host_resolver.dart';
@@ -60,6 +59,9 @@ class GrpcEngine {
   static const Duration _gracePeriod = Duration(seconds: 60);
   bool _inGracePeriod = false;
 
+  /// 协议版本号。当前由 GrpcIsolate 内部拼包时使用；
+  /// 保留在此仅为保持协议层常量集中可读，避免在两处重复硬编码。
+  // ignore: unused_field
   static const int _protocolVersion = 1;
 
   final StreamController<bool> _connectionStateController =
@@ -120,20 +122,15 @@ class GrpcEngine {
     });
     completer.future.whenComplete(() => timeout.cancel());
 
-    // 组装 Envelope
-    final envelope = Envelope(
-      direction: Direction.REQUEST,
-      requestId: requestId,
-      protocolVersion: _protocolVersion,
-      request: Request(
-        method: method,
-        params: requestBytes,
-        metadata: metadata.entries,
-      ),
-    );
-
+    // 把结构化请求描述交给 GrpcIsolate，由它内部拼包并写入双向流。
+    // 主 Isolate 不接触协议层类型，保留 CONN-02 边界约束。
     _isolateSendPort?.send(
-      SendBytesCommand(requestId: requestId, data: envelope.writeToBuffer()),
+      SendRequestCommand(
+        requestId: requestId,
+        method: method,
+        paramsBytes: requestBytes,
+        metadata: metadata,
+      ),
     );
     _log.info('send() 已注册 pending 并发送到 isolate: requestId=$requestId, method=$method');
 
@@ -192,7 +189,7 @@ class GrpcEngine {
       final receivePort = ReceivePort();
       _isolateReceivePort = receivePort;
       _isolate = await Isolate.spawn(grpcIsolateMain, receivePort.sendPort);
-      _log.info('Isolate.spawn 完成, isolate=${_isolate}');
+      _log.info('Isolate.spawn 完成, isolate=$_isolate');
 
       // 用 Completer + listen 替代 .first + .listen，避免单订阅流被重复监听
       final sendPortCompleter = Completer<SendPort>();
@@ -227,9 +224,9 @@ class GrpcEngine {
 
   void _onIsolateEvent(dynamic event) {
     switch (event) {
-      case ResponseBytesEvent e:
+      case DecodedResponseEvent e:
         _handleResponse(e);
-      case PushBytesEvent e:
+      case DecodedPushEvent e:
         _handlePush(e);
       case PongEvent _:
         break;
@@ -247,29 +244,19 @@ class GrpcEngine {
     }
   }
 
-  void _handleResponse(ResponseBytesEvent event) {
+  void _handleResponse(DecodedResponseEvent event) {
     final completer = _pendingRequests.remove(event.requestId);
     _pendingRequestSentAt.remove(event.requestId);
     if (completer != null && !completer.isCompleted) {
-      try {
-        final envelope = Envelope.fromBuffer(event.data);
-        final resp = envelope.response;
-        completer.complete(
-          GrpcResponse(
-            code: resp.code,
-            message: resp.msg,
-            resultBytes: resp.result.isEmpty ? null : resp.result,
-          ),
-        );
-      } catch (e, st) {
-        // 反序列化失败：记录日志便于排查，再以 1005 兜底返回（避免业务侧永久 hang）。
-        _log.error(
-          '响应 Envelope 解析失败: requestId=${event.requestId}',
-          error: e,
-          stackTrace: st,
-        );
-        completer.complete(GrpcResponse(code: 1005, message: '响应解析失败'));
-      }
+      // GrpcIsolate 已完成协议层反序列化，直接用结构化字段。
+      // resultBytes 为空时视为 null（与原协议层 .result.isEmpty 行为一致）。
+      completer.complete(
+        GrpcResponse(
+          code: event.code,
+          message: event.message,
+          resultBytes: event.resultBytes.isEmpty ? null : event.resultBytes,
+        ),
+      );
     } else if (completer == null) {
       // 晚到响应：completer 已被超时清理或从未注册（重连后服务端仍按 requestId 回包）。
       // 仅记日志，不复活（避免错误地"成功"已失败的请求）。
@@ -277,7 +264,7 @@ class GrpcEngine {
     }
   }
 
-  void _handlePush(PushBytesEvent event) {
+  void _handlePush(DecodedPushEvent event) {
     final controller = _subscribers[event.eventType];
     if (controller != null && !controller.isClosed) {
       controller.add(event.data);

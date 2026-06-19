@@ -22,12 +22,26 @@ void main() {
       expect(cmd.metadata, containsPair('authorization', 'token123'));
     });
 
-    test('SendBytesCommand 携带 data', () {
-      final data = [1, 2, 3];
-      const requestId = 'req-1';
-      final cmd = SendBytesCommand(requestId: requestId, data: data);
-      expect(cmd.data, equals(data));
-      expect(cmd.requestId, equals(requestId));
+    test('SendRequestCommand 携带 method/params/metadata', () {
+      const cmd = SendRequestCommand(
+        requestId: 'req-1',
+        method: 'user/login',
+        paramsBytes: [1, 2, 3],
+        metadata: {'authorization': 'tok'},
+      );
+      expect(cmd.requestId, equals('req-1'));
+      expect(cmd.method, equals('user/login'));
+      expect(cmd.paramsBytes, equals([1, 2, 3]));
+      expect(cmd.metadata, containsPair('authorization', 'tok'));
+    });
+
+    test('SendRequestCommand metadata 可省略', () {
+      const cmd = SendRequestCommand(
+        requestId: 'req-2',
+        method: 'chat/send',
+        paramsBytes: [],
+      );
+      expect(cmd.metadata, isEmpty);
     });
 
     test('DisconnectCommand 构造正确', () {
@@ -38,14 +52,18 @@ void main() {
     test('所有命令类型可通过 sealed switch 匹配', () {
       final List<IsolateCommand> commands = [
         const ConnectCommand(host: 'h'),
-        SendBytesCommand(data: [1]),
+        const SendRequestCommand(
+          requestId: 'r1',
+          method: 'm',
+          paramsBytes: [1],
+        ),
         const DisconnectCommand(),
       ];
 
       for (final cmd in commands) {
         final label = switch (cmd) {
           ConnectCommand() => 'connect',
-          SendBytesCommand() => 'send_bytes',
+          SendRequestCommand() => 'send_request',
           DisconnectCommand() => 'disconnect',
         };
         expect(label, isNotEmpty);
@@ -54,14 +72,21 @@ void main() {
   });
 
   group('IsolateEvent 密封类', () {
-    test('ResponseBytesEvent 构造正确', () {
-      final event = ResponseBytesEvent(requestId: 'req-1', data: [1, 2, 3]);
+    test('DecodedResponseEvent 构造正确', () {
+      const event = DecodedResponseEvent(
+        requestId: 'req-1',
+        code: 200,
+        message: 'ok',
+        resultBytes: [1, 2, 3],
+      );
       expect(event.requestId, equals('req-1'));
-      expect(event.data, equals([1, 2, 3]));
+      expect(event.code, equals(200));
+      expect(event.message, equals('ok'));
+      expect(event.resultBytes, equals([1, 2, 3]));
     });
 
-    test('PushBytesEvent 构造正确', () {
-      const event = PushBytesEvent(eventType: 1, data: [4, 5, 6]);
+    test('DecodedPushEvent 构造正确', () {
+      const event = DecodedPushEvent(eventType: 1, data: [4, 5, 6]);
       expect(event.eventType, equals(1));
       expect(event.data, equals([4, 5, 6]));
     });
@@ -90,8 +115,13 @@ void main() {
 
     test('所有事件类型可通过 sealed switch 匹配', () {
       final List<IsolateEvent> events = [
-        const ResponseBytesEvent(requestId: 'r', data: []),
-        const PushBytesEvent(eventType: 1, data: []),
+        const DecodedResponseEvent(
+          requestId: 'r',
+          code: 200,
+          message: '',
+          resultBytes: [],
+        ),
+        const DecodedPushEvent(eventType: 1, data: []),
         const PongEvent(),
         const ConnectionStateEvent(type: 'connected'),
         const ErrorEvent('err'),
@@ -103,8 +133,8 @@ void main() {
 
       for (final event in events) {
         final label = switch (event) {
-          ResponseBytesEvent() => 'response',
-          PushBytesEvent() => 'push',
+          DecodedResponseEvent() => 'response',
+          DecodedPushEvent() => 'push',
           PongEvent() => 'pong',
           ConnectionStateEvent() => 'connection_state',
           ErrorEvent() => 'error',
