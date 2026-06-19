@@ -6,6 +6,7 @@ import '../../features/chat/providers/connection_provider.dart';
 import '../utils/nebula_logger.dart';
 import 'auth/token_manager.dart';
 import 'grpc/grpc_codec_provider.dart';
+import 'grpc/reconnect_compensation_provider.dart';
 import 'local/hive_service.dart';
 import 'push/push_event_router.dart';
 
@@ -74,6 +75,10 @@ class AppInit {
     //    13 类业务事件以日志占位，待 Phase 2 业务 Notifier 接入后切换为路由）。
     container.read(pushEventRouterStartProvider);
     _log.info('推送事件路由已注册');
+
+    // 5. 订阅 grpcEngine.onReconnectSuccess，重连成功后触发 5 步断连补偿。
+    container.read(reconnectCompensationStartProvider);
+    _log.info('断连补偿服务已注册');
 
     _log.info('应用初始化完成');
   }
