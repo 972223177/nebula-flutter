@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../utils/nebula_logger.dart';
 import 'grpc_host_resolver.dart';
@@ -35,7 +36,6 @@ class GrpcEngine {
   /// 记录 pending request 的发送时间，用于重连后施加额外超时窗口，
   /// 避免晚到响应无限等待（重连退避最坏 30s，加上服务端处理时间约 1~2s，30s 足够）。
   final Map<String, DateTime> _pendingRequestSentAt = {};
-  int _requestIdCounter = 0;
 
   /// 重连后用于"超时清理" pending request 的定时器句柄。
   Timer? _latePendingTimer;
@@ -447,10 +447,7 @@ class GrpcEngine {
     _latePendingTimer = null;
   }
 
-  String _generateRequestId() {
-    _requestIdCounter++;
-    return 'eng_${DateTime.now().millisecondsSinceEpoch}_$_requestIdCounter';
-  }
+  String _generateRequestId() => const Uuid().v4();
 
   Future<void> dispose() async {
     // 顺序：先显式 cancel timer，避免 dispose 后 timer 仍触发回调；
