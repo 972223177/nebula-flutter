@@ -95,6 +95,10 @@ void main() {
         const PongEvent(),
         const ConnectionStateEvent(type: 'connected'),
         const ErrorEvent('err'),
+        ReconnectSuccessEvent(
+          userId: 'u1',
+          reconnectedAt: DateTime(2026, 6, 19),
+        ),
       ];
 
       for (final event in events) {
@@ -104,6 +108,7 @@ void main() {
           PongEvent() => 'pong',
           ConnectionStateEvent() => 'connection_state',
           ErrorEvent() => 'error',
+          ReconnectSuccessEvent() => 'reconnect_success',
         };
         expect(label, isNotEmpty);
       }

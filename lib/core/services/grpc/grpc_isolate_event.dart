@@ -35,3 +35,18 @@ class ErrorEvent extends IsolateEvent {
   final String? requestId;
   const ErrorEvent(this.message, {this.requestId});
 }
+
+/// 重连成功事件（CONN-06 断连补偿 5 步触发点）。
+///
+/// 仅当 GrpcEngine 从"重连中"状态（`_retryCount > 0`）恢复到 connected
+/// 时才会发出；首次连接不会发出，避免误触发补偿流程。
+class ReconnectSuccessEvent extends IsolateEvent {
+  /// 当前登录用户 ID（用于补偿流程中定位会话/缓存归属）。
+  /// 暂以 'unknown' 占位，待 TokenManager 暴露 getCurrentUserId() 后接入。
+  final String userId;
+
+  /// 重连成功的本地时间戳。
+  final DateTime reconnectedAt;
+
+  const ReconnectSuccessEvent({required this.userId, required this.reconnectedAt});
+}

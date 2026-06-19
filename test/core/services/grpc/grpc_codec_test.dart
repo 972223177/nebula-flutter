@@ -5,6 +5,7 @@ import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_host_resolver.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 
@@ -18,7 +19,20 @@ class FakeGrpcEngine implements GrpcEngine {
       const Stream.empty();
 
   @override
+  Stream<ConnectionStateEvent> get onConnectionEvent =>
+      const Stream.empty();
+
+  @override
+  Stream<ReconnectSuccessEvent> get onReconnectSuccess =>
+      const Stream.empty();
+
+  @override
   GrpcHostResolver get defaultHostResolver => GrpcHostResolver();
+
+  @override
+  void handleConnectionStateForTest(ConnectionStateEvent event) {
+    // Fake 实现：不做任何处理。
+  }
 
   GrpcResponse? _sendResponse;
   Map<String, GrpcResponse>? _sendResponsesByMethod;
@@ -60,7 +74,7 @@ class FakeGrpcEngine implements GrpcEngine {
   Future<void> disconnect() async {}
 
   @override
-  void dispose() {}
+  Future<void> dispose() async {}
 }
 
 void main() {

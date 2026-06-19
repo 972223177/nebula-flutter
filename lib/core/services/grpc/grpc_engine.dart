@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
 import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 
 import '../../utils/nebula_logger.dart';
@@ -69,12 +70,20 @@ class GrpcEngine {
   final StreamController<ConnectionStateEvent> _connectionEventController =
       StreamController.broadcast();
 
+  /// CONN-06 断连补偿触发点：仅在从"重连中"恢复到 connected 时发出事件。
+  final StreamController<ReconnectSuccessEvent> _reconnectEventController =
+      StreamController.broadcast();
+
   Stream<bool> get onConnectionStateChanged =>
       _connectionStateController.stream;
 
   /// 详细连接状态事件流，包含 fatal 等告警。
   Stream<ConnectionStateEvent> get onConnectionEvent =>
       _connectionEventController.stream;
+
+  /// 重连成功事件流。仅在 wasRetrying=true 时触发（首次连接不触发）。
+  Stream<ReconnectSuccessEvent> get onReconnectSuccess =>
+      _reconnectEventController.stream;
 
   bool get isConnected => _connected;
 
@@ -275,6 +284,13 @@ class GrpcEngine {
     }
   }
 
+  /// 处理来自 GrpcIsolate 的连接状态事件。
+  ///
+  /// 仅供测试注入状态用，调用方仍为 [_onIsolateEvent] 内部调度。
+  @visibleForTesting
+  void handleConnectionStateForTest(ConnectionStateEvent event) =>
+      _handleConnectionState(event);
+
   void _handleConnectionState(ConnectionStateEvent event) {
     _log.info('Engine 收到连接状态事件: ${event.type}${event.message != null ? " (msg=${event.message})" : ""}');
     _connectionEventController.add(event);
@@ -289,6 +305,11 @@ class GrpcEngine {
           _retryCount = 0;
           _retryTimestamps.clear();
           _consecutiveFailureCount = 0;
+          // CONN-06 断连补偿触发点：仅重连成功时通知上层执行 5 步同步
+          _reconnectEventController.add(ReconnectSuccessEvent(
+            userId: 'unknown', // TODO: TokenManager 暴露 getCurrentUserId() 后替换
+            reconnectedAt: DateTime.now(),
+          ));
         } else {
           _log.info('首次连接成功（不重置重试计数）');
         }
@@ -444,16 +465,19 @@ class GrpcEngine {
     return 'eng_${DateTime.now().millisecondsSinceEpoch}_$_requestIdCounter';
   }
 
-  void dispose() {
-    // 顺序：先显式 cancel timer，避免 dispose 后 timer 仍触发回调；再 disconnect；最后关 controller
+  Future<void> dispose() async {
+    // 顺序：先显式 cancel timer，避免 dispose 后 timer 仍触发回调；
+    // 再 await disconnect() 等待内部 controller.add 完成；
+    // 最后 close controllers（必须 await disconnect 完成，否则 add 在 close 之后触发会抛 "Cannot add new events"）。
     _cancelReconnect();
     _cancelGracePeriod();
-    unawaited(disconnect());
+    await disconnect();
     for (final c in _subscribers.values) {
       unawaited(c.close());
     }
     _subscribers.clear();
     unawaited(_connectionStateController.close());
     unawaited(_connectionEventController.close());
+    unawaited(_reconnectEventController.close());
   }
 }
