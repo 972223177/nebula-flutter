@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
+    show tokenManagerProvider;
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
@@ -17,6 +20,7 @@ import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// 记录调用的 Fake MessageRepository（subclass）。
 class FakeMessageRepository implements MessageRepository {
@@ -140,7 +144,11 @@ void main() {
     late ProviderContainer container;
     late ReconnectCompensationService service;
 
-    setUp(() {
+    setUp(() async {
+      // 设置 mock SharedPreferences，提供测试 userId
+      SharedPreferences.setMockInitialValues({'auth_user_id': 42});
+      final prefs = await SharedPreferences.getInstance();
+
       eventController = StreamController<ReconnectSuccessEvent>.broadcast();
       messageRepo = FakeMessageRepository();
       conversationRepo = FakeConversationRepository();
@@ -150,6 +158,7 @@ void main() {
           messageRepositoryProvider.overrideWithValue(messageRepo),
           conversationRepositoryProvider.overrideWithValue(conversationRepo),
           friendRepositoryProvider.overrideWithValue(friendRepo),
+          tokenManagerProvider.overrideWithValue(TokenManager(prefs)),
         ],
       );
       // 手动构造 Service（不走 reconnectCompensationServiceProvider，
@@ -187,7 +196,7 @@ void main() {
       // 触发重连
       service.start();
       eventController.add(
-        ReconnectSuccessEvent(userId: 'u-1', reconnectedAt: DateTime.now()),
+        ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
       );
       // 等待异步流程完成（5 步串行）
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -230,7 +239,7 @@ void main() {
       // 连续触发 6 次
       for (var i = 0; i < 6; i++) {
         eventController.add(
-          ReconnectSuccessEvent(userId: 'u-$i', reconnectedAt: DateTime.now()),
+          ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
         );
       }
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -250,7 +259,7 @@ void main() {
 
       service.start();
       eventController.add(
-        ReconnectSuccessEvent(userId: 'u-1', reconnectedAt: DateTime.now()),
+        ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
       );
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
@@ -281,7 +290,7 @@ void main() {
 
       service.start();
       eventController.add(
-        ReconnectSuccessEvent(userId: 'u-1', reconnectedAt: DateTime.now()),
+        ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
       );
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
@@ -306,7 +315,7 @@ void main() {
 
       service.start();
       eventController.add(
-        ReconnectSuccessEvent(userId: 'u-1', reconnectedAt: DateTime.now()),
+        ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
       );
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
@@ -330,7 +339,7 @@ void main() {
 
         service.start();
         eventController.add(
-          ReconnectSuccessEvent(userId: 'u-1', reconnectedAt: DateTime.now()),
+          ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
         );
         await Future<void>.delayed(const Duration(milliseconds: 50));
 
@@ -366,7 +375,7 @@ void main() {
 
       service.start();
       eventController.add(
-        ReconnectSuccessEvent(userId: 'u-1', reconnectedAt: DateTime.now()),
+        ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
       );
       await Future<void>.delayed(const Duration(milliseconds: 50));
 

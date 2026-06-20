@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../features/auth/providers/auth_provider.dart' show tokenManagerProvider;
 import '../../../features/chat/data/repositories/message_repository_provider.dart';
 import '../../../features/chat/providers/chat_notifier.dart';
 import '../../../features/contact/data/repositories/friend_repository_provider.dart';
@@ -112,8 +113,10 @@ class ReconnectCompensationService {
   }
 
   Future<void> _runCompensation(ReconnectSuccessEvent event) async {
+    final userId =
+        _container.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? 'unknown';
     _log.info(
-      '开始执行断连补偿 5 步流程 (userId=${event.userId}, reconnectedAt=${event.reconnectedAt})',
+      '开始执行断连补偿 5 步流程 (userId=$userId, reconnectedAt=${event.reconnectedAt})',
     );
     final state = CompensateState(startedAt: DateTime.now());
     final errors = <String, Object>{};

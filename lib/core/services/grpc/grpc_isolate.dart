@@ -51,7 +51,6 @@ class GrpcIsolate {
   // 任意业务事件走 [_onPong] / [_onError] / [_onDone] / [_onHandshakeTimeout]
   // 四个入口，确保每次状态变更都经过单一职责路径。
   _HandshakeState _handshakeState = _HandshakeState.failed;
-  bool _handshakePending = false;
 
   GrpcIsolate._(this._mainSendPort);
 
@@ -87,9 +86,7 @@ class GrpcIsolate {
       _emit(const ConnectionStateEvent(type: 'connecting'));
 
       // 重置握手状态机为 probing：每次新连接都重新探测应用层可达性。
-      // 同时清零 _handshakePending，避免旧 channel 的 'ready' 回调误触新连接。
       _handshakeState = _HandshakeState.probing;
-      _handshakePending = false;
 
       // 清理旧 gRPC 资源（重连场景）：新 ConnectCommand 到来时复用 isolate，
       // 但 channel/call/订阅/心跳 timer 都属于上一次连接，需要先释放
@@ -159,11 +156,12 @@ class GrpcIsolate {
             case 'ready':
               _log.info('  含义: HTTP/2 连接就绪，可以收发 DATA 帧');
               _log.info('  含义: 此时 gRPC 库应该消费 _requestController.stream 并把 PING envelope 写到 socket');
-              // HTTP/2 ready 后再发握手 PING：此时 gRPC 库已订阅 request stream，
-              // add() 不会被 broadcast StreamController 静默丢弃
-              if (_handshakePending) {
-                _handshakePending = false;
-                _log.info('HTTP/2 已 ready 且 _requestController 订阅者就绪，现在发送握手 PING');
+              // 只有在 probing 态才发送握手 PING：established/failed 说明此连接已完成或
+              // 已被判定不可用。旧 channel 的 ready 回调可能落后于新 connect，由
+              // _handshakeState 本身保证不会误触（新 connect 重置为 probing，旧 channel
+              // 的订阅已被 cancel）。
+              if (_handshakeState == _HandshakeState.probing) {
+                _log.info('HTTP/2 已 ready，probing 态下发送握手 PING');
                 _sendHandshakePing();
               }
             case 'transientFailure':
@@ -185,13 +183,18 @@ class GrpcIsolate {
         cancelOnError: false,
       );
 
-      // 隐式连接确认：发一个握手 PING，等服务端回 PONG 后才 emit 'connected'。
+      // 隐式连接确认：等服务端回 PONG 后才 emit 'connected'。
       // 这避开了 Dart gRPC ClientChannel 惰性连接导致 createCall 立即成功的陷阱——
       // 真正的 EPERM/UNAVAILABLE 会在 PING 发不出去或 PONG 超时时显现。
       //
-      // 启动兜底超时定时器（HTTP/2 ready 未在 5s 内触发 → 探测失败）。
+      // 握手 PING 由 HTTP/2 'ready' 回调触发（_handshakeState == probing → 发 PING），
+      // 不在此直接发送：broadcast StreamController 在无 listener 时静默丢弃数据，
+      // 'ready' 事件意味着 gRPC 库已订阅 _requestController.stream。
+      //
+      // 启动兜底超时定时器：若 HTTP/2 始终未 ready 或 PONG 未在 5s 内返回，
+      // 则判定探测失败（probing → failed）。
       // 真正发出握手 PING 后，_sendHandshakePing() 会重置该定时器，
-      // 让超时窗口从"PING 已发出"开始计时，避免"还没发就倒数"的语义错误。
+      // 让超时窗口从"PING 已发出"开始计时。
       _handshakeTimeoutTimer?.cancel();
       _handshakeTimeoutTimer = Timer(_handshakeTimeout, _onHandshakeTimeout);
       _log.info('连接流程初始化完成（等待 ready + PONG）');
@@ -216,7 +219,7 @@ class GrpcIsolate {
       protocolVersion: _protocolVersion,
     );
     final bytes = env.writeToBuffer();
-    _log.info('发送握手 PING (${bytes.length} bytes, hasListener=${_requestController?.hasListener})');
+    // _log.info('发送握手 PING (${bytes.length} bytes, hasListener=${_requestController?.hasListener})');
     _requestController?.add(bytes);
     // 真正发出 PING 后，重置超时定时器（从 ready 回调触发时才会计时）
     _handshakeTimeoutTimer?.cancel();
@@ -256,7 +259,9 @@ class GrpcIsolate {
   void _onResponse(List<int> data) {
     try {
       final env = Envelope.fromBuffer(data);
-      _log.info('收到 envelope: direction=${env.direction.name}, requestId="${env.requestId}"');
+      if (env.direction != Direction.PONG) {
+        _log.info('收到 envelope: direction=${env.direction.name}, requestId="${env.requestId}"');
+      }
 
       if (env.direction == Direction.RESPONSE) {
         // 业务响应只透传，不参与连接状态判定。
@@ -283,7 +288,7 @@ class GrpcIsolate {
         _onPong();
       } else if (env.direction == Direction.PING) {
         // 服务端 PING → 立即回 PONG（不参与状态机：服务端主动 PING 已是 established 的隐式证据）
-        _log.info('→ 收到服务端 PING（不回 PONG 会导致服务端 90s 后断开），立即回 PONG');
+        // _log.info('→ 收到服务端 PING（不回 PONG 会导致服务端 90s 后断开），立即回 PONG');
         _sendPong();
       } else {
         _log.warning('未知 Direction: ${env.direction.name} (值=${env.direction.value})');
@@ -307,7 +312,7 @@ class GrpcIsolate {
         _startPingTimer();
         _emit(const PongEvent());
       case _HandshakeState.established:
-        _log.debug('业务层心跳 PONG（established）');
+        // _log.debug('业务层心跳 PONG（established）');
         _emit(const PongEvent());
       case _HandshakeState.failed:
         _log.warning('收到迟到 PONG，但连接已被判定为 failed，丢弃');
@@ -374,7 +379,7 @@ class GrpcIsolate {
   void _scheduleNextPing() {
     if (_disposed) return;
     final seconds = _minPingSeconds + _random.nextInt(_maxPingSeconds - _minPingSeconds + 1);
-    _log.info('下次业务层 PING 将在 ${seconds}s 后');
+    // _log.info('下次业务层 PING 将在 ${seconds}s 后');
     _pingTimer = Timer(Duration(seconds: seconds), () {
       _sendPing();
       _scheduleNextPing();
@@ -391,7 +396,7 @@ class GrpcIsolate {
       protocolVersion: _protocolVersion,
     );
     final bytes = env.writeToBuffer();
-    _log.info('发送业务层 PING (${bytes.length} bytes)');
+    // _log.info('发送业务层 PING (${bytes.length} bytes)');
     _requestController?.add(bytes);
   }
 
@@ -405,7 +410,7 @@ class GrpcIsolate {
       protocolVersion: _protocolVersion,
     );
     final bytes = env.writeToBuffer();
-    _log.info('回 PONG 给服务端 (${bytes.length} bytes)');
+    // _log.info('回 PONG 给服务端 (${bytes.length} bytes)');
     _requestController?.add(bytes);
   }
 

@@ -121,6 +121,16 @@ class FakeTokenManager implements TokenManager {
     final age = DateTime.now().millisecondsSinceEpoch - _savedAt!;
     return age > const Duration(days: 7).inMilliseconds;
   }
+
+  // ---------- userId ----------
+
+  @override
+  Future<void> saveUserId(int userId) async {}
+
+  @override
+  int? getCurrentUserId() => null;
+
+  // ---------- ----------
 }
 
 ProviderContainer createContainer({

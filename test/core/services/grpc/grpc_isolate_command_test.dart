@@ -126,7 +126,6 @@ void main() {
         const ConnectionStateEvent(type: 'connected'),
         const ErrorEvent('err'),
         ReconnectSuccessEvent(
-          userId: 'u1',
           reconnectedAt: DateTime(2026, 6, 19),
         ),
       ];

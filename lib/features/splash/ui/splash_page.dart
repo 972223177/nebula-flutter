@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/auth_status.dart';
 import '../../auth/providers/auth_provider.dart';
 
 /// 启动页面。
@@ -24,8 +26,16 @@ class _SplashPageState extends ConsumerState<SplashPage> {
     await Future.delayed(const Duration(milliseconds: 1500));
 
     if (!mounted) return;
-    // 调用 AuthNotifier 检查登录状态（不再直接设置状态）
-    ref.read(authNotifierProvider.notifier).checkAuth();
+    // 等待 checkAuth 完成，然后根据状态主动导航
+    await ref.read(authNotifierProvider.notifier).checkAuth();
+    if (!mounted) return;
+
+    final status = ref.read(authStatusProvider);
+    if (status == AuthStatus.authenticated) {
+      context.go('/conversations');
+    } else {
+      context.go('/auth/login');
+    }
   }
 
   @override

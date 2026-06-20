@@ -1,12 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 import 'package:nebula_flutter/core/utils/device_manager.dart';
 import 'package:nebula_flutter/features/auth/data/repositories/auth_repository.dart';
 import 'package:nebula_flutter/generated/nebula/common/common.pbenum.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
-import 'package:grpc/grpc.dart';
 import 'package:protobuf/protobuf.dart';
 
 /// 手动 Fake GrpcCodec — 仅实现 AuthRepository 用到的 sendRequest
@@ -66,7 +64,24 @@ class FakeTokenManager implements TokenManager {
   Future<void> clearToken() async {
     _token = null;
     _savedAt = null;
+    _userId = null;
   }
+
+  // ---------- userId ----------
+
+  int? _userId;
+
+  int? get savedUserId => _userId;
+
+  @override
+  Future<void> saveUserId(int userId) async {
+    _userId = userId;
+  }
+
+  @override
+  int? getCurrentUserId() => _userId;
+
+  // ---------- ----------
 
   @override
   bool isTokenExpired() {

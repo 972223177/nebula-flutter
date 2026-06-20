@@ -175,7 +175,7 @@ class GrpcEngine {
     final url = _defaultHostResolver.resolve();
     // url 形如 http://host:port；提取 host 部分
     final uri = Uri.parse(url);
-    _host = uri.host;
+    configure(host: uri.host);
   }
 
   // ──────── Isolate 管理 ────────
@@ -275,8 +275,10 @@ class GrpcEngine {
   ///
   /// 仅供测试注入状态用，调用方仍为 [_onIsolateEvent] 内部调度。
   @visibleForTesting
-  void handleConnectionStateForTest(ConnectionStateEvent event) =>
-      _handleConnectionState(event);
+  void handleConnectionStateForTest(ConnectionStateEvent event) {
+    assert(kDebugMode, 'handleConnectionStateForTest 仅供测试使用，生产环境禁止调用');
+    _handleConnectionState(event);
+  }
 
   void _handleConnectionState(ConnectionStateEvent event) {
     _log.info('Engine 收到连接状态事件: ${event.type}${event.message != null ? " (msg=${event.message})" : ""}');
@@ -294,7 +296,6 @@ class GrpcEngine {
           _consecutiveFailureCount = 0;
           // CONN-06 断连补偿触发点：仅重连成功时通知上层执行 5 步同步
           _reconnectEventController.add(ReconnectSuccessEvent(
-            userId: 'unknown', // TODO: TokenManager 暴露 getCurrentUserId() 后替换
             reconnectedAt: DateTime.now(),
           ));
         } else {

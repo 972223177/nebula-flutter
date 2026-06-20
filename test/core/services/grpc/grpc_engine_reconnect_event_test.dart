@@ -8,7 +8,7 @@ import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 /// 完整验证"重连成功时触发事件"需要访问私有状态。当前测试覆盖：
 /// 1. API 表面正确（onReconnectSuccess 存在、broadcast stream）
 /// 2. 首次连接不触发（wasRetrying=false 路径）
-/// 3. 事件类字段完整（userId + reconnectedAt）
+/// 3. 事件类字段完整（reconnectedAt）
 ///
 /// 完整重连路径的端到端验证由集成测试覆盖（参见 fix-reconnect-reuse-isolate）。
 void main() {
@@ -47,10 +47,8 @@ void main() {
 
     test('ReconnectSuccessEvent 字段构造正确', () {
       final event = ReconnectSuccessEvent(
-        userId: 'user-1',
         reconnectedAt: DateTime(2026, 6, 19, 10, 0, 0),
       );
-      expect(event.userId, equals('user-1'));
       expect(event.reconnectedAt, equals(DateTime(2026, 6, 19, 10, 0, 0)));
     });
   });

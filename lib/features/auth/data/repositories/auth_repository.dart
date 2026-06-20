@@ -34,6 +34,10 @@ class AuthRepository {
 
     final token = response.token;
     await _tokenManager.saveToken(token);
+    final userId = response.userId.toInt();
+    if (userId > 0) {
+      await _tokenManager.saveUserId(userId);
+    }
     return token;
   }
 
@@ -55,6 +59,10 @@ class AuthRepository {
     final newToken = response.token;
     if (newToken.isNotEmpty) {
       await _tokenManager.saveToken(newToken);
+    }
+    final userId = response.userId.toInt();
+    if (userId > 0) {
+      await _tokenManager.saveUserId(userId);
     }
     return newToken;
   }
@@ -79,6 +87,10 @@ class AuthRepository {
 
     final token = response.token;
     await _tokenManager.saveToken(token);
+    final uid = response.uid.toInt();
+    if (uid > 0) {
+      await _tokenManager.saveUserId(uid);
+    }
     return token;
   }
 }

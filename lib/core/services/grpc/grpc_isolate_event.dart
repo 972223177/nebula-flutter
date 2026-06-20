@@ -67,13 +67,12 @@ class ErrorEvent extends IsolateEvent {
 ///
 /// 仅当 GrpcEngine 从"重连中"状态（`_retryCount > 0`）恢复到 connected
 /// 时才会发出；首次连接不会发出，避免误触发补偿流程。
+///
+/// 不携带 userId —— GrpcEngine 是纯传输层，不感知业务身份。
+/// 需要 userId 的消费者（如 [ReconnectCompensationService]）自行从 [TokenManager] 获取。
 class ReconnectSuccessEvent extends IsolateEvent {
-  /// 当前登录用户 ID（用于补偿流程中定位会话/缓存归属）。
-  /// 暂以 'unknown' 占位，待 TokenManager 暴露 getCurrentUserId() 后接入。
-  final String userId;
-
   /// 重连成功的本地时间戳。
   final DateTime reconnectedAt;
 
-  const ReconnectSuccessEvent({required this.userId, required this.reconnectedAt});
+  const ReconnectSuccessEvent({required this.reconnectedAt});
 }
