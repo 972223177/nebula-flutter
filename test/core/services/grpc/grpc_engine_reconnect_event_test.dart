@@ -36,7 +36,7 @@ void main() {
 
       // 模拟首次 connected 事件：_retryCount=0 → wasRetrying=false
       engine.handleConnectionStateForTest(
-        const ConnectionStateEvent(type: 'connected'),
+        const ConnectionStateEvent(type: ConnectionStateType.connected),
       );
       await Future<void>.delayed(Duration.zero);
 

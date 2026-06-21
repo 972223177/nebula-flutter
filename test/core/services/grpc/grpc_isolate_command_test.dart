@@ -97,13 +97,13 @@ void main() {
     });
 
     test('ConnectionStateEvent 构造正确', () {
-      const event = ConnectionStateEvent(type: 'connected');
-      expect(event.type, equals('connected'));
+      const event = ConnectionStateEvent(type: ConnectionStateType.connected);
+      expect(event.type, equals(ConnectionStateType.connected));
       expect(event.message, isNull);
     });
 
     test('ConnectionStateEvent 支持 message', () {
-      const event = ConnectionStateEvent(type: 'error', message: '连接失败');
+      const event = ConnectionStateEvent(type: ConnectionStateType.error, message: '连接失败');
       expect(event.message, equals('连接失败'));
     });
 
@@ -123,7 +123,7 @@ void main() {
         ),
         const DecodedPushEvent(eventType: 1, data: []),
         const PongEvent(),
-        const ConnectionStateEvent(type: 'connected'),
+        const ConnectionStateEvent(type: ConnectionStateType.connected),
         const ErrorEvent('err'),
         ReconnectSuccessEvent(
           reconnectedAt: DateTime(2026, 6, 19),

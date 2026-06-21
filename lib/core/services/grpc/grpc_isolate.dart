@@ -84,7 +84,7 @@ class GrpcIsolate {
       _log.info('目标地址: ${cmd.host}:${cmd.port}');
       _log.info('gRPC 方法路径: ${ApiMethods.grpcServicePath}');
       _log.info('Metadata 数量: ${cmd.metadata.length} (authorization=${cmd.metadata.containsKey("authorization") ? "已设置" : "未设置"})');
-      _emit(const ConnectionStateEvent(type: 'connecting'));
+      _emit(const ConnectionStateEvent(type: ConnectionStateType.connecting));
 
       // 重置握手状态机为 probing：每次新连接都重新探测应用层可达性。
       _handshakeState = _HandshakeState.probing;
@@ -202,7 +202,7 @@ class GrpcIsolate {
     } catch (e, st) {
       _log.error('连接失败: $e', error: e, stackTrace: st);
       _log.error('失败时状态: channel=${_channel != null}, call=${_call != null}, requestController=${_requestController != null}');
-      _emit(ConnectionStateEvent(type: 'error', message: '$e'));
+      _emit(ConnectionStateEvent(type: ConnectionStateType.error, message: '$e'));
     }
   }
 
@@ -308,7 +308,7 @@ class GrpcIsolate {
       case _HandshakeState.probing:
         _handshakeState = _HandshakeState.established;
         _cancelHandshakeTimeout();
-        _emit(const ConnectionStateEvent(type: 'connected'));
+        _emit(const ConnectionStateEvent(type: ConnectionStateType.connected));
         _log.info('探测成功：probing → established（收到 PONG，连接可用）');
         _startPingTimer();
         _emit(const PongEvent());
@@ -327,7 +327,7 @@ class GrpcIsolate {
     _handshakeState = _HandshakeState.failed;
     _log.error('探测超时（${_handshakeTimeout.inSeconds}s 未收到 PONG）：probing → failed');
     _log.error('当前状态: call.isCancelled=${_call?.isCancelled}, requestController.isClosed=${_requestController?.isClosed}');
-    _emit(ConnectionStateEvent(type: 'error', message: '探测超时：未收到 PONG'));
+    _emit(ConnectionStateEvent(type: ConnectionStateType.error, message: '探测超时：未收到 PONG'));
   }
 
   /// 状态机入口：流错误（HTTP/2 stream 不可用）。
@@ -339,11 +339,11 @@ class GrpcIsolate {
         _handshakeState = _HandshakeState.failed;
         _cancelHandshakeTimeout();
         _log.error('含义: 探测阶段 gRPC 库已判定 stream 不可用（TCP 失败 / 协议错误 / 服务端拒绝）');
-        _emit(ConnectionStateEvent(type: 'error', message: '$error'));
+        _emit(ConnectionStateEvent(type: ConnectionStateType.error, message: '$error'));
       case _HandshakeState.established:
         _handshakeState = _HandshakeState.failed;
         _log.error('含义: 已 established 后流中断（网络断开 / 服务端主动 RST）');
-        _emit(ConnectionStateEvent(type: 'error', message: '$error'));
+        _emit(ConnectionStateEvent(type: ConnectionStateType.error, message: '$error'));
         _stopPingTimer();
       case _HandshakeState.failed:
         _log.warning('failed 态再次收到流错误，忽略');
@@ -358,12 +358,12 @@ class GrpcIsolate {
         _handshakeState = _HandshakeState.failed;
         _cancelHandshakeTimeout();
         _log.warning('onDone：探测阶段流被关闭（服务端拒绝 / 网络中断）');
-        _emit(const ConnectionStateEvent(type: 'disconnected'));
+        _emit(const ConnectionStateEvent(type: ConnectionStateType.disconnected));
       case _HandshakeState.established:
         _handshakeState = _HandshakeState.failed;
         _cancelHandshakeTimeout();
         _log.warning('onDone：established 后流被关闭（服务端 COMPLETE / RST / 网络中断）');
-        _emit(const ConnectionStateEvent(type: 'disconnected'));
+        _emit(const ConnectionStateEvent(type: ConnectionStateType.disconnected));
         _stopPingTimer();
       case _HandshakeState.failed:
         _log.debug('failed 态收到 onDone，忽略');

@@ -293,10 +293,13 @@ class GrpcEngine {
   }
 
   void _handleConnectionState(ConnectionStateEvent event) {
-    _log.info('Engine 收到连接状态事件: ${event.type}${event.message != null ? " (msg=${event.message})" : ""}');
+    _log.info('Engine 收到连接状态事件: ${event.type.name}${event.message != null ? " (msg=${event.message})" : ""}');
     _connectionEventController.add(event);
     switch (event.type) {
-      case 'connected':
+      case ConnectionStateType.connecting:
+        // 连接中状态仅记日志，不改变任何状态
+        break;
+      case ConnectionStateType.connected:
         // 仅在确实是从未连接/重连状态恢复时才清零重试计数，
         // 避免被误判的 early connected 清零（参见 GrpcIsolate._connect 注释）。
         final wasRetrying = _retryCount > 0;
@@ -318,9 +321,9 @@ class GrpcEngine {
         // 重连成功后，给仍 pending 的 requests 设置晚到响应最大等待窗口：
         // 超时未到响应则强制 complete 错误 + 清理，避免内存泄漏。
         _scheduleLatePendingTimeout();
-      case 'disconnected':
-      case 'error':
-        _log.warning('连接断开/出错: ${event.type}, message=${event.message}');
+      case ConnectionStateType.disconnected:
+      case ConnectionStateType.error:
+        _log.warning('连接断开/出错: ${event.type.name}, message=${event.message}');
         _log.warning('  当前状态: connected=$_connected, inGracePeriod=$_inGracePeriod, retryCount=$_retryCount, consecutiveFailureCount=$_consecutiveFailureCount');
         _connected = false;
         _connectionStateController.add(false);
@@ -331,7 +334,7 @@ class GrpcEngine {
           _log.info('已在宽限期内 → 直接调度重连');
           _scheduleReconnect();
         }
-      case 'fatal':
+      case ConnectionStateType.fatal:
         // fatal 由 _scheduleReconnect 自行处理；这里只确保 bool 状态为 false
         _log.error('收到 FATAL 事件: ${event.message}');
         _connected = false;
@@ -387,7 +390,7 @@ class GrpcEngine {
       );
       _connectionEventController.add(
         ConnectionStateEvent(
-          type: 'fatal',
+          type: ConnectionStateType.fatal,
           message: '连续重连失败 $_consecutiveFailureCount 次，请检查网络或后端服务',
         ),
       );

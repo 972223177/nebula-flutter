@@ -48,9 +48,12 @@ class PongEvent extends IsolateEvent {
   const PongEvent();
 }
 
+/// 连接状态类型
+enum ConnectionStateType { connecting, connected, disconnected, error, fatal }
+
 /// 连接状态变化
 class ConnectionStateEvent extends IsolateEvent {
-  final String type;
+  final ConnectionStateType type;
   final String? message;
   const ConnectionStateEvent({required this.type, this.message});
 }
