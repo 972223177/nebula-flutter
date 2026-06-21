@@ -48,7 +48,14 @@ class PongEvent extends IsolateEvent {
   const PongEvent();
 }
 
-/// 连接状态类型
+/// 连接状态类型——GrpcIsolate 对外通知 GrpcEngine 的连接状态。
+///
+/// 与 GrpcIsolate 内部 `_HandshakeState`（probing/established/failed）的关系：
+/// - `_HandshakeState` 是内部决策中心（控制 PING 发送/忽略、心跳启停），不对外暴露。
+/// - 本枚举是通知通道：_HandshakeState 每次变更时，按触发路径选择对应值发出事件。
+/// - 同一 `failed` 在不同触发路径下对应不同值：_onError → error，_onDone → disconnected。
+///
+/// engine 层 `_handleConnectionState` 是这些事件的消费者，负责决定重连策略。
 enum ConnectionStateType { connecting, connected, disconnected, error, fatal }
 
 /// 连接状态变化
