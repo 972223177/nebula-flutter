@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../providers/auth_provider.dart';
+import '../../../core/widgets/top_notification.dart';
+import '../providers/register_view_model.dart';
 
 /// 注册页面。
 class RegisterPage extends ConsumerStatefulWidget {
@@ -20,7 +21,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   final _formKey = GlobalKey<FormState>();
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
-  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -31,31 +31,28 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     super.dispose();
   }
 
-  Future<void> _onRegister() async {
+  void _onRegister() {
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() => _isLoading = true);
-
-    try {
-      await ref.read(authNotifierProvider.notifier).register(
-            username: _usernameController.text.trim(),
-            password: _passwordController.text,
-            nickname: _nicknameController.text.trim(),
-          );
-      // 注册成功后自动跳转（路由守卫会处理已登录重定向）
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('注册失败: $e')),
+    ref.read(registerViewModelProvider.notifier).register(
+          username: _usernameController.text.trim(),
+          password: _passwordController.text,
+          nickname: _nicknameController.text.trim(),
         );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final pageState = ref.watch(registerViewModelProvider);
+    final isLoading = pageState is RegisterPageLoading;
+
+    // 监听错误状态：仅在刚进入 Error 态时显示一次通知
+    ref.listen(registerViewModelProvider, (prev, next) {
+      if (next is RegisterPageError && prev is! RegisterPageError) {
+        TopNotification.showError(context, next.message);
+      }
+    });
+
     return Scaffold(
       appBar: AppBar(title: const Text('注册')),
       body: SafeArea(
@@ -76,7 +73,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                       prefixIcon: Icon(Icons.person_outline),
                       border: OutlineInputBorder(),
                     ),
-                    validator: (v) => v == null || v.trim().isEmpty ? '请输入用户名' : null,
+                    validator: (v) =>
+                        v == null || v.trim().isEmpty ? '请输入用户名' : null,
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
@@ -86,7 +84,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                       prefixIcon: Icon(Icons.badge_outlined),
                       border: OutlineInputBorder(),
                     ),
-                    validator: (v) => v == null || v.trim().isEmpty ? '请输入昵称' : null,
+                    validator: (v) =>
+                        v == null || v.trim().isEmpty ? '请输入昵称' : null,
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
@@ -97,10 +96,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                       prefixIcon: const Icon(Icons.lock_outline),
                       border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscurePassword ? Icons.visibility_off : Icons.visibility,
-                        ),
-                        onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                        icon: Icon(_obscurePassword
+                            ? Icons.visibility_off
+                            : Icons.visibility),
+                        onPressed: () =>
+                            setState(() => _obscurePassword = !_obscurePassword),
                       ),
                     ),
                     validator: (v) {
@@ -118,10 +118,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                       prefixIcon: const Icon(Icons.lock_outline),
                       border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscureConfirm ? Icons.visibility_off : Icons.visibility,
-                        ),
-                        onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
+                        icon: Icon(_obscureConfirm
+                            ? Icons.visibility_off
+                            : Icons.visibility),
+                        onPressed: () =>
+                            setState(() => _obscureConfirm = !_obscureConfirm),
                       ),
                     ),
                     validator: (v) {
@@ -132,15 +133,18 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                   ),
                   const SizedBox(height: 24),
                   FilledButton(
-                    onPressed: _isLoading ? null : _onRegister,
+                    onPressed: isLoading ? null : _onRegister,
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
-                    child: _isLoading
+                    child: isLoading
                         ? const SizedBox(
                             height: 20,
                             width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           )
                         : const Text('注册', style: TextStyle(fontSize: 16)),
                   ),

@@ -3,6 +3,7 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'package:grpc/grpc.dart';
+import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 
 import '../../utils/nebula_logger.dart';
@@ -81,7 +82,7 @@ class GrpcIsolate {
     try {
       _log.info('连接流程开始');
       _log.info('目标地址: ${cmd.host}:${cmd.port}');
-      _log.info('gRPC 方法路径: /nebula.chat.ChatService/chat');
+      _log.info('gRPC 方法路径: ${ApiMethods.grpcServicePath}');
       _log.info('Metadata 数量: ${cmd.metadata.length} (authorization=${cmd.metadata.containsKey("authorization") ? "已设置" : "未设置"})');
       _emit(const ConnectionStateEvent(type: 'connecting'));
 
@@ -127,7 +128,7 @@ class GrpcIsolate {
       _requestController = StreamController<List<int>>.broadcast();
 
       final method = ClientMethod<List<int>, List<int>>(
-        '/nebula.chat.ChatService/chat',
+        ApiMethods.grpcServicePath,
         (msg) => msg,
         (data) => data,
       );

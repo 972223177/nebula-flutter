@@ -1,4 +1,5 @@
 import 'package:fixnum/fixnum.dart';
+import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
 
@@ -22,7 +23,7 @@ class FriendRepository {
   Future<FriendRequestsResp> requests() {
     final request = FriendRequestsReq();
     return _codec.sendRequest<FriendRequestsReq, FriendRequestsResp>(
-      method: 'friend/requests',
+      method: ApiMethods.friendRequests,
       request: request,
       fromBuffer: FriendRequestsResp.fromBuffer,
     );
@@ -38,7 +39,7 @@ class FriendRepository {
       limit: limit,
     );
     return _codec.sendRequest<FriendListReq, FriendListResp>(
-      method: 'friend/list',
+      method: ApiMethods.friendList,
       request: request,
       fromBuffer: FriendListResp.fromBuffer,
     );

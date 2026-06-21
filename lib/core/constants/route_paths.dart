@@ -1,0 +1,16 @@
+/// 路由路径常量。
+///
+/// router/ 和 auth_guard 中所有路径字符串需引用此处常量，禁止硬编码。
+class RoutePaths {
+  RoutePaths._();
+
+  static const String splash = '/splash';
+  static const String authPrefix = '/auth';
+  static const String login = '/auth/login';
+  static const String register = '/auth/register';
+  static const String conversations = '/conversations';
+  static const String contacts = '/contacts';
+  static const String profile = '/profile';
+  static const String createGroup = '/group/create';
+  static const String groupInfo = '/group/:groupId';
+}

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/auth/providers/auth_provider.dart';
 import '../../features/chat/providers/connection_provider.dart';
 import '../utils/nebula_logger.dart';
 import 'auth/token_manager.dart';
@@ -78,6 +79,11 @@ class AppInit {
     // 5. 订阅 grpcEngine.onReconnectSuccess，重连成功后触发 5 步断连补偿。
     container.read(reconnectCompensationStartProvider);
     _log.info('断连补偿服务已注册');
+
+    // 6. 启动鉴权（由 GoRouter redirect 根据结果自动跳转 splash→login/home）
+    //    Future.microtask 避免 run() 调用期内修改 provider。
+    Future.microtask(() => container.read(authNotifierProvider.notifier).checkAuth());
+    _log.info('启动鉴权已调度');
 
     _log.info('应用初始化完成');
   }

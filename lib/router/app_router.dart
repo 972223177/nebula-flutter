@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/constants/route_paths.dart';
+import '../core/services/auth/auth_listenable.dart';
 import '../features/auth/ui/login_page.dart';
 import '../features/auth/ui/register_page.dart';
 import '../features/chat/ui/chat_page.dart';
@@ -14,22 +16,24 @@ import 'auth_guard.dart';
 
 /// GoRouter 配置。
 final goRouterProvider = Provider<GoRouter>((ref) {
+  final authListenable = ref.watch(authListenableProvider);
   return GoRouter(
-    initialLocation: '/splash',
+    initialLocation: RoutePaths.splash,
+    refreshListenable: authListenable,
     redirect: (context, state) => AuthGuard.redirect(ref, state),
     routes: [
       GoRoute(
-        path: '/splash',
+        path: RoutePaths.splash,
         name: 'splash',
         builder: (context, state) => const SplashPage(),
       ),
       GoRoute(
-        path: '/auth/login',
+        path: RoutePaths.login,
         name: 'login',
         builder: (context, state) => const LoginPage(),
       ),
       GoRoute(
-        path: '/auth/register',
+        path: RoutePaths.register,
         name: 'register',
         builder: (context, state) => const RegisterPage(),
       ),
@@ -40,7 +44,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/conversations',
+                path: RoutePaths.conversations,
                 builder: (context, state) =>
                     const PlaceholderPage(title: '会话列表'),
                 routes: [
@@ -58,7 +62,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/contacts',
+                path: RoutePaths.contacts,
                 builder: (context, state) =>
                     const PlaceholderPage(title: '联系人'),
               ),
@@ -67,7 +71,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/profile',
+                path: RoutePaths.profile,
                 builder: (context, state) =>
                     const PlaceholderPage(title: '个人中心'),
                 routes: [
@@ -82,12 +86,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(
-        path: '/group/create',
+        path: RoutePaths.createGroup,
         name: 'createGroup',
         builder: (context, state) => const CreateGroupPage(),
       ),
       GoRoute(
-        path: '/group/:groupId',
+        path: RoutePaths.groupInfo,
         name: 'groupInfo',
         builder: (context, state) => GroupInfoPage(
           groupId: state.pathParameters['groupId']!,

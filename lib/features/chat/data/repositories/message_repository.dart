@@ -1,4 +1,5 @@
 import 'package:fixnum/fixnum.dart';
+import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 
@@ -23,7 +24,7 @@ class MessageRepository {
   Future<MessageSeqResp> getSeq(String conversationId) {
     final request = MessageSeqReq(conversationId: conversationId);
     return _codec.sendRequest<MessageSeqReq, MessageSeqResp>(
-      method: 'message/seq',
+      method: ApiMethods.messageSeq,
       request: request,
       fromBuffer: MessageSeqResp.fromBuffer,
     );
@@ -33,7 +34,7 @@ class MessageRepository {
   ///
   /// 用于 CONN-06 断连补偿第 4 步：seq 间隙补拉。
   /// [conversationId] 会话 ID。
-  /// [direction] 拉取方向：`'forward'`（拉新消息）或 `'backward'`（拉历史）。
+  /// [direction] 拉取方向：[ApiMethods.pullForward]（拉新消息）或 [ApiMethods.pullBackward]（拉历史）。
   /// [cursor] 起始位置（0 表示从最新/最旧开始）。
   /// [limit] 单次拉取上限，默认 50。
   Future<PullMessagesResp> pull(
@@ -49,7 +50,7 @@ class MessageRepository {
       direction: direction,
     );
     return _codec.sendRequest<PullMessagesReq, PullMessagesResp>(
-      method: 'message/pull',
+      method: ApiMethods.messagePull,
       request: request,
       fromBuffer: PullMessagesResp.fromBuffer,
     );

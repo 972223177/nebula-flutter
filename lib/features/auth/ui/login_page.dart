@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../providers/auth_provider.dart';
+import '../../../core/widgets/top_notification.dart';
+import '../providers/login_view_model.dart';
 
 /// 登录页面。
 class LoginPage extends ConsumerStatefulWidget {
@@ -17,7 +18,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _passwordController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   bool _obscurePassword = true;
-  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -26,30 +26,27 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     super.dispose();
   }
 
-  Future<void> _onLogin() async {
+  void _onLogin() {
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() => _isLoading = true);
-
-    try {
-      await ref.read(authNotifierProvider.notifier).login(
-            _usernameController.text.trim(),
-            _passwordController.text,
-          );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('登录失败: $e')),
+    ref.read(loginViewModelProvider.notifier).login(
+          _usernameController.text.trim(),
+          _passwordController.text,
         );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final pageState = ref.watch(loginViewModelProvider);
+    final isLoading = pageState is LoginPageLoading;
+
+    // 监听错误状态：仅在刚进入 Error 态时显示一次通知
+    ref.listen(loginViewModelProvider, (prev, next) {
+      if (next is LoginPageError && prev is! LoginPageError) {
+        TopNotification.showError(context, next.message);
+      }
+    });
 
     return Scaffold(
       body: SafeArea(
@@ -84,7 +81,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       prefixIcon: Icon(Icons.person_outline),
                       border: OutlineInputBorder(),
                     ),
-                    validator: (v) => v == null || v.trim().isEmpty ? '请输入用户名' : null,
+                    validator: (v) =>
+                        v == null || v.trim().isEmpty ? '请输入用户名' : null,
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
@@ -95,25 +93,30 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       prefixIcon: const Icon(Icons.lock_outline),
                       border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscurePassword ? Icons.visibility_off : Icons.visibility,
-                        ),
-                        onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                        icon: Icon(_obscurePassword
+                            ? Icons.visibility_off
+                            : Icons.visibility),
+                        onPressed: () =>
+                            setState(() => _obscurePassword = !_obscurePassword),
                       ),
                     ),
-                    validator: (v) => v == null || v.isEmpty ? '请输入密码' : null,
+                    validator: (v) =>
+                        v == null || v.isEmpty ? '请输入密码' : null,
                   ),
                   const SizedBox(height: 24),
                   FilledButton(
-                    onPressed: _isLoading ? null : _onLogin,
+                    onPressed: isLoading ? null : _onLogin,
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
-                    child: _isLoading
+                    child: isLoading
                         ? const SizedBox(
                             height: 20,
                             width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           )
                         : const Text('登录', style: TextStyle(fontSize: 16)),
                   ),

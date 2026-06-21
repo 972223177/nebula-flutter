@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../constants/api_methods.dart';
 import '../../../features/auth/providers/auth_provider.dart' show tokenManagerProvider;
 import '../../../features/chat/data/repositories/message_repository_provider.dart';
 import '../../../features/chat/providers/chat_notifier.dart';
@@ -131,7 +132,7 @@ class ReconnectCompensationService {
           .onConversationsFetched(convListResp);
     } catch (e) {
       _log.error('步骤 1 conversation/list 失败: $e', error: e);
-      errors['conversation/list'] = e;
+      errors[ApiMethods.conversationList] = e;
     }
 
     // 步骤 2: 为每个会话拉消息（仅在步骤 1 成功时有列表可遍历）
@@ -209,7 +210,7 @@ class ReconnectCompensationService {
       convId,
       cursor: lastSeen,
       limit: 50,
-      direction: 'forward',
+      direction: ApiMethods.pullForward,
     );
     _container
         .read(chatNotifierProvider(convId).notifier)

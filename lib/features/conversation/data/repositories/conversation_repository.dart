@@ -1,4 +1,5 @@
 import 'package:fixnum/fixnum.dart';
+import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 
@@ -27,7 +28,7 @@ class ConversationRepository {
       cursor: Int64(cursor),
     );
     return _codec.sendRequest<ConvListReq, ConvListResp>(
-      method: 'conversation/list',
+      method: ApiMethods.conversationList,
       request: request,
       fromBuffer: ConvListResp.fromBuffer,
     );
@@ -40,7 +41,7 @@ class ConversationRepository {
   Future<GroupMembersResp> groupMembers(String conversationId) {
     final request = GroupMembersReq(conversationId: conversationId);
     return _codec.sendRequest<GroupMembersReq, GroupMembersResp>(
-      method: 'conversation/group_members',
+      method: ApiMethods.conversationGroupMembers,
       request: request,
       fromBuffer: GroupMembersResp.fromBuffer,
     );

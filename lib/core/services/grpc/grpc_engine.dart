@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../constants/api_methods.dart';
 import '../../utils/nebula_logger.dart';
 import 'grpc_host_resolver.dart';
 import 'grpc_isolate.dart';
@@ -102,12 +103,23 @@ class GrpcEngine {
   }
 
   /// 发送请求并返回 GrpcResponse。
+  ///
+  /// 未连接时立即返回错误，同时取消宽限期并立刻触发重连——
+  /// 让用户主动操作成为重连触发器，而非干等退避定时器。
   Future<GrpcResponse> send(
     String method,
     List<int> requestBytes, [
     Map<String, String> metadata = const {},
   ]) async {
     _log.info('send() 入口: method=$method, bytes=${requestBytes.length}, isConnected=$_connected');
+    if (!_connected) {
+      _log.warning('send() 连接未就绪: method=$method → 立即拒绝并触发重连');
+      _cancelGracePeriod();
+      _cancelReconnect();
+      _scheduleReconnect();
+      return GrpcResponse(code: 1005, message: '连接未就绪，请稍后重试: $method');
+    }
+
     final requestId = _generateRequestId();
     final completer = Completer<GrpcResponse>();
     _pendingRequests[requestId] = completer;
@@ -205,7 +217,7 @@ class GrpcEngine {
       _log.info('收到 isolate 的 SendPort');
 
       final metadata = <String, String>{};
-      if (_token != null) metadata['authorization'] = _token!;
+      if (_token != null) metadata[ApiMethods.authorizationHeader] = _token!;
 
       _log.info('发送 ConnectCommand 到 isolate: host=$_host, port=$_port, metadataKeys=${metadata.keys.toList()}');
       _isolateSendPort!.send(

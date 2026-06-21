@@ -1,3 +1,4 @@
+import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/utils/device_manager.dart';
@@ -27,7 +28,7 @@ class AuthRepository {
     );
 
     final response = await _codec.sendRequest<LoginReq, LoginResp>(
-      method: 'user/login',
+      method: ApiMethods.userLogin,
       request: request,
       fromBuffer: LoginResp.fromBuffer,
     );
@@ -50,10 +51,10 @@ class AuthRepository {
     );
 
     final response = await _codec.sendRequest<LoginReq, LoginResp>(
-      method: 'user/login',
+      method: ApiMethods.userLogin,
       request: request,
       fromBuffer: LoginResp.fromBuffer,
-      metadata: {'authorization': token},
+      metadata: {ApiMethods.authorizationHeader: token},
     );
 
     final newToken = response.token;
@@ -80,7 +81,7 @@ class AuthRepository {
     );
 
     final response = await _codec.sendRequest<RegisterReq, RegisterResp>(
-      method: 'user/register',
+      method: ApiMethods.userRegister,
       request: request,
       fromBuffer: RegisterResp.fromBuffer,
     );
