@@ -185,29 +185,21 @@ class GrpcIsolate {
       _log.info('订阅 ClientChannel.onConnectionStateChanged（HTTP/2 传输层）');
       _channelConnectionSub = _channel!.onConnectionStateChanged.listen(
         (state) {
-          final stateName = state.name;
-          _log.info('[HTTP/2 传输层] ClientChannel 状态变化: $stateName');
-          switch (stateName) {
-            case 'connecting':
+          _log.info('[HTTP/2 传输层] ClientChannel 状态变化: ${state.name}');
+          switch (state) {
+            case ConnectionState.connecting:
               _log.info('  含义: 正在建立 HTTP/2 连接（TCP 握手 + PREFACE + SETTINGS）');
-            case 'ready':
-              _log.info('  含义: HTTP/2 连接就绪，可以收发 DATA 帧');
-              _log.info(
-                '  含义: 此时 gRPC 库应该消费 _requestController.stream 并把 PING envelope 写到 socket',
-              );
-              // 只有在 probing 态才发送握手 PING：established/failed 说明此连接已完成或
-              // 已被判定不可用。旧 channel 的 ready 回调可能落后于新 connect，由
-              // _handshakeState 本身保证不会误触（新 connect 重置为 probing，旧 channel
-              // 的订阅已被 cancel）。
+            case ConnectionState.ready:
+              _log.info('  含义: HTTP/2 连接就绪，可收发 DATA 帧');
               if (_handshakeState == _HandshakeState.probing) {
                 _log.info('HTTP/2 已 ready，probing 态下发送握手 PING');
                 _sendHandshakePing();
               }
-            case 'transientFailure':
-              _log.info('  含义: 临时失败（如 TCP 失败、超时），gRPC 库会自动重试');
-            case 'idle':
+            case ConnectionState.transientFailure:
+              _log.info('  含义: 临时失败（TCP 失败、超时），gRPC 库会自动重试');
+            case ConnectionState.idle:
               _log.info('  含义: 当前无活动 RPC');
-            case 'shutdown':
+            case ConnectionState.shutdown:
               _log.info('  含义: 连接已关闭');
           }
         },
@@ -306,6 +298,9 @@ class GrpcIsolate {
         params: cmd.paramsBytes,
         metadata: cmd.metadata.entries,
       ),
+    );
+    _log.info(
+      '发送请求: requestId=${envelope.requestId}, method=${envelope.request.method}, params=${envelope.request.params.length} bytes, metadata=${envelope.request.metadata}',
     );
     _requestController?.add(envelope.writeToBuffer());
   }

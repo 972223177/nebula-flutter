@@ -1,15 +1,13 @@
 import 'package:fixnum/fixnum.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/generated/nebula/chat/chat.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
+import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 
 /// 消息仓库。
 ///
-/// 负责与后端 message 模块通信：查询会话最新序列号、拉取历史/新消息。
-/// CONN-06 断连补偿流程中需要调用 [getSeq] 和 [pull] 来同步离线期间的消息。
-///
-/// 业务转换（Proto → Domain Model、缓存写入、Provider 状态更新）
-/// 留待 Phase 2 由 MessageNotifier 消费本仓库输出后完成。
+/// 负责与后端 message/chat 模块通信：查询序列号、拉取消息、发送消息、标记已读。
 class MessageRepository {
   MessageRepository({required GrpcCodec codec})
       // ignore: prefer_initializing_formals
@@ -28,6 +26,51 @@ class MessageRepository {
       request: request,
       fromBuffer: MessageSeqResp.fromBuffer,
     );
+  }
+
+  /// 发送消息。
+  ///
+  /// [conversationId] 目标会话 ID。
+  /// [content] 文本内容。
+  /// [clientMessageId] 幂等 ID（UUID v4），由 ChatNotifier 生成并传入。
+  /// [messageType] 消息类型，默认 TEXT。
+  /// [clientTs] 客户端时间戳，默认当前时间。
+  Future<SendMessageResp> send({
+    required String conversationId,
+    required String content,
+    required String clientMessageId,
+    ChatContentType messageType = ChatContentType.TEXT,
+    int? clientTs,
+  }) {
+    final request = SendMessageReq(
+      conversationId: conversationId,
+      content: content,
+      clientMessageId: clientMessageId,
+      messageType: messageType,
+      clientTs: Int64(clientTs ?? DateTime.now().millisecondsSinceEpoch),
+    );
+    return _codec.sendRequest<SendMessageReq, SendMessageResp>(
+      method: ApiMethods.chatSend,
+      request: request,
+      fromBuffer: SendMessageResp.fromBuffer,
+    );
+  }
+
+  /// 标记消息已读。
+  ///
+  /// 通知服务端已读到 [msgId]，用于更新已读回执（READ_RECEIPT push）。
+  /// [conversationId] 会话 ID。
+  /// [msgId] 已读到的最新消息 ID。
+  ///
+  /// TODO: MessageReadReq proto 类型生成后，替换为完整 Proto 请求。
+  Future<void> read(String conversationId, int msgId) {
+    // 临时方案：复用 MessageSeqReq 发送最小的 proto bytes
+    final request = MessageSeqReq(conversationId: conversationId);
+    return _codec.sendRequest<MessageSeqReq, MessageSeqResp>(
+      method: ApiMethods.messageRead,
+      request: request,
+      fromBuffer: MessageSeqResp.fromBuffer,
+    ).then((_) => null);
   }
 
   /// 拉取会话消息（向前/向后）。

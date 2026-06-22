@@ -7,6 +7,10 @@ import '../core/services/auth/auth_listenable.dart';
 import '../features/auth/ui/login_page.dart';
 import '../features/auth/ui/register_page.dart';
 import '../features/chat/ui/chat_page.dart';
+import '../features/contact/ui/add_friend_page.dart';
+import '../features/contact/ui/contact_list_page.dart';
+import '../features/contact/ui/friend_request_page.dart';
+import '../features/conversation/ui/conversation_list_page.dart';
 import '../features/group/ui/create_group_page.dart';
 import '../features/group/ui/group_info_page.dart';
 import '../features/home/ui/home_page.dart';
@@ -45,8 +49,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: RoutePaths.conversations,
-                builder: (context, state) =>
-                    const PlaceholderPage(title: '会话列表'),
+                builder: (context, state) => const ConversationListPage(),
                 routes: [
                   GoRoute(
                     path: ':conversationId',
@@ -63,8 +66,20 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: RoutePaths.contacts,
-                builder: (context, state) =>
-                    const PlaceholderPage(title: '联系人'),
+                builder: (context, state) => const ContactListPage(),
+                routes: [
+                  GoRoute(
+                    path: 'requests',
+                    name: 'contactsRequests',
+                    builder: (context, state) =>
+                        const FriendRequestPage(),
+                  ),
+                  GoRoute(
+                    path: 'add',
+                    name: 'contactsAdd',
+                    builder: (context, state) => const AddFriendPage(),
+                  ),
+                ],
               ),
             ],
           ),

@@ -46,11 +46,9 @@ class GrpcCodec {
       throw ErrorMapper.map(response.code, response.message ?? '请求失败');
     }
 
-    // 反序列化 result bytes
-    final result = response.resultBytes;
-    if (result == null) {
-      throw const ServerException('响应结果为空', code: 1005);
-    }
+    // 反序列化 result bytes。服务端可能对空列表返回空 bytes，
+    // 此时用空列表反序列化得到默认值 proto（如 ConvListResp(conversations: [])）
+    final result = response.resultBytes ?? <int>[];
 
     try {
       return fromBuffer(result);

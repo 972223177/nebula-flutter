@@ -17,9 +17,12 @@ import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart'
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
+import 'package:nebula_flutter/generated/nebula/chat/chat.pb.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
+import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
+import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 记录调用的 Fake MessageRepository（subclass）。
@@ -81,6 +84,19 @@ class FakeMessageRepository implements MessageRepository {
     if (pullError != null) throw pullError!;
     return Future.value(pullByConv[conversationId] ?? PullMessagesResp());
   }
+
+  @override
+  Future<SendMessageResp> send({
+    required String conversationId,
+    required String content,
+    required String clientMessageId,
+    ChatContentType messageType = ChatContentType.TEXT,
+    int? clientTs,
+  }) async =>
+      SendMessageResp();
+
+  @override
+  Future<void> read(String conversationId, int msgId) async {}
 }
 
 /// 记录调用的 Fake ConversationRepository（subclass）。
@@ -133,6 +149,24 @@ class FakeFriendRepository implements FriendRepository {
     if (listError != null) throw listError!;
     return Future.value(listResponse ?? FriendListResp());
   }
+
+  @override
+  Future<SearchUserResp> searchUser(String keyword,
+      {int cursor = 0, int limit = 20}) async =>
+      SearchUserResp();
+
+  @override
+  Future<FriendAddResp> add(int toUid, {String? message}) async =>
+      FriendAddResp();
+
+  @override
+  Future<void> accept(int requestId) async {}
+
+  @override
+  Future<void> reject(int requestId) async {}
+
+  @override
+  Future<void> delete(int uid) async {}
 }
 
 void main() {

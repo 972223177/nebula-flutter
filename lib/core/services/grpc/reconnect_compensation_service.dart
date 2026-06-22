@@ -4,7 +4,10 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_methods.dart';
-import '../../../features/auth/providers/auth_provider.dart' show tokenManagerProvider;
+import '../../constants/auth_status.dart';
+
+import '../../../features/auth/providers/auth_provider.dart'
+    show authStatusProvider, tokenManagerProvider;
 import '../../../features/chat/data/repositories/message_repository_provider.dart';
 import '../../../features/chat/providers/chat_notifier.dart';
 import '../../../features/contact/data/repositories/friend_repository_provider.dart';
@@ -114,8 +117,16 @@ class ReconnectCompensationService {
   }
 
   Future<void> _runCompensation(ReconnectSuccessEvent event) async {
+    // 以 authStatusProvider 为鉴权唯一真相源，避免 token 过期但缓存 userId 残留的竞态
+    final authStatus = _container.read(authStatusProvider);
+    if (authStatus != AuthStatus.authenticated) {
+      _log.info('跳过断连补偿（鉴权状态=$authStatus，非 authenticated）');
+      return;
+    }
+
     final userId =
-        _container.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? 'unknown';
+        _container.read(tokenManagerProvider).getCurrentUserId()?.toString();
+
     _log.info(
       '开始执行断连补偿 5 步流程 (userId=$userId, reconnectedAt=${event.reconnectedAt})',
     );

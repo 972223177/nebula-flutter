@@ -1,0 +1,148 @@
+import 'package:uuid/uuid.dart';
+
+/// 消息状态枚举。
+enum MessageStatus {
+  sending,
+  sent,
+  delivered,
+  read,
+  failed,
+}
+
+/// 消息 Domain Model。
+///
+/// 映射服务端 ChatMessage，支持 Hive JSON 序列化。
+/// 排序键为 serverTs（服务端分配后），降序排列。
+class MessageModel {
+  final String localId; // UUID v4
+  final int? msgId; // 服务端 msgId（SENDING 时 null）
+  final String conversationId;
+  final int senderUid;
+  final String content;
+  final String messageType; // 'TEXT' 默认
+  final MessageStatus status;
+  final int clientTs;
+  final int? serverTs;
+  final int? receiverUid;
+  final int? seq;
+
+  const MessageModel({
+    required this.localId,
+    this.msgId,
+    required this.conversationId,
+    required this.senderUid,
+    required this.content,
+    this.messageType = 'TEXT',
+    this.status = MessageStatus.sending,
+    required this.clientTs,
+    this.serverTs,
+    this.receiverUid,
+    this.seq,
+  });
+
+  /// 排序键：serverTs > clientTs。
+  int get sortKey => serverTs ?? clientTs;
+
+  /// Hive 存储 key：serverTs 为 key（服务端确认后），否则用 local_ 前缀。
+  String get hiveKey => serverTs?.toString() ?? 'local_$localId';
+
+  /// 从服务端 Proto ChatMessage 创建。
+  factory MessageModel.fromProto(
+    dynamic msg, {
+    String? localId,
+    MessageStatus status = MessageStatus.sent,
+  }) {
+    return MessageModel(
+      localId: localId ?? const Uuid().v4(),
+      msgId: msg.msgId?.toInt(),
+      conversationId: msg.conversationId,
+      senderUid: msg.senderUid?.toInt() ?? 0,
+      content: msg.content ?? '',
+      messageType: _parseMessageType(msg.messageType),
+      status: status,
+      clientTs: msg.clientTs?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+      serverTs: msg.serverTs?.toInt(),
+      receiverUid: msg.receiverUid?.toInt(),
+      seq: null, // ChatMessage 不包含 seq，在 send 响应中由外层设置
+    );
+  }
+
+  static String _parseMessageType(dynamic type) {
+    if (type == null) return 'TEXT';
+    if (type is int) {
+      // ChatContentType 枚举映射
+      const types = ['TEXT', 'IMAGE', 'FILE', 'SYSTEM'];
+      return type < types.length ? types[type] : 'TEXT';
+    }
+    return type.toString();
+  }
+
+  factory MessageModel.fromJson(Map<String, dynamic> json) {
+    return MessageModel(
+      localId: json['localId'] as String? ?? '',
+      msgId: json['msgId'] as int?,
+      conversationId: json['conversationId'] as String? ?? '',
+      senderUid: json['senderUid'] as int? ?? 0,
+      content: json['content'] as String? ?? '',
+      messageType: json['messageType'] as String? ?? 'TEXT',
+      status: _parseStatus(json['status'] as String?),
+      clientTs: json['clientTs'] as int? ?? DateTime.now().millisecondsSinceEpoch,
+      serverTs: json['serverTs'] as int?,
+      receiverUid: json['receiverUid'] as int?,
+      seq: json['seq'] as int?,
+    );
+  }
+
+  static MessageStatus _parseStatus(String? s) {
+    switch (s) {
+      case 'sending':
+        return MessageStatus.sending;
+      case 'sent':
+        return MessageStatus.sent;
+      case 'delivered':
+        return MessageStatus.delivered;
+      case 'read':
+        return MessageStatus.read;
+      case 'failed':
+        return MessageStatus.failed;
+      default:
+        return MessageStatus.sending;
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+        'localId': localId,
+        'msgId': msgId,
+        'conversationId': conversationId,
+        'senderUid': senderUid,
+        'content': content,
+        'messageType': messageType,
+        'status': status.name,
+        'clientTs': clientTs,
+        'serverTs': serverTs,
+        'receiverUid': receiverUid,
+        'seq': seq,
+      };
+
+  MessageModel copyWith({
+    int? msgId,
+    String? content,
+    MessageStatus? status,
+    int? serverTs,
+    int? seq,
+  }) {
+    return MessageModel(
+      localId: localId,
+      msgId: msgId ?? this.msgId,
+      conversationId: conversationId,
+      senderUid: senderUid,
+      content: content ?? this.content,
+      messageType: messageType,
+      status: status ?? this.status,
+      clientTs: clientTs,
+      serverTs: serverTs ?? this.serverTs,
+      receiverUid: receiverUid,
+      seq: seq ?? this.seq,
+    );
+  }
+}

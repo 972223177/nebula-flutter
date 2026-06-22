@@ -27,6 +27,9 @@ class FakeGrpcEngine implements GrpcEngine {
       const Stream.empty();
 
   @override
+  void updateToken(String token) {}
+
+  @override
   GrpcHostResolver get defaultHostResolver => GrpcHostResolver();
 
   @override

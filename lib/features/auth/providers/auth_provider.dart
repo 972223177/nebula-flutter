@@ -6,6 +6,7 @@ import '../../../core/services/app_init.dart';
 import '../../../core/services/auth/token_manager.dart';
 import '../../../core/services/grpc/grpc_codec_provider.dart';
 import '../../../core/utils/providers.dart';
+import '../../chat/providers/connection_provider.dart';
 import '../data/repositories/auth_repository.dart';
 
 // ==========================================================================
@@ -87,7 +88,16 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   /// 由页面 ViewModel 在登录/注册成功后调用，标记已认证。
-  void markAuthenticated() => state = const AuthAuthenticated();
+  /// 同时将 token 写入 GrpcEngine，后续 send() 自动注入每请求 metadata。
+  void markAuthenticated() {
+    final token = _tokenManager.getToken();
+    if (token != null && token.isNotEmpty) {
+      try {
+        ref.read(grpcEngineProvider).updateToken(token);
+      } catch (_) {}
+    }
+    state = const AuthAuthenticated();
+  }
 
   /// 登出。
   Future<void> logout() async {

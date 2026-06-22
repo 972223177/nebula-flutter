@@ -62,6 +62,29 @@ void main() {
       expect(redirectDecision(AuthStatus.unknown, '/conversations'), isNull);
     });
 
+    test('unknown 在 /contacts 不拦截', () {
+      expect(redirectDecision(AuthStatus.unknown, '/contacts'), isNull);
+    });
+
+    test('unknown 在 /contacts/requests 不拦截', () {
+      expect(redirectDecision(AuthStatus.unknown, '/contacts/requests'), isNull);
+    });
+
+    test('unknown 在 /conversations/123 不拦截', () {
+      expect(
+        redirectDecision(AuthStatus.unknown, '/conversations/123'),
+        isNull,
+      );
+    });
+
+    test('unknown 在 /group/create 不拦截', () {
+      expect(redirectDecision(AuthStatus.unknown, '/group/create'), isNull);
+    });
+
+    test('unknown 在 /profile 不拦截', () {
+      expect(redirectDecision(AuthStatus.unknown, '/profile'), isNull);
+    });
+
     // ── 未登录 ──
     test('unauthenticated 访问受保护路由 → /auth/login', () {
       expect(
@@ -76,6 +99,34 @@ void main() {
 
     test('unauthenticated 在 /auth/register 不拦截', () {
       expect(redirectDecision(AuthStatus.unauthenticated, '/auth/register'), isNull);
+    });
+
+    test('unauthenticated 访问 /contacts/requests → /auth/login', () {
+      expect(
+        redirectDecision(AuthStatus.unauthenticated, '/contacts/requests'),
+        equals('/auth/login'),
+      );
+    });
+
+    test('unauthenticated 访问 /contacts/add → /auth/login', () {
+      expect(
+        redirectDecision(AuthStatus.unauthenticated, '/contacts/add'),
+        equals('/auth/login'),
+      );
+    });
+
+    test('unauthenticated 访问 /conversations/123 → /auth/login', () {
+      expect(
+        redirectDecision(AuthStatus.unauthenticated, '/conversations/123'),
+        equals('/auth/login'),
+      );
+    });
+
+    test('unauthenticated 访问 /group/create → /auth/login', () {
+      expect(
+        redirectDecision(AuthStatus.unauthenticated, '/group/create'),
+        equals('/auth/login'),
+      );
     });
 
     // ── 已登录 ──
@@ -99,6 +150,45 @@ void main() {
 
     test('authenticated 在 /conversations 不拦截', () {
       expect(redirectDecision(AuthStatus.authenticated, '/conversations'), isNull);
+    });
+
+    test('authenticated 在 /contacts/requests 不拦截', () {
+      expect(
+        redirectDecision(AuthStatus.authenticated, '/contacts/requests'),
+        isNull,
+      );
+    });
+
+    test('authenticated 在 /contacts/add 不拦截', () {
+      expect(
+        redirectDecision(AuthStatus.authenticated, '/contacts/add'),
+        isNull,
+      );
+    });
+
+    test('authenticated 在 /conversations/123 不拦截', () {
+      expect(
+        redirectDecision(AuthStatus.authenticated, '/conversations/123'),
+        isNull,
+      );
+    });
+
+    test('authenticated 在 /group/create 不拦截', () {
+      expect(
+        redirectDecision(AuthStatus.authenticated, '/group/create'),
+        isNull,
+      );
+    });
+
+    test('authenticated 在 /profile 不拦截', () {
+      expect(redirectDecision(AuthStatus.authenticated, '/profile'), isNull);
+    });
+
+    test('authenticated 在 /profile/settings 不拦截', () {
+      expect(
+        redirectDecision(AuthStatus.authenticated, '/profile/settings'),
+        isNull,
+      );
     });
   });
 }

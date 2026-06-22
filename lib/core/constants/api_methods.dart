@@ -10,18 +10,27 @@ class ApiMethods {
   // ── user ──
   static const String userLogin = 'user/login';
   static const String userRegister = 'user/register';
+  static const String userSearch = 'user/search';
 
   // ── message ──
   static const String messageSeq = 'message/seq';
   static const String messagePull = 'message/pull';
+  static const String messageRead = 'message/read';
 
   // ── conversation ──
   static const String conversationList = 'conversation/list';
   static const String conversationGroupMembers = 'conversation/group_members';
 
+  // ── chat ──
+  static const String chatSend = 'chat/send';
+
   // ── friend ──
   static const String friendRequests = 'friend/requests';
   static const String friendList = 'friend/list';
+  static const String friendAdd = 'friend/add';
+  static const String friendAccept = 'friend/accept';
+  static const String friendReject = 'friend/reject';
+  static const String friendDelete = 'friend/delete';
 
   // ── metadata key ──
   static const String authorizationHeader = 'authorization';
