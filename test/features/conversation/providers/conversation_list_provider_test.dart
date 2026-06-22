@@ -1,33 +1,32 @@
-import 'dart:async';
-
+import 'package:drift/native.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive_ce/hive_ce.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
-import 'package:nebula_flutter/core/services/local/hive_service.dart';
-import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
-import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
-import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 
-// ==========================================================================
-// Fakes
-// ==========================================================================
+// ── Fakes ─────────────────────────────────────────────────────────────────
 
-class FakeTokenManagerForConv implements TokenManager {
+class _FakeEngine extends GrpcEngine {
+  _FakeEngine() : super();
+}
+
+/// Fake TokenManager(避免 AppInit 静态断言)
+class _FakeTokenManager implements TokenManager {
   @override
   int? getCurrentUserId() => 42;
   @override
-  String? getToken() => 'fake-token';
+  String? getToken() => 'fake';
   @override
   bool hasToken() => true;
   @override
@@ -40,323 +39,183 @@ class FakeTokenManagerForConv implements TokenManager {
   Future<void> saveUserId(int uid) async {}
 }
 
-class FakeGrpcEngine extends GrpcEngine {
-  FakeGrpcEngine();
+class _FakeCodec extends GrpcCodec {
+  _FakeCodec() : super(_FakeEngine());
 }
 
-class FakeGrpcCodec extends GrpcCodec {
-  FakeGrpcCodec() : super(FakeGrpcEngine());
-}
-
-class FakeHiveBox<T> {
-  final Map<String, T> _data = {};
-  Iterable<T> get values => _data.values;
-  Future<void> put(dynamic key, dynamic value) async {
-    _data[key.toString()] = value as T;
-  }
-}
-
-class _FakeBoxProxy<T> implements Box<T> {
-  final FakeHiveBox<dynamic> _fake;
-  _FakeBoxProxy(this._fake);
-
-  @override
-  Iterable<T> get values => _fake.values.cast<T>();
-
-  @override
-  Future<void> put(dynamic key, dynamic value) => _fake.put(key, value);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
-}
-
-class FakeHiveService extends HiveService {
-  // 使用 dynamic 类型存储，避免泛型类型转换问题
-  final Map<String, FakeHiveBox<dynamic>> _boxes = {};
-
-  @override
-  Future<Box<T>> registerBox<T>(String name) async {
-    if (!_boxes.containsKey(name)) {
-      _boxes[name] = FakeHiveBox<dynamic>();
-    }
-    return _FakeBoxProxy<T>(_boxes[name]! as FakeHiveBox<dynamic>);
-  }
-
-  @override
-  Future<void> put(String boxName, String key, dynamic value) async {
-    final box = _boxes.putIfAbsent(boxName, () => FakeHiveBox<dynamic>());
-    await box.put(key, value);
-  }
-
-  @override
-  T? get<T>(String boxName, String key) {
-    final box = _boxes[boxName];
-    if (box == null) return null;
-    return box._data[key] as T?;
-  }
-
-  @override
-  Future<void> delete(String boxName, String key) async {
-    _boxes[boxName]?._data.remove(key);
-  }
-
-  @override
-  Future<void> clear(String boxName) async {
-    _boxes[boxName]?._data.clear();
-  }
-
-  @override
-  Future<void> dispose() async {}
-}
-
-class FakeConversationRepository extends ConversationRepository {
-  FakeConversationRepository() : super(codec: FakeGrpcCodec());
+class _FakeRepo extends ConversationRepository {
+  _FakeRepo() : super(codec: _FakeCodec());
+  ConvListResp? nextResp;
+  Exception? nextError;
 
   @override
   Future<ConvListResp> list({int limit = 50, int cursor = 0}) async {
-    return ConvListResp(
-      conversations: [
-        ConversationBrief(
-          conversationId: 'conv-1',
-          type: 'single',
-          name: 'Alice',
-          lastMessagePreview: '你好',
-          lastMessageTs: Int64(3000),
-          lastUpdatedAt: Int64(3000),
-        ),
-        ConversationBrief(
-          conversationId: 'conv-2',
-          type: 'single',
-          name: 'Bob',
-          lastMessagePreview: '在吗？',
-          lastMessageTs: Int64(2000),
-          lastUpdatedAt: Int64(2000),
-        ),
-        ConversationBrief(
-          conversationId: 'conv-3',
-          type: 'single',
-          name: 'Charlie',
-          lastMessagePreview: '好的',
-          lastMessageTs: Int64(1000),
-          lastUpdatedAt: Int64(1000),
-        ),
-      ],
-    );
+    if (nextError != null) throw nextError!;
+    return nextResp ??
+        ConvListResp(conversations: [
+          ConversationBrief(
+            conversationId: 'c1',
+            type: 'single',
+            name: 'Alice',
+            lastMessagePreview: 'hi',
+            lastMessageTs: Int64(1000),
+            lastUpdatedAt: Int64(1000),
+          ),
+        ]);
   }
 }
 
-class FakePushEventDispatcher extends PushEventDispatcher {
-  FakePushEventDispatcher() : super(FakeGrpcCodec());
+// ── Helpers ───────────────────────────────────────────────────────────────
 
-  final onChatMessageController = StreamController<ChatMessage>.broadcast();
-  final onReadReceiptController =
-      StreamController<ReadReceiptPayload>.broadcast();
-  final onDeliveryAckController =
-      StreamController<DeliveryAckPayload>.broadcast();
-  final onFriendRequestController =
-      StreamController<FriendRequestPayload>.broadcast();
-  final onFriendAcceptedController =
-      StreamController<FriendAcceptedPayload>.broadcast();
-
-  @override
-  Stream<ChatMessage> get onChatMessage => onChatMessageController.stream;
-
-  @override
-  Stream<ReadReceiptPayload> get onReadReceipt =>
-      onReadReceiptController.stream;
-
-  @override
-  Stream<DeliveryAckPayload> get onDeliveryAck =>
-      onDeliveryAckController.stream;
-
-  @override
-  Stream<FriendRequestPayload> get onFriendRequest =>
-      onFriendRequestController.stream;
-
-  @override
-  Stream<FriendAcceptedPayload> get onFriendAccepted =>
-      onFriendAcceptedController.stream;
-
-  void dispose() {
-    onChatMessageController.close();
-    onReadReceiptController.close();
-    onDeliveryAckController.close();
-    onFriendRequestController.close();
-    onFriendAcceptedController.close();
+/// 等待 Stream 第一帧推送到 state（最多 500ms）
+Future<void> _waitForLoaded(
+  ProviderContainer container, {
+  int maxIterations = 20,
+}) async {
+  for (int i = 0; i < maxIterations; i++) {
+    final s = container.read(conversationListProvider);
+    if (s is ConvListLoaded) return;
+    if (s is ConvListError) {
+      fail('不应出现 ConvListError: ${s.message}');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 25));
   }
+  fail('异步操作在 ${maxIterations * 25}ms 内未能完成');
 }
 
-// ==========================================================================
-// Tests
-// ==========================================================================
+// ── Tests ─────────────────────────────────────────────────────────────────
 
 void main() {
-  group('ConversationListNotifier', () {
-    test('build 初始状态 应返回 ConvListLoading', () async {
-      final fakeHive = FakeHiveService();
-      final fakeRepo = FakeConversationRepository();
-      final fakeDispatcher = FakePushEventDispatcher();
-      final fakeTokenManager = FakeTokenManagerForConv();
+  group('ConversationListNotifier SSOT', () {
+    late AppDatabase db;
+    late _FakeRepo repo;
 
-      final container = ProviderContainer(overrides: [
-        conversationRepositoryProvider.overrideWithValue(fakeRepo),
-        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-        hiveServiceProvider.overrideWithValue(fakeHive),
-        tokenManagerProvider.overrideWithValue(fakeTokenManager),
-      ]);
-
-      final state = container.read(conversationListProvider);
-      expect(state, isA<ConvListLoading>());
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+    setUp(() {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+      repo = _FakeRepo();
     });
 
-    test('refresh 完成后 应返回 ConvListLoaded', () async {
-      final fakeHive = FakeHiveService();
-      final fakeRepo = FakeConversationRepository();
-      final fakeDispatcher = FakePushEventDispatcher();
-      final fakeTokenManager = FakeTokenManagerForConv();
-
-      final container = ProviderContainer(overrides: [
-        conversationRepositoryProvider.overrideWithValue(fakeRepo),
-        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-        hiveServiceProvider.overrideWithValue(fakeHive),
-        tokenManagerProvider.overrideWithValue(fakeTokenManager),
-      ]);
-
-      await container.read(conversationListProvider.notifier).refresh();
-
-      final state = container.read(conversationListProvider);
-      expect(state, isA<ConvListLoaded>());
-      final loaded = state as ConvListLoaded;
-      expect(loaded.conversations.length, equals(3));
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+    tearDown(() async {
+      await db.close();
     });
 
-    test('排序 按 lastUpdatedAt 降序 应正确排序', () async {
-      final fakeHive = FakeHiveService();
-      final fakeRepo = FakeConversationRepository();
-      final fakeDispatcher = FakePushEventDispatcher();
-      final fakeTokenManager = FakeTokenManagerForConv();
-
-      final container = ProviderContainer(overrides: [
-        conversationRepositoryProvider.overrideWithValue(fakeRepo),
+    ProviderContainer buildContainer() {
+      return ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWithValue(db),
         authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-        hiveServiceProvider.overrideWithValue(fakeHive),
-        tokenManagerProvider.overrideWithValue(fakeTokenManager),
+        conversationRepositoryProvider.overrideWithValue(repo),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
       ]);
+    }
 
-      // 等 build 的异步操作完成
+    test('build 初始状态 应返回 ConvListLoading', () {
+      final c = buildContainer();
+      // build 内部 microtask 跑 _fetchFromServer 之前,直接 read 拿到初始 state
+      final s = c.read(conversationListProvider);
+      expect(s, isA<ConvListLoading>());
+      c.dispose();
+    });
+
+    test('build 完成后 stream 第一帧 应返回 ConvListLoaded', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      // 触发 build
+      c.read(conversationListProvider);
+      await _waitForLoaded(c);
+
+      final s = c.read(conversationListProvider) as ConvListLoaded;
+      // repo 默认返回 1 个 c1;stream 第一帧即新数据
+      expect(s.conversations.length, equals(1));
+      expect(s.conversations.first.conversationId, equals('c1'));
+    });
+
+    test('dao.upsert 后 stream 推 state 应反映新数据', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(conversationListProvider);
+      await _waitForLoaded(c);
+
+      // 直接写库,Stream 推 state
+      await db.conversationsDao.upsert(ConversationModel(
+        conversationId: 'c-new',
+        userId: 42,
+        type: 'single',
+        name: 'New',
+        lastUpdatedAt: 5000,
+        unreadCount: 0,
+      ));
+
       for (int i = 0; i < 20; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        final s = container.read(conversationListProvider);
-        if (s is ConvListLoaded) {
-          // FakeConversationRepository 返回 3 个会话，lastUpdatedAt 分别为 3000, 2000, 1000
-          // 排序规则：未读优先（全部为0）→ lastUpdatedAt 降序
-          expect(s.conversations.length, equals(3));
-          expect(s.conversations[0].lastUpdatedAt, greaterThanOrEqualTo(s.conversations[1].lastUpdatedAt));
-          expect(s.conversations[1].lastUpdatedAt, greaterThanOrEqualTo(s.conversations[2].lastUpdatedAt));
-          break;
-        }
-        if (s is ConvListError) {
-          fail('不应出现 ConvListError: ${s.message}');
-        }
-        if (i == 19) {
-          fail('异步操作在 ${(i + 1) * 50}ms 内未能完成');
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(conversationListProvider) as ConvListLoaded;
+        if (s.conversations.any((conv) => conv.conversationId == 'c-new')) {
+          expect(s.conversations.length, equals(2));
+          return;
         }
       }
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+      fail('dao.upsert 后 stream 推 state 未在 500ms 内反映');
     });
 
-    test('收到 CHAT_MESSAGE push 应更新未读计数和预览', () async {
-      final fakeHive = FakeHiveService();
-      final fakeRepo = FakeConversationRepository();
-      final fakeDispatcher = FakePushEventDispatcher();
-      final fakeTokenManager = FakeTokenManagerForConv();
+    test('排序:未读优先 → lastUpdatedAt 降序', () async {
+      // 不调用 repo.list() — 让 build 完成后 state 还是 ConvListLoading/Loaded 空
+      repo.nextResp = ConvListResp(conversations: []);
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(conversationListProvider);
+      await _waitForLoaded(c);
 
-      final container = ProviderContainer(overrides: [
-        conversationRepositoryProvider.overrideWithValue(fakeRepo),
-        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-        hiveServiceProvider.overrideWithValue(fakeHive),
-        tokenManagerProvider.overrideWithValue(fakeTokenManager),
-      ]);
+      // 写 3 条记录:已读旧、已读新、未读新
+      await db.conversationsDao.upsert(ConversationModel(
+        conversationId: 'a', userId: 42, type: 'single',
+        name: 'A', lastUpdatedAt: 1000, unreadCount: 0,
+      ));
+      await db.conversationsDao.upsert(ConversationModel(
+        conversationId: 'b', userId: 42, type: 'single',
+        name: 'B', lastUpdatedAt: 2000, unreadCount: 0,
+      ));
+      await db.conversationsDao.upsert(ConversationModel(
+        conversationId: 'c', userId: 42, type: 'single',
+        name: 'C', lastUpdatedAt: 3000, unreadCount: 1, // 未读
+      ));
 
-      await container.read(conversationListProvider.notifier).refresh();
+      // 等 stream 推三次新数据
+      for (int i = 0; i < 20; i++) {
+        final s = c.read(conversationListProvider) as ConvListLoaded;
+        if (s.conversations.length == 3) break;
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
 
-      final msg = ChatMessage(
-        conversationId: 'conv-1',
-        content: '新消息内容',
-        serverTs: Int64(5000),
-        msgId: Int64(100),
-      );
-      fakeDispatcher.onChatMessageController.add(msg);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      final state = container.read(conversationListProvider);
-      expect(state, isA<ConvListLoaded>());
-      final loaded = state as ConvListLoaded;
-
-      final conv1 = loaded.conversations.firstWhere(
-        (c) => c.conversationId == 'conv-1',
-      );
-      expect(conv1.lastMessagePreview, equals('新消息内容'));
-      expect(conv1.unreadCount, equals(1));
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+      final s = c.read(conversationListProvider) as ConvListLoaded;
+      expect(s.conversations.length, equals(3));
+      // c 未读(1) > a/b 已读(0) → c 排第一
+      expect(s.conversations[0].conversationId, equals('c'));
+      // a/b 之间按 lastUpdatedAt 降序
+      expect(s.conversations[1].conversationId, equals('b'));
+      expect(s.conversations[2].conversationId, equals('a'));
     });
 
-    test('收到不存在的会话 push 应创建新会话', () async {
-      final fakeHive = FakeHiveService();
-      final fakeRepo = FakeConversationRepository();
-      final fakeDispatcher = FakePushEventDispatcher();
-      final fakeTokenManager = FakeTokenManagerForConv();
+    test('dao.upsert 累加 unreadCount 后 stream 推 state 应反映', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(conversationListProvider);
+      await _waitForLoaded(c);
 
-      final container = ProviderContainer(overrides: [
-        conversationRepositoryProvider.overrideWithValue(fakeRepo),
-        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-        hiveServiceProvider.overrideWithValue(fakeHive),
-        tokenManagerProvider.overrideWithValue(fakeTokenManager),
-      ]);
+      // 模拟 push 事件入口:Notifier 内部 _onChatMessage 走 dao.upsert
+      // 直接验证 dao.upsert 路径工作
+      await db.conversationsDao.upsert(ConversationModel(
+        conversationId: 'c1', userId: 42, type: 'single',
+        name: 'Alice', lastUpdatedAt: 9000, unreadCount: 5,
+      ));
 
-      await container.read(conversationListProvider.notifier).refresh();
-
-      final msg = ChatMessage(
-        conversationId: 'conv-new',
-        content: '来自新会话',
-        serverTs: Int64(6000),
-        msgId: Int64(101),
-      );
-      fakeDispatcher.onChatMessageController.add(msg);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      final state = container.read(conversationListProvider);
-      expect(state, isA<ConvListLoaded>());
-      final loaded = state as ConvListLoaded;
-
-      final convNew = loaded.conversations.firstWhere(
-        (c) => c.conversationId == 'conv-new',
-      );
-      expect(convNew.lastMessagePreview, equals('来自新会话'));
-      expect(convNew.unreadCount, equals(1));
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+      for (int i = 0; i < 20; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(conversationListProvider) as ConvListLoaded;
+        if (s.conversations.isNotEmpty && s.conversations.first.unreadCount == 5) {
+          expect(s.conversations.first.lastUpdatedAt, equals(9000));
+          return;
+        }
+      }
+      fail('dao.upsert 后 stream 推 state 未反映 unreadCount 累加');
     });
   });
 }

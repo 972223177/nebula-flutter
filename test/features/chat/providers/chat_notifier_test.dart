@@ -1,34 +1,38 @@
-import 'dart:async';
-
+import 'package:drift/native.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive_ce/hive_ce.dart';
-import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
-import 'package:nebula_flutter/core/services/local/hive_service.dart';
-import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/generated/nebula/chat/chat.pb.dart';
-import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 
-// ==========================================================================
-// Fakes
-// ==========================================================================
+const testConvId = 'conv-chat-1';
 
-class FakeTokenManagerForChat implements TokenManager {
+// ── Fakes ─────────────────────────────────────────────────────────────────
+
+class _FakeEngine extends GrpcEngine {
+  _FakeEngine() : super();
+}
+
+class _FakeCodec extends GrpcCodec {
+  _FakeCodec() : super(_FakeEngine());
+}
+
+class _FakeTokenManager implements TokenManager {
   @override
   int? getCurrentUserId() => 100;
   @override
-  String? getToken() => 'fake-token';
+  String? getToken() => 'fake';
   @override
   bool hasToken() => true;
   @override
@@ -41,81 +45,10 @@ class FakeTokenManagerForChat implements TokenManager {
   Future<void> saveUserId(int uid) async {}
 }
 
-class FakeGrpcEngine extends GrpcEngine {
-  FakeGrpcEngine();
-}
-
-class FakeGrpcCodec extends GrpcCodec {
-  FakeGrpcCodec() : super(FakeGrpcEngine());
-}
-
-class FakeHiveBox {
-  final Map<String, dynamic> _data = {};
-  Iterable<dynamic> get values => _data.values;
-  Future<void> put(dynamic key, dynamic value) async {
-    _data[key.toString()] = value;
-  }
-}
-
-class _FakeBoxProxy<T> implements Box<T> {
-  final FakeHiveBox _fake;
-  _FakeBoxProxy(this._fake);
-
-  @override
-  Iterable<T> get values => _fake.values.cast<T>();
-
-  @override
-  Future<void> put(dynamic key, dynamic value) => _fake.put(key, value);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
-}
-
-class FakeHiveServiceForChat extends HiveService {
-  final Map<String, FakeHiveBox> _boxes = {};
-
-  @override
-  Future<Box<T>> registerBox<T>(String name) async {
-    if (!_boxes.containsKey(name)) {
-      _boxes[name] = FakeHiveBox();
-    }
-    return _FakeBoxProxy<T>(_boxes[name]!);
-  }
-
-  @override
-  Future<void> put(String boxName, String key, dynamic value) async {
-    final box = _boxes.putIfAbsent(boxName, () => FakeHiveBox());
-    await box.put(key, value);
-  }
-
-  @override
-  T? get<T>(String boxName, String key) {
-    final box = _boxes[boxName];
-    if (box == null) return null;
-    return box._data[key] as T?;
-  }
-
-  @override
-  Future<void> delete(String boxName, String key) async {
-    _boxes[boxName]?._data.remove(key);
-  }
-
-  @override
-  Future<void> clear(String boxName) async {
-    _boxes[boxName]?._data.clear();
-  }
-
-  @override
-  Future<void> dispose() async {}
-}
-
-class FakeMessageRepository extends MessageRepository {
-  FakeMessageRepository() : super(codec: FakeGrpcCodec());
-
-  bool _shouldThrow = false;
-
-  void mockSendSuccess() => _shouldThrow = false;
-  void mockSendFailure() => _shouldThrow = true;
+class _FakeMessageRepository extends MessageRepository {
+  _FakeMessageRepository() : super(codec: _FakeCodec());
+  bool shouldThrow = false;
+  bool callSend = false;
 
   @override
   Future<SendMessageResp> send({
@@ -125,7 +58,8 @@ class FakeMessageRepository extends MessageRepository {
     ChatContentType messageType = ChatContentType.TEXT,
     int? clientTs,
   }) async {
-    if (_shouldThrow) throw Exception('发送失败');
+    callSend = true;
+    if (shouldThrow) throw Exception('发送失败');
     return SendMessageResp(
       msgId: Int64(200),
       serverTs: Int64(5000),
@@ -140,294 +74,160 @@ class FakeMessageRepository extends MessageRepository {
     int limit = 50,
     required String direction,
   }) async {
-    // 返回空列表，避免 MessageModel.fromProto 访问 ChatMessage 不存在的 seq 字段
-    return PullMessagesResp(
-      messages: [],
-      hasMore: false,
-    );
+    return PullMessagesResp(messages: [], hasMore: false);
   }
 }
 
-class FakePushEventDispatcherForChat extends PushEventDispatcher {
-  FakePushEventDispatcherForChat() : super(FakeGrpcCodec());
+// ── Helpers ───────────────────────────────────────────────────────────────
 
-  final onChatMessageController = StreamController<ChatMessage>.broadcast();
-  final onDeliveryAckController =
-      StreamController<DeliveryAckPayload>.broadcast();
-  final onReadReceiptController =
-      StreamController<ReadReceiptPayload>.broadcast();
-  final onFriendRequestController =
-      StreamController<FriendRequestPayload>.broadcast();
-  final onFriendAcceptedController =
-      StreamController<FriendAcceptedPayload>.broadcast();
-
-  @override
-  Stream<ChatMessage> get onChatMessage => onChatMessageController.stream;
-
-  @override
-  Stream<DeliveryAckPayload> get onDeliveryAck =>
-      onDeliveryAckController.stream;
-
-  @override
-  Stream<ReadReceiptPayload> get onReadReceipt =>
-      onReadReceiptController.stream;
-
-  @override
-  Stream<FriendRequestPayload> get onFriendRequest =>
-      onFriendRequestController.stream;
-
-  @override
-  Stream<FriendAcceptedPayload> get onFriendAccepted =>
-      onFriendAcceptedController.stream;
-
-  void dispose() {
-    onChatMessageController.close();
-    onDeliveryAckController.close();
-    onReadReceiptController.close();
-    onFriendRequestController.close();
-    onFriendAcceptedController.close();
+Future<ChatLoaded> _waitForLoaded(
+  ProviderContainer container, {
+  int maxIterations = 30,
+}) async {
+  for (int i = 0; i < maxIterations; i++) {
+    final s = container.read(chatNotifierProvider(testConvId));
+    if (s is ChatLoaded) return s;
+    if (s is ChatError) fail('build 不应产生 ChatError: ${s.message}');
+    await Future<void>.delayed(const Duration(milliseconds: 25));
   }
+  fail('ChatNotifier 在 ${maxIterations * 25}ms 内未到 ChatLoaded');
+  throw StateError('unreachable');
 }
 
-// ==========================================================================
-// Tests
-// ==========================================================================
+// ── Tests ─────────────────────────────────────────────────────────────────
 
 void main() {
-  const testConvId = 'conv-chat-1';
+  group('ChatNotifier SSOT', () {
+    late AppDatabase db;
+    late _FakeMessageRepository repo;
 
-  group('ChatNotifier', () {
-    test('build 初始状态 应返回 ChatLoading', () async {
-      final fakeHive = FakeHiveServiceForChat();
-      final fakeRepo = FakeMessageRepository();
-      final fakeDispatcher = FakePushEventDispatcherForChat();
-      final fakeTokenManager = FakeTokenManagerForChat();
-
-      final container = ProviderContainer(overrides: [
-        messageRepositoryProvider.overrideWithValue(fakeRepo),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-        hiveServiceProvider.overrideWithValue(fakeHive),
-        tokenManagerProvider.overrideWithValue(fakeTokenManager),
-      ]);
-
-      final state = container.read(chatNotifierProvider(testConvId));
-      expect(state, isA<ChatLoading>());
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+    setUp(() {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+      repo = _FakeMessageRepository();
     });
 
-    test('sendMessage 乐观写入 应立即追加 SENDING 消息', () async {
-      final fakeHive = FakeHiveServiceForChat();
-      final fakeRepo = FakeMessageRepository();
-      fakeRepo.mockSendSuccess();
-      final fakeDispatcher = FakePushEventDispatcherForChat();
-      final fakeTokenManager = FakeTokenManagerForChat();
-
-      final container = ProviderContainer(overrides: [
-        messageRepositoryProvider.overrideWithValue(fakeRepo),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-        hiveServiceProvider.overrideWithValue(fakeHive),
-        tokenManagerProvider.overrideWithValue(fakeTokenManager),
-      ]);
-
-      // 先等 build 完成（_loadFromCache + _syncFromServer）
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-
-      final initialState = container.read(chatNotifierProvider(testConvId));
-      if (initialState is ChatError) {
-        fail('build 不应产生 ChatError: ${initialState.message}');
-      }
-
-      await container.read(chatNotifierProvider(testConvId).notifier).sendMessage('你好');
-
-      final s = container.read(chatNotifierProvider(testConvId));
-      if (s is ChatError) {
-        fail('sendMessage 不应产生 ChatError: ${s.message}');
-      }
-      expect(s, isA<ChatLoaded>());
-      final loaded = s as ChatLoaded;
-      expect(loaded.messages.length, equals(1));
-      expect(loaded.messages[0].content, equals('你好'));
-      expect(loaded.messages[0].status, equals(MessageStatus.sent));
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+    tearDown(() async {
+      await db.close();
     });
 
-    test('sendMessage 成功后 消息状态应为 SENT', () async {
-      final fakeHive = FakeHiveServiceForChat();
-      final fakeRepo = FakeMessageRepository();
-      fakeRepo.mockSendSuccess();
-      final fakeDispatcher = FakePushEventDispatcherForChat();
-      final fakeTokenManager = FakeTokenManagerForChat();
-
-      final container = ProviderContainer(overrides: [
-        messageRepositoryProvider.overrideWithValue(fakeRepo),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-        hiveServiceProvider.overrideWithValue(fakeHive),
-        tokenManagerProvider.overrideWithValue(fakeTokenManager),
+    ProviderContainer buildContainer() {
+      return ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        messageRepositoryProvider.overrideWithValue(repo),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
       ]);
+    }
 
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      await container.read(chatNotifierProvider(testConvId).notifier).sendMessage('你好');
-
-      final state = container.read(chatNotifierProvider(testConvId));
-      final loaded = state as ChatLoaded;
-      expect(loaded.messages[0].status, equals(MessageStatus.sent));
-      expect(loaded.messages[0].msgId, equals(200));
-      expect(loaded.messages[0].serverTs, equals(5000));
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+    test('build 初始状态 应返回 ChatLoading', () {
+      final c = buildContainer();
+      final s = c.read(chatNotifierProvider(testConvId));
+      expect(s, isA<ChatLoading>());
+      c.dispose();
     });
 
-    test('sendMessage 失败后 应标记为 FAILED', () async {
-      final fakeHive = FakeHiveServiceForChat();
-      final fakeRepo = FakeMessageRepository();
-      fakeRepo.mockSendFailure();
-      final fakeDispatcher = FakePushEventDispatcherForChat();
-      final fakeTokenManager = FakeTokenManagerForChat();
-
-      final container = ProviderContainer(overrides: [
-        messageRepositoryProvider.overrideWithValue(fakeRepo),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-        hiveServiceProvider.overrideWithValue(fakeHive),
-        tokenManagerProvider.overrideWithValue(fakeTokenManager),
-      ]);
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      await container.read(chatNotifierProvider(testConvId).notifier).sendMessage('你好');
-
-      final state = container.read(chatNotifierProvider(testConvId));
-      final loaded = state as ChatLoaded;
-      expect(loaded.messages[0].status, equals(MessageStatus.failed));
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+    test('build 完成后 stream 第一帧 应返回 ChatLoaded(空消息)', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      // 触发 build
+      c.read(chatNotifierProvider(testConvId));
+      final loaded = await _waitForLoaded(c);
+      expect(loaded.messages, isEmpty);
     });
 
-    test('收到 DELIVERY_ACK push 应更新消息为 DELIVERED', () async {
-      final fakeHive = FakeHiveServiceForChat();
-      final fakeRepo = FakeMessageRepository();
-      fakeRepo.mockSendSuccess();
-      final fakeDispatcher = FakePushEventDispatcherForChat();
-      final fakeTokenManager = FakeTokenManagerForChat();
+    test('dao.upsert 后 stream 推 state 应反映新消息', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(chatNotifierProvider(testConvId));
+      await _waitForLoaded(c);
 
-      final container = ProviderContainer(overrides: [
-        messageRepositoryProvider.overrideWithValue(fakeRepo),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-        hiveServiceProvider.overrideWithValue(fakeHive),
-        tokenManagerProvider.overrideWithValue(fakeTokenManager),
-      ]);
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      // 先发消息（得到 msgId=200）
-      await container.read(chatNotifierProvider(testConvId).notifier).sendMessage('你好');
-
-      // 模拟收到 DELIVERY_ACK
-      final ack = DeliveryAckPayload(
+      // 直接写库,Stream 推 state
+      await db.messagesDao.upsert(MessageModel(
+        localId: 'm1',
         conversationId: testConvId,
-        msgId: Int64(200),
-      );
-      fakeDispatcher.onDeliveryAckController.add(ack);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+        senderUid: 200,
+        content: 'hello',
+        status: MessageStatus.delivered,
+        clientTs: 1000,
+        serverTs: 1000,
+      ));
 
-      final state = container.read(chatNotifierProvider(testConvId));
-      final loaded = state as ChatLoaded;
-      expect(loaded.messages[0].status, equals(MessageStatus.delivered));
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+      for (int i = 0; i < 20; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+        if (s.messages.isNotEmpty) {
+          expect(s.messages.first.content, equals('hello'));
+          return;
+        }
+      }
+      fail('dao.upsert 后 stream 推 state 未在 500ms 内反映');
     });
 
-    test('收到 READ_RECEIPT push 应更新消息为 READ', () async {
-      final fakeHive = FakeHiveServiceForChat();
-      final fakeRepo = FakeMessageRepository();
-      fakeRepo.mockSendSuccess();
-      final fakeDispatcher = FakePushEventDispatcherForChat();
-      final fakeTokenManager = FakeTokenManagerForChat();
+    test('sendMessage 成功:dao.upsert 流转 SENDING → SENT', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(chatNotifierProvider(testConvId));
+      await _waitForLoaded(c);
 
-      final container = ProviderContainer(overrides: [
-        messageRepositoryProvider.overrideWithValue(fakeRepo),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-        hiveServiceProvider.overrideWithValue(fakeHive),
-        tokenManagerProvider.overrideWithValue(fakeTokenManager),
-      ]);
+      await c.read(chatNotifierProvider(testConvId).notifier).sendMessage('你好');
+      expect(repo.callSend, isTrue);
 
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      // 先发消息
-      await container.read(chatNotifierProvider(testConvId).notifier).sendMessage('你好');
-
-      // DELIVERY_ACK
-      fakeDispatcher.onDeliveryAckController.add(
-        DeliveryAckPayload(conversationId: testConvId, msgId: Int64(200)),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      // READ_RECEIPT
-      fakeDispatcher.onReadReceiptController.add(
-        ReadReceiptPayload(conversationId: testConvId, msgId: Int64(200)),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      final state = container.read(chatNotifierProvider(testConvId));
-      final loaded = state as ChatLoaded;
-      expect(loaded.messages[0].status, equals(MessageStatus.read));
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+      // 等 stream 推送到 state 反映 SENT
+      for (int i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+        if (s.messages.isNotEmpty && s.messages.first.status == MessageStatus.sent) {
+          expect(s.messages.first.content, equals('你好'));
+          expect(s.messages.first.msgId, equals(200));
+          expect(s.messages.first.serverTs, equals(5000));
+          expect(s.messages.first.seq, equals(1));
+          return;
+        }
+      }
+      fail('sendMessage SENT 未在 750ms 内反映到 state');
     });
 
-    test('loadMore 当 hasMore=false 应不追加消息', () async {
-      final fakeHive = FakeHiveServiceForChat();
-      final fakeRepo = FakeMessageRepository();
-      fakeRepo.mockSendSuccess();
-      final fakeDispatcher = FakePushEventDispatcherForChat();
-      final fakeTokenManager = FakeTokenManagerForChat();
+    test('sendMessage 失败:dao.upsert 流转 SENDING → FAILED', () async {
+      repo.shouldThrow = true;
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(chatNotifierProvider(testConvId));
+      await _waitForLoaded(c);
 
-      final container = ProviderContainer(overrides: [
-        messageRepositoryProvider.overrideWithValue(fakeRepo),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-        hiveServiceProvider.overrideWithValue(fakeHive),
-        tokenManagerProvider.overrideWithValue(fakeTokenManager),
-      ]);
+      await c.read(chatNotifierProvider(testConvId).notifier).sendMessage('你好');
 
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-
-      // 先发一条消息，确保 state 是 ChatLoaded 且有消息
-      await container.read(chatNotifierProvider(testConvId).notifier).sendMessage('你好');
-
-      final s1 = container.read(chatNotifierProvider(testConvId));
-      if (s1 is ChatError) {
-        fail('不应出现 ChatError: ${s1.message}');
+      for (int i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+        if (s.messages.isNotEmpty && s.messages.first.status == MessageStatus.failed) {
+          expect(s.messages.length, equals(1));
+          return;
+        }
       }
-      final state1 = s1 as ChatLoaded;
-      final beforeCount = state1.messages.length;
+      fail('sendMessage FAILED 未在 750ms 内反映到 state');
+    });
 
-      // loadMore（hasMore=false 所以应不追加）
-      await container.read(chatNotifierProvider(testConvId).notifier).loadMore();
+    test('loadMore hasMore=false 应不追加消息', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(chatNotifierProvider(testConvId));
+      await _waitForLoaded(c);
 
-      final s2 = container.read(chatNotifierProvider(testConvId));
-      if (s2 is ChatError) {
-        fail('loadMore 不应导致 ChatError: ${s2.message}');
+      // 先发一条
+      await c.read(chatNotifierProvider(testConvId).notifier).sendMessage('first');
+      // 等 stream 推
+      for (int i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+        if (s.messages.isNotEmpty) break;
       }
-      final state2 = s2 as ChatLoaded;
-      expect(state2.messages.length, equals(beforeCount));
+      final before = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+      expect(before.messages.length, equals(1));
+      expect(before.hasMore, isFalse);
 
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+      // loadMore(hasMore=false) 应不动
+      await c.read(chatNotifierProvider(testConvId).notifier).loadMore();
+      final after = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+      expect(after.messages.length, equals(1));
     });
   });
 }

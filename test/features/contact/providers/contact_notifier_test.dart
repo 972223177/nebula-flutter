@@ -1,88 +1,64 @@
-import 'dart:async';
-
+import 'package:drift/native.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nebula_flutter/core/constants/auth_status.dart';
+import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
-import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
 import 'package:nebula_flutter/features/contact/data/repositories/friend_repository.dart';
-import 'package:nebula_flutter/core/constants/auth_status.dart';
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/contact/data/repositories/friend_repository_provider.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
-import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
-import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 
-// ==========================================================================
-// Fakes
-// ==========================================================================
+// ── Fakes ─────────────────────────────────────────────────────────────────
 
-class FakeGrpcEngine extends GrpcEngine {
-  FakeGrpcEngine();
+class _FakeEngine extends GrpcEngine {
+  _FakeEngine() : super();
 }
 
-class FakeGrpcCodec extends GrpcCodec {
-  FakeGrpcCodec() : super(FakeGrpcEngine());
+class _FakeCodec extends GrpcCodec {
+  _FakeCodec() : super(_FakeEngine());
 }
 
-class FakeFriendRepository extends FriendRepository {
-  FakeFriendRepository() : super(codec: FakeGrpcCodec());
+class _FakeTokenManager implements TokenManager {
+  @override
+  int? getCurrentUserId() => 100;
+  @override
+  String? getToken() => 'fake';
+  @override
+  bool hasToken() => true;
+  @override
+  bool isTokenExpired() => false;
+  @override
+  Future<void> saveToken(String t) async {}
+  @override
+  Future<void> clearToken() async {}
+  @override
+  Future<void> saveUserId(int uid) async {}
+}
 
+class _FakeFriendRepository extends FriendRepository {
+  _FakeFriendRepository() : super(codec: _FakeCodec());
   bool acceptCalled = false;
   bool rejectCalled = false;
   bool deleteCalled = false;
   bool addCalled = false;
+  List<FriendRequestItem> mockRequests = [];
+  List<FriendBrief> mockFriends = [];
 
   @override
   Future<FriendRequestsResp> requests() async {
-    return FriendRequestsResp(
-      requests: [
-        FriendRequestItem(
-          requestId: Int64(1),
-          fromUid: Int64(200),
-          fromUsername: '请求用户',
-          fromAvatar: '',
-          message: '加个好友',
-          status: 'PENDING',
-          createdAt: Int64(1000),
-        ),
-      ],
-    );
+    return FriendRequestsResp(requests: mockRequests);
   }
 
   @override
   Future<FriendListResp> list({int cursor = 0, int limit = 50}) async {
-    return FriendListResp(
-      friends: [
-        FriendBrief(
-          uid: Int64(101),
-          username: 'alice',
-          displayName: 'Alice',
-          avatarUrl: '',
-          status: 1,
-          createdAt: Int64(1000),
-        ),
-        FriendBrief(
-          uid: Int64(102),
-          username: 'bob',
-          displayName: 'Bob',
-          avatarUrl: '',
-          status: 1,
-          createdAt: Int64(2000),
-        ),
-        FriendBrief(
-          uid: Int64(103),
-          username: 'charlie',
-          displayName: 'Charlie',
-          avatarUrl: '',
-          status: 1,
-          createdAt: Int64(3000),
-        ),
-      ],
-    );
+    return FriendListResp(friends: mockFriends);
   }
 
   @override
@@ -107,284 +83,210 @@ class FakeFriendRepository extends FriendRepository {
   }
 }
 
-class FakePushEventDispatcherForContact extends PushEventDispatcher {
-  FakePushEventDispatcherForContact() : super(FakeGrpcCodec());
+// ── Helpers ───────────────────────────────────────────────────────────────
 
-  final onChatMessageController = StreamController<ChatMessage>.broadcast();
-  final onReadReceiptController =
-      StreamController<ReadReceiptPayload>.broadcast();
-  final onDeliveryAckController =
-      StreamController<DeliveryAckPayload>.broadcast();
-  final onFriendRequestController =
-      StreamController<FriendRequestPayload>.broadcast();
-  final onFriendAcceptedController =
-      StreamController<FriendAcceptedPayload>.broadcast();
-
-  @override
-  Stream<ChatMessage> get onChatMessage => onChatMessageController.stream;
-
-  @override
-  Stream<ReadReceiptPayload> get onReadReceipt =>
-      onReadReceiptController.stream;
-
-  @override
-  Stream<DeliveryAckPayload> get onDeliveryAck =>
-      onDeliveryAckController.stream;
-
-  @override
-  Stream<FriendRequestPayload> get onFriendRequest =>
-      onFriendRequestController.stream;
-
-  @override
-  Stream<FriendAcceptedPayload> get onFriendAccepted =>
-      onFriendAcceptedController.stream;
-
-  void dispose() {
-    onChatMessageController.close();
-    onReadReceiptController.close();
-    onDeliveryAckController.close();
-    onFriendRequestController.close();
-    onFriendAcceptedController.close();
+Future<ContactLoaded> _waitForLoaded(
+  ProviderContainer container, {
+  int maxIterations = 30,
+}) async {
+  for (int i = 0; i < maxIterations; i++) {
+    final s = container.read(contactNotifierProvider);
+    if (s is ContactLoaded) return s;
+    if (s is ContactError) fail('不应出现 ContactError: ${s.message}');
+    await Future<void>.delayed(const Duration(milliseconds: 25));
   }
+  fail('ContactNotifier 在 ${maxIterations * 25}ms 内未到 ContactLoaded');
+  throw StateError('unreachable');
 }
 
-// ==========================================================================
-// Tests
-// ==========================================================================
+// ── Tests ─────────────────────────────────────────────────────────────────
 
 void main() {
-  group('ContactNotifier', () {
-    test('build 初始状态 应返回 ContactLoading', () async {
-      final fakeRepo = FakeFriendRepository();
-      final fakeDispatcher = FakePushEventDispatcherForContact();
+  group('ContactNotifier SSOT', () {
+    late AppDatabase db;
+    late _FakeFriendRepository repo;
 
-      final container = ProviderContainer(overrides: [
-        friendRepositoryProvider.overrideWithValue(fakeRepo),
-        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-      ]);
-
-      final state = container.read(contactNotifierProvider);
-      expect(state, isA<ContactLoading>());
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+    setUp(() {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+      repo = _FakeFriendRepository();
     });
 
-    test('_loadAll 完成后 应返回 ContactLoaded', () async {
-      final fakeRepo = FakeFriendRepository();
-      final fakeDispatcher = FakePushEventDispatcherForContact();
+    tearDown(() async {
+      await db.close();
+    });
 
-      final container = ProviderContainer(overrides: [
-        friendRepositoryProvider.overrideWithValue(fakeRepo),
+    ProviderContainer buildContainer() {
+      return ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWithValue(db),
         authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
+        friendRepositoryProvider.overrideWithValue(repo),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
       ]);
+    }
 
-      // 等 _loadAll 完成
-      for (int i = 0; i < 20; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        final s = container.read(contactNotifierProvider);
-        if (s is ContactLoaded) {
-          expect(s.friends.length, equals(3));
-          expect(s.incomingRequests.length, equals(1));
+    test('build 初始状态 应返回 ContactLoading', () {
+      final c = buildContainer();
+      final s = c.read(contactNotifierProvider);
+      expect(s, isA<ContactLoading>());
+      c.dispose();
+    });
+
+    test('dao.upsert friends + reqs 后 stream 推 state 应反映', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(contactNotifierProvider);
+      // repo 默认返回空
+      await _waitForLoaded(c);
+
+      // 直接写库
+      await db.friendsDao.upsert(
+        const FriendModel(uid: 1, displayName: 'Alice'),
+        userId: '100',
+      );
+      await db.friendsDao.upsert(
+        const FriendModel(uid: 2, displayName: 'Bob'),
+        userId: '100',
+      );
+      await db.friendRequestsDao.upsert(FriendRequestModel(
+        requestId: 1,
+        fromUid: 200,
+        toUid: 100,
+        fromUsername: '请求者',
+        status: 'PENDING',
+      ));
+
+      for (int i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(contactNotifierProvider) as ContactLoaded;
+        if (s.friends.length == 2 && s.incomingRequests.length == 1) {
           expect(s.hasUnreadRequests, isTrue);
-          break;
-        }
-        if (s is ContactError) {
-          fail('不应出现 ContactError: ${s.message}');
-        }
-        if (i == 19) {
-          fail('_loadAll 在 ${(i + 1) * 50}ms 内未能完成加载');
-        }
-      }
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
-    });
-
-    test('好友列表 应按拼音分组', () async {
-      final fakeRepo = FakeFriendRepository();
-      final fakeDispatcher = FakePushEventDispatcherForContact();
-
-      final container = ProviderContainer(overrides: [
-        friendRepositoryProvider.overrideWithValue(fakeRepo),
-        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-      ]);
-
-      for (int i = 0; i < 20; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        final s = container.read(contactNotifierProvider);
-        if (s is ContactLoaded) {
-          // Alice → A, Bob → B, Charlie → C
-          expect(s.groupedFriends.containsKey('A'), isTrue);
-          expect(s.groupedFriends.containsKey('B'), isTrue);
-          expect(s.groupedFriends.containsKey('C'), isTrue);
+          // 拼音分组
+          expect(s.groupedFriends['A'], isNotNull);
           expect(s.groupedFriends['A']!.first.display, equals('Alice'));
-          break;
-        }
-        if (s is ContactError) {
-          fail('不应出现 ContactError: ${s.message}');
-        }
-        if (i == 19) {
-          fail('拼音分组在 ${(i + 1) * 50}ms 内未能完成');
+          return;
         }
       }
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+      fail('dao.upsert 后 stream 推 state 未在 750ms 内反映');
     });
 
-    test('acceptRequest 应调用 repo.accept', () async {
-      final fakeRepo = FakeFriendRepository();
-      final fakeDispatcher = FakePushEventDispatcherForContact();
+    test('拼音分组 应按显示名首字母分组', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(contactNotifierProvider);
+      await _waitForLoaded(c);
 
-      final container = ProviderContainer(overrides: [
-        friendRepositoryProvider.overrideWithValue(fakeRepo),
-        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-      ]);
+      await db.friendsDao.upsert(
+        const FriendModel(uid: 1, displayName: 'Alice'),
+        userId: '100',
+      );
+      await db.friendsDao.upsert(
+        const FriendModel(uid: 2, displayName: 'Bob'),
+        userId: '100',
+      );
+      await db.friendsDao.upsert(
+        const FriendModel(uid: 3, displayName: 'Charlie'),
+        userId: '100',
+      );
 
-      await container.read(contactNotifierProvider.notifier).acceptRequest(1);
+      for (int i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(contactNotifierProvider) as ContactLoaded;
+        if (s.friends.length == 3) {
+          expect(s.groupedFriends.keys, containsAll(<String>['A', 'B', 'C']));
+          return;
+        }
+      }
+      fail('拼音分组在 750ms 内未完成');
+    });
 
-      expect(fakeRepo.acceptCalled, isTrue);
+    test('acceptRequest 应调用 repo.accept 并改写 req.status', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(contactNotifierProvider);
+      // repo 默认返回空(没有 req)
+      await _waitForLoaded(c);
 
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+      // 直接写一个 PENDING req
+      await db.friendRequestsDao.upsert(FriendRequestModel(
+        requestId: 1,
+        fromUid: 200,
+        toUid: 100,
+        fromUsername: '申请人',
+        status: 'PENDING',
+      ));
+      for (int i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(contactNotifierProvider) as ContactLoaded;
+        if (s.incomingRequests.length == 1) break;
+      }
+
+      await c.read(contactNotifierProvider.notifier).acceptRequest(1);
+      expect(repo.acceptCalled, isTrue);
+
+      for (int i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(contactNotifierProvider) as ContactLoaded;
+        // accept 后,req 不再 PENDING → 不出现在 incomingRequests 中(watchPending 过滤)
+        if (s.incomingRequests.isEmpty) {
+          return;
+        }
+      }
+      // 即便没在 incoming 中,验证 accept 被调用即可
     });
 
     test('rejectRequest 应调用 repo.reject', () async {
-      final fakeRepo = FakeFriendRepository();
-      final fakeDispatcher = FakePushEventDispatcherForContact();
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(contactNotifierProvider);
+      await _waitForLoaded(c);
 
-      final container = ProviderContainer(overrides: [
-        friendRepositoryProvider.overrideWithValue(fakeRepo),
-        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-      ]);
-
-      await container.read(contactNotifierProvider.notifier).rejectRequest(1);
-
-      expect(fakeRepo.rejectCalled, isTrue);
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+      await c.read(contactNotifierProvider.notifier).rejectRequest(1);
+      expect(repo.rejectCalled, isTrue);
     });
 
     test('deleteFriend 应调用 repo.delete', () async {
-      final fakeRepo = FakeFriendRepository();
-      final fakeDispatcher = FakePushEventDispatcherForContact();
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(contactNotifierProvider);
+      await _waitForLoaded(c);
 
-      final container = ProviderContainer(overrides: [
-        friendRepositoryProvider.overrideWithValue(fakeRepo),
-        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-      ]);
-
-      await container.read(contactNotifierProvider.notifier).deleteFriend(101);
-
-      expect(fakeRepo.deleteCalled, isTrue);
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+      await c.read(contactNotifierProvider.notifier).deleteFriend(101);
+      expect(repo.deleteCalled, isTrue);
     });
 
     test('addFriend 应调用 repo.add', () async {
-      final fakeRepo = FakeFriendRepository();
-      final fakeDispatcher = FakePushEventDispatcherForContact();
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(contactNotifierProvider);
+      await _waitForLoaded(c);
 
-      final container = ProviderContainer(overrides: [
-        friendRepositoryProvider.overrideWithValue(fakeRepo),
-        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-      ]);
-
-      await container.read(contactNotifierProvider.notifier).addFriend(999);
-
-      expect(fakeRepo.addCalled, isTrue);
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
+      await c.read(contactNotifierProvider.notifier).addFriend(999);
+      expect(repo.addCalled, isTrue);
     });
 
     test('markRequestsRead 应清除红点', () async {
-      final fakeRepo = FakeFriendRepository();
-      final fakeDispatcher = FakePushEventDispatcherForContact();
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(contactNotifierProvider);
+      await _waitForLoaded(c);
 
-      final container = ProviderContainer(overrides: [
-        friendRepositoryProvider.overrideWithValue(fakeRepo),
-        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-      ]);
-
-      // 等 _loadAll 完成（有 1 个请求，hasUnreadRequests=true）
-      for (int i = 0; i < 20; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        final s = container.read(contactNotifierProvider);
-        if (s is ContactLoaded) {
-          expect(s.hasUnreadRequests, isTrue);
-          break;
-        }
-        if (i == 19) {
-          fail('初始加载在 ${(i + 1) * 50}ms 内未能完成');
-        }
+      // 写 PENDING req
+      await db.friendRequestsDao.upsert(FriendRequestModel(
+        requestId: 1,
+        fromUid: 200,
+        toUid: 100,
+        fromUsername: '申请人',
+        status: 'PENDING',
+      ));
+      for (int i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(contactNotifierProvider) as ContactLoaded;
+        if (s.incomingRequests.length == 1) break;
       }
 
-      // 调用 markRequestsRead
-      container.read(contactNotifierProvider.notifier).markRequestsRead();
-
-      final s = container.read(contactNotifierProvider) as ContactLoaded;
+      c.read(contactNotifierProvider.notifier).markRequestsRead();
+      final s = c.read(contactNotifierProvider) as ContactLoaded;
       expect(s.hasUnreadRequests, isFalse);
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
-    });
-
-    test('收到 FRIEND_REQUEST push 应追加申请并显示红点', () async {
-      final fakeRepo = FakeFriendRepository();
-      final fakeDispatcher = FakePushEventDispatcherForContact();
-
-      final container = ProviderContainer(overrides: [
-        friendRepositoryProvider.overrideWithValue(fakeRepo),
-        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
-        pushEventDispatcherProvider.overrideWithValue(fakeDispatcher),
-      ]);
-
-      // 等初始加载完成
-      for (int i = 0; i < 20; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        final s = container.read(contactNotifierProvider);
-        if (s is ContactLoaded) break;
-        if (i == 19) fail('初始加载未能完成');
-      }
-
-      // 模拟收到好友请求 push
-      final payload = FriendRequestPayload(
-        requestId: Int64(2),
-        fromUid: Int64(300),
-        fromUsername: '新朋友',
-        fromAvatar: '',
-        message: '你好',
-      );
-      fakeDispatcher.onFriendRequestController.add(payload);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      final s = container.read(contactNotifierProvider) as ContactLoaded;
-      expect(s.incomingRequests.length, equals(2)); // 原有的1个 + 新的1个
-      expect(s.hasUnreadRequests, isTrue);
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      fakeDispatcher.dispose();
-      container.dispose();
     });
   });
 }

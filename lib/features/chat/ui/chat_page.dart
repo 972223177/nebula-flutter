@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/top_notification.dart';
-import '../../../features/conversation/providers/conversation_list_provider.dart';
 import '../providers/chat_notifier.dart';
 import 'chat_input_bar.dart';
 import 'message_bubble.dart';
@@ -27,13 +26,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   String _conversationTitle(String convId) {
-    final convState = ref.read(conversationListProvider);
-    if (convState is ConvListLoaded) {
-      final conv = convState.conversations
-          .where((c) => c.conversationId == convId)
-          .firstOrNull;
-      if (conv != null && conv.displayName.isNotEmpty) return conv.displayName;
-    }
+    // 02-09 简化:不强依赖 conversationListProvider(避免 build 中 cross-provider
+    // 触发 push 订阅链),只返回 convId 或 '聊天' 兜底;Phase 4 可改为
+    // ref.watch(convId → displayName)异步加载。
     return '聊天';
   }
 
