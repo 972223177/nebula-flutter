@@ -60,6 +60,7 @@ class FriendModel {
 class FriendRequestModel {
   final int requestId;
   final int fromUid;
+  final int toUid; // D-02:接收方 uid,用于 watchPending 查询
   final String? fromUsername;
   final String? fromAvatar;
   final String? message;
@@ -69,6 +70,7 @@ class FriendRequestModel {
   const FriendRequestModel({
     required this.requestId,
     required this.fromUid,
+    this.toUid = 0, // 02-09 切换为必填
     this.fromUsername,
     this.fromAvatar,
     this.message,
@@ -82,6 +84,7 @@ class FriendRequestModel {
     return FriendRequestModel(
       requestId: json['requestId'] as int? ?? 0,
       fromUid: json['fromUid'] as int? ?? 0,
+      toUid: json['toUid'] as int? ?? 0,
       fromUsername: json['fromUsername'] as String?,
       fromAvatar: json['fromAvatar'] as String?,
       message: json['message'] as String?,
@@ -93,6 +96,7 @@ class FriendRequestModel {
   Map<String, dynamic> toJson() => {
         'requestId': requestId,
         'fromUid': fromUid,
+        'toUid': toUid,
         'fromUsername': fromUsername,
         'fromAvatar': fromAvatar,
         'message': message,
@@ -104,6 +108,7 @@ class FriendRequestModel {
     return FriendRequestModel(
       requestId: requestId,
       fromUid: fromUid,
+      toUid: toUid,
       fromUsername: fromUsername,
       fromAvatar: fromAvatar,
       message: message,

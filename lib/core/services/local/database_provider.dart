@@ -1,0 +1,37 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'daos/conversations_dao.dart';
+import 'daos/friend_requests_dao.dart';
+import 'daos/friends_dao.dart';
+import 'daos/messages_dao.dart';
+import 'database.dart';
+
+/// AppDatabase Provider(必须由 main.dart 注入实例)
+///
+/// ```dart
+/// // main.dart 启动期
+/// final container = ProviderContainer(overrides: [
+///   appDatabaseProvider.overrideWithValue(AppDatabase()),
+/// ]);
+/// ```
+final appDatabaseProvider = Provider<AppDatabase>(
+  (ref) =>
+      throw UnimplementedError('Override appDatabaseProvider in main.dart'),
+);
+
+/// 4 个 DAO Provider — Notifier 通过 ref.watch 注入
+final conversationsDaoProvider = Provider<ConversationsDao>(
+  (ref) => ref.watch(appDatabaseProvider).conversationsDao,
+);
+
+final messagesDaoProvider = Provider<MessagesDao>(
+  (ref) => ref.watch(appDatabaseProvider).messagesDao,
+);
+
+final friendsDaoProvider = Provider<FriendsDao>(
+  (ref) => ref.watch(appDatabaseProvider).friendsDao,
+);
+
+final friendRequestsDaoProvider = Provider<FriendRequestsDao>(
+  (ref) => ref.watch(appDatabaseProvider).friendRequestsDao,
+);

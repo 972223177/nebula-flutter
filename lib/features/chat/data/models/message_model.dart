@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show TypeConverter;
 import 'package:uuid/uuid.dart';
 
 /// 消息状态枚举。
@@ -7,6 +8,25 @@ enum MessageStatus {
   delivered,
   read,
   failed,
+}
+
+/// Drift [TypeConverter] — MessageStatus enum ↔ int
+///
+/// 注册到 messages_table.status 字段,把 enum.index 存为 int(0~4),
+/// Drift 生成的 Row.status 直接给出 enum,DAO 不需要手动映射。
+class MessageStatusConverter extends TypeConverter<MessageStatus, int> {
+  const MessageStatusConverter();
+
+  @override
+  MessageStatus fromSql(int fromDb) {
+    if (fromDb < 0 || fromDb >= MessageStatus.values.length) {
+      return MessageStatus.sending;
+    }
+    return MessageStatus.values[fromDb];
+  }
+
+  @override
+  int toSql(MessageStatus value) => value.index;
 }
 
 /// 消息 Domain Model。

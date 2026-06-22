@@ -1,0 +1,83 @@
+import 'package:drift/drift.dart';
+
+import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/core/services/local/tables/friend_requests_table.dart';
+import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+
+part 'friend_requests_dao.g.dart';
+
+/// 好友申请 DAO — Stream watch 是 SSOT 唯一读取入口
+///
+/// 三件套:watchPending / upsert / deleteById
+/// 主键 requestId autoIncrement,SENDING 时 Value.absent()
+@DriftAccessor(tables: [FriendRequests])
+class FriendRequestsDao extends DatabaseAccessor<AppDatabase>
+    with _$FriendRequestsDaoMixin {
+  FriendRequestsDao(super.db);
+
+  /// 订阅指定用户收到的待处理申请
+  /// 命中 idx_req_to_status_created 索引
+  Stream<List<FriendRequestModel>> watchPending(int toUid) {
+    final query = select(friendRequests)
+      ..where(
+          (r) => r.toUid.equals(toUid) & r.status.equals('PENDING'))
+      ..orderBy([(r) => OrderingTerm.desc(r.createdAt)]);
+
+    return query.watch().map(
+          (rows) => rows.map(_toModel).toList(growable: false),
+        );
+  }
+
+  /// 订阅指定用户收到的全部申请(含已接受/已拒绝)
+  Stream<List<FriendRequestModel>> watchAll(int toUid) {
+    final query = select(friendRequests)
+      ..where((r) => r.toUid.equals(toUid))
+      ..orderBy([(r) => OrderingTerm.desc(r.createdAt)]);
+
+    return query.watch().map(
+          (rows) => rows.map(_toModel).toList(growable: false),
+        );
+  }
+
+  /// 写入或更新
+  /// requestId 若是新申请(服务端尚未分配),传 Value.absent() 让 autoIncrement 接管
+  Future<int> upsert(FriendRequestModel model) {
+    return into(friendRequests).insertOnConflictUpdate(_toCompanion(model));
+  }
+
+  /// 删除指定 requestId
+  Future<int> deleteById(int requestId) {
+    return (delete(friendRequests)
+          ..where((r) => r.requestId.equals(requestId)))
+        .go();
+  }
+
+  // ── Drift Row ↔ Domain Model 转换 ──
+
+  FriendRequestsCompanion _toCompanion(FriendRequestModel m) {
+    return FriendRequestsCompanion(
+      requestId:
+          m.requestId == 0 ? const Value.absent() : Value(m.requestId),
+      fromUid: Value(m.fromUid),
+      toUid: Value(m.toUid),
+      message: Value(m.message),
+      status: Value(m.status),
+      fromUsername: Value(m.fromUsername),
+      fromAvatar: Value(m.fromAvatar),
+      createdAt: Value(m.createdAt ?? DateTime.now().millisecondsSinceEpoch),
+    );
+  }
+
+  FriendRequestModel _toModel(FriendRequest data) {
+    return FriendRequestModel(
+      requestId: data.requestId,
+      fromUid: data.fromUid,
+      toUid: data.toUid,
+      fromUsername: data.fromUsername,
+      fromAvatar: data.fromAvatar,
+      message: data.message,
+      status: data.status,
+      createdAt: data.createdAt,
+    );
+  }
+}

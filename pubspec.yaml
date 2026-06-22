@@ -48,8 +48,10 @@ dependencies:
   go_router: ^17.3.0              # 声明式路由、深层链接、Web 友好
 
   # ---------- 本地存储 ----------
-  drift: ^2.34.0                   # SQLite 关系型 ORM(SSOT 唯一数据源)
-  drift_flutter: ^0.3.0            # 官方 Flutter 适配层,封装 NativeDatabase + 跨端路径(plan 写 0.3.1-wip 已发布为 0.3.0)
+  drift: ^2.34.0                   # SQLite 关系型 ORM(SSOT 唯一数据源,02-09 切换)
+  drift_flutter: ^0.3.0            # 官方 Flutter 适配层,封装 NativeDatabase + 跨端路径
+  hive_ce: ^2.10.1                 # 过渡期保留(02-09 切到 Drift 后删除)
+  hive_ce_flutter: ^2.3.4          # 过渡期保留(02-09 切到 Drift 后删除)
   shared_preferences: ^2.5.5      # 简单配置存储（主题、语言等）
 
   # ---------- UI 增强 ----------
@@ -81,6 +83,7 @@ dev_dependencies:
   build_runner: ^2.15.0            # 代码生成
   riverpod_generator: ^4.0.4
   drift_dev: ^2.34.0              # Drift 代码生成,与 drift 同步版本
+  hive_ce_generator: ^1.4.0        # 过渡期保留(02-09 切到 Drift 后删除)
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

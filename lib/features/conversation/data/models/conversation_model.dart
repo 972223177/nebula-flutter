@@ -3,6 +3,7 @@
 /// 映射服务端 ConversationBrief，用于会话列表展示和 Hive 序列化。
 class ConversationModel {
   final String conversationId;
+  final int userId; // 多用户隔离字段(D-02)
   final String type; // 'single' | 'group'
   final String? name;
   final String? avatarUrl;
@@ -15,6 +16,7 @@ class ConversationModel {
 
   const ConversationModel({
     required this.conversationId,
+    this.userId = 0, // 多用户隔离字段(D-02),02-09 切换为必填
     required this.type,
     this.name,
     this.avatarUrl,
@@ -32,6 +34,7 @@ class ConversationModel {
   factory ConversationModel.fromJson(Map<String, dynamic> json) {
     return ConversationModel(
       conversationId: json['conversationId'] as String? ?? '',
+      userId: json['userId'] as int? ?? 0,
       type: json['type'] as String? ?? 'single',
       name: json['name'] as String?,
       avatarUrl: json['avatarUrl'] as String?,
@@ -46,6 +49,7 @@ class ConversationModel {
 
   Map<String, dynamic> toJson() => {
         'conversationId': conversationId,
+        'userId': userId,
         'type': type,
         'name': name,
         'avatarUrl': avatarUrl,
@@ -69,6 +73,7 @@ class ConversationModel {
   }) {
     return ConversationModel(
       conversationId: conversationId,
+      userId: userId,
       type: type,
       name: name ?? this.name,
       avatarUrl: avatarUrl ?? this.avatarUrl,
