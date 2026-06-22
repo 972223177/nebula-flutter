@@ -1,4 +1,5 @@
-import 'package:drift/drift.dart' show TypeConverter;
+import 'package:drift/drift.dart' show TypeConverter, Value;
+import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:uuid/uuid.dart';
 
 /// 消息状态枚举。
@@ -31,7 +32,7 @@ class MessageStatusConverter extends TypeConverter<MessageStatus, int> {
 
 /// 消息 Domain Model。
 ///
-/// 映射服务端 ChatMessage，支持 Hive JSON 序列化。
+/// 映射服务端 ChatMessage，支持 Drift 持久化。
 /// 排序键为 serverTs（服务端分配后），降序排列。
 class MessageModel {
   final String localId; // UUID v4
@@ -63,8 +64,7 @@ class MessageModel {
   /// 排序键：serverTs > clientTs。
   int get sortKey => serverTs ?? clientTs;
 
-  /// Hive 存储 key：serverTs 为 key（服务端确认后），否则用 local_ 前缀。
-  String get hiveKey => serverTs?.toString() ?? 'local_$localId';
+  // ── Proto → Domain ──
 
   /// 从服务端 Proto ChatMessage 创建。
   factory MessageModel.fromProto(
@@ -96,6 +96,71 @@ class MessageModel {
     }
     return type.toString();
   }
+
+  // ── Drift ↔ Domain ──
+
+  /// Domain → Drift Companion（DAO upsert 用）
+  ///
+  /// status 字段: `Value(status)` 因为是 `intEnum<MessageStatus>` 字段,
+  /// Drift 通过 MessageStatusConverter 自动转换 enum ↔ int。
+  MessagesCompanion toCompanion() {
+    return MessagesCompanion(
+      localId: Value(localId),
+      conversationId: Value(conversationId),
+      msgId: Value(msgId),
+      senderUid: Value(senderUid),
+      content: Value(content),
+      messageType: Value(messageType),
+      status: Value(status),
+      clientTs: Value(clientTs),
+      serverTs: Value(serverTs),
+      receiverUid: Value(receiverUid),
+      seq: Value(seq),
+    );
+  }
+
+  /// Drift Row → Domain（status 已经是 enum,直接赋值）
+  factory MessageModel.fromDrift(Message data) {
+    return MessageModel(
+      localId: data.localId,
+      msgId: data.msgId,
+      conversationId: data.conversationId,
+      senderUid: data.senderUid,
+      content: data.content,
+      messageType: data.messageType,
+      status: data.status,
+      clientTs: data.clientTs,
+      serverTs: data.serverTs,
+      receiverUid: data.receiverUid,
+      seq: data.seq,
+    );
+  }
+
+  // ── 不可变更新 ──
+
+  MessageModel copyWith({
+    int? msgId,
+    String? content,
+    MessageStatus? status,
+    int? serverTs,
+    int? seq,
+  }) {
+    return MessageModel(
+      localId: localId,
+      msgId: msgId ?? this.msgId,
+      conversationId: conversationId,
+      senderUid: senderUid,
+      content: content ?? this.content,
+      messageType: messageType,
+      status: status ?? this.status,
+      clientTs: clientTs,
+      serverTs: serverTs ?? this.serverTs,
+      receiverUid: receiverUid,
+      seq: seq ?? this.seq,
+    );
+  }
+
+  // ── JSON 兼容（保留用于调试日志） ──
 
   factory MessageModel.fromJson(Map<String, dynamic> json) {
     return MessageModel(
@@ -143,26 +208,4 @@ class MessageModel {
         'receiverUid': receiverUid,
         'seq': seq,
       };
-
-  MessageModel copyWith({
-    int? msgId,
-    String? content,
-    MessageStatus? status,
-    int? serverTs,
-    int? seq,
-  }) {
-    return MessageModel(
-      localId: localId,
-      msgId: msgId ?? this.msgId,
-      conversationId: conversationId,
-      senderUid: senderUid,
-      content: content ?? this.content,
-      messageType: messageType,
-      status: status ?? this.status,
-      clientTs: clientTs,
-      serverTs: serverTs ?? this.serverTs,
-      receiverUid: receiverUid,
-      seq: seq ?? this.seq,
-    );
-  }
 }

@@ -1,4 +1,10 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:nebula_flutter/core/services/local/database.dart';
+
 /// 好友 Domain Model。
+///
+/// 字段对齐 Drift 表 `friends`（lib/core/services/local/tables/friends_table.dart）。
+/// 复合主键 (userId, uid) — 写入时需 userId 参数。
 class FriendModel {
   final int uid;
   final String? username;
@@ -21,6 +27,53 @@ class FriendModel {
   /// 显示名：displayName > username > 'Unknown'。
   String get display => displayName ?? username ?? 'Unknown';
 
+  // ── Drift ↔ Domain ──
+
+  /// Domain → Drift Companion
+  ///
+  /// 复合主键 (userId, uid) 都要填,userId 由调用方传入(Notifier 持有 userId 上下文)。
+  FriendsCompanion toCompanion({required String userId}) {
+    return FriendsCompanion(
+      userId: Value(userId),
+      uid: Value(uid),
+      username: Value(username),
+      displayName: Value(displayName),
+      avatarUrl: Value(avatarUrl),
+      remark: Value(remark),
+      status: Value(status),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  /// Drift Row → Domain
+  factory FriendModel.fromDrift(Friend data) {
+    return FriendModel(
+      uid: data.uid,
+      username: data.username,
+      displayName: data.displayName,
+      avatarUrl: data.avatarUrl,
+      remark: data.remark,
+      status: data.status,
+      createdAt: data.createdAt,
+    );
+  }
+
+  // ── 不可变更新 ──
+
+  FriendModel copyWith({String? remark, String? status}) {
+    return FriendModel(
+      uid: uid,
+      username: username,
+      displayName: displayName,
+      avatarUrl: avatarUrl,
+      remark: remark ?? this.remark,
+      status: status ?? this.status,
+      createdAt: createdAt,
+    );
+  }
+
+  // ── JSON 兼容 ──
+
   factory FriendModel.fromJson(Map<String, dynamic> json) {
     return FriendModel(
       uid: json['uid'] as int? ?? 0,
@@ -42,21 +95,11 @@ class FriendModel {
         'status': status,
         'createdAt': createdAt,
       };
-
-  FriendModel copyWith({String? remark, String? status}) {
-    return FriendModel(
-      uid: uid,
-      username: username,
-      displayName: displayName,
-      avatarUrl: avatarUrl,
-      remark: remark ?? this.remark,
-      status: status ?? this.status,
-      createdAt: createdAt,
-    );
-  }
 }
 
 /// 好友请求 Domain Model。
+///
+/// 主键 requestId autoIncrement(服务端分配),SENDING 时传 0 让 autoIncrement 接管。
 class FriendRequestModel {
   final int requestId;
   final int fromUid;
@@ -70,7 +113,7 @@ class FriendRequestModel {
   const FriendRequestModel({
     required this.requestId,
     required this.fromUid,
-    this.toUid = 0, // 02-09 切换为必填
+    required this.toUid, // 02-09 切换为必填
     this.fromUsername,
     this.fromAvatar,
     this.message,
@@ -79,6 +122,57 @@ class FriendRequestModel {
   });
 
   String get displayName => fromUsername ?? 'Unknown';
+
+  // ── Drift ↔ Domain ──
+
+  /// Domain → Drift Companion
+  ///
+  /// requestId = 0 时传 Value.absent() 让 autoIncrement 接管;
+  /// createdAt = null 时用当前时间兜底（Drift NOT NULL 约束）。
+  FriendRequestsCompanion toCompanion() {
+    return FriendRequestsCompanion(
+      requestId:
+          requestId == 0 ? const Value.absent() : Value(requestId),
+      fromUid: Value(fromUid),
+      toUid: Value(toUid),
+      message: Value(message),
+      status: Value(status),
+      fromUsername: Value(fromUsername),
+      fromAvatar: Value(fromAvatar),
+      createdAt: Value(createdAt ?? DateTime.now().millisecondsSinceEpoch),
+    );
+  }
+
+  /// Drift Row → Domain
+  factory FriendRequestModel.fromDrift(FriendRequest data) {
+    return FriendRequestModel(
+      requestId: data.requestId,
+      fromUid: data.fromUid,
+      toUid: data.toUid,
+      fromUsername: data.fromUsername,
+      fromAvatar: data.fromAvatar,
+      message: data.message,
+      status: data.status,
+      createdAt: data.createdAt,
+    );
+  }
+
+  // ── 不可变更新 ──
+
+  FriendRequestModel copyWith({String? status}) {
+    return FriendRequestModel(
+      requestId: requestId,
+      fromUid: fromUid,
+      toUid: toUid,
+      fromUsername: fromUsername,
+      fromAvatar: fromAvatar,
+      message: message,
+      status: status ?? this.status,
+      createdAt: createdAt,
+    );
+  }
+
+  // ── JSON 兼容 ──
 
   factory FriendRequestModel.fromJson(Map<String, dynamic> json) {
     return FriendRequestModel(
@@ -103,17 +197,4 @@ class FriendRequestModel {
         'status': status,
         'createdAt': createdAt,
       };
-
-  FriendRequestModel copyWith({String? status}) {
-    return FriendRequestModel(
-      requestId: requestId,
-      fromUid: fromUid,
-      toUid: toUid,
-      fromUsername: fromUsername,
-      fromAvatar: fromAvatar,
-      message: message,
-      status: status ?? this.status,
-      createdAt: createdAt,
-    );
-  }
 }
