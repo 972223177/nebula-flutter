@@ -3,9 +3,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service.dart';
-import 'package:nebula_flutter/core/services/local/hive_service.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
-import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
@@ -35,12 +34,17 @@ class ConvListError extends ConversationListState {
 }
 
 // ==========================================================================
-// Notifier
+// Notifier — SSOT 写法
 // ==========================================================================
-
+//
+// 铁律:
+// 1. build() 中**只**订阅 dao.watchAll(userId) Stream,**不**持有内存副本
+// 2. **唯一** state = Loaded(...) 写入点是 Stream 回调
+// 3. 写入路径(初始拉取 / push / 用户操作)**只**调 dao.upsert(model),**不**写 state
+// 4. 错误状态(Error)由 Repository 异常路径触发
 class ConversationListNotifier extends Notifier<ConversationListState> {
-  static final _log = NebulaLogger('ConversationListNotifier');
-  final List<StreamSubscription> _subscriptions = [];
+  StreamSubscription<List<ConversationModel>>? _sub;
+  final List<StreamSubscription> _pushSubs = [];
   bool _disposed = false;
 
   @override
@@ -49,102 +53,97 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     final authStatus = ref.watch(authStatusProvider);
     _disposed = false;
 
-    // 未登录：跳过数据加载，返回空列表
+    // 清理旧订阅(避免 push event 在切用户后泄漏)
+    _sub?.cancel();
+    for (final s in _pushSubs) {
+      s.cancel();
+    }
+    _pushSubs.clear();
+
+    // 未登录：跳过数据加载,返回空列表
     if (authStatus != AuthStatus.authenticated) {
       ref.onDispose(() {
         _disposed = true;
-        for (final sub in _subscriptions) {
-          sub.cancel();
+        _sub?.cancel();
+        for (final s in _pushSubs) {
+          s.cancel();
         }
-        _subscriptions.clear();
+        _pushSubs.clear();
       });
       return const ConvListLoaded(conversations: []);
     }
 
-    final dispatcher = ref.read(pushEventDispatcherProvider);
+    final userId =
+        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
+    final dao = ref.watch(conversationsDaoProvider);
 
-    _subscriptions.add(dispatcher.onChatMessage.listen(_onChatMessage));
-    _subscriptions.add(dispatcher.onReadReceipt.listen(_onReadReceipt));
+    // 唯一 state 写入点:Stream 回调
+    _sub = dao.watchAll(userId).listen((convs) {
+      if (_disposed) return;
+      final sorted = _sortConversations(convs);
+      state = ConvListLoaded(conversations: sorted);
+    });
+
+    // push 事件 → 写库 → Stream 推 UI
+    final dispatcher = ref.read(pushEventDispatcherProvider);
+    _pushSubs.add(dispatcher.onChatMessage.listen((msg) {
+      _onChatMessage(msg, userId);
+    }));
+    _pushSubs.add(dispatcher.onReadReceipt.listen((payload) {
+      _onReadReceipt(payload, userId);
+    }));
 
     ref.onDispose(() {
       _disposed = true;
-      for (final sub in _subscriptions) {
-        sub.cancel();
+      _sub?.cancel();
+      for (final s in _pushSubs) {
+        s.cancel();
       }
-      _subscriptions.clear();
+      _pushSubs.clear();
     });
 
-    _loadFromCache();
-    Future.microtask(() => _fetchFromServer(isBackground: false));
+    // 初始拉取 — 写库,Stream 自动推 UI(不写 state)
+    Future.microtask(() => _fetchFromServer(userId, isBackground: false));
 
     return const ConvListLoading();
   }
 
-  String get _userId =>
-      ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
-
-  String get _boxName => 'conv_list_$_userId';
-
-  void _loadFromCache() async {
-    try {
-      final hive = ref.read(hiveServiceProvider);
-      final box = await hive.registerBox<Map<String, dynamic>>(_boxName);
-      final convs = box.values
-          .map((json) => ConversationModel.fromJson(json as Map<String, dynamic>))
-          .toList();
-      _sortConversations(convs);
-      if (_disposed) return;
-      if (state is! ConvListLoading) return; // 网络请求已先返回，不覆盖
-      state = ConvListLoaded(conversations: convs);
-    } catch (e) {
-      _log.warning('加载会话缓存失败: $e');
-      // 缓存失败不阻塞 UI，设空列表状态让 _fetchFromServer 网络请求接管
-      // 但仅当服务器也未返回时才设空（避免覆盖已成功的网络结果）
-      if (!_disposed && state is ConvListLoading) {
-        state = const ConvListLoaded(conversations: []);
-      }
-    }
+  /// 排序:未读优先 → lastUpdatedAt DESC
+  List<ConversationModel> _sortConversations(List<ConversationModel> list) {
+    final sorted = [...list];
+    sorted.sort((a, b) {
+      if (a.unreadCount > 0 && b.unreadCount == 0) return -1;
+      if (a.unreadCount == 0 && b.unreadCount > 0) return 1;
+      return b.lastUpdatedAt.compareTo(a.lastUpdatedAt);
+    });
+    return sorted;
   }
 
-  Future<void> _fetchFromServer({bool isBackground = false}) async {
+  Future<void> _fetchFromServer(String userId,
+      {bool isBackground = false}) async {
     try {
       final repo = ref.read(conversationRepositoryProvider);
       final resp = await repo.list();
+      final dao = ref.read(conversationsDaoProvider);
+      final currentUserId = int.parse(userId);
 
-      // 保存缓存中的未读计数用于合并
-      final currentState = state;
+      // 保留当前未读计数(防止服务端拉回时未读被清零)
       final Map<String, int> cachedUnread = {};
+      final currentState = state;
       if (currentState is ConvListLoaded) {
         for (final c in currentState.conversations) {
           if (c.unreadCount > 0) cachedUnread[c.conversationId] = c.unreadCount;
         }
       }
 
-      final hive = ref.read(hiveServiceProvider);
-      final box = await hive.registerBox<Map<String, dynamic>>(_boxName);
-      final Map<String, ConversationModel> mergedMap = {};
-
       for (final pb in resp.conversations) {
-        final conv = ConversationModel(
-          conversationId: pb.conversationId,
-          type: pb.type,
-          name: pb.name.isEmpty ? null : pb.name,
-          avatarUrl: pb.avatarUrl.isEmpty ? null : pb.avatarUrl,
-          lastMessagePreview:
-              pb.lastMessagePreview.isEmpty ? null : pb.lastMessagePreview,
-          lastMessageTs: pb.lastMessageTs.toInt(),
-          lastUpdatedAt: pb.lastUpdatedAt.toInt(),
+        await dao.upsert(ConversationModel.fromProto(
+          pb,
+          userId: currentUserId,
           unreadCount: cachedUnread[pb.conversationId] ?? 0,
-          lastReadMsgId: pb.lastReadMsgId.toInt(),
-        );
-        mergedMap[conv.conversationId] = conv;
-        await box.put(conv.conversationId, conv.toJson());
+        ));
       }
-
-      final convs = mergedMap.values.toList();
-      _sortConversations(convs);
-      if (_disposed) return;
-      state = ConvListLoaded(conversations: convs);
+      // 不写 state!Stream 第一帧即是新数据
     } catch (e) {
       if (isBackground) return; // 后台刷新静默失败
       if (_disposed) return;
@@ -152,88 +151,78 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     }
   }
 
-  void _onChatMessage(ChatMessage msg) {
-    final current = state;
-    if (current is! ConvListLoaded) return;
+  void _onChatMessage(ChatMessage msg, String userId) {
+    final dao = ref.read(conversationsDaoProvider);
+    final currentUserId = int.parse(userId);
+    final currentState = state;
 
-    final existing = current.conversations
-        .where((c) => c.conversationId == msg.conversationId)
-        .toList();
-
-    final updated = <ConversationModel>[...current.conversations];
-
-    if (existing.isNotEmpty) {
-      final idx = updated.indexOf(existing.first);
-      updated[idx] = existing.first.copyWith(
-        lastMessagePreview: msg.content,
-        lastMessageTs: msg.serverTs.toInt(),
-        unreadCount: existing.first.unreadCount + 1,
-      );
-    } else {
-      updated.add(ConversationModel(
-        conversationId: msg.conversationId,
-        type: 'single',
-        name: msg.conversationId,
-        lastMessagePreview: msg.content,
-        lastMessageTs: msg.serverTs.toInt(),
-        lastUpdatedAt: msg.serverTs.toInt(),
-        unreadCount: 1,
-      ));
+    // 从当前 state 找已有会话(用于保留 unreadCount 累加)
+    ConversationModel? existing;
+    if (currentState is ConvListLoaded) {
+      for (final c in currentState.conversations) {
+        if (c.conversationId == msg.conversationId) {
+          existing = c;
+          break;
+        }
+      }
     }
 
-    _sortConversations(updated);
-    state = ConvListLoaded(conversations: updated);
-    _saveToHive(updated);
+    final updated = existing?.copyWith(
+          lastMessagePreview: msg.content,
+          lastMessageTs: msg.serverTs.toInt(),
+          lastUpdatedAt: msg.serverTs.toInt(),
+          unreadCount: existing.unreadCount + 1,
+        ) ??
+        ConversationModel(
+          conversationId: msg.conversationId,
+          userId: currentUserId,
+          type: 'single',
+          name: msg.conversationId,
+          lastMessagePreview: msg.content,
+          lastMessageTs: msg.serverTs.toInt(),
+          lastUpdatedAt: msg.serverTs.toInt(),
+          unreadCount: 1,
+        );
+
+    dao.upsert(updated);
   }
 
-  void _onReadReceipt(dynamic payload) {
-    final current = state;
-    if (current is! ConvListLoaded) return;
+  void _onReadReceipt(dynamic payload, String userId) {
     final convId = payload.conversationId as String?;
     if (convId == null) return;
+    final currentState = state;
+    if (currentState is! ConvListLoaded) return;
 
-    final updated = <ConversationModel>[...current.conversations];
-    for (var i = 0; i < updated.length; i++) {
-      if (updated[i].conversationId == convId && updated[i].unreadCount > 0) {
-        updated[i] = updated[i].copyWith(unreadCount: 0);
+    for (final c in currentState.conversations) {
+      if (c.conversationId == convId && c.unreadCount > 0) {
+        final dao = ref.read(conversationsDaoProvider);
+        dao.upsert(c.copyWith(unreadCount: 0));
         break;
       }
     }
-    state = ConvListLoaded(conversations: updated);
-    _saveToHive(updated);
   }
 
-  void _sortConversations(List<ConversationModel> list) {
-    list.sort((a, b) {
-      if (a.unreadCount > 0 && b.unreadCount == 0) return -1;
-      if (a.unreadCount == 0 && b.unreadCount > 0) return 1;
-      return b.lastUpdatedAt.compareTo(a.lastUpdatedAt);
-    });
-  }
-
-  void _saveToHive(List<ConversationModel> convs) async {
-    try {
-      final hive = ref.read(hiveServiceProvider);
-      final box = await hive.registerBox<Map<String, dynamic>>(_boxName);
-      for (final conv in convs) {
-        await box.put(conv.conversationId, conv.toJson());
-      }
-    } catch (e) {
-      _log.warning('保存会话缓存失败: $e');
-    }
-  }
-
-  /// 手动刷新（供 UI 重试按钮调用）。
+  /// 手动刷新(供 UI 重试按钮调用)
   Future<void> refresh() async {
     if (_disposed) return;
+    final userId =
+        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
     state = const ConvListLoading();
-    await _fetchFromServer(isBackground: false);
+    await _fetchFromServer(userId, isBackground: false);
   }
 
-  void onConversationsFetched(ConvListResp resp) =>
-      _fetchFromServer(isBackground: true);
-  void onCompensationComplete(CompensateState state) =>
-      _fetchFromServer(isBackground: true);
+  // 供 ReconnectCompensationService 调用
+  void onConversationsFetched(ConvListResp resp) {
+    final userId =
+        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
+    _fetchFromServer(userId, isBackground: true);
+  }
+
+  void onCompensationComplete(CompensateState state) {
+    final userId =
+        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
+    _fetchFromServer(userId, isBackground: true);
+  }
 }
 
 final conversationListProvider =
