@@ -8,19 +8,18 @@ import '../utils/nebula_logger.dart';
 import 'auth/token_manager.dart';
 import 'grpc/grpc_codec_provider.dart';
 import 'grpc/reconnect_compensation_provider.dart';
-import 'local/hive_service.dart';
+import 'local/database_provider.dart';
 import 'push/push_event_router.dart';
 
 /// 应用初始化器。
 ///
 /// 负责在 [runApp] 之后、业务 Provider 被读取之前完成所有跨 Feature 的
-/// 工具初始化（Hive 本地存储、SharedPreferences 配置、gRPC 连接），
+/// 工具初始化（Drift 本地存储、SharedPreferences 配置、gRPC 连接），
 /// 并将初始化后的服务实例以静态字段形式对外暴露。
 ///
-/// 职责边界：
-///   - 真正"做初始化"的入口（本类的 [run] 方法）。
-///   - 仅做 splash UI 与状态切换的引导逻辑应放在 `NebulaBootstrap`，不应
-///     再直接调用 `HiveService.init()` / `initializeGrpcConnection()`。
+/// **Drift 接入说明**：AppDatabase 单例在 [main.dart] 中创建并通过
+/// `appDatabaseProvider.overrideWithValue(db)` 注入到 ProviderContainer,
+/// 本类只负责在启动期调用 `db.open()` 触发 lazy 连接 + warm-up。
 class AppInit {
   AppInit._();
 
@@ -48,16 +47,17 @@ class AppInit {
   /// gRPC 是否已初始化。
   static bool get isGrpcReady => _grpcInitialized;
 
-  /// 执行完整应用初始化：Hive → SharedPreferences → gRPC。
+  /// 执行完整应用初始化：Drift → SharedPreferences → gRPC。
   ///
   /// 必须在 [runApp] 之后、任何业务 Provider 被读取之前调用一次。
-  /// [container] 用于读取 gRPC 相关 Provider。
+  /// [container] 用于读取 gRPC 相关 Provider 以及注入的 AppDatabase。
   static Future<void> run(ProviderContainer container) async {
     _log.info('应用初始化开始');
 
-    // 1. Hive 本地存储（消息/会话缓存）
-    await HiveService().init();
-    _log.info('Hive 初始化完成');
+    // 1. Drift 本地存储（已在 main.dart 通过 appDatabaseProvider 注入实例）
+    final db = container.read(appDatabaseProvider);
+    await db.open();
+    _log.info('Drift AppDatabase 打开完成');
 
     // 2. SharedPreferences（Token、配置）
     final prefs = await SharedPreferences.getInstance();

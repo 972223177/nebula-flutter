@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/services/app_init.dart';
+import 'core/services/local/database.dart';
+import 'core/services/local/database_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/nebula_logger.dart';
 import 'router/app_router.dart';
@@ -11,14 +13,25 @@ const _brandColor = Color(0xFF4A90D9);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 创建 AppDatabase 单例并注入到 ProviderContainer,
+  // 让所有 daoProvider 在容器初始化时就拿到 db。
+  final db = AppDatabase();
+  final container = ProviderContainer(overrides: [
+    appDatabaseProvider.overrideWithValue(db),
+  ]);
+
   // 零阻塞 runApp：Flutter 立即开始渲染骨架屏
-  runApp(const ProviderScope(child: NebulaBootstrap()));
+  runApp(UncontrolledProviderScope(
+    container: container,
+    child: const NebulaBootstrap(),
+  ));
 }
 
 /// 启动引导器（仅负责 UI：骨架屏 / 错误页 / 切到 NebulaApp）。
 ///
 /// 真正的工具初始化由 [AppInit.run] 承担，本 Widget 不再直接调用
-/// `HiveService.init()` 或 `initializeGrpcConnection()`。
+/// `AppDatabase().open()` 或 `initializeGrpcConnection()`。
 class NebulaBootstrap extends ConsumerStatefulWidget {
   const NebulaBootstrap({super.key});
 
