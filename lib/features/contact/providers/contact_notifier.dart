@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/auth_status.dart';
+import '../../../core/services/local/database_provider.dart';
 import '../../../core/services/push/push_event_dispatcher.dart';
 import '../../../core/utils/pinyin_helper.dart';
 import '../../../features/auth/providers/auth_provider.dart';
@@ -45,121 +46,173 @@ class ContactError extends ContactState {
 }
 
 // ==========================================================================
-// Notifier
+// Notifier — SSOT 写法
 // ==========================================================================
-
+//
+// 铁律:
+// 1. build 中**只**订阅 friendsDao.watchAll + friendRequestsDao.watchPending
+// 2. 写入路径(初始拉取 / push / accept/reject/delete)走 dao.upsert / dao.deleteById
+// 3. hasUnreadRequests 由 reqs.isNotEmpty 推导(Stream 推 state)
 class ContactNotifier extends Notifier<ContactState> {
-  final List<StreamSubscription> _subscriptions = [];
+  StreamSubscription<List<FriendModel>>? _friendsSub;
+  StreamSubscription<List<FriendRequestModel>>? _reqsSub;
+  final List<StreamSubscription> _pushSubs = [];
+  bool _disposed = false;
+  // 红点:Stream 推 state 时总是用 reqs.isNotEmpty 覆盖;本地 markRequestsRead
+  // 仅在 session 范围内抑制(下次 Stream 推时会被重新计算)
+  bool _sessionRead = false;
+
+  String get _userId =>
+      ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
 
   @override
   ContactState build() {
-    // 监听鉴权状态——切换用户/登录后触发 rebuild 重新加载数据
+    // 监听鉴权状态
     final authStatus = ref.watch(authStatusProvider);
+    _disposed = false;
+    _sessionRead = false;
 
-    // 未登录：跳过数据加载
+    // 清理旧订阅
+    _friendsSub?.cancel();
+    _reqsSub?.cancel();
+    for (final s in _pushSubs) {
+      s.cancel();
+    }
+    _pushSubs.clear();
+
+    // 未登录
     if (authStatus != AuthStatus.authenticated) {
       ref.onDispose(() {
-        for (final sub in _subscriptions) sub.cancel();
-        _subscriptions.clear();
+        _disposed = true;
+        _friendsSub?.cancel();
+        _reqsSub?.cancel();
+        for (final s in _pushSubs) {
+          s.cancel();
+        }
+        _pushSubs.clear();
       });
       return const ContactLoading();
     }
 
-    // 已登录但已有订阅 → 旧订阅已被 onDispose 清理，这里安全重建
-    for (final sub in _subscriptions) {
-      sub.cancel();
+    final userIdInt = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
+    final friendsDao = ref.watch(friendsDaoProvider);
+    final reqsDao = ref.watch(friendRequestsDaoProvider);
+
+    // 缓存最新 friends / reqs 给 _composeState 合并
+    List<FriendModel> latestFriends = [];
+    List<FriendRequestModel> latestReqs = [];
+
+    void emitState() {
+      if (_disposed) return;
+      state = ContactLoaded(
+        friends: latestFriends,
+        incomingRequests: latestReqs,
+        hasUnreadRequests: !_sessionRead && latestReqs.isNotEmpty,
+        groupedFriends: groupFriendsByPinyin(latestFriends),
+      );
     }
-    _subscriptions.clear();
 
-    final dispatcher = ref.read(pushEventDispatcherProvider);
-    _subscriptions.add(dispatcher.onFriendRequest.listen(_onFriendRequest));
-    _subscriptions.add(dispatcher.onFriendAccepted.listen(_onFriendAccepted));
-
-    ref.onDispose(() {
-      for (final sub in _subscriptions) sub.cancel();
-      _subscriptions.clear();
+    // 唯一 state 写入点:Stream 回调
+    _friendsSub = friendsDao.watchAll(_userId).listen((friends) {
+      latestFriends = friends;
+      emitState();
     });
 
-    Future.microtask(() => _loadAll());
+    _reqsSub = reqsDao.watchPending(userIdInt).listen((reqs) {
+      latestReqs = reqs;
+      emitState();
+    });
+
+    // push 事件 → 写库 → Stream 推 UI
+    final dispatcher = ref.read(pushEventDispatcherProvider);
+    _pushSubs.add(dispatcher.onFriendRequest.listen((payload) {
+      _onFriendRequest(payload, userIdInt);
+    }));
+    _pushSubs.add(dispatcher.onFriendAccepted.listen((payload) {
+      _onFriendAccepted(payload, userIdInt);
+    }));
+
+    ref.onDispose(() {
+      _disposed = true;
+      _friendsSub?.cancel();
+      _reqsSub?.cancel();
+      for (final s in _pushSubs) {
+        s.cancel();
+      }
+      _pushSubs.clear();
+    });
+
+    // 初始拉取 — 写库,Stream 推 UI(不写 state)
+    Future.microtask(() => _loadAll(userIdInt));
 
     return const ContactLoading();
   }
 
   // ─── 数据加载 ───
 
-  Future<void> _loadAll() async {
+  Future<void> _loadAll(int userId) async {
     try {
       final repo = ref.read(friendRepositoryProvider);
-      final requests = await repo.requests();
-      final friends = await repo.list();
-      _processData(requests, friends);
+      final reqResp = await repo.requests();
+      final friendsResp = await repo.list();
+      final reqsDao = ref.read(friendRequestsDaoProvider);
+      final friendsDao = ref.read(friendsDaoProvider);
+      final userIdStr = userId.toString();
+
+      // 好友请求(只 upsert PENDING/ACCEPTED/REJECTED,跳过临时状态)
+      // 注意:FriendRequestItem proto 不含 toUid(toUid = 当前用户,即 userId)
+      for (final r in reqResp.requests) {
+        await reqsDao.upsert(FriendRequestModel(
+          requestId: r.requestId.toInt(),
+          fromUid: r.fromUid.toInt(),
+          toUid: userId,
+          fromUsername: r.fromUsername,
+          fromAvatar: r.fromAvatar,
+          message: r.message,
+          status: r.status,
+          createdAt: r.createdAt.toInt(),
+        ));
+      }
+
+      // 好友列表
+      for (final f in friendsResp.friends) {
+        await friendsDao.upsert(
+          FriendModel(
+            uid: f.uid.toInt(),
+            username: f.username,
+            displayName: f.displayName,
+            avatarUrl: f.avatarUrl,
+            status: 'active',
+            createdAt: f.createdAt.toInt(),
+          ),
+          userId: userIdStr,
+        );
+      }
     } catch (e) {
+      if (_disposed) return;
       state = ContactError(message: '$e');
     }
   }
 
-  void _processData(FriendRequestsResp reqResp, FriendListResp friendResp) {
-    final incoming = reqResp.requests
-        .where((r) => r.status == 'PENDING')
-        .map((r) => FriendRequestModel(
-              requestId: r.requestId.toInt(),
-              fromUid: r.fromUid.toInt(),
-              fromUsername: r.fromUsername,
-              fromAvatar: r.fromAvatar,
-              message: r.message,
-              status: r.status,
-              createdAt: r.createdAt.toInt(),
-            ))
-        .toList();
+  // ─── Push 事件处理 — 全部走 dao.upsert ───
 
-    final friends = friendResp.friends
-        .map((f) => FriendModel(
-              uid: f.uid.toInt(),
-              username: f.username,
-              displayName: f.displayName,
-              avatarUrl: f.avatarUrl,
-              status: 'active',
-              createdAt: f.createdAt.toInt(),
-            ))
-        .toList();
-
-    final grouped = groupFriendsByPinyin(friends);
-
-    state = ContactLoaded(
-      friends: friends,
-      incomingRequests: incoming,
-      hasUnreadRequests: incoming.isNotEmpty,
-      groupedFriends: grouped,
-    );
+  Future<void> _onFriendRequest(dynamic payload, int toUid) async {
+    final reqsDao = ref.read(friendRequestsDaoProvider);
+    await reqsDao.upsert(FriendRequestModel(
+      requestId: payload.requestId.toInt(),
+      fromUid: payload.fromUid.toInt(),
+      toUid: toUid,
+      fromUsername: payload.fromUsername,
+      fromAvatar: payload.fromAvatar,
+      message: payload.message,
+      status: 'PENDING',
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    ));
   }
 
-  // ─── Push 事件处理 ───
-
-  void _onFriendRequest(dynamic payload) {
-    final current = state;
-    if (current is ContactLoaded) {
-      final newRequest = FriendRequestModel(
-        requestId: payload.requestId.toInt(),
-        fromUid: payload.fromUid.toInt(),
-        fromUsername: payload.fromUsername,
-        fromAvatar: payload.fromAvatar,
-        message: payload.message,
-        status: 'PENDING',
-        createdAt: DateTime.now().millisecondsSinceEpoch,
-      );
-      final updatedRequests = [...current.incomingRequests, newRequest];
-      state = ContactLoaded(
-        friends: current.friends,
-        incomingRequests: updatedRequests,
-        outgoingRequests: current.outgoingRequests,
-        hasUnreadRequests: true,
-        groupedFriends: current.groupedFriends,
-      );
-    }
-  }
-
-  void _onFriendAccepted(dynamic payload) {
-    _loadAll();
+  Future<void> _onFriendAccepted(dynamic payload, int toUid) async {
+    // 重新拉取(简化:服务端推送后,本地可能缺新好友行)
+    _loadAll(toUid);
   }
 
   // ─── 用户操作 ───
@@ -177,22 +230,44 @@ class ContactNotifier extends Notifier<ContactState> {
   Future<void> acceptRequest(int requestId) async {
     final repo = ref.read(friendRepositoryProvider);
     await repo.accept(requestId);
-    await _loadAll();
+    // 本地状态:把请求标记为 ACCEPTED,Stream 推 UI
+    final reqsDao = ref.read(friendRequestsDaoProvider);
+    final current = state;
+    if (current is ContactLoaded) {
+      final existing = current.incomingRequests
+          .where((r) => r.requestId == requestId)
+          .firstOrNull;
+      if (existing != null) {
+        await reqsDao.upsert(existing.copyWith(status: 'ACCEPTED'));
+      }
+    }
   }
 
   Future<void> rejectRequest(int requestId) async {
     final repo = ref.read(friendRepositoryProvider);
     await repo.reject(requestId);
-    await _loadAll();
+    final reqsDao = ref.read(friendRequestsDaoProvider);
+    final current = state;
+    if (current is ContactLoaded) {
+      final existing = current.incomingRequests
+          .where((r) => r.requestId == requestId)
+          .firstOrNull;
+      if (existing != null) {
+        await reqsDao.upsert(existing.copyWith(status: 'REJECTED'));
+      }
+    }
   }
 
   Future<void> deleteFriend(int uid) async {
     final repo = ref.read(friendRepositoryProvider);
     await repo.delete(uid);
-    await _loadAll();
+    final friendsDao = ref.read(friendsDaoProvider);
+    await friendsDao.deleteById(uid, userId: _userId);
   }
 
   void markRequestsRead() {
+    _sessionRead = true;
+    // 立即更新当前 state 中的红点,Stream 推新数据时会被覆盖
     final current = state;
     if (current is ContactLoaded) {
       state = ContactLoaded(
@@ -205,10 +280,11 @@ class ContactNotifier extends Notifier<ContactState> {
     }
   }
 
-  // ─── 保留供 ReconnectCompensationService 调用 ───
-
+  // 供 ReconnectCompensationService 调用
   void onFriendsRefreshed(FriendRequestsResp requests, FriendListResp friends) {
-    _processData(requests, friends);
+    // 重新走 dao.upsert 路径(简化:触发 _loadAll)
+    final userIdInt = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
+    _loadAll(userIdInt);
   }
 }
 
