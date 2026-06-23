@@ -21,6 +21,13 @@ class ApiMethods {
   static const String conversationList = 'conversation/list';
   static const String conversationGroupMembers = 'conversation/group_members';
 
+  // ── group (Phase 3) ──
+  static const String groupCreate = 'conversation/create_group';
+  static const String groupInvite = 'conversation/invite_member';
+  static const String groupLeave = 'conversation/leave_group';
+  static const String groupKick = 'conversation/kick_member';
+  static const String groupEdit = 'conversation/edit_group_info';
+
   // ── chat ──
   static const String chatSend = 'chat/send';
 
