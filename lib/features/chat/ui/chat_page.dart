@@ -110,7 +110,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 reverse: true,
                 itemCount: chat.messages.length,
                 itemBuilder: (context, index) {
-                  final msg = chat.messages[chat.messages.length - 1 - index];
+                  final msg = chat.messages[index];
                   final isMine = msg.senderUid == currentUserId;
                   return MessageBubble(message: msg, isMine: isMine);
                 },

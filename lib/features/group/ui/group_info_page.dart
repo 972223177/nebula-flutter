@@ -130,13 +130,21 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
             ),
           ),
           // 成员列表
-          ...loaded.members.map((m) => GroupMemberTile(
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: loaded.members.length,
+            itemBuilder: (context, index) {
+              final m = loaded.members[index];
+              return GroupMemberTile(
                 member: m,
                 isCurrentUser: m.uid == loaded.currentUserId,
                 onKick: isOwner && m.uid != loaded.currentUserId
                     ? () => _confirmKick(m.uid, m.display)
                     : null,
-              )),
+              );
+            },
+          ),
           const Divider(),
           // 操作按钮
           Padding(
