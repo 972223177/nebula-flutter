@@ -4,6 +4,7 @@ import 'daos/conversations_dao.dart';
 import 'daos/friend_requests_dao.dart';
 import 'daos/friends_dao.dart';
 import 'daos/messages_dao.dart';
+import 'daos/user_info_dao.dart';
 import 'database.dart';
 
 /// AppDatabase Provider(必须由 main.dart 注入实例)
@@ -34,4 +35,8 @@ final friendsDaoProvider = Provider<FriendsDao>(
 
 final friendRequestsDaoProvider = Provider<FriendRequestsDao>(
   (ref) => ref.watch(appDatabaseProvider).friendRequestsDao,
+);
+
+final userInfoDaoProvider = Provider<UserInfoDao>(
+  (ref) => ref.watch(appDatabaseProvider).userInfoDao,
 );

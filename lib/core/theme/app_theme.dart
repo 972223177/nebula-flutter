@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// 应用主题定义。
 /// 使用 Material Design 3 ColorScheme.fromSeed。
@@ -29,3 +30,13 @@ class AppTheme {
         ),
       );
 }
+
+/// 主题模式 Provider（Phase 6）。
+final themeProvider = NotifierProvider<ThemeNotifier, ThemeMode>(ThemeNotifier.new);
+
+class ThemeNotifier extends Notifier<ThemeMode> {
+  @override
+  ThemeMode build() => ThemeMode.system;
+  void setMode(ThemeMode mode) => state = mode;
+}
+

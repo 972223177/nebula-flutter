@@ -7,10 +7,12 @@ import 'daos/conversations_dao.dart';
 import 'daos/friend_requests_dao.dart';
 import 'daos/friends_dao.dart';
 import 'daos/messages_dao.dart';
+import 'daos/user_info_dao.dart';
 import 'tables/conversations_table.dart';
 import 'tables/friend_requests_table.dart';
 import 'tables/friends_table.dart';
 import 'tables/messages_table.dart';
+import 'tables/user_info_table.dart';
 
 part 'database.g.dart';
 
@@ -28,19 +30,22 @@ part 'database.g.dart';
 /// 编译模式:tables/daos 是普通 Dart 文件(import drift),drift 生成的代码
 /// 通过 `part 'database.g.dart';` 把 _$AppDatabase 等混入 database.dart。
 @DriftDatabase(
-  tables: [Conversations, Messages, Friends, FriendRequests],
-  daos: [ConversationsDao, MessagesDao, FriendsDao, FriendRequestsDao],
+  tables: [Conversations, Messages, Friends, FriendRequests, UserInfos],
+  daos: [ConversationsDao, MessagesDao, FriendsDao, FriendRequestsDao, UserInfoDao],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) => m.createAll(),
+        onUpgrade: (m, from, to) async {
+          if (from < 2) await m.createTable(userInfos);
+        },
         // 后续 Phase 3+ 升级时:
         // onUpgrade: (m, from, to) async { ... }
       );
