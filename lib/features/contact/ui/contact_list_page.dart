@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/top_notification.dart';
+import '../../../core/widgets/shimmer_list.dart';
 import '../providers/contact_notifier.dart';
 
 /// 联系人列表页。
@@ -22,7 +23,10 @@ class ContactListPage extends ConsumerWidget {
     });
 
     if (state is ContactLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return ShimmerList(
+        itemCount: 8,
+        builder: (_) => const ShimmerConversationTile(),
+      );
     }
 
     if (state is ContactError) {

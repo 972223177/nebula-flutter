@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/top_notification.dart';
+import '../../../core/widgets/shimmer_list.dart';
 import '../providers/chat_notifier.dart';
 import 'chat_input_bar.dart';
 import 'message_bubble.dart';
@@ -78,7 +79,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (state is ChatLoading) {
       return Scaffold(
         appBar: AppBar(title: Text(title)),
-        body: const Center(child: CircularProgressIndicator()),
+        body: ShimmerList(
+          itemCount: 6,
+          builder: (index) => ShimmerMessageBubble(isMe: index.isEven),
+        ),
       );
     }
 

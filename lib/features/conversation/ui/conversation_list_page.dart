@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/top_notification.dart';
+import '../../../core/widgets/shimmer_list.dart';
 import '../providers/conversation_list_provider.dart';
 import 'conversation_tile.dart';
 
@@ -22,7 +23,10 @@ class ConversationListPage extends ConsumerWidget {
     });
 
     if (state is ConvListLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return ShimmerList(
+        itemCount: 8,
+        builder: (_) => const ShimmerConversationTile(),
+      );
     }
 
     if (state is ConvListError) {
