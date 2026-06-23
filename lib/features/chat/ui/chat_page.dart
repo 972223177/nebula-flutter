@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/top_notification.dart';
 import '../../../core/widgets/shimmer_list.dart';
+import '../../conversation/providers/conversation_list_provider.dart';
 import '../providers/chat_notifier.dart';
 import 'chat_input_bar.dart';
 import 'message_bubble.dart';
@@ -27,10 +28,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   String _conversationTitle(String convId) {
-    // 02-09 简化:不强依赖 conversationListProvider(避免 build 中 cross-provider
-    // 触发 push 订阅链),只返回 convId 或 '聊天' 兜底;Phase 4 可改为
-    // ref.watch(convId → displayName)异步加载。
-    return '聊天';
+    final convState = ref.read(conversationListProvider);
+    if (convState case ConvListLoaded(conversations: final list)) {
+      final c = list.where((c) => c.conversationId == convId).firstOrNull;
+      if (c != null && c.displayName.isNotEmpty) return c.displayName;
+    }
+    return convId;
   }
 
   void _scrollToBottom() {
@@ -89,12 +92,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (state is ChatError) {
       return Scaffold(
         appBar: AppBar(title: Text(title)),
-        body: Center(child: Text('加载失败: ${(state as ChatError).message}')),
+        body: Center(child: Text('加载失败: ${state.message}')),
       );
     }
 
     if (state is ChatLoaded) {
-      final chat = state as ChatLoaded;
+      final chat = state;
       final currentUserId = chat.currentUserId;
 
       return Scaffold(

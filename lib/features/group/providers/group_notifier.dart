@@ -187,23 +187,27 @@ class GroupNotifier extends Notifier<GroupState> {
   }
 
   void _onGroupInvited(GroupInvitedPayload payload) {
-    // 被邀请入群：记录 GroupModel 但不自动加载（用户点到群聊时才 loadGroup）
-    final currentUserId = int.tryParse(_userId) ?? 0;
-    if (!_disposed) {
-      state = GroupLoaded(
-        group: GroupModel(
-          groupId: payload.conversationId,
-          name: payload.name,
-          ownerUid: payload.inviterUid.toInt(),
-          createdAt: DateTime.now().millisecondsSinceEpoch,
-        ),
-        currentUserId: currentUserId,
-      );
+    // 被邀请入群：仅在当前未查看其他群时记录（避免覆盖正在查看的群信息）
+    if (_disposed) return;
+    final current = state;
+    if (current is GroupLoaded) {
+      // 已有群在展示→不覆盖，用户通过 conversation 列表进入邀请群
+      return;
     }
+    final currentUserId = int.tryParse(_userId) ?? 0;
+    state = GroupLoaded(
+      group: GroupModel(
+        groupId: payload.conversationId,
+        name: payload.name,
+        ownerUid: payload.inviterUid.toInt(),
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+      currentUserId: currentUserId,
+    );
   }
 
   void _onGroupDissolved(GroupDissolvedPayload payload) {
-    // 群解散：如果当前正在查看该群，清除状态
+    if (_disposed) return;
     final current = state;
     if (current is GroupLoaded && current.group.groupId == payload.conversationId) {
       state = const GroupInitial();
@@ -231,10 +235,12 @@ class GroupNotifier extends Notifier<GroupState> {
   }
 
   void _onMemberLeft(MemberLeftPayload payload) {
+    if (_disposed) return;
     _removeMember(payload.uid.toInt());
   }
 
   void _onMemberKicked(MemberKickedPayload payload) {
+    if (_disposed) return;
     _removeMember(payload.uid.toInt());
   }
 
