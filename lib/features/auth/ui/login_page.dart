@@ -100,8 +100,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             setState(() => _obscurePassword = !_obscurePassword),
                       ),
                     ),
-                    validator: (v) =>
-                        v == null || v.isEmpty ? '请输入密码' : null,
+                    validator: (v) {
+                      if (v == null || v.isEmpty) return '请输入密码';
+                      if (v.length < 6) return '密码至少 6 位';
+                      return null;
+                    },
                   ),
                   const SizedBox(height: 24),
                   FilledButton(

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:grpc/grpc.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
@@ -147,7 +148,9 @@ class GrpcIsolate {
         cmd.host,
         port: cmd.port,
         options: ChannelOptions(
-          credentials: ChannelCredentials.insecure(),
+          credentials: kDebugMode
+              ? ChannelCredentials.insecure()
+              : ChannelCredentials.secure(),
           keepAlive: ClientKeepAliveOptions(
             // 传输层 keepalive: 30~45s jitter（HTTP/2 PING/PONG）
             // 设计目的：避免心跳风暴、扩大探测窗口、规避 NAT/防火墙老化识别
