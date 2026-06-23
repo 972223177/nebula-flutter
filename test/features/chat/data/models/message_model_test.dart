@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
-import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:drift/native.dart';
 
@@ -21,6 +20,7 @@ void main() {
         localId: 'local-1',
         conversationId: 'conv-1',
         senderUid: 100,
+        receiverUid: 200,
         content: 'hello',
         messageType: 'TEXT',
         status: MessageStatus.sent,
@@ -39,6 +39,7 @@ void main() {
       expect(restored.localId, equals('local-1'));
       expect(restored.conversationId, equals('conv-1'));
       expect(restored.senderUid, equals(100));
+      expect(restored.receiverUid, equals(200));
       expect(restored.content, equals('hello'));
       expect(restored.status, equals(MessageStatus.sent));
       expect(restored.msgId, equals(42));
@@ -116,6 +117,3 @@ void main() {
     });
   });
 }
-
-// 用 database_provider 类型 import 即可
-typedef _ = AppDatabase;

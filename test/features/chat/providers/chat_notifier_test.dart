@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
@@ -91,7 +92,6 @@ Future<ChatLoaded> _waitForLoaded(
     await Future<void>.delayed(const Duration(milliseconds: 25));
   }
   fail('ChatNotifier 在 ${maxIterations * 25}ms 内未到 ChatLoaded');
-  throw StateError('unreachable');
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────
@@ -115,6 +115,8 @@ void main() {
         appDatabaseProvider.overrideWithValue(db),
         messageRepositoryProvider.overrideWithValue(repo),
         tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+        // P0:用 fake engine 的无 isolate broadcast stream 替代真实 push 流
+        grpcCodecProvider.overrideWithValue(_FakeCodec()),
       ]);
     }
 
@@ -204,6 +206,20 @@ void main() {
         }
       }
       fail('sendMessage FAILED 未在 750ms 内反映到 state');
+    });
+
+    test('sendMessage 空字符串 应静默丢弃(不调 repo 不写 db)', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(chatNotifierProvider(testConvId));
+      await _waitForLoaded(c);
+
+      repo.callSend = false; // 重置(以防 setUp 遗留)
+      await c.read(chatNotifierProvider(testConvId).notifier).sendMessage('   ');
+      // 不调 repo,不写 db
+      expect(repo.callSend, isFalse);
+      final s = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+      expect(s.messages, isEmpty);
     });
 
     test('loadMore hasMore=false 应不追加消息', () async {

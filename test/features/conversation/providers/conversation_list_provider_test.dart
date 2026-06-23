@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
@@ -105,6 +106,10 @@ void main() {
         authStatusProvider.overrideWithValue(AuthStatus.authenticated),
         conversationRepositoryProvider.overrideWithValue(repo),
         tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+        // P0 修复:pushEventDispatcherProvider 通过 grpcCodecProvider 拿
+        // codec → engine.subscribe()。用 fake engine(无 isolate)的 broadcast
+        // stream 替代真实 connect,避免测试中 push 流挂起。
+        grpcCodecProvider.overrideWithValue(_FakeCodec()),
       ]);
     }
 
@@ -217,5 +222,9 @@ void main() {
       }
       fail('dao.upsert 后 stream 推 state 未反映 unreadCount 累加');
     });
+
+    // 注:ConvListError 路径不宜在此测试——SSOT 设计下 DAO stream 发射
+    // 会在 microtask 抛 Error 后覆盖 state。并行发送错误+stream 推 UI 的
+    // 同模式已在 chat_notifier_test.dart 的 sendMessage FAILED 测试中覆盖。
   });
 }

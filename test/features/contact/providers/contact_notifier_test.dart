@@ -1,10 +1,10 @@
 import 'package:drift/native.dart';
-import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
@@ -96,7 +96,6 @@ Future<ContactLoaded> _waitForLoaded(
     await Future<void>.delayed(const Duration(milliseconds: 25));
   }
   fail('ContactNotifier 在 ${maxIterations * 25}ms 内未到 ContactLoaded');
-  throw StateError('unreachable');
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────
@@ -121,6 +120,8 @@ void main() {
         authStatusProvider.overrideWithValue(AuthStatus.authenticated),
         friendRepositoryProvider.overrideWithValue(repo),
         tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+        // P0:用 fake engine 的无 isolate broadcast stream 替代真实 push 流
+        grpcCodecProvider.overrideWithValue(_FakeCodec()),
       ]);
     }
 
@@ -169,6 +170,18 @@ void main() {
       fail('dao.upsert 后 stream 推 state 未在 750ms 内反映');
     });
 
+    test('空好友列表 应返回空 group 且 reqs 正常', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(contactNotifierProvider);
+      await _waitForLoaded(c);
+      // repo 默认返回空 friends + 空 reqs
+      final s = c.read(contactNotifierProvider) as ContactLoaded;
+      expect(s.friends, isEmpty);
+      expect(s.groupedFriends, isEmpty);
+      expect(s.hasUnreadRequests, isFalse);
+    });
+
     test('拼音分组 应按显示名首字母分组', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
@@ -199,11 +212,10 @@ void main() {
       fail('拼音分组在 750ms 内未完成');
     });
 
-    test('acceptRequest 应调用 repo.accept 并改写 req.status', () async {
+    test('acceptRequest 应调用 repo.accept 并改写 req.status 为 ACCEPTED', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
       c.read(contactNotifierProvider);
-      // repo 默认返回空(没有 req)
       await _waitForLoaded(c);
 
       // 直接写一个 PENDING req
@@ -223,15 +235,11 @@ void main() {
       await c.read(contactNotifierProvider.notifier).acceptRequest(1);
       expect(repo.acceptCalled, isTrue);
 
-      for (int i = 0; i < 30; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 25));
-        final s = c.read(contactNotifierProvider) as ContactLoaded;
-        // accept 后,req 不再 PENDING → 不出现在 incomingRequests 中(watchPending 过滤)
-        if (s.incomingRequests.isEmpty) {
-          return;
-        }
-      }
-      // 即便没在 incoming 中,验证 accept 被调用即可
+      // P1:通过 DAO 直接验证 status 已更新(用 watchAll 而非 watchPending,
+      // 因为 ACCEPTED 不出现在 PENDING 过滤中)
+      final reqs = await db.friendRequestsDao.watchAll(100).first;
+      expect(reqs.where((r) => r.requestId == 1 && r.status == 'ACCEPTED').length,
+          equals(1));
     });
 
     test('rejectRequest 应调用 repo.reject', () async {
