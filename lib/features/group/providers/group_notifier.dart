@@ -62,6 +62,8 @@ class GroupNotifier extends Notifier<GroupState> {
 
     final dispatcher = ref.read(pushEventDispatcherProvider);
     _pushSubs.add(dispatcher.onGroupCreated.listen(_onGroupCreated));
+    _pushSubs.add(dispatcher.onGroupInvited.listen(_onGroupInvited));
+    _pushSubs.add(dispatcher.onGroupDissolved.listen(_onGroupDissolved));
     _pushSubs.add(dispatcher.onGroupUpdated.listen(_onGroupUpdated));
     _pushSubs.add(dispatcher.onMemberJoined.listen(_onMemberJoined));
     _pushSubs.add(dispatcher.onMemberLeft.listen(_onMemberLeft));
@@ -182,6 +184,30 @@ class GroupNotifier extends Notifier<GroupState> {
       ),
       currentUserId: currentUserId,
     );
+  }
+
+  void _onGroupInvited(GroupInvitedPayload payload) {
+    // 被邀请入群：记录 GroupModel 但不自动加载（用户点到群聊时才 loadGroup）
+    final currentUserId = int.tryParse(_userId) ?? 0;
+    if (!_disposed) {
+      state = GroupLoaded(
+        group: GroupModel(
+          groupId: payload.conversationId,
+          name: payload.name,
+          ownerUid: payload.inviterUid.toInt(),
+          createdAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+        currentUserId: currentUserId,
+      );
+    }
+  }
+
+  void _onGroupDissolved(GroupDissolvedPayload payload) {
+    // 群解散：如果当前正在查看该群，清除状态
+    final current = state;
+    if (current is GroupLoaded && current.group.groupId == payload.conversationId) {
+      state = const GroupInitial();
+    }
   }
 
   void _onGroupUpdated(GroupUpdatedPayload payload) {
