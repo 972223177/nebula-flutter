@@ -30,7 +30,7 @@ class ConversationListPage extends ConsumerWidget {
     }
 
     if (state is ConvListError) {
-      final error = state as ConvListError;
+      final error = state;
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,

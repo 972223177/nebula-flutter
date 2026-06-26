@@ -11,7 +11,7 @@ import '../../../features/auth/providers/auth_provider.dart';
 class AuthListenable extends ChangeNotifier {
   AuthListenable(this.ref) {
     final sub =
-        ref.listen(authNotifierProvider, (_, __) => notifyListeners());
+        ref.listen(authNotifierProvider, (_, _) => notifyListeners());
     _removeListener = sub.close;
   }
 

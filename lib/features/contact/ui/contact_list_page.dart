@@ -30,11 +30,11 @@ class ContactListPage extends ConsumerWidget {
     }
 
     if (state is ContactError) {
-      return Center(child: Text('加载失败: ${(state as ContactError).message}'));
+      return Center(child: Text('加载失败: ${(state).message}'));
     }
 
     if (state is ContactLoaded) {
-      final loaded = state as ContactLoaded;
+      final loaded = state;
 
       return Scaffold(
         body: ListView(

@@ -23,14 +23,14 @@ class FriendRequestPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('好友申请')),
       body: state is ContactLoaded
-          ? (state as ContactLoaded).incomingRequests.isEmpty
+          ? (state).incomingRequests.isEmpty
               ? const Center(child: Text('暂无好友申请'))
               : ListView.builder(
                   itemCount:
-                      (state as ContactLoaded).incomingRequests.length,
+                      (state).incomingRequests.length,
                   itemBuilder: (context, index) {
                     final req =
-                        (state as ContactLoaded).incomingRequests[index];
+                        (state).incomingRequests[index];
                     return ListTile(
                       leading: CircleAvatar(
                         backgroundColor: theme.colorScheme.primaryContainer,
