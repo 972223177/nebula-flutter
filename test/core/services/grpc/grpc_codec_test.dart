@@ -119,17 +119,18 @@ void main() {
       );
     });
 
-    test('sendRequest resultBytes 为 null 时抛出 ServerException', () async {
+    test('sendRequest resultBytes 为 null/空时返回 proto 默认实例', () async {
+      // 服务器对空列表返回空 result（如 conversation/list 无数据），
+      // code=200 时不应抛异常，而是用空 bytes 反序列化为默认 proto
       fakeEngine.mockSend(const GrpcResponse(code: 200, resultBytes: null));
 
-      expect(
-        () => codec.sendRequest<LoginReq, LoginResp>(
-          method: 'user/login',
-          request: sampleRequest,
-          fromBuffer: LoginResp.fromBuffer,
-        ),
-        throwsA(isA<ServerException>()),
+      final result = await codec.sendRequest<LoginReq, LoginResp>(
+        method: 'user/login',
+        request: sampleRequest,
+        fromBuffer: LoginResp.fromBuffer,
       );
+      expect(result, isA<LoginResp>());
+      expect(result.token, isEmpty);
     });
 
     test('subscribe 返回强类型 Stream', () async {
