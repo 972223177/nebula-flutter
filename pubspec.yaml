@@ -51,7 +51,6 @@ dependencies:
   drift: ^2.34.0                   # SQLite 关系型 ORM(SSOT 唯一数据源)
   drift_flutter: ^0.3.0            # 官方 Flutter 适配层,封装 NativeDatabase + 跨端路径
   shared_preferences: ^2.5.5      # 简单配置存储（主题、语言等）
-  flutter_secure_storage: ^9.2.4  # 安全存储 Token（Keychain/Keystore）
 
   # ---------- UI 增强 ----------
   cached_network_image: ^3.4.1    # 头像/图片缓存
