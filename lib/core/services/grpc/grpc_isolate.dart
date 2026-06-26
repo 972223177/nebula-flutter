@@ -118,30 +118,8 @@ class GrpcIsolate {
       // 重置握手状态机为 probing：每次新连接都重新探测应用层可达性。
       _handshakeState = _HandshakeState.probing;
 
-      // 清理旧 gRPC 资源（重连场景）：新 ConnectCommand 到来时复用 isolate，
-      // 但 channel/call/订阅/心跳 timer 都属于上一次连接，需要先释放
-      _log.info(
-        '清理旧资源: pingTimer=${_pingTimer != null}, subscription=${_responseSubscription != null}, channelSub=${_channelConnectionSub != null}, call=${_call != null}',
-      );
-      _stopPingTimer();
-      await _channelConnectionSub?.cancel();
-      _channelConnectionSub = null;
-      await _responseSubscription?.cancel();
-      _responseSubscription = null;
-      await _requestController?.close();
-      _requestController = null;
-      try {
-        _call?.cancel();
-      } catch (_) {
-        /* call 已结束 */
-      }
-      _call = null;
-      try {
-        await _channel?.shutdown();
-      } catch (_) {
-        /* channel 已关闭 */
-      }
-      _channel = null;
+      // 清理旧连接资源（与 _disconnect 共享同一路径）
+      await _cleanupConnection();
 
       _log.info('创建 ClientChannel: ${cmd.host}:${cmd.port}');
       _channel = ClientChannel(
@@ -259,13 +237,16 @@ class GrpcIsolate {
       _log.warning('握手 PING 取消发送: 当前态=$_handshakeState（非 probing）');
       return;
     }
+    final ctrl = _requestController;
+    if (ctrl == null || ctrl.isClosed || !ctrl.hasListener) {
+      _log.warning('握手 PING 取消发送: controller 不可用');
+      return;
+    }
     final env = Envelope(
       direction: Direction.PING,
       protocolVersion: _protocolVersion,
     );
-    final bytes = env.writeToBuffer();
-    // _log.info('发送握手 PING (${bytes.length} bytes, hasListener=${_requestController?.hasListener})');
-    _requestController?.add(bytes);
+    ctrl.add(env.writeToBuffer());
     // 真正发出 PING 后，重置超时定时器（从 ready 回调触发时才会计时）
     _handshakeTimeoutTimer?.cancel();
     _handshakeTimeoutTimer = Timer(_handshakeTimeout, _onHandshakeTimeout);
@@ -292,6 +273,17 @@ class GrpcIsolate {
       );
       return;
     }
+    final ctrl = _requestController;
+    if (ctrl == null || ctrl.isClosed) {
+      _emit(
+        ErrorEvent(
+          'requestController 已关闭',
+          requestId: cmd.requestId,
+          stackTrace: StackTrace.current.toString(),
+        ),
+      );
+      return;
+    }
     final envelope = Envelope(
       direction: Direction.REQUEST,
       requestId: cmd.requestId,
@@ -305,7 +297,18 @@ class GrpcIsolate {
     _log.info(
       '发送请求: requestId=${envelope.requestId}, method=${envelope.request.method}, params=${envelope.request.params.length} bytes, metadata=${envelope.request.metadata}',
     );
-    _requestController?.add(envelope.writeToBuffer());
+    if (ctrl.hasListener) {
+      ctrl.add(envelope.writeToBuffer());
+    } else {
+      _log.warning('requestController 无 listener，丢弃请求: ${envelope.requestId}');
+      _emit(
+        ErrorEvent(
+          'requestController 无 listener',
+          requestId: cmd.requestId,
+          stackTrace: StackTrace.current.toString(),
+        ),
+      );
+    }
   }
 
   // ──────── 接收 ────────
@@ -504,13 +507,13 @@ class GrpcIsolate {
       );
       return;
     }
+    final ctrl = _requestController;
+    if (ctrl == null || ctrl.isClosed || !ctrl.hasListener) return;
     final env = Envelope(
       direction: Direction.PING,
       protocolVersion: _protocolVersion,
     );
-    final bytes = env.writeToBuffer();
-    // _log.info('发送业务层 PING (${bytes.length} bytes)');
-    _requestController?.add(bytes);
+    ctrl.add(env.writeToBuffer());
   }
 
   void _sendPong() {
@@ -520,13 +523,13 @@ class GrpcIsolate {
       );
       return;
     }
+    final ctrl = _requestController;
+    if (ctrl == null || ctrl.isClosed || !ctrl.hasListener) return;
     final env = Envelope(
       direction: Direction.PONG,
       protocolVersion: _protocolVersion,
     );
-    final bytes = env.writeToBuffer();
-    // _log.info('回 PONG 给服务端 (${bytes.length} bytes)');
-    _requestController?.add(bytes);
+    ctrl.add(env.writeToBuffer());
   }
 
   void _stopPingTimer() {
@@ -534,19 +537,45 @@ class GrpcIsolate {
     _pingTimer = null;
   }
 
+  // ──────── 资源清理（_connect + _disconnect 共用）────────
+
+  /// 释放当前 gRPC 连接的所有资源：timer、订阅、call、channel。
+  ///
+  /// [_connect] 重连前调用（需 await，确保旧资源释放完毕再创建新连接），
+  /// [_disconnect] 永久销毁时调用（disposed=true 后不再需 await，但 await 无害）。
+  Future<void> _cleanupConnection() async {
+    _log.info(
+      '清理连接资源: pingTimer=${_pingTimer != null}, subscription=${_responseSubscription != null}, channelSub=${_channelConnectionSub != null}, call=${_call != null}',
+    );
+    _stopPingTimer();
+
+    await _channelConnectionSub?.cancel();
+    _channelConnectionSub = null;
+    await _responseSubscription?.cancel();
+    _responseSubscription = null;
+    await _requestController?.close();
+    _requestController = null;
+    try {
+      _call?.cancel();
+    } catch (_) {
+      /* call 已结束 */
+    }
+    _call = null;
+    try {
+      await _channel?.shutdown();
+    } catch (_) {
+      /* channel 已关闭 */
+    }
+    _channel = null;
+  }
+
   // ──────── 断开 ────────
 
   void _disconnect() {
     _disposed = true;
-    _stopPingTimer();
     _cancelHandshakeTimeout();
     _handshakeState = _HandshakeState.failed;
-    _channelConnectionSub?.cancel();
-    _channelConnectionSub = null;
-    _responseSubscription?.cancel();
-    _requestController?.close();
-    _call?.cancel();
-    _channel?.shutdown();
+    _cleanupConnection(); // fire-and-forget: disposed 已为 true，无需 await
     _commandPort.close();
   }
 }

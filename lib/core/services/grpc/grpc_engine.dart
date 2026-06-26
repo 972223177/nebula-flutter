@@ -18,6 +18,13 @@ import 'grpc_response.dart';
 /// 管理 GrpcIsolate 生命周期、请求-响应匹配、推送分发、重连。
 class GrpcEngine {
   static final _log = NebulaLogger('GrpcEngine');
+  static final _uuid = const Uuid();
+
+  /// 单次请求最大字节数（5 MB），防止恶意或异常大请求撑爆内存。
+  static const int _maxRequestBytes = 5 * 1024 * 1024;
+
+  /// method 名称格式校验：仅允许 `模块/方法`，防止日志注入和路由攻击。
+  static final RegExp _methodPattern = RegExp(r'^[a-z_]+/[a-z_]+$');
 
   String? _host;
   int _port = 9090;
@@ -59,11 +66,6 @@ class GrpcEngine {
   Timer? _gracePeriodTimer;
   static const Duration _gracePeriod = Duration(seconds: 60);
   bool _inGracePeriod = false;
-
-  /// 协议版本号。当前由 GrpcIsolate 内部拼包时使用；
-  /// 保留在此仅为保持协议层常量集中可读，避免在两处重复硬编码。
-  // ignore: unused_field
-  static const int _protocolVersion = 1;
 
   final StreamController<bool> _connectionStateController =
       StreamController.broadcast();
@@ -119,6 +121,21 @@ class GrpcEngine {
     List<int> requestBytes, [
     Map<String, String> metadata = const {},
   ]) async {
+    // ── 边界校验 ──
+    if (!_methodPattern.hasMatch(method)) {
+      _log.warning('send() 拒绝非法 method: "$method"');
+      return GrpcResponse(code: 1005, message: '非法请求方法: $method');
+    }
+    if (requestBytes.length > _maxRequestBytes) {
+      _log.warning(
+        'send() 拒绝超大请求: method=$method, bytes=${requestBytes.length}',
+      );
+      return GrpcResponse(
+        code: 1005,
+        message: '请求过大: ${requestBytes.length} bytes（上限 $_maxRequestBytes）',
+      );
+    }
+
     _log.info(
       'send() 入口: method=$method, bytes=${requestBytes.length}, isConnected=$_connected',
     );
@@ -455,7 +472,7 @@ class GrpcEngine {
       return;
     }
     final metadata = <String, String>{};
-    if (_token != null) metadata['authorization'] = _token!;
+    if (_token != null) metadata[ApiMethods.authorizationHeader] = _token!;
     _log.info('发送 ConnectCommand 到 isolate: host=$_host, port=$_port');
     _isolateSendPort!.send(
       ConnectCommand(host: _host!, port: _port, metadata: metadata),
@@ -504,7 +521,7 @@ class GrpcEngine {
     _latePendingTimer = null;
   }
 
-  String _generateRequestId() => const Uuid().v4();
+  String _generateRequestId() => _uuid.v4();
 
   Future<void> dispose() async {
     // 顺序：先显式 cancel timer，避免 dispose 后 timer 仍触发回调；

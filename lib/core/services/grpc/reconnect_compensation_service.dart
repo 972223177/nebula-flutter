@@ -64,10 +64,16 @@ class CompensateState {
 /// 每步独立 try/catch，错误累计到 [CompensateState.errors]，
 /// 不中断后续步骤（见 DESIGN.md 决策 4）。
 ///
+/// ## 步骤超时
+/// 每个步骤有独立超时保护（[_stepTimeout]），避免某步 hang 导致整个补偿卡死。
+///
 /// ## Web 平台
 /// [start] 内部检查 [kIsWeb]，Web 平台 gRPC 不可用，直接 return。
 class ReconnectCompensationService {
   static final _log = NebulaLogger('ReconnectCompensationService');
+
+  /// 每个补偿步骤的硬超时（避免某步 hang 阻塞整个补偿流程）。
+  static const Duration _stepTimeout = Duration(seconds: 15);
 
   /// 注入 [ProviderContainer] 与重连事件流。
   ///
@@ -137,7 +143,8 @@ class ReconnectCompensationService {
     ConvListResp? convListResp;
     try {
       final convRepo = _container.read(conversationRepositoryProvider);
-      convListResp = await convRepo.list();
+      convListResp =
+          await convRepo.list().timeout(_stepTimeout);
       _container
           .read(conversationListProvider.notifier)
           .onConversationsFetched(convListResp);
@@ -149,8 +156,13 @@ class ReconnectCompensationService {
     // 步骤 2: 为每个会话拉消息（仅在步骤 1 成功时有列表可遍历）
     if (convListResp != null) {
       for (final conv in convListResp.conversations) {
+        // 校验 conversationId 格式，跳过非法数据
+        if (conv.conversationId.isEmpty) {
+          _log.warning('步骤 2 跳过空 conversationId');
+          continue;
+        }
         try {
-          await _compensateMessages(conv);
+          await _compensateMessages(conv).timeout(_stepTimeout);
         } catch (e) {
           _log.error('步骤 2 conv=${conv.conversationId} 失败: $e', error: e);
           errors['message/${conv.conversationId}'] = e;
@@ -161,8 +173,8 @@ class ReconnectCompensationService {
     // 步骤 3: 好友
     try {
       final friendRepo = _container.read(friendRepositoryProvider);
-      final reqs = await friendRepo.requests();
-      final list = await friendRepo.list();
+      final reqs = await friendRepo.requests().timeout(_stepTimeout);
+      final list = await friendRepo.list().timeout(_stepTimeout);
       _container
           .read(contactNotifierProvider.notifier)
           .onFriendsRefreshed(reqs, list);
@@ -174,11 +186,13 @@ class ReconnectCompensationService {
     // 步骤 4: 群成员（仅缓存中已有群；新群等下一轮）
     if (convListResp != null) {
       for (final conv in convListResp.conversations) {
-        // proto ConversationBrief.type 是 String，约定 'group' 表示群聊
-        if (conv.type != 'group') continue;
+        // 校验群聊类型
+        if (conv.type != 'group' || conv.conversationId.isEmpty) continue;
         try {
           final convRepo = _container.read(conversationRepositoryProvider);
-          final members = await convRepo.groupMembers(conv.conversationId);
+          final members = await convRepo
+              .groupMembers(conv.conversationId)
+              .timeout(_stepTimeout);
           _container
               .read(groupNotifierProvider.notifier)
               .onMembersUpdated(conv.conversationId, members);
@@ -211,18 +225,20 @@ class ReconnectCompensationService {
     final convId = conv.conversationId;
     final messageRepo = _container.read(messageRepositoryProvider);
 
-    final seqResp = await messageRepo.getSeq(convId);
+    final seqResp = await messageRepo.getSeq(convId).timeout(_stepTimeout);
     final lastSeen = 0; // 降级：Hive 暂无 lastSeenSeq box
 
     // 无 gap：seq<=lastSeen 时直接跳过；初次连接（lastSeen=0 且 seq=0）也走此路径
     if (seqResp.seq.toInt() <= lastSeen) return;
 
-    final pullResp = await messageRepo.pull(
-      convId,
-      cursor: lastSeen,
-      limit: 50,
-      direction: ApiMethods.pullForward,
-    );
+    final pullResp = await messageRepo
+        .pull(
+          convId,
+          cursor: lastSeen,
+          limit: 50,
+          direction: ApiMethods.pullForward,
+        )
+        .timeout(_stepTimeout);
     _container
         .read(chatNotifierProvider(convId).notifier)
         .onMessagesPulled(pullResp);

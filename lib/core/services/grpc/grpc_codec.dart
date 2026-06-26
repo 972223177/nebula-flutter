@@ -66,13 +66,17 @@ class GrpcCodec {
     required int eventType,
     required T Function(List<int>) fromBuffer,
   }) {
-    return _engine.subscribe(eventType).map((bytes) {
-      try {
-        return fromBuffer(bytes);
-      } catch (e) {
-        _log.error('Failed to deserialize push event type=$eventType: $e', error: e);
-        rethrow;
-      }
-    });
+    return _engine.subscribe(eventType).transform(
+      StreamTransformer<List<int>, T>.fromHandlers(
+        handleData: (bytes, sink) {
+          try {
+            sink.add(fromBuffer(bytes));
+          } catch (e) {
+            _log.error('Failed to deserialize push event type=$eventType: $e', error: e);
+            // 丢弃无法解析的推送帧，不中断整个 Stream
+          }
+        },
+      ),
+    );
   }
 }
