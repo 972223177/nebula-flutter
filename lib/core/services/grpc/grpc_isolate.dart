@@ -299,6 +299,10 @@ class GrpcIsolate {
     );
     if (ctrl.hasListener) {
       ctrl.add(envelope.writeToBuffer());
+      // 每条业务请求本身就是心跳：重置 ping timer，延后下次主动 PING
+      if (_handshakeState == _HandshakeState.established) {
+        _resetPingTimer();
+      }
     } else {
       _log.warning('requestController 无 listener，丢弃请求: ${envelope.requestId}');
       _emit(
@@ -535,6 +539,13 @@ class GrpcIsolate {
   void _stopPingTimer() {
     _pingTimer?.cancel();
     _pingTimer = null;
+  }
+
+  /// 业务请求成功发送后调用，重置心跳计时：
+  /// 业务数据本身就是活性证明，延后下次主动 PING 到 `_minPingSeconds` 之后。
+  void _resetPingTimer() {
+    _stopPingTimer();
+    _scheduleNextPing();
   }
 
   // ──────── 资源清理（_connect + _disconnect 共用）────────
