@@ -103,8 +103,12 @@ class GrpcEngine {
 
   Future<void> connect() async {
     if (_host == null) throw StateError('GrpcEngine 未配置 host');
+    // 显式连接入口 → 全新起点，不计入先前可能的残量重试计数
+    _retryCount = 0;
+    _consecutiveFailureCount = 0;
+    _retryTimestamps.clear();
     _log.info(
-      'connect() 启动: host=$_host, port=$_port, token=${_token != null ? "已配置" : "未配置"}, connected=$_connected',
+      'connect() 启动: host=$_host, port=$_port, token=${_token != null ? "已配置" : "未配置"}, connected=$_connected, retryCount=0',
     );
     await _startIsolate();
   }
