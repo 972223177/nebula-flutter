@@ -78,13 +78,11 @@ class TokenService extends Notifier<void> {
 
   /// 登录/注册成功后建立新 session。
   ///
-  /// 写入 token → 断开旧流 → 用新 token 重连 → AuthAuthenticated。
+  /// 只需 updateToken：后续 send() 自动注入 per-request metadata。
+  /// 不需要 disconnect + connect——token 走 Envelope.Request.metadata。
   Future<void> establish(String token) async {
-    final engine = ref.read(grpcEngineProvider);
-    engine.updateToken(token);
-    await _safeDisconnect(engine);
-    await engine.connect();
-    _log.info('Token 已同步到 GrpcEngine 并重建连接');
+    ref.read(grpcEngineProvider).updateToken(token);
+    _log.info('Token 已同步到 GrpcEngine');
     ref.read(authNotifierProvider.notifier).setStateTo(const AuthAuthenticated());
   }
 
