@@ -50,7 +50,7 @@ class RegisterNotifier extends Notifier<RegisterPageState> {
         nickname: nickname,
       );
       state = const RegisterPageIdle();
-      ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
+      await ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
     } catch (e) {
       state = RegisterPageError('$e');
     }

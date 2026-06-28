@@ -2,8 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/features/auth/data/repositories/auth_repository.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/features/chat/providers/connection_provider.dart';
 
 // ==========================================================================
 // Fakes
@@ -35,6 +37,13 @@ class FakeAuthRepository implements AuthRepository {
     if (_reconnectShouldThrow) throw Exception('连接失败');
     return _reconnectResult ?? 'new-token';
   }
+}
+
+class FakeGrpcEngine extends GrpcEngine {
+  @override void updateToken(String t) {}
+  @override Future<void> connect() async {}
+  @override Future<void> disconnect() async {}
+  @override bool get isConnected => true;
 }
 
 class FakeTokenManager implements TokenManager {
@@ -91,6 +100,7 @@ void main() {
     test('build 返回 AuthInitial', () {
       final container = ProviderContainer(overrides: [
         authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        grpcEngineProvider.overrideWithValue(FakeGrpcEngine()),
         tokenManagerProvider.overrideWithValue(FakeTokenManager()),
       ]);
       expect(container.read(authNotifierProvider), isA<AuthInitial>());
@@ -101,6 +111,7 @@ void main() {
       final tokenMgr = FakeTokenManager();
       final container = ProviderContainer(overrides: [
         authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        grpcEngineProvider.overrideWithValue(FakeGrpcEngine()),
         tokenManagerProvider.overrideWithValue(tokenMgr),
       ]);
       await container.read(authNotifierProvider.notifier).logout();
@@ -113,6 +124,7 @@ void main() {
       final tokenMgr = FakeTokenManager();
       final container = ProviderContainer(overrides: [
         authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        grpcEngineProvider.overrideWithValue(FakeGrpcEngine()),
         tokenManagerProvider.overrideWithValue(tokenMgr),
       ]);
       await container.read(authNotifierProvider.notifier).onTokenInvalid();
@@ -121,12 +133,13 @@ void main() {
       container.dispose();
     });
 
-    test('markAuthenticated → AuthAuthenticated', () {
+    test('markAuthenticated → AuthAuthenticated', () async {
       final container = ProviderContainer(overrides: [
         authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        grpcEngineProvider.overrideWithValue(FakeGrpcEngine()),
         tokenManagerProvider.overrideWithValue(FakeTokenManager()),
       ]);
-      container.read(authNotifierProvider.notifier).markAuthenticated(token: "test-token");
+      await container.read(authNotifierProvider.notifier).markAuthenticated(token: "test-token");
       expect(container.read(authNotifierProvider), isA<AuthAuthenticated>());
       container.dispose();
     });
@@ -136,6 +149,7 @@ void main() {
       tokenMgr.setToken(null);
       final container = ProviderContainer(overrides: [
         authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        grpcEngineProvider.overrideWithValue(FakeGrpcEngine()),
         tokenManagerProvider.overrideWithValue(tokenMgr),
       ]);
       await container.read(authNotifierProvider.notifier).checkAuth();
@@ -148,6 +162,7 @@ void main() {
       tokenMgr.setToken('expired', expired: true);
       final container = ProviderContainer(overrides: [
         authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        grpcEngineProvider.overrideWithValue(FakeGrpcEngine()),
         tokenManagerProvider.overrideWithValue(tokenMgr),
       ]);
       await container.read(authNotifierProvider.notifier).checkAuth();
@@ -188,18 +203,20 @@ void main() {
     test('AuthInitial → unknown', () {
       final container = ProviderContainer(overrides: [
         authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        grpcEngineProvider.overrideWithValue(FakeGrpcEngine()),
         tokenManagerProvider.overrideWithValue(FakeTokenManager()),
       ]);
       expect(container.read(authStatusProvider), equals(AuthStatus.unknown));
       container.dispose();
     });
 
-    test('AuthAuthenticated → authenticated', () {
+    test('AuthAuthenticated → authenticated', () async {
       final container = ProviderContainer(overrides: [
         authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        grpcEngineProvider.overrideWithValue(FakeGrpcEngine()),
         tokenManagerProvider.overrideWithValue(FakeTokenManager()),
       ]);
-      container.read(authNotifierProvider.notifier).markAuthenticated(token: "test-token");
+      await container.read(authNotifierProvider.notifier).markAuthenticated(token: "test-token");
       expect(
         container.read(authStatusProvider),
         equals(AuthStatus.authenticated),
@@ -212,6 +229,7 @@ void main() {
       tokenMgr.setToken(null);
       final container = ProviderContainer(overrides: [
         authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        grpcEngineProvider.overrideWithValue(FakeGrpcEngine()),
         tokenManagerProvider.overrideWithValue(tokenMgr),
       ]);
       await container.read(authNotifierProvider.notifier).checkAuth();

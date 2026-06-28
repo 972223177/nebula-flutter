@@ -91,10 +91,16 @@ class AuthNotifier extends Notifier<AuthState> {
   static final _syncTokenLog = NebulaLogger('AuthNotifier');
 
   /// 由页面 ViewModel 在登录/注册成功后调用，标记已认证。
-  /// [token] 是登录/注册返回的 token，直接写入引擎（不依赖 _tokenManager 读回）。
-  void markAuthenticated({required String token}) {
-    ref.read(grpcEngineProvider).updateToken(token);
-    _syncTokenLog.info('Token 已同步到 GrpcEngine (长度=${token.length})');
+  /// [token] 是登录/注册返回的 token，写入引擎 + 断开旧流 + 用新 token 重连。
+  /// 必须 await 全流程完成再设认证态，否则首页请求时连接尚未就绪。
+  Future<void> markAuthenticated({required String token}) async {
+    final engine = ref.read(grpcEngineProvider);
+    engine.updateToken(token);
+    try {
+      await engine.disconnect();
+    } catch (_) {}
+    await engine.connect();
+    _syncTokenLog.info('Token 已同步到 GrpcEngine 并重建连接');
     state = const AuthAuthenticated();
   }
 

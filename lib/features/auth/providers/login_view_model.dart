@@ -43,7 +43,7 @@ class LoginNotifier extends Notifier<LoginPageState> {
       final repo = ref.read(authRepositoryProvider);
       final token = await repo.login(username, password);
       state = const LoginPageIdle();
-      ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
+      await ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
     } on UnauthorizedException {
       state = const LoginPageError('用户名或密码错误');
     } catch (e) {

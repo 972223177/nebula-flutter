@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import "package:nebula_flutter/core/services/grpc/grpc_engine.dart";
+import "package:nebula_flutter/features/chat/providers/connection_provider.dart";
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/features/auth/data/repositories/auth_repository.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
@@ -57,6 +59,14 @@ class FakeTokenManager2 implements TokenManager {
   int? getCurrentUserId() => null;
 }
 
+class FakeMinimalGrpcEngine extends GrpcEngine {
+  @override void updateToken(String t) {}
+  @override Future<void> connect() async {}
+  @override Future<void> disconnect() async {}
+  @override bool get isConnected => true;
+}
+
+
 ProviderContainer createLoginContainer({
   required FakeAuthRepository2 repo,
 }) {
@@ -64,6 +74,7 @@ ProviderContainer createLoginContainer({
     overrides: [
       authRepositoryProvider.overrideWithValue(repo),
       tokenManagerProvider.overrideWithValue(FakeTokenManager2()),
+      grpcEngineProvider.overrideWithValue(FakeMinimalGrpcEngine()),
     ],
   );
 }
