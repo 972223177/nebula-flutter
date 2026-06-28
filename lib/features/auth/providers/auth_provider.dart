@@ -76,15 +76,16 @@ class AuthNotifier extends Notifier<AuthState> {
       state = const AuthLoading();
       try {
         final newToken = await _repository.tokenReconnect(token);
-        // tokenReconnect 成功返回新 token（可能刷新后的），
-        // 同步到引擎以确保后续补偿和业务请求携带正确认证。
-        ref.read(grpcEngineProvider).updateToken(newToken);
+        // 服务器可能不返回新 token（未刷新场景），此时用旧 token 兜底
+        final effectiveToken = newToken.isNotEmpty ? newToken : token;
+        ref.read(grpcEngineProvider).updateToken(effectiveToken);
         state = const AuthAuthenticated();
       } on UnauthorizedException {
         await _tokenManager.clearToken();
         ref.read(grpcEngineProvider).updateToken('');
         state = const AuthUnauthenticated();
-      } catch (_) {
+      } catch (e) {
+        _syncTokenLog.warning('checkAuth tokenReconnect 失败（可能为网络错误）: $e');
         state = const AuthUnauthenticated();
       }
     } else {
