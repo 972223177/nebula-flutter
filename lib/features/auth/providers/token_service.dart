@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/error/app_exceptions.dart';
 import '../../../core/services/grpc/grpc_engine.dart';
 import '../../../core/utils/nebula_logger.dart';
+import '../../../core/widgets/top_notification.dart';
 import '../../chat/providers/connection_provider.dart';
 import 'auth_provider.dart';
 
@@ -54,15 +55,17 @@ class TokenService extends Notifier<void> {
         _applyEngineToken(effective);
         ref.read(authNotifierProvider.notifier).authSucceeded();
       } on UnauthorizedException {
+        // token 过期/无效：静默跳登录，不打扰用户
         await _failAuth(clearToken: true);
       } on ServerException catch (e) {
-        // 服务端明确拒绝（如 1200 user not found / 1003 not found 等），
-        // token 已无意义，清除后让用户重新登录。
+        // 服务端明确拒绝：通知用户并跳转
         _log.warning('refresh tokenReconnect 被服务端拒绝: $e');
+        TopNotification.showError(_serverErrorMessage(e));
         await _failAuth(clearToken: true);
       } on Exception catch (e) {
-        // 网络/DNS/timeout 等传输层错误：保留 token，下次启动可重试。
+        // 网络/DNS/timeout：通知用户 + 保留 token 下次可重试
         _log.warning('refresh tokenReconnect 失败（可能为网络错误）: $e');
+        TopNotification.showError('网络异常，请检查连接后重试');
         await _failAuth(clearToken: false);
       }
     } finally {
@@ -121,6 +124,14 @@ class TokenService extends Notifier<void> {
     ref.read(grpcEngineProvider).updateToken('');
     ref.read(authNotifierProvider.notifier).authFailed();
   }
+
+  // ──────── 错误消息 ────────
+
+  /// 将服务端错误码映射为用户可读的消息。
+  static String _serverErrorMessage(ServerException e) => switch (e.code) {
+        1200 => '账户不存在，请重新注册',
+        _    => e.message,
+      };
 
   // ──────── 便捷入口（供 Repository 使用） ────────
 
