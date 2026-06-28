@@ -31,7 +31,7 @@ class ProfileLoaded extends ProfileState {
 /// 加载失败（DAO 读取异常）。
 class ProfileError extends ProfileState {
   final String message;
-  ProfileError(this.message);
+  const ProfileError(this.message);
 }
 
 /// 当前用户信息的 Notifier。
@@ -48,9 +48,10 @@ class ProfileNotifier extends Notifier<ProfileState> {
       return const ProfileLoaded(info: null);
     }
 
-    final uidStr = ref.read(tokenManagerProvider).getCurrentUserId()?.toString();
-    final uid = int.tryParse(uidStr ?? '') ?? 0;
-    if (uid == 0) return const ProfileLoaded(info: null);
+    final uidStr =
+        ref.read(tokenManagerProvider).getCurrentUserId()?.toString();
+    final uid = int.tryParse(uidStr ?? '');
+    if (uid == null || uid <= 0) return const ProfileLoaded(info: null);
 
     _sub?.cancel();
     final dao = ref.read(userInfoDaoProvider);
@@ -60,7 +61,7 @@ class ProfileNotifier extends Notifier<ProfileState> {
       },
       onError: (e) {
         _log.error('监听用户信息失败: $e', error: e);
-        state = ProfileError('$e');
+        state = const ProfileError('加载失败，请稍后重试');
       },
     );
 

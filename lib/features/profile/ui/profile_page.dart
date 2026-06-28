@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../data/models/user_info_model.dart';
 import '../providers/profile_notifier.dart';
 
 /// "我的" Tab 页面——个人中心。
@@ -22,7 +23,10 @@ class ProfilePage extends ConsumerWidget {
       body: switch (state) {
         ProfileLoading() => ShimmerList(
             itemCount: 3,
-            builder: (_) => const SizedBox(height: 56),
+            builder: (_) => const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: _ProfileShimmerTile(),
+            ),
           ),
         ProfileError(:final message) => Center(
             child: Column(
@@ -46,7 +50,7 @@ class ProfilePage extends ConsumerWidget {
                 radius: 40,
                 backgroundColor: theme.colorScheme.primaryContainer,
                 child: Text(
-                  info != null ? info.display[0].toUpperCase() : '?',
+                  _avatarLetter(info),
                   style: theme.textTheme.headlineLarge?.copyWith(
                     color: theme.colorScheme.onPrimaryContainer,
                   ),
@@ -93,23 +97,26 @@ class ProfilePage extends ConsumerWidget {
     );
   }
 
-  void _confirmLogout(BuildContext context, WidgetRef ref) {
-    showDialog(
+  /// 从头像文本（display name 或 username 首字母）提取一个字符作为 CircleAvatar 显示。
+  static String _avatarLetter(UserInfoModel? info) {
+    final display = info?.display;
+    if (display == null || display.isEmpty) return '?';
+    return display[0].toUpperCase();
+  }
+
+  Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('退出登录'),
         content: const Text('确定要退出当前账号吗？'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Navigator.pop(ctx, false),
             child: const Text('取消'),
           ),
           TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ref.read(authNotifierProvider.notifier).logout();
-              if (context.mounted) context.go(RoutePaths.splash);
-            },
+            onPressed: () => Navigator.pop(ctx, true),
             child: Text(
               '退出',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -117,6 +124,54 @@ class ProfilePage extends ConsumerWidget {
           ),
         ],
       ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    await ref.read(authNotifierProvider.notifier).logout();
+    if (context.mounted) context.go(RoutePaths.splash);
+  }
+}
+
+/// 骨架屏占位 Tile，配合 [ShimmerList] 使用。
+class _ProfileShimmerTile extends StatelessWidget {
+  const _ProfileShimmerTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 80,
+              height: 12,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              width: 120,
+              height: 10,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(5),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
