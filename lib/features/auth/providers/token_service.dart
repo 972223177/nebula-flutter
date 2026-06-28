@@ -59,12 +59,12 @@ class TokenService extends Notifier<void> {
         await _failAuth(clearToken: true);
       } on ServerException catch (e) {
         // 服务端明确拒绝：通知用户并跳转
-        _log.warning('refresh tokenReconnect 被服务端拒绝: $e');
+        _log.warning('refresh tokenReconnect 被服务端拒绝: code=${e.code} msg=${e.message}');
         TopNotification.showError(_serverErrorMessage(e));
         await _failAuth(clearToken: true);
       } on Exception catch (e) {
         // 网络/DNS/timeout：通知用户 + 保留 token 下次可重试
-        _log.warning('refresh tokenReconnect 失败（可能为网络错误）: $e');
+        _log.warning('refresh tokenReconnect 失败（可能为网络错误）: ${e.runtimeType}: $e');
         TopNotification.showError('网络异常，请检查连接后重试');
         await _failAuth(clearToken: false);
       }

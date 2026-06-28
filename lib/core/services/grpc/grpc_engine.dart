@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../constants/api_methods.dart';
 import '../../utils/nebula_logger.dart';
+import '../../error/app_exceptions.dart';
 import 'grpc_host_resolver.dart';
 import 'grpc_isolate.dart';
 import 'grpc_isolate_command.dart';
@@ -122,7 +123,7 @@ class GrpcEngine {
       );
       if (event.type == ConnectionStateType.fatal) {
         _log.warning('connect() waitConnected: 收到 fatal，连接不可恢复');
-        throw Exception(event.message ?? '连接失败，请检查后端服务');
+        throw NetworkException(event.message ?? '连接失败，请检查后端服务');
       }
       _log.info('connect() waitConnected: 完成, _connected=$_connected');
     }
