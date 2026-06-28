@@ -52,7 +52,7 @@ class TokenService extends Notifier<void> {
         final newToken = await repo.tokenReconnect(oldToken);
         // 服务器可能不返回新 token（未刷新），用旧 token 兜底
         final effective = newToken.isNotEmpty ? newToken : oldToken;
-        await _applyEngineToken(effective);
+        _applyEngineToken(effective);
         ref.read(authNotifierProvider.notifier).setStateTo(const AuthAuthenticated());
       } on UnauthorizedException {
         await _failAuth(clearToken: true);
@@ -65,7 +65,7 @@ class TokenService extends Notifier<void> {
     }
   }
 
-  /// 业务请求 1101 时调用 — 与 [refresh] 同逻辑，但失败后必定登出。
+  /// 业务请求 1101 时调用 — 与 [refresh] 完全同逻辑。
   /// [route] 是供 Repository 使用的便捷入口。
   Future<void> handleTokenInvalid() => refresh();
 
@@ -100,7 +100,7 @@ class TokenService extends Notifier<void> {
 
   // ──────── 内部工具 ────────
 
-  Future<void> _applyEngineToken(String token) async {
+  void _applyEngineToken(String token) {
     ref.read(grpcEngineProvider).updateToken(token);
   }
 
