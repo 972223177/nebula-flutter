@@ -126,7 +126,7 @@ void main() {
         authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
         tokenManagerProvider.overrideWithValue(FakeTokenManager()),
       ]);
-      container.read(authNotifierProvider.notifier).markAuthenticated();
+      container.read(authNotifierProvider.notifier).markAuthenticated(token: "test-token");
       expect(container.read(authNotifierProvider), isA<AuthAuthenticated>());
       container.dispose();
     });
@@ -199,7 +199,7 @@ void main() {
         authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
         tokenManagerProvider.overrideWithValue(FakeTokenManager()),
       ]);
-      container.read(authNotifierProvider.notifier).markAuthenticated();
+      container.read(authNotifierProvider.notifier).markAuthenticated(token: "test-token");
       expect(
         container.read(authStatusProvider),
         equals(AuthStatus.authenticated),
