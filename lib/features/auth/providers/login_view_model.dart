@@ -55,4 +55,4 @@ class LoginNotifier extends Notifier<LoginPageState> {
 }
 
 final loginViewModelProvider =
-    NotifierProvider<LoginNotifier, LoginPageState>(LoginNotifier.new);
+    NotifierProvider.autoDispose<LoginNotifier, LoginPageState>(LoginNotifier.new);

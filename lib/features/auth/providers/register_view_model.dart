@@ -60,4 +60,4 @@ class RegisterNotifier extends Notifier<RegisterPageState> {
 }
 
 final registerViewModelProvider =
-    NotifierProvider<RegisterNotifier, RegisterPageState>(RegisterNotifier.new);
+    NotifierProvider.autoDispose<RegisterNotifier, RegisterPageState>(RegisterNotifier.new);
