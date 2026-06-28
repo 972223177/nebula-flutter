@@ -19,11 +19,20 @@ class AuthGuard {
     final isLoginRoute = state.matchedLocation == RoutePaths.login;
     final isRegisterRoute = state.matchedLocation == RoutePaths.register;
 
-    // ── 短路：当前已位于目标页，无需 redirect，避免页面闪重建 ──
-    if (isLoginRoute && status == AuthStatus.unauthenticated) return null;
-    if (isRegisterRoute && status == AuthStatus.unauthenticated) return null;
+    final target = _computeTarget(status, isSplashRoute, isAuthRoute, isLoginRoute, isRegisterRoute);
 
-    if (isSplashRoute) {
+    // 目标路由==当前路由：GoRouter 仍会执行导航造成页面闪重建，显式置 null 阻止
+    if (target != null && target == state.matchedLocation) return null;
+    return target;
+  }
+
+  static String? _computeTarget(
+      AuthStatus status, bool isSplash, bool isAuth, bool isLogin, bool isRegister) {
+    // ── 已在目标页，无需 redirect ──
+    if (isLogin && status == AuthStatus.unauthenticated) return null;
+    if (isRegister && status == AuthStatus.unauthenticated) return null;
+
+    if (isSplash) {
       if (status == AuthStatus.unknown) return null;
       if (status == AuthStatus.authenticated) return RoutePaths.conversations;
       return RoutePaths.login;
@@ -31,11 +40,11 @@ class AuthGuard {
 
     if (status == AuthStatus.unknown) return null;
 
-    if (status == AuthStatus.unauthenticated && !isAuthRoute) {
+    if (status == AuthStatus.unauthenticated && !isAuth) {
       return RoutePaths.login;
     }
 
-    if (status == AuthStatus.authenticated && (isLoginRoute || isRegisterRoute)) {
+    if (status == AuthStatus.authenticated && (isLogin || isRegister)) {
       return RoutePaths.conversations;
     }
 
