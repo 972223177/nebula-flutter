@@ -69,11 +69,11 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
           .read(contactNotifierProvider.notifier)
           .addFriend(toUid, message: '你好');
       if (mounted) {
-        TopNotification.showSuccess(context, '好友申请已发送');
+        TopNotification.showSuccess('好友申请已发送');
       }
     } catch (e) {
       if (mounted) {
-        TopNotification.showError(context, '添加失败: $e');
+        TopNotification.showError('添加失败: $e');
       }
     }
   }

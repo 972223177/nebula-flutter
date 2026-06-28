@@ -6,6 +6,7 @@ import 'core/services/local/database.dart';
 import 'core/services/local/database_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/nebula_logger.dart';
+import 'core/widgets/top_notification.dart';
 import 'router/app_router.dart';
 
 /// Nebula 品牌色（与 AppTheme._seedColor 一致）
@@ -69,6 +70,9 @@ class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
     if (!AppInit.isReady) {
       return _buildSplashScreen();
     }
+    // 初始化 TopNotification 全局容器引用
+    TopNotification.init(ProviderScope.containerOf(context));
+
     // 初始化完成：直接渲染真实应用（AppInit 已就绪，无需嵌套 ProviderScope）
     return const NebulaApp();
   }

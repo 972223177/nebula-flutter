@@ -49,7 +49,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     // 监听错误状态：仅在刚进入 Error 态时显示一次通知
     ref.listen(registerViewModelProvider, (prev, next) {
       if (next is RegisterPageError && prev is! RegisterPageError) {
-        TopNotification.showError(context, next.message);
+        TopNotification.showError(next.message);
       }
     });
 

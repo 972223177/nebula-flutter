@@ -54,20 +54,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     ref.listen(chatNotifierProvider(convId), (prev, next) {
       if (next is ChatError && prev is! ChatError) {
-        TopNotification.showError(context, next.message);
+        TopNotification.showError(next.message);
       }
       // 发送失败通知
       if (next is ChatLoaded &&
           prev is ChatLoaded &&
           next.sendError != null &&
           next.sendError != prev.sendError) {
-        TopNotification.showError(context, next.sendError!);
+        TopNotification.showError(next.sendError!);
       }
       if (next is ChatLoaded &&
           prev is ChatLoaded &&
           next.loadMoreError != null &&
           next.loadMoreError != prev.loadMoreError) {
-        TopNotification.showError(context, next.loadMoreError!);
+        TopNotification.showError(next.loadMoreError!);
       }
       // 新消息自动滚底
       if (next is ChatLoaded && prev is ChatLoaded) {

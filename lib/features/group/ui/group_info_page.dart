@@ -48,7 +48,7 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
 
     ref.listen(groupNotifierProvider, (prev, next) {
       if (next is GroupError && prev is! GroupError) {
-        TopNotification.showError(context, next.message);
+        TopNotification.showError(next.message);
       }
     });
 

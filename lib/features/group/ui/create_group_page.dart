@@ -42,11 +42,11 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
   Future<void> _create() async {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
-      TopNotification.showError(context, '请输入群名称');
+      TopNotification.showError('请输入群名称');
       return;
     }
     if (_selectedUids.isEmpty) {
-      TopNotification.showError(context, '请选择好友');
+      TopNotification.showError('请选择好友');
       return;
     }
 
@@ -65,7 +65,7 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
 
     ref.listen(groupNotifierProvider, (prev, next) {
       if (next is GroupError && prev is! GroupError) {
-        TopNotification.showError(context, next.message);
+        TopNotification.showError(next.message);
       }
     });
 

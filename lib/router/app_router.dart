@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/constants/route_paths.dart';
 import '../core/services/auth/auth_listenable.dart';
+import '../core/widgets/top_notification.dart';
 import '../features/auth/ui/login_page.dart';
 import '../features/auth/ui/register_page.dart';
 import '../features/chat/ui/chat_page.dart';
@@ -23,6 +24,7 @@ import 'auth_guard.dart';
 final goRouterProvider = Provider<GoRouter>((ref) {
   final authListenable = ref.watch(authListenableProvider);
   return GoRouter(
+    navigatorKey: ref.watch(globalNavigatorKeyProvider),
     initialLocation: RoutePaths.splash,
     refreshListenable: authListenable,
     redirect: (context, state) => AuthGuard.redirect(ref, state),

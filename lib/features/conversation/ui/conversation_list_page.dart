@@ -18,7 +18,7 @@ class ConversationListPage extends ConsumerWidget {
 
     ref.listen(conversationListProvider, (prev, next) {
       if (next is ConvListError && prev is! ConvListError) {
-        TopNotification.showError(context, next.message);
+        TopNotification.showError(next.message);
       }
     });
 

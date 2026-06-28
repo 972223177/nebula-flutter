@@ -44,7 +44,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     // 监听错误状态：仅在刚进入 Error 态时显示一次通知
     ref.listen(loginViewModelProvider, (prev, next) {
       if (next is LoginPageError && prev is! LoginPageError) {
-        TopNotification.showError(context, next.message);
+        TopNotification.showError(next.message);
       }
     });
 

@@ -18,7 +18,7 @@ class ContactListPage extends ConsumerWidget {
 
     ref.listen(contactNotifierProvider, (prev, next) {
       if (next is ContactError && prev is! ContactError) {
-        TopNotification.showError(context, next.message);
+        TopNotification.showError(next.message);
       }
     });
 

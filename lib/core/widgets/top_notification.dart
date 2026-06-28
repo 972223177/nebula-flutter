@@ -1,17 +1,29 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// 顶部通知横幅。
+/// 全局 NavigatorKey，挂载在 MaterialApp.router 上，提供应用级 Overlay。
 ///
-/// 在页面顶部显示浮层通知，自动消失，支持滑动关闭或点击关闭按钮。
-/// 无第三方依赖，纯 Overlay 实现。
+/// TopNotification 默认使用此 key 的 overlay 插入通知，使其不随页面销毁而消失。
+final globalNavigatorKeyProvider =
+    Provider<GlobalKey<NavigatorState>>((ref) => GlobalKey<NavigatorState>());
+
+/// 顶部通知横幅 — 全局 Overlay 实现。
 ///
-/// 用法：
+/// 在应用顶层 Overlay 中显示浮层通知，自动消失，支持滑动关闭。
+/// 页面切换、路由跳转、页面销毁均不影响已弹出的通知。
+///
+/// ## 无 BuildContext 调用（推荐，全局级别）：
 /// ```dart
-/// TopNotification.showError(context, '注册失败，请重试');
-/// TopNotification.showSuccess(context, '登录成功');
+/// TopNotification.showError('注册失败，请重试');
+/// TopNotification.showSuccess('登录成功');
 /// ```
+/// 需在应用启动时调用 [TopNotification.init] 注入 container。
 ///
-/// 注意：调用方需持有有效的 [BuildContext]（通常在 Widget 的 build 中即可获取）。
+/// ## 有 BuildContext 调用（向后兼容，页面级别）：
+/// ```dart
+/// TopNotification.showErrorCtx(context, '注册失败');
+/// ```
+/// 使用当前页的 Overlay，页面销毁时通知会消失。
 class TopNotification {
   TopNotification._();
 
@@ -19,53 +31,89 @@ class TopNotification {
   static const Color _successColor = Color(0xFF43A047);
   static const Color _infoColor = Color(0xFF1E88E5);
 
-  /// 显示错误通知（红色背景，3s）。
+  /// 持有 [ProviderContainer] 以便无需 BuildContext 访问全局 navigatorKey。
+  static ProviderContainer? _container;
+
+  /// 初始化全局容器引用。应在 App 启动时调用一次。
+  static void init(ProviderContainer container) {
+    _container = container;
+  }
+
+  /// 获取全局 Overlay（通过 navigatorKey），若不可用则返回 null。
+  static OverlayState? get _globalOverlay {
+    if (_container == null) return null;
+    try {
+      final key = _container!.read(globalNavigatorKeyProvider);
+      return key.currentState?.overlay;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ── 全局调用（无 BuildContext） ──
+
   static void showError(
+    String message, {
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    _showGlobal(message: message, backgroundColor: _errorColor, icon: Icons.error_outline, duration: duration);
+  }
+
+  static void showSuccess(
+    String message, {
+    Duration duration = const Duration(seconds: 2),
+  }) {
+    _showGlobal(message: message, backgroundColor: _successColor, icon: Icons.check_circle_outline, duration: duration);
+  }
+
+  static void showInfo(
+    String message, {
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    _showGlobal(message: message, backgroundColor: _infoColor, icon: Icons.info_outline, duration: duration);
+  }
+
+  // ── 向后兼容调用（使用本地 BuildContext） ──
+
+  static void showErrorCtx(
     BuildContext context,
     String message, {
     Duration duration = const Duration(seconds: 3),
   }) {
-    _show(
-      context,
-      message: message,
-      backgroundColor: _errorColor,
-      icon: Icons.error_outline,
-      duration: duration,
-    );
+    _show(context, message: message, backgroundColor: _errorColor, icon: Icons.error_outline, duration: duration);
   }
 
-  /// 显示成功通知（绿色背景，2s）。
-  static void showSuccess(
+  static void showSuccessCtx(
     BuildContext context,
     String message, {
     Duration duration = const Duration(seconds: 2),
   }) {
-    _show(
-      context,
-      message: message,
-      backgroundColor: _successColor,
-      icon: Icons.check_circle_outline,
-      duration: duration,
-    );
+    _show(context, message: message, backgroundColor: _successColor, icon: Icons.check_circle_outline, duration: duration);
   }
 
-  /// 显示信息通知（蓝色背景，3s）。
-  static void showInfo(
+  static void showInfoCtx(
     BuildContext context,
     String message, {
     Duration duration = const Duration(seconds: 3),
   }) {
-    _show(
-      context,
-      message: message,
-      backgroundColor: _infoColor,
-      icon: Icons.info_outline,
-      duration: duration,
-    );
+    _show(context, message: message, backgroundColor: _infoColor, icon: Icons.info_outline, duration: duration);
   }
 
-  // -- 内部实现 --
+  // ── 内部实现 ──
 
+  /// 全局 Overlay 通知。
+  static void _showGlobal({
+    required String message,
+    required Color backgroundColor,
+    required IconData icon,
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    final overlay = _globalOverlay;
+    if (overlay == null) return; // 全局 Overlay 未就绪，静默丢弃
+    _insertBanner(overlay, message: message, backgroundColor: backgroundColor, icon: icon, duration: duration);
+  }
+
+  /// 本地 Overlay 通知（页面级）。
   static void _show(
     BuildContext context, {
     required String message,
@@ -74,7 +122,16 @@ class TopNotification {
     Duration duration = const Duration(seconds: 3),
   }) {
     final overlay = Overlay.of(context);
+    _insertBanner(overlay, message: message, backgroundColor: backgroundColor, icon: icon, duration: duration);
+  }
 
+  static void _insertBanner(
+    OverlayState overlay, {
+    required String message,
+    required Color backgroundColor,
+    required IconData icon,
+    Duration duration = const Duration(seconds: 3),
+  }) {
     late OverlayEntry entry;
     entry = OverlayEntry(
       builder: (_) => _TopBanner(
@@ -93,7 +150,7 @@ class TopNotification {
 }
 
 // ==========================================================================
-// 内部组件
+// 内部组件（不变）
 // ==========================================================================
 
 class _TopBanner extends StatefulWidget {
