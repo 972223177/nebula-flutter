@@ -98,15 +98,30 @@ class AuthNotifier extends Notifier<AuthState> {
     state = const AuthAuthenticated();
   }
 
-  /// 登出。
+  /// 登出：清除 Token + 清空引擎认证 + 断开 gRPC 连接。
   Future<void> logout() async {
     await _tokenManager.clearToken();
+
+    // 清空引擎 token 并断开旧流，避免残留认证信息与新登录冲突
+    try {
+      final engine = ref.read(grpcEngineProvider);
+      engine.updateToken(''); // 清空 _token
+      await engine.disconnect();
+    } catch (_) {}
+
     state = const AuthUnauthenticated();
   }
 
-  /// Token 失效回调。
+  /// Token 失效回调（服务端推送强制登出）。
   Future<void> onTokenInvalid() async {
     await _tokenManager.clearToken();
+
+    try {
+      final engine = ref.read(grpcEngineProvider);
+      engine.updateToken('');
+      await engine.disconnect();
+    } catch (_) {}
+
     state = const AuthUnauthenticated();
   }
 }
