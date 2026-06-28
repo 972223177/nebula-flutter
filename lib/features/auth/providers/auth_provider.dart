@@ -5,6 +5,7 @@ import '../../../core/error/app_exceptions.dart';
 import '../../../core/services/app_init.dart';
 import '../../../core/services/auth/token_manager.dart';
 import '../../../core/services/grpc/grpc_codec_provider.dart';
+import '../../../core/utils/nebula_logger.dart';
 import '../../../core/utils/providers.dart';
 import '../../chat/providers/connection_provider.dart';
 import '../data/repositories/auth_repository.dart';
@@ -87,14 +88,17 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
+  static final _syncTokenLog = NebulaLogger('AuthNotifier');
+
   /// 由页面 ViewModel 在登录/注册成功后调用，标记已认证。
   /// 同时将 token 写入 GrpcEngine，后续 send() 自动注入每请求 metadata。
   void markAuthenticated() {
     final token = _tokenManager.getToken();
     if (token != null && token.isNotEmpty) {
-      try {
-        ref.read(grpcEngineProvider).updateToken(token);
-      } catch (_) {}
+      ref.read(grpcEngineProvider).updateToken(token);
+      _syncTokenLog.info('Token 已同步到 GrpcEngine (长度=${token.length})');
+    } else {
+      _syncTokenLog.warning('markAuthenticated: token 为空，无法同步到引擎');
     }
     state = const AuthAuthenticated();
   }
