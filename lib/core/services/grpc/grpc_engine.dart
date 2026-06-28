@@ -442,6 +442,42 @@ class GrpcEngine {
 
   // ──────── 重连 ────────
 
+  /// 强制立即重连：取消宽限期和退避定时器，重置计次，复用现有 isolate
+  /// 发送 ConnectCommand 重建 ClientChannel + 双向流。
+  ///
+  /// 用于登出/登录切换时主动丢弃旧 session 关联的 gRPC 流，
+  /// 避免下次请求跑在已吊销的 session 上被服务端 DISCONNECT 拒绝。
+  ///
+  /// 两次关键操作防止 pending 悬空：
+  /// 1. 置 _connected=false → 新 send() 立即返回 1005
+  /// 2. 排空 pending → 已发往旧流的请求不悬空等超时
+  void forceReconnect() {
+    _cancelGracePeriod();
+    _cancelReconnect();
+    _consecutiveFailureCount = 0;
+    _retryCount = 0;
+
+    // 置 false → 任何新的 send() 立即返回 1005，不再发往即将销毁的旧流
+    _connected = false;
+    _connectionStateController.add(false);
+
+    // 排空 pending：旧流即将被 _connect() 的 _cleanupConnection 清理，
+    // 这些请求不会再收到响应，直接完成避免 30s 超时悬空
+    final drainCount = _pendingRequests.length;
+    for (final c in _pendingRequests.values) {
+      if (!c.isCompleted) {
+        c.complete(const GrpcResponse(code: 1005, message: '连接已重置，请重试'));
+      }
+    }
+    _pendingRequests.clear();
+    _pendingRequestSentAt.clear();
+    _latePendingTimer?.cancel();
+    _latePendingTimer = null;
+
+    _log.info('forceReconnect: 排空 $drainCount 个 pending，发起重连');
+    _reconnect();
+  }
+
   void _scheduleReconnect() {
     if (_reconnectTimer != null) {
       _log.info('重连定时器已在运行，跳过本次调度');

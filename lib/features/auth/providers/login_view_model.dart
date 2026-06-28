@@ -46,8 +46,10 @@ class LoginNotifier extends Notifier<LoginPageState> {
       await ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
     } on UnauthorizedException {
       state = const LoginPageError('用户名或密码错误');
+    } on ServerException catch (e) {
+      state = LoginPageError(e.message);
     } catch (e) {
-      state = LoginPageError('$e');
+      state = LoginPageError('登录失败，请稍后重试');
     }
   }
 }
