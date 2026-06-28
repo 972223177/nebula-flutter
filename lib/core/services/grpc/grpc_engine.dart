@@ -534,10 +534,16 @@ class GrpcEngine {
     _isolateReceivePort = null;
     _isolate?.kill(priority: Isolate.immediate);
     _isolate = null;
-    // 关键：不再 complete completer，让 pending request 继续等待重连后的"晚到响应"。
-    // 取消已存在的延迟清理定时器（重连成功后会重新启动）。
     _latePendingTimer?.cancel();
     _latePendingTimer = null;
+
+    // 故意断开（非自动重连）：旧 Isolate 已死，pending Completer 永不会完成。
+    // 与其泄漏，不如显式结束，让调用方明确知道请求失败。
+    for (final c in _pendingRequests.values) {
+      if (!c.isCompleted) c.complete(GrpcResponse(code: 1005, message: '连接已断开'));
+    }
+    _pendingRequests.clear();
+    _pendingRequestSentAt.clear();
   }
 
   String _generateRequestId() => _uuid.v4();
