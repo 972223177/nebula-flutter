@@ -8,10 +8,14 @@ import '../../../features/auth/providers/auth_provider.dart';
 /// GoRouter 的 `refreshListenable` 需要 [Listenable]，
 /// 而 Riverpod Provider 本身不是 [Listenable]。
 /// 本类在 auth 状态变化时通知 GoRouter 重新评估 redirect。
+///
+/// 仅在值真正变化时通知，避免同值重复触发导致页面闪重建。
 class AuthListenable extends ChangeNotifier {
   AuthListenable(this.ref) {
-    final sub =
-        ref.listen(authNotifierProvider, (_, _) => notifyListeners());
+    final sub = ref.listen(authNotifierProvider, (prev, next) {
+      if (identical(prev, next)) return;
+      notifyListeners();
+    });
     _removeListener = sub.close;
   }
 
