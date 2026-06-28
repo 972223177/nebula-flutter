@@ -71,13 +71,17 @@ class TokenManager {
   }
 
   /// 获取 Token（解密读取）。
+  ///
+  /// 若解密失败（旧版本明文 token 或数据损坏），自动清除无效值并返回 null。
   String? getToken() {
     final encrypted = _prefs.getString(_tokenKey);
     if (encrypted == null || encrypted.isEmpty) return null;
     try {
       return _TokenCipher.decrypt(encrypted);
     } catch (e) {
-      _log.warning('getToken 解密失败: $e');
+      _log.warning('getToken 解密失败: $e — 自动清除无效 token');
+      _prefs.remove(_tokenKey);
+      _prefs.remove(_tokenSavedAtKey);
       return null;
     }
   }
