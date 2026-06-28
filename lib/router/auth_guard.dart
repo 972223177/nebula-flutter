@@ -17,25 +17,25 @@ class AuthGuard {
     final isSplashRoute = state.matchedLocation == RoutePaths.splash;
     final isAuthRoute = state.matchedLocation.startsWith(RoutePaths.authPrefix);
     final isLoginRoute = state.matchedLocation == RoutePaths.login;
+    final isRegisterRoute = state.matchedLocation == RoutePaths.register;
 
-    // 在 splash：鉴权未完成则停留，完成后根据结果跳转
+    // ── 短路：当前已位于目标页，无需 redirect，避免页面闪重建 ──
+    if (isLoginRoute && status == AuthStatus.unauthenticated) return null;
+    if (isRegisterRoute && status == AuthStatus.unauthenticated) return null;
+
     if (isSplashRoute) {
       if (status == AuthStatus.unknown) return null;
       if (status == AuthStatus.authenticated) return RoutePaths.conversations;
       return RoutePaths.login;
     }
 
-    // 鉴权未完成：不拦截
     if (status == AuthStatus.unknown) return null;
 
-    // 未登录访问受保护路由 → 登录页
     if (status == AuthStatus.unauthenticated && !isAuthRoute) {
       return RoutePaths.login;
     }
 
-    // 已登录在认证页 → 主页
-    if (status == AuthStatus.authenticated &&
-        (isLoginRoute || state.matchedLocation == RoutePaths.register)) {
+    if (status == AuthStatus.authenticated && (isLoginRoute || isRegisterRoute)) {
       return RoutePaths.conversations;
     }
 
