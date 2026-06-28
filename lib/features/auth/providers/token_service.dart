@@ -78,25 +78,13 @@ class TokenService extends Notifier<void> {
 
   /// 登录/注册成功后建立新 session。
   ///
-  /// 写入 token → 断开旧流 → 用新 token 重连 → 等待连接就绪 → AuthAuthenticated。
+  /// 写入 token → 断开旧流 → 用新 token 重连（阻塞等待 HTTP/2 ready + PONG）
+  /// → AuthAuthenticated。
   Future<void> establish(String token) async {
     final engine = ref.read(grpcEngineProvider);
     engine.updateToken(token);
     await _safeDisconnect(engine);
-    await engine.connect();
-
-    // 等待连接完全就绪（HTTP/2 ready + PONG），
-    // 避免 AuthAuthenticated 后首页首请求时 _connected 仍为 false
-    if (!engine.isConnected) {
-      await engine.onConnectionStateChanged.firstWhere((c) => c).timeout(
-            const Duration(seconds: 10),
-            onTimeout: () {
-              _log.warning('等待连接就绪超时 10s，继续认证');
-              return true;
-            },
-          );
-    }
-
+    await engine.connect(waitConnected: true);
     _log.info('Token 已同步到 GrpcEngine 并重建连接');
     ref.read(authNotifierProvider.notifier).setStateTo(const AuthAuthenticated());
   }

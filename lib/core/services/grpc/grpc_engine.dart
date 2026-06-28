@@ -101,9 +101,12 @@ class GrpcEngine {
   /// 仅更新 token（不改变 host/port），供登录后调用。
   void updateToken(String token) => _token = token;
 
-  Future<void> connect() async {
+  /// 发起 gRPC 连接。
+  ///
+  /// [waitConnected] 为 true 时阻塞直到 [_connected] 变为 true
+  /// （HTTP/2 ready + PONG 全流程完成），供登录/注册后确保连接就绪再跳转首页。
+  Future<void> connect({bool waitConnected = false}) async {
     if (_host == null) throw StateError('GrpcEngine 未配置 host');
-    // 显式连接入口 → 全新起点，不计入先前可能的残量重试计数
     _retryCount = 0;
     _consecutiveFailureCount = 0;
     _retryTimestamps.clear();
@@ -111,6 +114,17 @@ class GrpcEngine {
       'connect() 启动: host=$_host, port=$_port, token=${_token != null ? "已配置" : "未配置"}, connected=$_connected, retryCount=0',
     );
     await _startIsolate();
+    if (waitConnected && !_connected) {
+      _log.info('connect() waitConnected: 等待连接就绪...');
+      await onConnectionStateChanged.firstWhere((c) => c).timeout(
+            const Duration(seconds: 10),
+            onTimeout: () {
+              _log.warning('connect() waitConnected 超时，用当前 _connected=$_connected 继续');
+              return _connected;
+            },
+          );
+      _log.info('connect() waitConnected: 完成, _connected=$_connected');
+    }
   }
 
   /// 发送请求并返回 GrpcResponse。

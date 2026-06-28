@@ -56,7 +56,7 @@ class FakeGrpcEngine implements GrpcEngine {
   void initHostByDefault() {}
 
   @override
-  Future<void> connect() async {}
+  Future<void> connect({bool waitConnected = false}) async {}
 
   @override
   Future<GrpcResponse> send(

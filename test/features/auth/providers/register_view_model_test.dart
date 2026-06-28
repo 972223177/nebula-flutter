@@ -60,7 +60,7 @@ class FakeTokenManager3 implements TokenManager {
 
 class FakeMinimalGrpcEngine extends GrpcEngine {
   @override void updateToken(String t) {}
-  @override Future<void> connect() async {}
+  @override Future<void> connect({bool waitConnected = false}) async {}
   @override Future<void> disconnect() async {}
   @override bool get isConnected => true;
 }
