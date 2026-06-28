@@ -50,14 +50,19 @@ class TokenService extends Notifier<void> {
       final repo = ref.read(authRepositoryProvider);
       try {
         final newToken = await repo.tokenReconnect(oldToken);
-        // 服务器可能不返回新 token（未刷新），用旧 token 兜底
         final effective = newToken.isNotEmpty ? newToken : oldToken;
         _applyEngineToken(effective);
         ref.read(authNotifierProvider.notifier).setStateTo(const AuthAuthenticated());
       } on UnauthorizedException {
         await _failAuth(clearToken: true);
+      } on ServerException catch (e) {
+        // 服务端明确拒绝（如 1200 user not found / 1003 not found 等），
+        // token 已无意义，清除后让用户重新登录。
+        _log.warning('refresh tokenReconnect 被服务端拒绝: $e');
+        await _failAuth(clearToken: true);
       } on Exception catch (e) {
-        _log.warning('refresh tokenReconnect 网络错误: $e');
+        // 网络/DNS/timeout 等传输层错误：保留 token，下次启动可重试。
+        _log.warning('refresh tokenReconnect 失败（可能为网络错误）: $e');
         await _failAuth(clearToken: false);
       }
     } finally {
