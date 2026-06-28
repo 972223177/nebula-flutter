@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../auth/providers/auth_provider.dart';
 
-/// 设置页（Phase 6）。
+/// 设置页（主题切换、语言等）。
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -18,19 +15,11 @@ class SettingsPage extends ConsumerWidget {
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
         children: [
-          // ── 主题切换 ──
           ListTile(
             leading: const Icon(Icons.dark_mode),
             title: const Text('主题模式'),
             subtitle: Text(_themeLabel(themeMode)),
             onTap: () => _showThemePicker(context, ref, themeMode),
-          ),
-          const Divider(),
-          // ── 登出 ──
-          ListTile(
-            leading: Icon(Icons.logout, color: Theme.of(context).colorScheme.error),
-            title: Text('退出登录', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            onTap: () => _confirmLogout(context, ref),
           ),
         ],
       ),
@@ -75,27 +64,6 @@ class SettingsPage extends ConsumerWidget {
               ref.read(themeProvider.notifier).setMode(ThemeMode.dark);
               Navigator.pop(ctx);
             },
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _confirmLogout(BuildContext context, WidgetRef ref) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('退出登录'),
-        content: const Text('确定要退出当前账号吗？'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ref.read(authNotifierProvider.notifier).logout();
-              if (context.mounted) context.go(RoutePaths.splash);
-            },
-            child: Text('退出', style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
         ],
       ),

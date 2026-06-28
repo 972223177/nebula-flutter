@@ -151,6 +151,7 @@ class NebulaApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
+      themeMode: ref.watch(themeProvider),
       routerConfig: router,
     );
   }

@@ -14,6 +14,7 @@ import '../features/conversation/ui/conversation_list_page.dart';
 import '../features/group/ui/create_group_page.dart';
 import '../features/group/ui/group_info_page.dart';
 import '../features/home/ui/home_page.dart';
+import '../features/profile/ui/profile_page.dart';
 import '../features/settings/ui/settings_page.dart';
 import '../features/splash/ui/splash_page.dart';
 import 'auth_guard.dart';
@@ -87,8 +88,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: RoutePaths.profile,
-                builder: (context, state) =>
-                    const PlaceholderPage(title: '个人中心'),
+                builder: (context, state) => const ProfilePage(),
                 routes: [
                   GoRoute(
                     path: 'settings',

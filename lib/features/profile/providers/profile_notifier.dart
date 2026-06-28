@@ -1,0 +1,75 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/constants/auth_status.dart';
+import '../../../core/services/local/database_provider.dart';
+import '../../../core/utils/nebula_logger.dart';
+import '../../../features/auth/providers/auth_provider.dart';
+import '../data/models/user_info_model.dart';
+
+/// 个人中心页状态。
+sealed class ProfileState {
+  const ProfileState();
+}
+
+/// 加载中。
+class ProfileLoading extends ProfileState {
+  const ProfileLoading();
+}
+
+/// 已加载用户信息（可空：尚未拉取服务端数据时 name/avatar 为空）。
+class ProfileLoaded extends ProfileState {
+  final UserInfoModel? info;
+
+  const ProfileLoaded({this.info});
+
+  String get displayName => info?.display ?? '未设置';
+  String? get avatarUrl => info?.avatarUrl;
+}
+
+/// 加载失败（DAO 读取异常）。
+class ProfileError extends ProfileState {
+  final String message;
+  ProfileError(this.message);
+}
+
+/// 当前用户信息的 Notifier。
+///
+/// 从 [UserInfoDao] 订阅当前登录用户的信息，自动跟随服务端推送更新。
+class ProfileNotifier extends Notifier<ProfileState> {
+  static final _log = NebulaLogger('ProfileNotifier');
+  StreamSubscription<UserInfoModel?>? _sub;
+
+  @override
+  ProfileState build() {
+    final authStatus = ref.watch(authStatusProvider);
+    if (authStatus != AuthStatus.authenticated) {
+      return const ProfileLoaded(info: null);
+    }
+
+    final uidStr = ref.read(tokenManagerProvider).getCurrentUserId()?.toString();
+    final uid = int.tryParse(uidStr ?? '') ?? 0;
+    if (uid == 0) return const ProfileLoaded(info: null);
+
+    _sub?.cancel();
+    final dao = ref.read(userInfoDaoProvider);
+    _sub = dao.watchByUid(uid).listen(
+      (info) {
+        state = ProfileLoaded(info: info);
+      },
+      onError: (e) {
+        _log.error('监听用户信息失败: $e', error: e);
+        state = ProfileError('$e');
+      },
+    );
+
+    ref.onDispose(() => _sub?.cancel());
+
+    return const ProfileLoading();
+  }
+}
+
+/// 当前用户信息的 Provider。
+final profileNotifierProvider =
+    NotifierProvider<ProfileNotifier, ProfileState>(ProfileNotifier.new);
