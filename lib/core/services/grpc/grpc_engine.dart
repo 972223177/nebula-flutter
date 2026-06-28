@@ -176,6 +176,12 @@ class GrpcEngine {
       };
     }
 
+    // Isolate 未就绪时立即拒绝，不加到 pending 避免 30s 超时泄露
+    if (_isolateSendPort == null) {
+      _log.warning('send() Isolate 未就绪: method=$method');
+      return GrpcResponse(code: 1005, message: '连接已断开: $method');
+    }
+
     final requestId = _generateRequestId();
     final completer = Completer<GrpcResponse>();
     _pendingRequests[requestId] = completer;
@@ -190,9 +196,7 @@ class GrpcEngine {
     });
     completer.future.whenComplete(() => timeout.cancel());
 
-    // 把结构化请求描述交给 GrpcIsolate，由它内部拼包并写入双向流。
-    // 主 Isolate 不接触协议层类型，保留 CONN-02 边界约束。
-    _isolateSendPort?.send(
+    _isolateSendPort!.send(
       SendRequestCommand(
         requestId: requestId,
         method: method,
