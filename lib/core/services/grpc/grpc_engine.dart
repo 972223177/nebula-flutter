@@ -115,14 +115,15 @@ class GrpcEngine {
     );
     await _startIsolate();
     if (waitConnected && !_connected) {
-      _log.info('connect() waitConnected: 等待连接就绪...');
-      await onConnectionStateChanged.firstWhere((c) => c).timeout(
-            const Duration(seconds: 10),
-            onTimeout: () {
-              _log.warning('connect() waitConnected 超时，用当前 _connected=$_connected 继续');
-              return _connected;
-            },
-          );
+      _log.info('connect() waitConnected: 等待 connected 或 fatal...');
+      final event = await onConnectionEvent.firstWhere(
+        (e) => e.type == ConnectionStateType.connected ||
+                e.type == ConnectionStateType.fatal,
+      );
+      if (event.type == ConnectionStateType.fatal) {
+        _log.warning('connect() waitConnected: 收到 fatal，连接不可恢复');
+        throw Exception(event.message ?? '连接失败，请检查后端服务');
+      }
       _log.info('connect() waitConnected: 完成, _connected=$_connected');
     }
   }
