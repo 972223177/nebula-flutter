@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service.dart';
-import 'package:nebula_flutter/features/auth/providers/token_invalid_handler.dart';
+import 'package:nebula_flutter/features/auth/providers/token_service.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
@@ -147,7 +147,7 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
       }
       // 不写 state!Stream 第一帧即是新数据
     } on UnauthorizedException {
-      TokenInvalidHandler.route(ref);
+      TokenService.route(ref);
     } catch (e) {
       if (isBackground) return; // 后台刷新静默失败
       if (_disposed) return;
