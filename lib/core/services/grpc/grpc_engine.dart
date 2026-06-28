@@ -143,7 +143,7 @@ class GrpcEngine {
     // ── 边界校验 ──
     if (!_methodPattern.hasMatch(method)) {
       _log.warning('send() 拒绝非法 method: "$method"');
-      return GrpcResponse(code: 1005, message: '非法请求方法: $method');
+      return GrpcResponse(code: 1005, message: '非法请求');
     }
     if (requestBytes.length > _maxRequestBytes) {
       _log.warning(
@@ -165,7 +165,7 @@ class GrpcEngine {
       // 用户主动操作重置连续失败计数，否则 fatal 阈值会阻止手动重连
       _consecutiveFailureCount = 0;
       _scheduleReconnect();
-      return GrpcResponse(code: 1005, message: '连接未就绪，请稍后重试: $method');
+      return GrpcResponse(code: 1005, message: '连接未就绪，请稍后重试');
     }
 
     // 将当前 token 注入每请求 metadata → Envelope.Request.metadata["authorization"]
@@ -179,7 +179,7 @@ class GrpcEngine {
     // Isolate 未就绪时立即拒绝，不加到 pending 避免 30s 超时泄露
     if (_isolateSendPort == null) {
       _log.warning('send() Isolate 未就绪: method=$method');
-      return GrpcResponse(code: 1005, message: '连接已断开: $method');
+      return GrpcResponse(code: 1005, message: '连接已断开');
     }
 
     final requestId = _generateRequestId();
@@ -191,7 +191,7 @@ class GrpcEngine {
       if (!completer.isCompleted) {
         _pendingRequests.remove(requestId);
         _pendingRequestSentAt.remove(requestId);
-        completer.complete(GrpcResponse(code: 1005, message: '请求超时: $method'));
+        completer.complete(GrpcResponse(code: 1005, message: '请求超时'));
       }
     });
     completer.future.whenComplete(() => timeout.cancel());
