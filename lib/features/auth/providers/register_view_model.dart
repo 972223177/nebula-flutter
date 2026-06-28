@@ -49,6 +49,9 @@ class RegisterNotifier extends Notifier<RegisterPageState> {
         password: password,
         nickname: nickname,
       );
+      // 成功后重置为 Idle，再标记已认证（markAuthenticated 会触发路由跳转）。
+      // 必须在跳转前重置，否则 state 残留 Loading 导致下次打开按钮卡死。
+      state = const RegisterPageIdle();
       ref.read(authNotifierProvider.notifier).markAuthenticated();
     } catch (e) {
       state = RegisterPageError('$e');

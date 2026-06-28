@@ -42,6 +42,9 @@ class LoginNotifier extends Notifier<LoginPageState> {
     try {
       final repo = ref.read(authRepositoryProvider);
       await repo.login(username, password);
+      // 成功后重置为 Idle，再标记已认证（markAuthenticated 会触发路由跳转）。
+      // 必须在跳转前重置，否则 state 残留 Loading 导致下次打开按钮卡死。
+      state = const LoginPageIdle();
       ref.read(authNotifierProvider.notifier).markAuthenticated();
     } on UnauthorizedException {
       state = const LoginPageError('用户名或密码错误');
