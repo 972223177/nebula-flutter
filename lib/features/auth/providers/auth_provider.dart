@@ -75,10 +75,14 @@ class AuthNotifier extends Notifier<AuthState> {
     if (token != null && !_tokenManager.isTokenExpired()) {
       state = const AuthLoading();
       try {
-        await _repository.tokenReconnect(token);
+        final newToken = await _repository.tokenReconnect(token);
+        // tokenReconnect 成功返回新 token（可能刷新后的），
+        // 同步到引擎以确保后续补偿和业务请求携带正确认证。
+        ref.read(grpcEngineProvider).updateToken(newToken);
         state = const AuthAuthenticated();
       } on UnauthorizedException {
         await _tokenManager.clearToken();
+        ref.read(grpcEngineProvider).updateToken('');
         state = const AuthUnauthenticated();
       } catch (_) {
         state = const AuthUnauthenticated();
