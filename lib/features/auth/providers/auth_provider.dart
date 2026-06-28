@@ -64,8 +64,10 @@ class AuthNotifier extends Notifier<AuthState> {
     return const AuthInitial();
   }
 
-  /// 仅供 [TokenService] 内部使用，外部不应直接调用。
-  void setStateTo(AuthState s) => state = s;
+  /// TokenService 内部回调：token 操作成功 → 认证态。
+  /// 不暴露裸 setter，仅开放两个特定转换。
+  void authSucceeded() => state = const AuthAuthenticated();
+  void authFailed() => state = const AuthUnauthenticated();
 
   /// 检查 Token 是否有效 → 委托 [TokenService.refresh]。
   Future<void> checkAuth() async {

@@ -52,7 +52,7 @@ class TokenService extends Notifier<void> {
         final newToken = await repo.tokenReconnect(oldToken);
         final effective = newToken.isNotEmpty ? newToken : oldToken;
         _applyEngineToken(effective);
-        ref.read(authNotifierProvider.notifier).setStateTo(const AuthAuthenticated());
+        ref.read(authNotifierProvider.notifier).authSucceeded();
       } on UnauthorizedException {
         await _failAuth(clearToken: true);
       } on ServerException catch (e) {
@@ -86,7 +86,7 @@ class TokenService extends Notifier<void> {
     await _safeDisconnect(engine);
     await engine.connect(waitConnected: true);
     _log.info('Token 已同步到 GrpcEngine 并重建连接');
-    ref.read(authNotifierProvider.notifier).setStateTo(const AuthAuthenticated());
+    ref.read(authNotifierProvider.notifier).authSucceeded();
   }
 
   // ──────── 模式 C：吊销 Session ────────
@@ -101,7 +101,7 @@ class TokenService extends Notifier<void> {
     engine.updateToken('');
     await _safeDisconnect(engine);
 
-    ref.read(authNotifierProvider.notifier).setStateTo(const AuthUnauthenticated());
+    ref.read(authNotifierProvider.notifier).authFailed();
   }
 
   // ──────── 内部工具 ────────
@@ -119,7 +119,7 @@ class TokenService extends Notifier<void> {
       await ref.read(tokenManagerProvider).clearToken();
     }
     ref.read(grpcEngineProvider).updateToken('');
-    ref.read(authNotifierProvider.notifier).setStateTo(const AuthUnauthenticated());
+    ref.read(authNotifierProvider.notifier).authFailed();
   }
 
   // ──────── 便捷入口（供 Repository 使用） ────────
