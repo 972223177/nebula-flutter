@@ -318,61 +318,68 @@ class GrpcIsolate {
   void _onResponse(List<int> data) {
     try {
       final env = Envelope.fromBuffer(data);
-      if (env.direction != Direction.PONG) {
-        _log.info(
-          '收到 envelope: direction=${env.direction.name}, requestId="${env.requestId}"',
-        );
+      switch (env.direction) {
+        case Direction.RESPONSE:
+          _handleResponse(env);
+        case Direction.PUSH:
+          _handlePush(env);
+        case Direction.PONG:
+          // 静默：业务心跳高频，仅握手成功/失败时输出日志（_onPong 内部）
+          _onPong();
+        case Direction.PING:
+          // 静默：服务端主动 PING 已是 established 隐式证据，秒回即可
+          _heartbeat.sendPong();
+        case Direction.REQUEST:
+          // 异常路径：服务端不应返回 REQUEST 方向
+          _log.warning('收到 REQUEST 方向的 envelope，已丢弃');
+        case Direction.DIRECTION_UNSPECIFIED:
+          _log.warning('收到未指定方向的 envelope，已丢弃');
       }
-
-      if (env.direction == Direction.RESPONSE) {
-        // 业务响应只透传，不参与连接状态判定。
-        // 连接状态由 PING/PONG 探测（_HandshakeState）单独控制。
-        final resp = env.response;
-        _log.info(
-          '→ 透传 RESPONSE 到主 Isolate (requestId=${env.requestId}, code=${resp.code})',
-        );
-        _emit(
-          DecodedResponseEvent(
-            requestId: env.requestId,
-            code: resp.code,
-            message: resp.msg,
-            resultBytes: resp.result,
-          ),
-        );
-      } else if (env.direction == Direction.PUSH) {
-        if (env.hasMessage()) {
-          final msg = env.message;
-          _log.info(
-            '→ 收到 PUSH 事件 (eventType=${msg.eventType.name}, 值=${msg.eventType.value})',
-          );
-          _emit(
-            DecodedPushEvent(eventType: msg.eventType.value, data: msg.payload),
-          );
-        }
-      } else if (env.direction == Direction.PONG) {
-        // 收到 PONG → 状态机入口：按当前态决定语义
-        _onPong();
-      } else if (env.direction == Direction.PING) {
-        // 服务端 PING → 立即回 PONG（不参与状态机：服务端主动 PING 已是 established 的隐式证据）
-        // _log.info('→ 收到服务端 PING（不回 PONG 会导致服务端 90s 后断开），立即回 PONG');
-        _heartbeat.sendPong();
-      } else {
-        _log.warning(
-          '未知 Direction: ${env.direction.name} (值=${env.direction.value})',
-        );
-      }
-    } catch (e, st) {
-      _log.error('解析 Envelope 失败: $e，强制标记流损坏', error: e, stackTrace: st);
-      // 流数据已损坏（通常是重连后残留帧），标记 failed 并通知引擎
-      // 触发重连，避免后续 pending 请求全部傻等 30s 超时
-      _handshakeState = _HandshakeState.failed;
-      _emit(
-        ConnectionStateEvent(
-          type: ConnectionStateType.error,
-          message: '流数据损坏: $e',
-        ),
-      );
+    } on Exception catch (e, st) {
+      _onStreamCorrupted(e, st);
     }
+  }
+
+  /// 业务响应：透传到主 Isolate，不参与连接状态判定
+  /// （连接状态由 PING/PONG 探测单独控制）。
+  void _handleResponse(Envelope env) {
+    final resp = env.response;
+    _log.info(
+      '收到 RESPONSE: requestId="${env.requestId}", code=${resp.code}',
+    );
+    _emit(
+      DecodedResponseEvent(
+        requestId: env.requestId,
+        code: resp.code,
+        message: resp.msg,
+        resultBytes: resp.result,
+      ),
+    );
+  }
+
+  /// 服务端推送：按 eventType 分发到主 Isolate 的订阅者。
+  void _handlePush(Envelope env) {
+    if (!env.hasMessage()) return;
+    final msg = env.message;
+    _log.info(
+      '收到 PUSH 事件: eventType=${msg.eventType.name} (值=${msg.eventType.value})',
+    );
+    _emit(
+      DecodedPushEvent(eventType: msg.eventType.value, data: msg.payload),
+    );
+  }
+
+  /// 流数据损坏（通常是重连后残留帧）：
+  /// 强制标记 failed → 触发重连，避免后续 pending 请求傻等 30s 超时。
+  void _onStreamCorrupted(Exception e, StackTrace st) {
+    _log.error('解析 Envelope 失败: $e，强制标记流损坏', error: e, stackTrace: st);
+    _handshakeState = _HandshakeState.failed;
+    _emit(
+      ConnectionStateEvent(
+        type: ConnectionStateType.error,
+        message: '流数据损坏: $e',
+      ),
+    );
   }
 
   /// 状态机入口：收到 PONG。
