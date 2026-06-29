@@ -21,7 +21,9 @@ Future<bool> initializeGrpcConnection(ProviderContainer container) async {
   final log = NebulaLogger('GrpcInit');
   try {
     final engine = container.read(grpcEngineProvider);
-    await engine.connect();
+    // waitConnected=true 阻塞直到 HTTP/2 ready + PONG 完成，
+    // 确保后续 checkAuth() 发 tokenReconnect 时连接已就绪
+    await engine.connect(waitConnected: true);
     log.info('gRPC 连接初始化完成');
     return true;
   } catch (e) {
