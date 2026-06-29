@@ -11,6 +11,12 @@ class FriendRequestPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(contactNotifierProvider);
 
+    // 每次进入页面强制刷新好友申请列表（页面级拉取，与 build() 首次拉取解耦）
+    // microtask 推到 build 之后，避免 build 期间触发 IO
+    Future.microtask(
+      () => ref.read(contactNotifierProvider.notifier).refreshRequests(),
+    );
+
     // 进入页面时标记已读（通过 listen 确保仅执行一次）
     ref.listen(contactNotifierProvider, (prev, next) {
       if (prev is ContactLoading && next is ContactLoaded) {

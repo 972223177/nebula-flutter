@@ -215,6 +215,41 @@ class ContactNotifier extends Notifier<ContactState> {
     _loadAll(toUid);
   }
 
+  // ─── 页面级刷新：每次进入页面强制拉取最新 ───
+  //
+  // 区别于 build() 的 _loadAll（首次 build 触发一次）：
+  // - 页面级入口：FriendRequestPage / ContactListPage 进入时主动调
+  // - 写入 Drift → Stream 推 UI（不走 state 直接 setState）
+  // - 不抛错到 state：失败时只打日志，已有缓存仍可用
+  Future<void> refreshRequests() async {
+    if (_disposed) return;
+    try {
+      final repo = ref.read(friendRepositoryProvider);
+      final reqResp = await repo.requests();
+      if (_disposed) return;
+      final reqsDao = ref.read(friendRequestsDaoProvider);
+      final userId = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
+      for (final r in reqResp.requests) {
+        await reqsDao.upsert(FriendRequestModel(
+          requestId: r.requestId.toInt(),
+          fromUid: r.fromUid.toInt(),
+          toUid: userId,
+          fromUsername: r.fromUsername,
+          fromAvatar: r.fromAvatar,
+          message: r.message,
+          status: r.status,
+          createdAt: r.createdAt.toInt(),
+        ));
+      }
+    } catch (e) {
+      // 失败时保留缓存，仅打日志（页面有兜底 UI）
+      if (!_disposed) {
+        // ignore: avoid_print
+        print('[ContactNotifier] refreshRequests 失败: $e');
+      }
+    }
+  }
+
   // ─── 用户操作 ───
 
   Future<SearchUserResp> searchUser(String keyword) async {

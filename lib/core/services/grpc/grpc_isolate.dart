@@ -109,11 +109,13 @@ class GrpcIsolate {
       case SendRequestCommand c:
         // 连接重建期间旧流正在清理，拒绝发送避免命中 null 或已关闭的 controller
         if (_connecting) {
-          _emit(ErrorEvent(
-            '连接重建中，请稍后重试',
-            requestId: c.requestId,
-            stackTrace: StackTrace.current.toString(),
-          ));
+          _emit(
+            ErrorEvent(
+              '连接重建中，请稍后重试',
+              requestId: c.requestId,
+              stackTrace: StackTrace.current.toString(),
+            ),
+          );
           return;
         }
         _sendRequest(c);
@@ -132,124 +134,124 @@ class GrpcIsolate {
     _connecting = true;
     try {
       try {
-      _log.info('连接流程开始');
-      _log.info('目标地址: ${cmd.host}:${cmd.port}');
-      _log.info('gRPC 方法路径: ${ApiMethods.grpcServicePath}');
-      _log.info(
-        'Metadata 数量: ${cmd.metadata.length} (authorization=${cmd.metadata.containsKey("authorization") ? "已设置" : "未设置"})',
-      );
-      // _handshakeState: 仍为 failed（旧连接） → probing（下面会重置）
-      // 对外事件: connecting（engine 层仅记日志，不改变 bool 连接态）
-      _emit(const ConnectionStateEvent(type: ConnectionStateType.connecting));
+        _log.info('连接流程开始');
+        _log.info('目标地址: ${cmd.host}:${cmd.port}');
+        _log.info('gRPC 方法路径: ${ApiMethods.grpcServicePath}');
+        _log.info(
+          'Metadata 数量: ${cmd.metadata.length} (authorization=${cmd.metadata.containsKey("authorization") ? "已设置" : "未设置"})',
+        );
+        // _handshakeState: 仍为 failed（旧连接） → probing（下面会重置）
+        // 对外事件: connecting（engine 层仅记日志，不改变 bool 连接态）
+        _emit(const ConnectionStateEvent(type: ConnectionStateType.connecting));
 
-      // 重置握手状态机为 probing：每次新连接都重新探测应用层可达性。
-      _handshakeState = _HandshakeState.probing;
+        // 重置握手状态机为 probing：每次新连接都重新探测应用层可达性。
+        _handshakeState = _HandshakeState.probing;
 
-      // 清理旧连接资源（与 _disconnect 共享同一路径）
-      await _cleanupConnection();
+        // 清理旧连接资源（与 _disconnect 共享同一路径）
+        await _cleanupConnection();
 
-      _log.info('创建 ClientChannel: ${cmd.host}:${cmd.port}');
-      _channel = ClientChannel(
-        cmd.host,
-        port: cmd.port,
-        options: ChannelOptions(
-          credentials: kDebugMode
-              ? ChannelCredentials.insecure()
-              : ChannelCredentials.secure(),
-          keepAlive: ClientKeepAliveOptions(
-            // 传输层 keepalive: 30~45s jitter（HTTP/2 PING/PONG）
-            // 设计目的：避免心跳风暴、扩大探测窗口、规避 NAT/防火墙老化识别
-            // 与应用层 PING (Direction.PING, 30~60s jitter) 形成双重心跳
-            pingInterval: Duration(seconds: 30 + _random.nextInt(15)),
-            timeout: const Duration(seconds: 10),
-            permitWithoutCalls: true,
+        _log.info('创建 ClientChannel: ${cmd.host}:${cmd.port}');
+        _channel = ClientChannel(
+          cmd.host,
+          port: cmd.port,
+          options: ChannelOptions(
+            credentials: kDebugMode
+                ? ChannelCredentials.insecure()
+                : ChannelCredentials.secure(),
+            keepAlive: ClientKeepAliveOptions(
+              // 传输层 keepalive: 30~45s jitter（HTTP/2 PING/PONG）
+              // 设计目的：避免心跳风暴、扩大探测窗口、规避 NAT/防火墙老化识别
+              // 与应用层 PING (Direction.PING, 30~60s jitter) 形成双重心跳
+              pingInterval: Duration(seconds: 30 + _random.nextInt(15)),
+              timeout: const Duration(seconds: 10),
+              permitWithoutCalls: true,
+            ),
           ),
-        ),
-      );
+        );
 
-      _requestController = StreamController<List<int>>.broadcast();
+        _requestController = StreamController<List<int>>.broadcast();
 
-      final method = ClientMethod<List<int>, List<int>>(
-        ApiMethods.grpcServicePath,
-        (msg) => msg,
-        (data) => data,
-      );
+        final method = ClientMethod<List<int>, List<int>>(
+          ApiMethods.grpcServicePath,
+          (msg) => msg,
+          (data) => data,
+        );
 
-      _log.info('调用 createCall 创建双向流');
-      _call = _channel!.createCall(
-        method,
-        _requestController!.stream,
-        CallOptions(metadata: cmd.metadata),
-      );
-      _log.info(
-        'createCall 返回: call=$_call, isCancelled=${_call!.isCancelled}',
-      );
+        _log.info('调用 createCall 创建双向流');
+        _call = _channel!.createCall(
+          method,
+          _requestController!.stream,
+          CallOptions(metadata: cmd.metadata),
+        );
+        _log.info(
+          'createCall 返回: call=$_call, isCancelled=${_call!.isCancelled}',
+        );
 
-      // 监听 ClientChannel 的 HTTP/2 传输层状态（gRPC Dart 库内部）
-      // 这能告诉我们：HTTP/2 PREFACE/SETTINGS 协商是否完成（ready）、
-      // TCP 是否失败（transientFailure）、连接何时被关闭（shutdown）。
-      // ready 事件同时用作发送握手 PING 的触发器：此时 gRPC 库已经订阅
-      // _requestController.stream，向其 add() 不再会被 broadcast 默默丢弃。
-      _log.info('订阅 ClientChannel.onConnectionStateChanged（HTTP/2 传输层）');
-      _channelConnectionSub = _channel!.onConnectionStateChanged.listen(
-        (state) {
-          _log.info('[HTTP/2 传输层] ClientChannel 状态变化: ${state.name}');
-          switch (state) {
-            case ConnectionState.connecting:
-              _log.info('  含义: 正在建立 HTTP/2 连接（TCP 握手 + PREFACE + SETTINGS）');
-            case ConnectionState.ready:
-              _log.info('  含义: HTTP/2 连接就绪，可收发 DATA 帧');
-              if (_handshakeState == _HandshakeState.probing) {
-                _log.info('HTTP/2 已 ready，probing 态下发送握手 PING');
-                _heartbeat.sendHandshakePing();
-              }
-            case ConnectionState.transientFailure:
-              _log.info('  含义: 临时失败（TCP 失败、超时），gRPC 库会自动重试');
-            case ConnectionState.idle:
-              _log.info('  含义: 当前无活动 RPC');
-            case ConnectionState.shutdown:
-              _log.info('  含义: 连接已关闭');
-          }
-        },
-        onError: (Object e) => _log.error(
-          'ClientChannel.onConnectionStateChanged 错误: $e',
-          error: e,
-        ),
-      );
+        // 监听 ClientChannel 的 HTTP/2 传输层状态（gRPC Dart 库内部）
+        // 这能告诉我们：HTTP/2 PREFACE/SETTINGS 协商是否完成（ready）、
+        // TCP 是否失败（transientFailure）、连接何时被关闭（shutdown）。
+        // ready 事件同时用作发送握手 PING 的触发器：此时 gRPC 库已经订阅
+        // _requestController.stream，向其 add() 不再会被 broadcast 默默丢弃。
+        _log.info('订阅 ClientChannel.onConnectionStateChanged（HTTP/2 传输层）');
+        _channelConnectionSub = _channel!.onConnectionStateChanged.listen(
+          (state) {
+            _log.info('[HTTP/2 传输层] ClientChannel 状态变化: ${state.name}');
+            switch (state) {
+              case ConnectionState.connecting:
+                _log.info('  含义: 正在建立 HTTP/2 连接（TCP 握手 + PREFACE + SETTINGS）');
+              case ConnectionState.ready:
+                _log.info('  含义: HTTP/2 连接就绪，可收发 DATA 帧');
+                if (_handshakeState == _HandshakeState.probing) {
+                  _log.info('HTTP/2 已 ready，probing 态下发送握手 PING');
+                  _heartbeat.sendHandshakePing();
+                }
+              case ConnectionState.transientFailure:
+                _log.info('  含义: 临时失败（TCP 失败、超时），gRPC 库会自动重试');
+              case ConnectionState.idle:
+                _log.info('  含义: 当前无活动 RPC');
+              case ConnectionState.shutdown:
+                _log.info('  含义: 连接已关闭');
+            }
+          },
+          onError: (Object e) => _log.error(
+            'ClientChannel.onConnectionStateChanged 错误: $e',
+            error: e,
+          ),
+        );
 
-      _log.info('订阅 _call.response 流（onResponse/onError/onDone）');
-      _responseSubscription = _call!.response.listen(
-        _onEnvelope,
-        onError: _onError,
-        onDone: _onDone,
-        cancelOnError: false,
-      );
+        _log.info('订阅 _call.response 流（onResponse/onError/onDone）');
+        _responseSubscription = _call!.response.listen(
+          _onEnvelope,
+          onError: _onError,
+          onDone: _onDone,
+          cancelOnError: false,
+        );
 
-      // 隐式连接确认：等服务端回 PONG 后才 emit 'connected'。
-      // 这避开了 Dart gRPC ClientChannel 惰性连接导致 createCall 立即成功的陷阱——
-      // 真正的 EPERM/UNAVAILABLE 会在 PING 发不出去或 PONG 超时时显现。
-      //
-      // 握手 PING 由 HTTP/2 'ready' 回调触发（_handshakeState == probing → 发 PING），
-      // 不在此直接发送：broadcast StreamController 在无 listener 时静默丢弃数据，
-      // 'ready' 事件意味着 gRPC 库已订阅 _requestController.stream。
-      //
-      // 启动兜底超时定时器：若 HTTP/2 始终未 ready 或 PONG 未在 5s 内返回，
-      // 则判定探测失败（probing → failed）。
-      // 真正发出握手 PING 后，sendHandshakePing() 会重置该定时器，
-      // 让超时窗口从"PING 已发出"开始计时。
-      _heartbeat.startHandshakeTimeout();
-      _log.info('连接流程初始化完成（等待 ready + PONG）');
-    } catch (e, st) {
-      // _handshakeState: 仍为 probing（channel/call 创建失败，未走到 PING/PONG）
-      // 对外事件: error — engine 侧触发宽限期+重连
-      _log.error('连接失败: $e', error: e, stackTrace: st);
-      _log.error(
-        '失败时状态: channel=${_channel != null}, call=${_call != null}, requestController=${_requestController != null}',
-      );
-      _emit(
-        ConnectionStateEvent(type: ConnectionStateType.error, message: '$e'),
-      );
-    }
+        // 隐式连接确认：等服务端回 PONG 后才 emit 'connected'。
+        // 这避开了 Dart gRPC ClientChannel 惰性连接导致 createCall 立即成功的陷阱——
+        // 真正的 EPERM/UNAVAILABLE 会在 PING 发不出去或 PONG 超时时显现。
+        //
+        // 握手 PING 由 HTTP/2 'ready' 回调触发（_handshakeState == probing → 发 PING），
+        // 不在此直接发送：broadcast StreamController 在无 listener 时静默丢弃数据，
+        // 'ready' 事件意味着 gRPC 库已订阅 _requestController.stream。
+        //
+        // 启动兜底超时定时器：若 HTTP/2 始终未 ready 或 PONG 未在 5s 内返回，
+        // 则判定探测失败（probing → failed）。
+        // 真正发出握手 PING 后，sendHandshakePing() 会重置该定时器，
+        // 让超时窗口从"PING 已发出"开始计时。
+        _heartbeat.startHandshakeTimeout();
+        _log.info('连接流程初始化完成（等待 ready + PONG）');
+      } catch (e, st) {
+        // _handshakeState: 仍为 probing（channel/call 创建失败，未走到 PING/PONG）
+        // 对外事件: error — engine 侧触发宽限期+重连
+        _log.error('连接失败: $e', error: e, stackTrace: st);
+        _log.error(
+          '失败时状态: channel=${_channel != null}, call=${_call != null}, requestController=${_requestController != null}',
+        );
+        _emit(
+          ConnectionStateEvent(type: ConnectionStateType.error, message: '$e'),
+        );
+      }
     } finally {
       _connecting = false;
     }
@@ -347,7 +349,7 @@ class GrpcIsolate {
   void _handleResponse(Envelope env) {
     final resp = env.response;
     _log.info(
-      '收到 RESPONSE: requestId="${env.requestId}", code=${resp.code}',
+      '收到 RESPONSE: requestId="${env.requestId}", code=${resp.code}，result=${resp.result.length} bytes',
     );
     _emit(
       DecodedResponseEvent(
@@ -366,9 +368,7 @@ class GrpcIsolate {
     _log.info(
       '收到 PUSH 事件: eventType=${msg.eventType.name} (值=${msg.eventType.value})',
     );
-    _emit(
-      DecodedPushEvent(eventType: msg.eventType.value, data: msg.payload),
-    );
+    _emit(DecodedPushEvent(eventType: msg.eventType.value, data: msg.payload));
   }
 
   /// 流数据损坏（通常是重连后残留帧）：
