@@ -77,6 +77,11 @@ class GrpcIsolate {
   // 任意业务事件走 [_onPong] / [_onError] / [_onDone] / [_onHandshakeTimeout]
   // 四个入口，确保每次状态变更都经过单一职责路径。
   _HandshakeState _handshakeState = _HandshakeState.failed;
+  /// 连接进行中标志 — 防止 SendRequestCommand 在 _cleanupConnection
+  /// 期间命中正在销毁的旧流（_call=null / _requestController 已关闭）。
+  bool _connecting = false;
+
+
 
   GrpcIsolate._(this._mainSendPort);
 
@@ -91,6 +96,15 @@ class GrpcIsolate {
       case ConnectCommand c:
         _connect(c);
       case SendRequestCommand c:
+        // 连接重建期间旧流正在清理，拒绝发送避免命中 null 或已关闭的 controller
+        if (_connecting) {
+          _emit(ErrorEvent(
+            '连接重建中，请稍后重试',
+            requestId: c.requestId,
+            stackTrace: StackTrace.current.toString(),
+          ));
+          return;
+        }
         _sendRequest(c);
       case DisconnectCommand _:
         _disconnect();
@@ -104,7 +118,9 @@ class GrpcIsolate {
   // ──────── 连接 ────────
 
   Future<void> _connect(ConnectCommand cmd) async {
+    _connecting = true;
     try {
+      try {
       _log.info('连接流程开始');
       _log.info('目标地址: ${cmd.host}:${cmd.port}');
       _log.info('gRPC 方法路径: ${ApiMethods.grpcServicePath}');
@@ -223,6 +239,9 @@ class GrpcIsolate {
       _emit(
         ConnectionStateEvent(type: ConnectionStateType.error, message: '$e'),
       );
+    }
+    } finally {
+      _connecting = false;
     }
   }
 
