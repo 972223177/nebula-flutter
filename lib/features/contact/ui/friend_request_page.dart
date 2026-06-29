@@ -1,26 +1,38 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/top_notification.dart';
 import '../providers/contact_notifier.dart';
+import '../providers/friend_request_view_model.dart';
 
 /// 好友申请页。
+///
+/// 数据来源：ContactNotifier（Drift Stream 推送，SSOT）。
+/// 操作语义：FriendRequestNotifier（页面级 ViewModel）。
 class FriendRequestPage extends ConsumerWidget {
   const FriendRequestPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // 数据：来自全局 ContactNotifier（Drift Stream 推送）
     final state = ref.watch(contactNotifierProvider);
 
-    // 每次进入页面强制刷新好友申请列表（页面级拉取，与 build() 首次拉取解耦）
-    // microtask 推到 build 之后，避免 build 期间触发 IO
-    Future.microtask(
-      () => ref.read(contactNotifierProvider.notifier).refreshRequests(),
-    );
+    // 操作态：来自页面 ViewModel（Accepting/Rejecting/Error）
+    final viewModel = ref.watch(friendRequestViewModelProvider);
+    final vmNotifier = ref.read(friendRequestViewModelProvider.notifier);
 
-    // 进入页面时标记已读（通过 listen 确保仅执行一次）
+    // 进入页面：主动刷新 + 首次加载完成后标记已读
+    Future.microtask(vmNotifier.refresh);
     ref.listen(contactNotifierProvider, (prev, next) {
       if (prev is ContactLoading && next is ContactLoaded) {
-        ref.read(contactNotifierProvider.notifier).markRequestsRead();
+        vmNotifier.markRead();
+      }
+    });
+
+    // 监听 ViewModel 错误 → 弹 SnackBar（下次操作自动覆盖）
+    ref.listen(friendRequestViewModelProvider, (prev, next) {
+      if (next is FriendRequestPageError && prev is! FriendRequestPageError) {
+        TopNotification.showErrorCtx(context, next.message);
       }
     });
 
@@ -37,6 +49,12 @@ class FriendRequestPage extends ConsumerWidget {
                   itemBuilder: (context, index) {
                     final req =
                         (state).incomingRequests[index];
+                    final isAccepting = viewModel is FriendRequestPageAccepting &&
+                        viewModel.requestId == req.requestId;
+                    final isRejecting = viewModel is FriendRequestPageRejecting &&
+                        viewModel.requestId == req.requestId;
+                    final isBusy = isAccepting || isRejecting;
+
                     return ListTile(
                       leading: CircleAvatar(
                         backgroundColor: theme.colorScheme.primaryContainer,
@@ -54,16 +72,22 @@ class FriendRequestPage extends ConsumerWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            icon: Icon(Icons.check, color: theme.colorScheme.tertiary),
-                            onPressed: () => ref
-                                .read(contactNotifierProvider.notifier)
-                                .acceptRequest(req.requestId),
+                            icon: Icon(Icons.check,
+                                color: isAccepting
+                                    ? theme.colorScheme.outline
+                                    : theme.colorScheme.tertiary),
+                            onPressed: isBusy
+                                ? null
+                                : () => vmNotifier.accept(req.requestId),
                           ),
                           IconButton(
-                            icon: Icon(Icons.close, color: theme.colorScheme.error),
-                            onPressed: () => ref
-                                .read(contactNotifierProvider.notifier)
-                                .rejectRequest(req.requestId),
+                            icon: Icon(Icons.close,
+                                color: isRejecting
+                                    ? theme.colorScheme.outline
+                                    : theme.colorScheme.error),
+                            onPressed: isBusy
+                                ? null
+                                : () => vmNotifier.reject(req.requestId),
                           ),
                         ],
                       ),
