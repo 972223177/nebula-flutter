@@ -219,7 +219,7 @@ class GrpcIsolate {
 
       _log.info('订阅 _call.response 流（onResponse/onError/onDone）');
       _responseSubscription = _call!.response.listen(
-        _onResponse,
+        _onEnvelope,
         onError: _onError,
         onDone: _onDone,
         cancelOnError: false,
@@ -314,8 +314,10 @@ class GrpcIsolate {
   }
 
   // ──────── 接收 ────────
-
-  void _onResponse(List<int> data) {
+  // 处理来自服务端的所有 Envelope 帧（RESPONSE / PUSH / PING / PONG），
+  // 通过 switch 分发到 _handleResponse / _handlePush / _onPong / _heartbeat.sendPong。
+  // 命名：_onResponse 暗示只处理业务响应，实际涵盖所有 direction，改为 _onEnvelope 更准确。
+  void _onEnvelope(List<int> data) {
     try {
       final env = Envelope.fromBuffer(data);
       switch (env.direction) {
