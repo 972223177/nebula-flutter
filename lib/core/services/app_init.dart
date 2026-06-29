@@ -81,7 +81,14 @@ class AppInit {
     _log.info('断连补偿服务已注册');
 
     // 6. 启动鉴权（由 GoRouter redirect 根据结果自动跳转 splash→login/home）
-    //    Future.microtask 避免 run() 调用期内修改 provider。
+    //
+    // 不 await，改用 Future.microtask 推到 microtask 队列末尾，原因有三：
+    // (1) checkAuth 会触发 authNotifierProvider state 变更；run() 仍在 ProviderContainer
+    //     同步构造期，触发可能踩到 Riverpod 'build 期间禁止改 state' 的不变式。
+    // (2) checkAuth 内部可能阻塞 I/O（tokenReconnect 远程调用）。await 会让
+    //     run() 等几百毫秒才返回，runApp(SplashPage) 推迟首帧，splash 闪烁。
+    // (3) GoRouter refreshListenable 必须在 runApp 之后才能订阅 authStatusProvider；
+    //     若 await 同步推进 auth 状态，redirect 不会被触发，跳转逻辑失效。
     Future.microtask(() => container.read(authNotifierProvider.notifier).checkAuth());
     _log.info('启动鉴权已调度');
 
