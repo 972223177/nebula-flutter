@@ -270,6 +270,8 @@ class GrpcEngine {
   // ════════════════════════════════════════════════════════════════
 
   Future<void> _startIsolate() async {
+    // 守卫重入：connect/forceReconnect/reconnect 三条路径都可能调到这里，
+    // _startingIsolate=true 时其他调用直接 return，避免多 ReceivePort 争抢 SendPort
     if (_startingIsolate) return;
     _startingIsolate = true;
     try {
@@ -278,11 +280,14 @@ class GrpcEngine {
         'token=${_token != null ? "已配置 (长度=${_token!.length})" : "未配置"}',
       );
 
+      // 主→子通信：创建主 Isolate 侧 ReceivePort，spawn 时把 sendPort 传给子
       final receivePort = ReceivePort();
       _isolateReceivePort = receivePort;
       _isolate = await Isolate.spawn(grpcIsolateMain, receivePort.sendPort);
       _log.info('Isolate.spawn 完成');
 
+      // 子→主通信握手：子 isolate 启动后第一件事是把自己的 SendPort 发回来；
+      // 收到之前所有事件先 hold 在 completer 里（也顺便被 _onIsolateEvent 处理）
       final sendPortCompleter = Completer<SendPort>();
       receivePort.listen((msg) {
         if (!sendPortCompleter.isCompleted && msg is SendPort) {
@@ -292,9 +297,12 @@ class GrpcEngine {
         }
       });
 
+      // 阻塞直到子 isolate 握手完成，否则后续 send 会丢消息
       _isolateSendPort = await sendPortCompleter.future;
       _log.info('收到 isolate 的 SendPort');
 
+      // 首次连接的 token 注入：后续 send() 会自动注入，
+      // 但 ConnectCommand 自身不带 token，需要在 spawn 后立即塞一次
       final metadata = <String, String>{};
       if (_token != null) metadata[ApiMethods.authorizationHeader] = _token!;
 
@@ -307,11 +315,13 @@ class GrpcEngine {
       );
       _log.info('ConnectCommand 已发送（等待 ready + PONG）');
     } catch (e) {
+      // spawn / 握手 / send 任何一步失败都回退到未连接态，调度重连下次再试
       _log.error('启动 GrpcIsolate 失败: $e', error: e);
       _connected = false;
       _connectionStateController.add(false);
       _scheduleReconnect();
     } finally {
+      // 无论成败都复位守卫，允许下次重试；不影响已 spawn 的 isolate
       _startingIsolate = false;
     }
   }
