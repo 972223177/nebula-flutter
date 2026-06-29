@@ -452,11 +452,7 @@ class GrpcIsolate {
             message: '$error',
           ),
         );
-        _heartbeat.dispose();
-    _log.info(
-      '清理连接资源: subscription=${_responseSubscription != null}, channelSub=${_channelConnectionSub != null}, call=${_call != null}',
-    );
-    _heartbeat.stop();
+        _heartbeat.stop();
       case _HandshakeState.failed:
         _log.warning('failed 态再次收到流错误，忽略');
     }
@@ -489,11 +485,7 @@ class GrpcIsolate {
         _emit(
           const ConnectionStateEvent(type: ConnectionStateType.disconnected),
         );
-        _heartbeat.dispose();
-    _log.info(
-      '清理连接资源: subscription=${_responseSubscription != null}, channelSub=${_channelConnectionSub != null}, call=${_call != null}',
-    );
-    _heartbeat.stop();
+        _heartbeat.stop();
       case _HandshakeState.failed:
         _log.debug('failed 态收到 onDone，忽略');
     }

@@ -391,6 +391,7 @@ class GrpcEngine {
   ///
   /// 不销毁 isolate —— 仅重建 ClientChannel。
   void forceReconnect() {
+    _cancelReconnect();
     _strategy.reset();
     _pool.drain('连接已重置，请重试');
     _connected = false;
