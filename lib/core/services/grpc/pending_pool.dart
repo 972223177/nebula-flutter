@@ -1,0 +1,144 @@
+import 'dart:async';
+
+import 'package:uuid/uuid.dart';
+
+import '../../utils/nebula_logger.dart';
+import 'grpc_response.dart';
+
+/// 待处理请求池。
+///
+/// 职责：
+/// - 注册请求（生成 requestId + 绑定 30s 超时）
+/// - 响应匹配完成
+/// - 断连时排空所有 pending（避免傻等超时）
+/// - 重连后的晚到响应清理窗口
+///
+/// 消除 GrpcEngine 中三处重复的 pending drain 逻辑。
+class PendingPool {
+  static final _log = NebulaLogger('PendingPool');
+  static final _uuid = const Uuid();
+  static const Duration _requestTimeout = Duration(seconds: 30);
+  static const Duration _lateResponseWindow = Duration(seconds: 30);
+
+  final _pending = <String, Completer<GrpcResponse>>{};
+  final _sentAt = <String, DateTime>{};
+
+  /// 晚到响应清理定时器（重连成功后启动）。
+  Timer? _lateTimer;
+
+  /// 正在运行的请求数。
+  int get size => _pending.length;
+
+  /// 注册一个请求，返回 requestId。
+  ///
+  /// 自动绑定 30s 超时：超时未完成则自动 complete 1005 + 移除。
+  String register(Completer<GrpcResponse> completer) {
+    final id = _uuid.v4();
+    _pending[id] = completer;
+    _sentAt[id] = DateTime.now();
+
+    final timeout = Timer(_requestTimeout, () {
+      if (!completer.isCompleted) {
+        _pending.remove(id);
+        _sentAt.remove(id);
+        completer.complete(
+          const GrpcResponse(code: 1005, message: '请求超时'),
+        );
+      }
+    });
+    completer.future.whenComplete(() => timeout.cancel());
+
+    return id;
+  }
+
+  /// 用 requestId 匹配并完成 pending 请求。
+  ///
+  /// 返回 true 表示匹配成功，false 表示 requestId 未找到（晚到响应）。
+  /// 服务端可能未回传 requestId，此时按 FIFO 取最旧的 pending 进行匹配。
+  bool complete(String requestId, GrpcResponse response) {
+    var id = requestId;
+
+    if (id.isEmpty && _pending.isNotEmpty) {
+      id = _pending.keys.first;
+      _log.info('服务端未回传 requestId → 按 FIFO 匹配: $id');
+    }
+
+    final completer = _pending.remove(id);
+    _sentAt.remove(id);
+    if (completer != null && !completer.isCompleted) {
+      completer.complete(response);
+      return true;
+    }
+
+    if (completer == null) {
+      _log.warning('收到晚到响应: requestId=$requestId');
+    }
+    return false;
+  }
+
+  /// 从 isolate 来的错误事件中完成指定 requestId 的 pending。
+  bool completeError(String requestId, String message) {
+    final completer = _pending.remove(requestId);
+    _sentAt.remove(requestId);
+    if (completer != null && !completer.isCompleted) {
+      completer.complete(GrpcResponse(code: 1005, message: message));
+      return true;
+    }
+    return false;
+  }
+
+  /// 排空所有 pending 请求，统一返回 [message]。
+  ///
+  /// 用于连接断开、forceReconnect、isolate 清理等场景。
+  /// 返回排空的请求数量。
+  int drain(String message) {
+    final count = _pending.length;
+    for (final c in _pending.values) {
+      if (!c.isCompleted) {
+        c.complete(GrpcResponse(code: 1005, message: message));
+      }
+    }
+    _pending.clear();
+    _sentAt.clear();
+    _log.info('排空 $count 个 pending 请求: $message');
+    return count;
+  }
+
+  /// 重连成功后启动晚到响应清理窗口。
+  ///
+  /// 重连成功后旧 pending 可能收到晚到响应，设置 30s 窗口，
+  /// 超时未到则强制完成。
+  void startLateWindow() {
+    _lateTimer?.cancel();
+    if (_pending.isEmpty) return;
+    _lateTimer = Timer(_lateResponseWindow, () {
+      _lateTimer = null;
+      final now = DateTime.now();
+      final expired = <String>[];
+      _sentAt.forEach((id, sentAt) {
+        if (now.difference(sentAt) >= _lateResponseWindow) expired.add(id);
+      });
+      for (final id in expired) {
+        final completer = _pending.remove(id);
+        _sentAt.remove(id);
+        if (completer != null && !completer.isCompleted) {
+          completer.complete(
+            const GrpcResponse(code: 1005, message: '重连后未在窗口内收到响应'),
+          );
+        }
+      }
+    });
+  }
+
+  /// 取消晚到响应窗口（断连/清理时）。
+  void cancelLateWindow() {
+    _lateTimer?.cancel();
+    _lateTimer = null;
+  }
+
+  /// 彻底清理（dispose）。
+  void dispose() {
+    cancelLateWindow();
+    drain('连接已断开');
+  }
+}
