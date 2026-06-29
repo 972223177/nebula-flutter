@@ -49,7 +49,7 @@ class CompensateState {
 /// CONN-06 断连补偿服务（5 步同步）。
 ///
 /// 在 gRPC 重连成功后由 [GrpcEngine.onReconnectSuccess] 触发，
-/// 串行执行 5 步补拉流程并把结果通过 Notifier 公开方法下发到 UI / Hive：
+/// 串行执行 5 步补拉流程并把结果通过 Notifier 公开方法下发到 UI / Drift：
 ///
 /// 1. 拉取会话列表 → `ConversationListNotifier.onConversationsFetched`
 /// 2. 对每个会话：查 seq + 按 gap 拉消息 → `ChatNotifier.onMessagesPulled`
@@ -62,7 +62,7 @@ class CompensateState {
 ///
 /// ## 错误处理
 /// 每步独立 try/catch，错误累计到 [CompensateState.errors]，
-/// 不中断后续步骤（见 DESIGN.md 决策 4）。
+/// 不中断后续步骤，保证断连后最大程度恢复 UI 状态。
 ///
 /// ## 步骤超时
 /// 每个步骤有独立超时保护（[_stepTimeout]），避免某步 hang 导致整个补偿卡死。
@@ -219,14 +219,18 @@ class ReconnectCompensationService {
 
   /// 补拉单会话的消息：先查 seq，比对本地 lastSeen 后按 gap 决定是否 pull。
   ///
-  /// Hive 暂无 lastSeenSeq box 时统一降级为 `lastSeen=0`，
-  /// `pull(forward, cursor=0, limit=50)` 拉取最近 50 条作为补偿起点。
+  /// 补拉策略：服务端 seq 大于本地 lastSeenSeq 时按 gap 拉取。
+  ///
+  /// 当前 lastSeenSeq 暂统一为 0（Drift 后续会持久化 per-conv seq），
+  /// 意味着断连后任何消息都会触发"拉最近 50 条"作为补偿起点。
   Future<void> _compensateMessages(ConversationBrief conv) async {
     final convId = conv.conversationId;
     final messageRepo = _container.read(messageRepositoryProvider);
 
     final seqResp = await messageRepo.getSeq(convId).timeout(_stepTimeout);
-    final lastSeen = 0; // 降级：Hive 暂无 lastSeenSeq box
+    // ignore: todo
+    // TODO: 后续从 Drift 读 per-conversation lastSeenSeq 后替换此硬编码
+    final lastSeen = 0;
 
     // 无 gap：seq<=lastSeen 时直接跳过；初次连接（lastSeen=0 且 seq=0）也走此路径
     if (seqResp.seq.toInt() <= lastSeen) return;
