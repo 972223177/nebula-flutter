@@ -228,10 +228,17 @@ class GrpcEngine {
   }
 
   // ════════════════════════════════════════════════════════════════
-  // 断开
+  // 销毁（私有：仅 dispose 内部调用）
   // ════════════════════════════════════════════════════════════════
 
-  Future<void> disconnect() async {
+  /// 销毁引擎：终止 isolate + 关闭所有订阅。
+  ///
+  /// ## 复用原则
+  /// 本方法**不可逆**——会真正销毁 isolate。正常登出场景应使用 [forceReconnect]
+  /// 重建 ClientChannel 而非销毁 isolate。
+  ///
+  /// 当前唯一调用方是 [dispose]（App 退出），因此设为私有避免误用。
+  Future<void> _destroyInternal() async {
     _cancelReconnect();
     _strategy.cancelGrace();
     _isolateSendPort?.send(const DisconnectCommand());
@@ -470,9 +477,7 @@ class GrpcEngine {
   }
 
   Future<void> dispose() async {
-    _cancelReconnect();
-    _strategy.cancelGrace();
-    await disconnect();
+    await _destroyInternal();
     for (final c in _subscribers.values) {
       unawaited(c.close());
     }
