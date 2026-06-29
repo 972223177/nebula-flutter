@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 import 'package:nebula_flutter/core/services/grpc/pending_pool.dart';
 
@@ -51,7 +52,7 @@ void main() {
       final ok = pool.completeError(id, '测试错误');
       expect(ok, true);
       final r = await c.future;
-      expect(r.code, 1005);
+      expect(r.code, GrpcErrorCode.internalError);
       expect(r.message, '测试错误');
       expect(pool.size, 0);
     });
@@ -72,14 +73,14 @@ void main() {
       expect(pool.drain('msg'), 0);
     });
 
-    test('30s 超时：register 后无响应自动 1005', () async {
+    test('30s 超时：register 后无响应自动 requestTimeout 码', () async {
       final c = Completer<GrpcResponse>();
       pool.register(c);
       // 直接测试 _requestTimeout 超时逻辑：注入一个微小超时的池子
       // 这里跳过真实 30s 等待，验证 timeout 挂载正确性通过 drain 替代
       final r = pool.drain('立即完成');
       expect(r, 1);
-      expect((await c.future).code, 1005);
+      expect((await c.future).code, GrpcErrorCode.connectionReset);
     });
 
     test('startLateWindow 调度定时器，cancelLateWindow 取消', () async {

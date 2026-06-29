@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../constants/api_methods.dart';
 import '../../error/app_exceptions.dart';
 import '../../utils/nebula_logger.dart';
+import 'grpc_error_code.dart';
 import 'grpc_host_resolver.dart';
 import 'grpc_isolate.dart';
 import 'grpc_isolate_command.dart';
@@ -143,7 +144,8 @@ class GrpcEngine {
 
   /// 发送请求并返回 GrpcResponse。
   ///
-  /// 未连接时返回 1005 并触发重连；用户主动操作会重置退避链路。
+  /// 未连接时返回 [GrpcErrorCode.internalError] 并触发重连；
+  /// 用户主动操作会重置退避链路。
   /// token 自动注入每请求 metadata["authorization"]。
   Future<GrpcResponse> send(
     String method,
@@ -153,14 +155,14 @@ class GrpcEngine {
     // ── 边界校验 ──
     if (!_methodPattern.hasMatch(method)) {
       _log.warning('send() 拒绝非法 method: "$method"');
-      return const GrpcResponse(code: 1005, message: '非法请求');
+      return const GrpcResponse(code: GrpcErrorCode.invalidRequest, message: '非法请求');
     }
     if (requestBytes.length > _maxRequestBytes) {
       _log.warning(
         'send() 拒绝超大请求: method=$method, bytes=${requestBytes.length}',
       );
       return GrpcResponse(
-        code: 1005,
+        code: GrpcErrorCode.requestTooLarge,
         message: '请求过大: ${requestBytes.length} bytes（上限 $_maxRequestBytes）',
       );
     }
@@ -176,7 +178,7 @@ class GrpcEngine {
       _cancelReconnect();
       _strategy.reset(); // 用户主动操作：完整重置退避
       _scheduleReconnect();
-      return const GrpcResponse(code: 1005, message: '连接未就绪，请稍后重试');
+      return const GrpcResponse(code: GrpcErrorCode.internalError, message: '连接未就绪，请稍后重试');
     }
 
     // ── 注入 token ──
@@ -190,7 +192,7 @@ class GrpcEngine {
     // ── Isolate 未就绪 → 立即拒绝 ──
     if (_isolateSendPort == null) {
       _log.warning('send() Isolate 未就绪: method=$method');
-      return const GrpcResponse(code: 1005, message: '连接已断开');
+      return const GrpcResponse(code: GrpcErrorCode.internalError, message: '连接已断开');
     }
 
     // ── 注册 pending + 30s 超时 ──

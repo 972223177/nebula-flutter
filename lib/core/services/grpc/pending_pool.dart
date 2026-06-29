@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:uuid/uuid.dart';
 
 import '../../utils/nebula_logger.dart';
+import 'grpc_error_code.dart';
 import 'grpc_response.dart';
 
 /// 待处理请求池。
@@ -31,7 +32,7 @@ class PendingPool {
 
   /// 注册一个请求，返回 requestId。
   ///
-  /// 自动绑定 30s 超时：超时未完成则自动 complete 1005 + 移除。
+  /// 自动绑定 30s 超时：超时未完成则自动 complete [GrpcErrorCode.requestTimeout] + 移除。
   String register(Completer<GrpcResponse> completer) {
     final id = _uuid.v4();
     _pending[id] = completer;
@@ -42,7 +43,7 @@ class PendingPool {
         _pending.remove(id);
         _sentAt.remove(id);
         completer.complete(
-          const GrpcResponse(code: 1005, message: '请求超时'),
+          const GrpcResponse(code: GrpcErrorCode.requestTimeout, message: '请求超时'),
         );
       }
     });
@@ -81,7 +82,7 @@ class PendingPool {
     final completer = _pending.remove(requestId);
     _sentAt.remove(requestId);
     if (completer != null && !completer.isCompleted) {
-      completer.complete(GrpcResponse(code: 1005, message: message));
+      completer.complete(GrpcResponse(code: GrpcErrorCode.internalError, message: message));
       return true;
     }
     return false;
@@ -95,7 +96,7 @@ class PendingPool {
     final count = _pending.length;
     for (final c in _pending.values) {
       if (!c.isCompleted) {
-        c.complete(GrpcResponse(code: 1005, message: message));
+        c.complete(GrpcResponse(code: GrpcErrorCode.connectionReset, message: message));
       }
     }
     _pending.clear();
@@ -123,7 +124,7 @@ class PendingPool {
         _sentAt.remove(id);
         if (completer != null && !completer.isCompleted) {
           completer.complete(
-            const GrpcResponse(code: 1005, message: '重连后未在窗口内收到响应'),
+            const GrpcResponse(code: GrpcErrorCode.lateResponseExpired, message: '重连后未在窗口内收到响应'),
           );
         }
       }

@@ -2,7 +2,7 @@ import 'app_exceptions.dart';
 
 /// 错误码 → AppException 统一映射。
 class ErrorMapper {
-  /// 通用错误码
+  /// 业务响应码
   static const int success = 200;
   static const int badRequest = 1000;
   static const int unauthorized = 1001;
@@ -16,7 +16,10 @@ class ErrorMapper {
   static const int tokenExpired = 1102;
   static const int loginDeviceMismatch = 1103;
 
-  /// 将错误码映射为对应的 AppException
+  /// 将业务响应码映射为对应的 AppException。
+  ///
+  /// 注意：gRPC 引擎内部错误码（1006+ 段）不应走到这里，
+  /// 它们由 GrpcCodec 在反序列化前完成转换；此处仅兜底。
   static AppException map(int code, String message) {
     return switch (code) {
       unauthorized => UnauthorizedException(message, code: code),

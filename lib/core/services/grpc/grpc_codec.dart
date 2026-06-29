@@ -6,6 +6,7 @@ import '../../error/app_exceptions.dart';
 import '../../error/error_mapper.dart';
 import '../../utils/nebula_logger.dart';
 import 'grpc_engine.dart';
+import 'grpc_error_code.dart';
 
 /// 编解码层，作为 Repository 访问后端的唯一入口。
 ///
@@ -54,7 +55,7 @@ class GrpcCodec {
       return fromBuffer(result);
     } catch (e) {
       _log.error('Failed to deserialize response for $method: $e', error: e);
-      throw ServerException('响应反序列化失败: $e', code: 1005);
+      throw ServerException('响应反序列化失败: $e', code: GrpcErrorCode.deserializeFailed);
     }
   }
 
