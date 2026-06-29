@@ -286,8 +286,13 @@ class GrpcEngine {
       _isolate = await Isolate.spawn(grpcIsolateMain, receivePort.sendPort);
       _log.info('Isolate.spawn 完成');
 
-      // 子→主通信握手：子 isolate 启动后第一件事是把自己的 SendPort 发回来；
-      // 收到之前所有事件先 hold 在 completer 里（也顺便被 _onIsolateEvent 处理）
+      // ── 复用同一个 ReceivePort 同时承载"握手"和"业务事件" ──
+      // 子 isolate 启动后第一帧发的就是自己的 SendPort，握手完成后才会推业务事件。
+      // 这里用同一个 listener 区分：
+      //   - SendPort 且 completer 未完成 → 握手帧，complete 后 await 退出
+      //   - 其他所有事件（ResponseEvent / PushEvent / StateEvent ...）→ 直接转 _onIsolateEvent
+      // 关键：判断顺序必须是 `!isCompleted && msg is SendPort`，否则未握手的早期事件
+      // 会被误判送进 _onIsolateEvent（此时 _isolateSendPort 还是 null，event 丢失）
       final sendPortCompleter = Completer<SendPort>();
       receivePort.listen((msg) {
         if (!sendPortCompleter.isCompleted && msg is SendPort) {
@@ -297,7 +302,7 @@ class GrpcEngine {
         }
       });
 
-      // 阻塞直到子 isolate 握手完成，否则后续 send 会丢消息
+      // 阻塞直到子 isolate 握手完成（SendPort 到位），否则后续 send 会丢消息
       _isolateSendPort = await sendPortCompleter.future;
       _log.info('收到 isolate 的 SendPort');
 
