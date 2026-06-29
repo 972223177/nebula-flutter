@@ -165,8 +165,9 @@ class GrpcEngine {
       _log.warning('send() 连接未就绪: method=$method → 立即拒绝并触发重连');
       _cancelGracePeriod();
       _cancelReconnect();
-      // 用户主动操作重置连续失败计数，否则 fatal 阈值会阻止手动重连
+      // 用户主动操作：重置退避链路，从最小延迟重新开始
       _consecutiveFailureCount = 0;
+      _retryCount = 0;
       _scheduleReconnect();
       return GrpcResponse(code: 1005, message: '连接未就绪，请稍后重试');
     }
