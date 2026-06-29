@@ -364,7 +364,16 @@ class GrpcIsolate {
         );
       }
     } catch (e, st) {
-      _log.error('解析 Envelope 失败: $e', error: e, stackTrace: st);
+      _log.error('解析 Envelope 失败: $e，强制标记流损坏', error: e, stackTrace: st);
+      // 流数据已损坏（通常是重连后残留帧），标记 failed 并通知引擎
+      // 触发重连，避免后续 pending 请求全部傻等 30s 超时
+      _handshakeState = _HandshakeState.failed;
+      _emit(
+        ConnectionStateEvent(
+          type: ConnectionStateType.error,
+          message: '流数据损坏: $e',
+        ),
+      );
     }
   }
 

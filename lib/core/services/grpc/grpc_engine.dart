@@ -65,7 +65,9 @@ class GrpcEngine {
   static const int _consecutiveFailureFatalThreshold = 5;
 
   Timer? _gracePeriodTimer;
-  static const Duration _gracePeriod = Duration(seconds: 60);
+  /// 宽限期：合并短时间内的多次断连事件为一次重连，避免重连风暴。
+  /// 已从 60s 缩小到 5s —— 排空 pending 后无需长等，重连退避已做风暴保护。
+  static const Duration _gracePeriod = Duration(seconds: 5);
   bool _inGracePeriod = false;
 
   final StreamController<bool> _connectionStateController =
@@ -403,6 +405,18 @@ class GrpcEngine {
         );
         _connected = false;
         _connectionStateController.add(false);
+        // 流已死，pending 请求不会再收到响应，立即完成避免 30s 超时悬空
+        final drainCount = _pendingRequests.length;
+        for (final c in _pendingRequests.values) {
+          if (!c.isCompleted) {
+            c.complete(const GrpcResponse(code: 1005, message: '连接已断开'));
+          }
+        }
+        _pendingRequests.clear();
+        _pendingRequestSentAt.clear();
+        _latePendingTimer?.cancel();
+        _latePendingTimer = null;
+        _log.info('连接断开，排空 $drainCount 个 pending 请求');
         if (!_inGracePeriod) {
           _log.info('未在宽限期 → 启动 ${_gracePeriod.inSeconds}s 宽限期（期间不会重连）');
           _startGracePeriod();
