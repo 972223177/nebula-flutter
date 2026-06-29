@@ -177,8 +177,10 @@ class TokenService extends Notifier<void> {
   // 错误消息
   // ════════════════════════════════════════════════════════════════
 
+  /// 仅用于 [refresh] tokenReconnect 路径的提示语，与登录页的 1200 语义不同：
+  /// 缓存的 token 对应 session 可能已过期/销毁，不是"账号不存在"。
   static String _serverErrorMessage(ServerException e) => switch (e.code) {
-        1200 => '账户不存在，请重新注册',
+        1200 => '会话已过期，请重新登录',
         _    => e.message,
       };
 
