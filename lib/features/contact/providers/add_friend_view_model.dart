@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../generated/nebula/friend/friend.pb.dart';
+import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../../../generated/nebula/user/user.pb.dart';
 import 'contact_notifier.dart';
 
@@ -24,20 +26,32 @@ class AddFriendPageSearching extends AddFriendPageState {
 class AddFriendPageResults extends AddFriendPageState {
   final List<UserBrief> users;
   final int? addingUid;
-  final Set<int> sentUids;
+  final Map<int, FriendRelationStatus> statuses;
   final String? errorMessage;
   final String? successMessage;
 
   const AddFriendPageResults({
     required this.users,
     this.addingUid,
-    this.sentUids = const {},
+    this.statuses = const {},
     this.errorMessage,
     this.successMessage,
   });
 
   bool isAdding(int uid) => addingUid == uid;
-  bool isSent(int uid) => sentUids.contains(uid);
+
+  /// 是否已发送申请（服务端判断）。
+  bool isRequestSent(int uid) =>
+      statuses[uid] == FriendRelationStatus.PENDING_SENT;
+
+  /// 是否已是好友。
+  bool isFriend(int uid) => statuses[uid] == FriendRelationStatus.FRIEND;
+
+  /// 是否可添加（无关系 或 已被拒绝）。
+  bool canAdd(int uid) {
+    final s = statuses[uid];
+    return s == null || s == FriendRelationStatus.NONE || s == FriendRelationStatus.REJECTED;
+  }
 }
 
 class AddFriendPageSearchError extends AddFriendPageState {
@@ -55,12 +69,9 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
   @override
   AddFriendPageState build() {
     ref.onDispose(() => _debounce?.cancel());
-    // 监听全局 ContactNotifier，DB 中 outgoingRequests 变化时重建
-    ref.watch(contactNotifierProvider);
     return const AddFriendPageIdle();
   }
 
-  /// Widget 中 TextField.onChanged 调用此方法（300ms debounce）。
   void onSearchChanged(String keyword) {
     _debounce?.cancel();
     if (keyword.trim().isEmpty) {
@@ -78,12 +89,27 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
       final resp = await ref
           .read(contactNotifierProvider.notifier)
           .searchUser(keyword);
-      state = AddFriendPageResults(
-        users: resp.users.toList(),
-        sentUids: _dbSentUids(),
-      );
+      final users = resp.users.toList();
+      // 批量查询关系
+      final statuses = await _fetchStatuses(users.map((u) => u.uid.toInt()).toList());
+      state = AddFriendPageResults(users: users, statuses: statuses);
     } catch (e) {
       state = AddFriendPageSearchError('$e');
+    }
+  }
+
+  /// 调用 friend/batchCheck 获取关系状态。
+  Future<Map<int, FriendRelationStatus>> _fetchStatuses(List<int> uids) async {
+    if (uids.isEmpty) return {};
+    try {
+      final resp = await ref
+          .read(contactNotifierProvider.notifier)
+          .batchCheckRelations(uids);
+      return {
+        for (final item in resp.items) item.uid.toInt(): item.status,
+      };
+    } catch (_) {
+      return {};
     }
   }
 
@@ -94,7 +120,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
 
     state = AddFriendPageResults(
       users: current.users,
-      sentUids: current.sentUids,
+      statuses: current.statuses,
       addingUid: toUid,
     );
 
@@ -104,11 +130,9 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
           .addFriend(toUid, message: '你好');
       final updated = state;
       if (updated is AddFriendPageResults) {
-        // DB sentUids + 本次新加的 uid（立即生效）
-        final sentUids = {..._dbSentUids(), toUid};
         state = AddFriendPageResults(
           users: updated.users,
-          sentUids: sentUids,
+          statuses: {...updated.statuses, toUid: FriendRelationStatus.PENDING_SENT},
           successMessage: '好友申请已发送',
         );
       }
@@ -117,41 +141,30 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(
           users: updated.users,
-          sentUids: updated.sentUids,
+          statuses: updated.statuses,
           errorMessage: '添加失败: $e',
         );
       }
     }
   }
 
-  /// 从 DB（outgoingRequests）读取已发送申请的目标 UID。
-  Set<int> _dbSentUids() {
-    final contact = ref.read(contactNotifierProvider);
-    if (contact is ContactLoaded) {
-      return contact.outgoingRequests.map((r) => r.toUid).toSet();
-    }
-    return {};
-  }
-
-  /// 消费一次性错误。
   void clearError() {
     final current = state;
     if (current is AddFriendPageResults && current.errorMessage != null) {
       state = AddFriendPageResults(
         users: current.users,
-        sentUids: current.sentUids,
+        statuses: current.statuses,
         successMessage: current.successMessage,
       );
     }
   }
 
-  /// 消费一次性成功提示。
   void clearSuccess() {
     final current = state;
     if (current is AddFriendPageResults && current.successMessage != null) {
       state = AddFriendPageResults(
         users: current.users,
-        sentUids: current.sentUids,
+        statuses: current.statuses,
         errorMessage: current.errorMessage,
       );
     }

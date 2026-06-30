@@ -15,7 +15,11 @@ import 'dart:core' as $core;
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
+import 'friend.pbenum.dart';
+
 export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
+
+export 'friend.pbenum.dart';
 
 /// ---- friend/add ----
 /// 发送好友申请
@@ -1032,6 +1036,316 @@ class StatusChangedPayload extends $pb.GeneratedMessage {
   $core.bool hasStatus() => $_has(1);
   @$pb.TagNumber(2)
   void clearStatus() => $_clearField(2);
+}
+
+class FriendCheckRelationReq extends $pb.GeneratedMessage {
+  factory FriendCheckRelationReq({
+    $fixnum.Int64? uid,
+  }) {
+    final result = create();
+    if (uid != null) result.uid = uid;
+    return result;
+  }
+
+  FriendCheckRelationReq._();
+
+  factory FriendCheckRelationReq.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory FriendCheckRelationReq.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'FriendCheckRelationReq',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.friend'),
+      createEmptyInstance: create)
+    ..aInt64(1, _omitFieldNames ? '' : 'uid')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FriendCheckRelationReq clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FriendCheckRelationReq copyWith(
+          void Function(FriendCheckRelationReq) updates) =>
+      super.copyWith((message) => updates(message as FriendCheckRelationReq))
+          as FriendCheckRelationReq;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static FriendCheckRelationReq create() => FriendCheckRelationReq._();
+  @$core.override
+  FriendCheckRelationReq createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static FriendCheckRelationReq getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<FriendCheckRelationReq>(create);
+  static FriendCheckRelationReq? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $fixnum.Int64 get uid => $_getI64(0);
+  @$pb.TagNumber(1)
+  set uid($fixnum.Int64 value) => $_setInt64(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasUid() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearUid() => $_clearField(1);
+}
+
+class FriendCheckRelationResp extends $pb.GeneratedMessage {
+  factory FriendCheckRelationResp({
+    FriendRelationStatus? status,
+    $fixnum.Int64? requestId,
+  }) {
+    final result = create();
+    if (status != null) result.status = status;
+    if (requestId != null) result.requestId = requestId;
+    return result;
+  }
+
+  FriendCheckRelationResp._();
+
+  factory FriendCheckRelationResp.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory FriendCheckRelationResp.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'FriendCheckRelationResp',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.friend'),
+      createEmptyInstance: create)
+    ..aE<FriendRelationStatus>(1, _omitFieldNames ? '' : 'status',
+        enumValues: FriendRelationStatus.values)
+    ..aInt64(2, _omitFieldNames ? '' : 'requestId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FriendCheckRelationResp clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FriendCheckRelationResp copyWith(
+          void Function(FriendCheckRelationResp) updates) =>
+      super.copyWith((message) => updates(message as FriendCheckRelationResp))
+          as FriendCheckRelationResp;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static FriendCheckRelationResp create() => FriendCheckRelationResp._();
+  @$core.override
+  FriendCheckRelationResp createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static FriendCheckRelationResp getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<FriendCheckRelationResp>(create);
+  static FriendCheckRelationResp? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  FriendRelationStatus get status => $_getN(0);
+  @$pb.TagNumber(1)
+  set status(FriendRelationStatus value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasStatus() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearStatus() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get requestId => $_getI64(1);
+  @$pb.TagNumber(2)
+  set requestId($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasRequestId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearRequestId() => $_clearField(2);
+}
+
+class FriendBatchCheckRelationReq extends $pb.GeneratedMessage {
+  factory FriendBatchCheckRelationReq({
+    $core.Iterable<$fixnum.Int64>? uids,
+  }) {
+    final result = create();
+    if (uids != null) result.uids.addAll(uids);
+    return result;
+  }
+
+  FriendBatchCheckRelationReq._();
+
+  factory FriendBatchCheckRelationReq.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory FriendBatchCheckRelationReq.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'FriendBatchCheckRelationReq',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.friend'),
+      createEmptyInstance: create)
+    ..p<$fixnum.Int64>(1, _omitFieldNames ? '' : 'uids', $pb.PbFieldType.K6)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FriendBatchCheckRelationReq clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FriendBatchCheckRelationReq copyWith(
+          void Function(FriendBatchCheckRelationReq) updates) =>
+      super.copyWith(
+              (message) => updates(message as FriendBatchCheckRelationReq))
+          as FriendBatchCheckRelationReq;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static FriendBatchCheckRelationReq create() =>
+      FriendBatchCheckRelationReq._();
+  @$core.override
+  FriendBatchCheckRelationReq createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static FriendBatchCheckRelationReq getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<FriendBatchCheckRelationReq>(create);
+  static FriendBatchCheckRelationReq? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<$fixnum.Int64> get uids => $_getList(0);
+}
+
+class FriendBatchCheckRelationResp extends $pb.GeneratedMessage {
+  factory FriendBatchCheckRelationResp({
+    $core.Iterable<FriendRelationItem>? items,
+  }) {
+    final result = create();
+    if (items != null) result.items.addAll(items);
+    return result;
+  }
+
+  FriendBatchCheckRelationResp._();
+
+  factory FriendBatchCheckRelationResp.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory FriendBatchCheckRelationResp.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'FriendBatchCheckRelationResp',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.friend'),
+      createEmptyInstance: create)
+    ..pPM<FriendRelationItem>(1, _omitFieldNames ? '' : 'items',
+        subBuilder: FriendRelationItem.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FriendBatchCheckRelationResp clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FriendBatchCheckRelationResp copyWith(
+          void Function(FriendBatchCheckRelationResp) updates) =>
+      super.copyWith(
+              (message) => updates(message as FriendBatchCheckRelationResp))
+          as FriendBatchCheckRelationResp;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static FriendBatchCheckRelationResp create() =>
+      FriendBatchCheckRelationResp._();
+  @$core.override
+  FriendBatchCheckRelationResp createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static FriendBatchCheckRelationResp getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<FriendBatchCheckRelationResp>(create);
+  static FriendBatchCheckRelationResp? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<FriendRelationItem> get items => $_getList(0);
+}
+
+class FriendRelationItem extends $pb.GeneratedMessage {
+  factory FriendRelationItem({
+    $fixnum.Int64? uid,
+    FriendRelationStatus? status,
+    $fixnum.Int64? requestId,
+  }) {
+    final result = create();
+    if (uid != null) result.uid = uid;
+    if (status != null) result.status = status;
+    if (requestId != null) result.requestId = requestId;
+    return result;
+  }
+
+  FriendRelationItem._();
+
+  factory FriendRelationItem.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory FriendRelationItem.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'FriendRelationItem',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.friend'),
+      createEmptyInstance: create)
+    ..aInt64(1, _omitFieldNames ? '' : 'uid')
+    ..aE<FriendRelationStatus>(2, _omitFieldNames ? '' : 'status',
+        enumValues: FriendRelationStatus.values)
+    ..aInt64(3, _omitFieldNames ? '' : 'requestId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FriendRelationItem clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FriendRelationItem copyWith(void Function(FriendRelationItem) updates) =>
+      super.copyWith((message) => updates(message as FriendRelationItem))
+          as FriendRelationItem;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static FriendRelationItem create() => FriendRelationItem._();
+  @$core.override
+  FriendRelationItem createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static FriendRelationItem getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<FriendRelationItem>(create);
+  static FriendRelationItem? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $fixnum.Int64 get uid => $_getI64(0);
+  @$pb.TagNumber(1)
+  set uid($fixnum.Int64 value) => $_setInt64(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasUid() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearUid() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  FriendRelationStatus get status => $_getN(1);
+  @$pb.TagNumber(2)
+  set status(FriendRelationStatus value) => $_setField(2, value);
+  @$pb.TagNumber(2)
+  $core.bool hasStatus() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearStatus() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get requestId => $_getI64(2);
+  @$pb.TagNumber(3)
+  set requestId($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasRequestId() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearRequestId() => $_clearField(3);
 }
 
 const $core.bool _omitFieldNames =

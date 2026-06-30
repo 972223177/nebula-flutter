@@ -15,6 +15,23 @@ import 'dart:convert' as $convert;
 import 'dart:core' as $core;
 import 'dart:typed_data' as $typed_data;
 
+@$core.Deprecated('Use friendRelationStatusDescriptor instead')
+const FriendRelationStatus$json = {
+  '1': 'FriendRelationStatus',
+  '2': [
+    {'1': 'FRIEND', '2': 0},
+    {'1': 'PENDING_SENT', '2': 1},
+    {'1': 'PENDING_RECEIVED', '2': 2},
+    {'1': 'REJECTED', '2': 3},
+    {'1': 'NONE', '2': 4},
+  ],
+};
+
+/// Descriptor for `FriendRelationStatus`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List friendRelationStatusDescriptor = $convert.base64Decode(
+    'ChRGcmllbmRSZWxhdGlvblN0YXR1cxIKCgZGUklFTkQQABIQCgxQRU5ESU5HX1NFTlQQARIUCh'
+    'BQRU5ESU5HX1JFQ0VJVkVEEAISDAoIUkVKRUNURUQQAxIICgROT05FEAQ=');
+
 @$core.Deprecated('Use friendAddReqDescriptor instead')
 const FriendAddReq$json = {
   '1': 'FriendAddReq',
@@ -231,3 +248,94 @@ const StatusChangedPayload$json = {
 final $typed_data.Uint8List statusChangedPayloadDescriptor = $convert.base64Decode(
     'ChRTdGF0dXNDaGFuZ2VkUGF5bG9hZBIQCgN1aWQYASABKANSA3VpZBIWCgZzdGF0dXMYAiABKA'
     'VSBnN0YXR1cw==');
+
+@$core.Deprecated('Use friendCheckRelationReqDescriptor instead')
+const FriendCheckRelationReq$json = {
+  '1': 'FriendCheckRelationReq',
+  '2': [
+    {'1': 'uid', '3': 1, '4': 1, '5': 3, '10': 'uid'},
+  ],
+};
+
+/// Descriptor for `FriendCheckRelationReq`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List friendCheckRelationReqDescriptor = $convert
+    .base64Decode('ChZGcmllbmRDaGVja1JlbGF0aW9uUmVxEhAKA3VpZBgBIAEoA1IDdWlk');
+
+@$core.Deprecated('Use friendCheckRelationRespDescriptor instead')
+const FriendCheckRelationResp$json = {
+  '1': 'FriendCheckRelationResp',
+  '2': [
+    {
+      '1': 'status',
+      '3': 1,
+      '4': 1,
+      '5': 14,
+      '6': '.com.nebula.chat.friend.FriendRelationStatus',
+      '10': 'status'
+    },
+    {'1': 'request_id', '3': 2, '4': 1, '5': 3, '10': 'requestId'},
+  ],
+};
+
+/// Descriptor for `FriendCheckRelationResp`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List friendCheckRelationRespDescriptor = $convert.base64Decode(
+    'ChdGcmllbmRDaGVja1JlbGF0aW9uUmVzcBJECgZzdGF0dXMYASABKA4yLC5jb20ubmVidWxhLm'
+    'NoYXQuZnJpZW5kLkZyaWVuZFJlbGF0aW9uU3RhdHVzUgZzdGF0dXMSHQoKcmVxdWVzdF9pZBgC'
+    'IAEoA1IJcmVxdWVzdElk');
+
+@$core.Deprecated('Use friendBatchCheckRelationReqDescriptor instead')
+const FriendBatchCheckRelationReq$json = {
+  '1': 'FriendBatchCheckRelationReq',
+  '2': [
+    {'1': 'uids', '3': 1, '4': 3, '5': 3, '10': 'uids'},
+  ],
+};
+
+/// Descriptor for `FriendBatchCheckRelationReq`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List friendBatchCheckRelationReqDescriptor =
+    $convert.base64Decode(
+        'ChtGcmllbmRCYXRjaENoZWNrUmVsYXRpb25SZXESEgoEdWlkcxgBIAMoA1IEdWlkcw==');
+
+@$core.Deprecated('Use friendBatchCheckRelationRespDescriptor instead')
+const FriendBatchCheckRelationResp$json = {
+  '1': 'FriendBatchCheckRelationResp',
+  '2': [
+    {
+      '1': 'items',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.com.nebula.chat.friend.FriendRelationItem',
+      '10': 'items'
+    },
+  ],
+};
+
+/// Descriptor for `FriendBatchCheckRelationResp`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List friendBatchCheckRelationRespDescriptor =
+    $convert.base64Decode(
+        'ChxGcmllbmRCYXRjaENoZWNrUmVsYXRpb25SZXNwEkAKBWl0ZW1zGAEgAygLMiouY29tLm5lYn'
+        'VsYS5jaGF0LmZyaWVuZC5GcmllbmRSZWxhdGlvbkl0ZW1SBWl0ZW1z');
+
+@$core.Deprecated('Use friendRelationItemDescriptor instead')
+const FriendRelationItem$json = {
+  '1': 'FriendRelationItem',
+  '2': [
+    {'1': 'uid', '3': 1, '4': 1, '5': 3, '10': 'uid'},
+    {
+      '1': 'status',
+      '3': 2,
+      '4': 1,
+      '5': 14,
+      '6': '.com.nebula.chat.friend.FriendRelationStatus',
+      '10': 'status'
+    },
+    {'1': 'request_id', '3': 3, '4': 1, '5': 3, '10': 'requestId'},
+  ],
+};
+
+/// Descriptor for `FriendRelationItem`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List friendRelationItemDescriptor = $convert.base64Decode(
+    'ChJGcmllbmRSZWxhdGlvbkl0ZW0SEAoDdWlkGAEgASgDUgN1aWQSRAoGc3RhdHVzGAIgASgOMi'
+    'wuY29tLm5lYnVsYS5jaGF0LmZyaWVuZC5GcmllbmRSZWxhdGlvblN0YXR1c1IGc3RhdHVzEh0K'
+    'CnJlcXVlc3RfaWQYAyABKANSCXJlcXVlc3RJZA==');
