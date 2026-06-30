@@ -28,7 +28,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   void _onLogin() {
     if (!_formKey.currentState!.validate()) return;
-
     ref.read(loginViewModelProvider.notifier).login(
           _usernameController.text.trim(),
           _passwordController.text,
@@ -38,10 +37,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final pageState = ref.watch(loginViewModelProvider);
     final isLoading = pageState is LoginPageLoading;
 
-    // 监听错误状态：仅在刚进入 Error 态时显示一次通知
     ref.listen(loginViewModelProvider, (prev, next) {
       if (next is LoginPageError && prev is! LoginPageError) {
         TopNotification.showError(next.message);
@@ -62,7 +61,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   Icon(
                     Icons.chat_bubble_outline,
                     size: 72,
-                    color: theme.colorScheme.primary,
+                    color: scheme.primary,
                   ),
                   const SizedBox(height: 16),
                   Text(
@@ -70,7 +69,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     textAlign: TextAlign.center,
                     style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.primary,
+                      color: scheme.primary,
                     ),
                   ),
                   const SizedBox(height: 48),
@@ -79,7 +78,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     decoration: const InputDecoration(
                       labelText: '用户名',
                       prefixIcon: Icon(Icons.person_outline),
-                      border: OutlineInputBorder(),
                     ),
                     validator: (v) =>
                         v == null || v.trim().isEmpty ? '请输入用户名' : null,
@@ -91,7 +89,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     decoration: InputDecoration(
                       labelText: '密码',
                       prefixIcon: const Icon(Icons.lock_outline),
-                      border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
                         icon: Icon(_obscurePassword
                             ? Icons.visibility_off
@@ -113,12 +110,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
                     child: isLoading
-                        ? const SizedBox(
+                        ? SizedBox(
                             height: 20,
                             width: 20,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.white,
+                              color: scheme.onPrimary,
                             ),
                           )
                         : const Text('登录', style: TextStyle(fontSize: 16)),

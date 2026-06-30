@@ -33,7 +33,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
 
   void _onRegister() {
     if (!_formKey.currentState!.validate()) return;
-
     ref.read(registerViewModelProvider.notifier).register(
           username: _usernameController.text.trim(),
           password: _passwordController.text,
@@ -43,10 +42,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final pageState = ref.watch(registerViewModelProvider);
     final isLoading = pageState is RegisterPageLoading;
 
-    // 监听错误状态：仅在刚进入 Error 态时显示一次通知
     ref.listen(registerViewModelProvider, (prev, next) {
       if (next is RegisterPageError && prev is! RegisterPageError) {
         TopNotification.showError(next.message);
@@ -71,7 +70,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                     decoration: const InputDecoration(
                       labelText: '用户名',
                       prefixIcon: Icon(Icons.person_outline),
-                      border: OutlineInputBorder(),
                     ),
                     validator: (v) =>
                         v == null || v.trim().isEmpty ? '请输入用户名' : null,
@@ -82,7 +80,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                     decoration: const InputDecoration(
                       labelText: '昵称',
                       prefixIcon: Icon(Icons.badge_outlined),
-                      border: OutlineInputBorder(),
                     ),
                     validator: (v) =>
                         v == null || v.trim().isEmpty ? '请输入昵称' : null,
@@ -94,7 +91,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                     decoration: InputDecoration(
                       labelText: '密码',
                       prefixIcon: const Icon(Icons.lock_outline),
-                      border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
                         icon: Icon(_obscurePassword
                             ? Icons.visibility_off
@@ -116,7 +112,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                     decoration: InputDecoration(
                       labelText: '确认密码',
                       prefixIcon: const Icon(Icons.lock_outline),
-                      border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
                         icon: Icon(_obscureConfirm
                             ? Icons.visibility_off
@@ -138,12 +133,12 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                       padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
                     child: isLoading
-                        ? const SizedBox(
+                        ? SizedBox(
                             height: 20,
                             width: 20,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.white,
+                              color: scheme.onPrimary,
                             ),
                           )
                         : const Text('注册', style: TextStyle(fontSize: 16)),

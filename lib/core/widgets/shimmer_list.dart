@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
-/// Shimmer 骨架屏列表组件（Phase 4）。
+/// Shimmer 骨架屏列表组件。
 ///
 /// 通用 loading 占位，用于 conversation/chat/contact 列表页。
 ///
@@ -20,10 +20,12 @@ class ShimmerList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Shimmer.fromColors(
-      baseColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-      highlightColor: Theme.of(context).colorScheme.surfaceContainerLow,
+      baseColor: scheme.surfaceContainerHighest,
+      highlightColor: scheme.surfaceContainerLow,
       child: ListView.builder(
+        padding: const EdgeInsets.symmetric(vertical: 4),
         itemCount: itemCount,
         physics: const NeverScrollableScrollPhysics(),
         itemBuilder: (context, index) => builder(index),
@@ -38,10 +40,21 @@ class ShimmerConversationTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const ListTile(
-      leading: CircleAvatar(radius: 24),
-      title: SizedBox(width: 120, height: 12),
-      subtitle: SizedBox(width: 200, height: 10),
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: ListTile(
+        leading: CircleAvatar(
+          radius: 24,
+          backgroundColor: scheme.surfaceContainerHighest,
+        ),
+        title: Container(width: 120, height: 12, color: scheme.surfaceContainerHighest),
+        subtitle: Container(
+          width: 200,
+          height: 10,
+          color: scheme.surfaceContainerHighest,
+          margin: const EdgeInsets.only(top: 4),
+        ),
+      ),
     );
   }
 }
@@ -54,6 +67,7 @@ class ShimmerMessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Align(
@@ -62,8 +76,13 @@ class ShimmerMessageBubble extends StatelessWidget {
           width: 150 + (isMe ? 0 : 50),
           height: 40,
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
+            color: scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(12),
+              topRight: const Radius.circular(12),
+              bottomLeft: isMe ? const Radius.circular(12) : const Radius.circular(2),
+              bottomRight: isMe ? const Radius.circular(2) : const Radius.circular(12),
+            ),
           ),
         ),
       ),
@@ -77,17 +96,28 @@ class ShimmerFriendRequestTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const ListTile(
-      leading: CircleAvatar(radius: 24),
-      title: SizedBox(width: 140, height: 12),
-      subtitle: SizedBox(width: 220, height: 10),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          CircleAvatar(radius: 12),
-          SizedBox(width: 8),
-          CircleAvatar(radius: 12),
-        ],
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: ListTile(
+        leading: CircleAvatar(
+          radius: 24,
+          backgroundColor: scheme.surfaceContainerHighest,
+        ),
+        title: Container(width: 140, height: 12, color: scheme.surfaceContainerHighest),
+        subtitle: Container(
+          width: 220,
+          height: 10,
+          color: scheme.surfaceContainerHighest,
+          margin: const EdgeInsets.only(top: 4),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(radius: 14, backgroundColor: scheme.surfaceContainerHighest),
+            const SizedBox(width: 8),
+            CircleAvatar(radius: 14, backgroundColor: scheme.surfaceContainerHighest),
+          ],
+        ),
       ),
     );
   }
@@ -99,17 +129,24 @@ class ShimmerGroupMemberTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const ListTile(
-      leading: CircleAvatar(radius: 24),
-      title: SizedBox(width: 120, height: 12),
-      subtitle: SizedBox(width: 80, height: 10),
+    final scheme = Theme.of(context).colorScheme;
+    return ListTile(
+      leading: CircleAvatar(
+        radius: 24,
+        backgroundColor: scheme.surfaceContainerHighest,
+      ),
+      title: Container(width: 120, height: 12, color: scheme.surfaceContainerHighest),
+      subtitle: Container(
+        width: 80,
+        height: 10,
+        color: scheme.surfaceContainerHighest,
+        margin: const EdgeInsets.only(top: 4),
+      ),
     );
   }
 }
 
-/// 群信息骨架（顶部圆形大头像 + 标题 + 副标题 + N 行成员）。
-///
-/// 与 GroupInfoPage 真实布局一致：先头部，再成员列表。
+/// 群信息骨架（头部大头像 + 标题 + N 行成员）。
 class ShimmerGroupInfo extends StatelessWidget {
   final int memberCount;
 
@@ -117,27 +154,30 @@ class ShimmerGroupInfo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Shimmer.fromColors(
-      baseColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-      highlightColor: Theme.of(context).colorScheme.surfaceContainerLow,
+      baseColor: scheme.surfaceContainerHighest,
+      highlightColor: scheme.surfaceContainerLow,
       child: ListView(
         physics: const NeverScrollableScrollPhysics(),
         children: [
-          // 头部：圆形大头像 + 名称 + 成员数
+          // 头部
           Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
-              children: const [
-                CircleAvatar(radius: 40),
-                SizedBox(height: 12),
-                SizedBox(width: 160, height: 18),
-                SizedBox(height: 4),
-                SizedBox(width: 80, height: 12),
+              children: [
+                CircleAvatar(
+                  radius: 40,
+                  backgroundColor: scheme.surfaceContainerHighest,
+                ),
+                const SizedBox(height: 12),
+                Container(width: 160, height: 18, color: scheme.surfaceContainerHighest),
+                const SizedBox(height: 4),
+                Container(width: 80, height: 12, color: scheme.surfaceContainerHighest),
               ],
             ),
           ),
           const Divider(),
-          // 成员列表
           for (int i = 0; i < memberCount; i++) const ShimmerGroupMemberTile(),
         ],
       ),
