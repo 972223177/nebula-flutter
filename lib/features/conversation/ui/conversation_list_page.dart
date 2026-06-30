@@ -9,9 +9,6 @@ import '../providers/conversation_list_view_model.dart';
 import 'conversation_tile.dart';
 
 /// 会话列表页（纯 UI）。
-///
-/// 数据全部走 conversationListPageViewModelProvider，
-/// 不直接 watch conversationListProvider。
 class ConversationListPage extends ConsumerWidget {
   const ConversationListPage({super.key});
 
@@ -21,27 +18,24 @@ class ConversationListPage extends ConsumerWidget {
     final vm = ref.read(conversationListPageViewModelProvider.notifier);
 
     return switch (state) {
-      ConversationListPageLoading() =>
-        ShimmerList(
+      ConversationListPageLoading() => ShimmerList(
           itemCount: 8,
           builder: (_) => const ShimmerConversationTile(),
         ),
-      ConversationListPageError(:final message) =>
-        EmptyState(
+      ConversationListPageError(:final message) => EmptyState(
           icon: Icons.error_outline,
           message: '加载失败: $message',
           onRetry: vm.refresh,
         ),
-      ConversationListPageReady(:final conversations) =>
-        RefreshIndicator(
+      ConversationListPageReady(:final conversations) => RefreshIndicator(
           onRefresh: vm.refresh,
           child: conversations.isEmpty
               ? ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  children: [
+                  children: const [
                     SizedBox(
-                      height: MediaQuery.of(context).size.height * 0.6,
-                      child: const EmptyState(
+                      height: double.infinity,
+                      child: EmptyState(
                         icon: Icons.chat_bubble_outline,
                         message: '暂无会话',
                       ),
@@ -49,7 +43,6 @@ class ConversationListPage extends ConsumerWidget {
                   ],
                 )
               : ListView.builder(
-                  physics: const AlwaysScrollableScrollPhysics(),
                   itemCount: conversations.length,
                   itemBuilder: (context, index) {
                     final conv = conversations[index];
@@ -61,7 +54,7 @@ class ConversationListPage extends ConsumerWidget {
                     );
                   },
                 ),
-              ),
+        ),
     };
   }
 }
