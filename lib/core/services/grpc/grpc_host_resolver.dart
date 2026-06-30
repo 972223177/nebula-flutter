@@ -18,17 +18,10 @@ class GrpcHostResolver {
 
   /// 是否需要用户手动配置开发机 IP。
   ///
-  /// 仅移动端真机（或检测失败）且未配置时才返回 `true`。
-  /// 桌面平台使用 `localhost` 即可访问，不触发配置。
-  bool get needsManualConfig {
-    if (_customHost != null) return false;
-    // 非移动端：Desktop 用 localhost，Web 也用 localhost
-    if (!(Platform.isAndroid || Platform.isIOS)) return false;
-    // 移动端：已知模拟器 → 默认地址可用
-    if (isPhysicalDevice == false) return false;
-    // 移动端：真机或检测失败 → 需要配置
-    return true;
-  }
+  /// 仅移动端且真机或检测失败、且未通过 SP/code 配置 IP 时返回 `true`。
+  /// 桌面端不进入设备检测，isPhysicalDevice 保持 null，本方法返回 false。
+  bool get needsManualConfig =>
+      isPhysicalDevice != false && _customHost == null;
 
   /// 设置自定义 host，覆盖平台默认值。
   void setCustomHost(String host) {

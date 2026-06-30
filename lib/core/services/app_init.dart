@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -36,12 +37,10 @@ class AppStartup {
   bool _needsDevHostConfig = false;
 
   AppStartup({
-    required ProviderContainer container,
-    required SharedPreferences prefs,
+    required this._container,
+    required this._prefs,
     NebulaLogger? logger,
-  })  : _container = container,
-        _prefs = prefs,
-        _log = logger ?? NebulaLogger('AppStartup');
+  }) : _log = logger ?? NebulaLogger('AppStartup');
 
   // ── 公开状态 ──
 
@@ -87,7 +86,8 @@ class AppStartup {
     // 5. 鉴权
     if (_grpcConnected) {
       Future.microtask(
-          () => _container.read(authNotifierProvider.notifier).checkAuth());
+        () => _container.read(authNotifierProvider.notifier).checkAuth(),
+      );
       _log.info('鉴权已调度');
     }
 
@@ -109,8 +109,7 @@ class AppStartup {
     final ok = await _connectGrpc(engine);
     if (ok) {
       _needsDevHostConfig = false;
-      unawaited(
-          _container.read(authNotifierProvider.notifier).checkAuth());
+      unawaited(_container.read(authNotifierProvider.notifier).checkAuth());
     }
     return ok;
   }
@@ -130,15 +129,21 @@ class AppStartup {
   }
 
   Future<void> _detectDevice(GrpcHostResolver resolver) async {
+    // 桌面端 / Web：localhost 即可，无需检测
+    if (!(Platform.isAndroid || Platform.isIOS)) {
+      _log.info('非移动平台，跳过设备检测');
+      return;
+    }
+
     try {
       final plugin = DeviceInfoPlugin();
-      final info =
-          await plugin.deviceInfo.timeout(const Duration(seconds: 3));
+      final info = await plugin.deviceInfo.timeout(const Duration(seconds: 3));
       final isPhysical = info.data['isPhysicalDevice'];
       if (isPhysical is bool) {
         resolver.isPhysicalDevice = isPhysical;
         _log.info(
-            '设备: ${isPhysical ? "真机" : "模拟器"} (model=${info.data['model']})');
+          '设备: ${isPhysical ? "真机" : "模拟器"} (model=${info.data['model']})',
+        );
       } else {
         _log.warning('设备检测: 字段类型异常');
       }
@@ -181,8 +186,7 @@ class AppInit {
   static bool get isGrpcReady => _startup?.isGrpcConnected ?? false;
 
   /// 是否需要弹出开发机 IP 配置对话框。
-  static bool get needsDevHostConfig =>
-      _startup?.needsDevHostConfig ?? false;
+  static bool get needsDevHostConfig => _startup?.needsDevHostConfig ?? false;
 
   /// 执行启动流程。
   static Future<void> run(ProviderContainer container) async {
