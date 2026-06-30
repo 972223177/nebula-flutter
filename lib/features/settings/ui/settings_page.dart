@@ -11,8 +11,6 @@ class SettingsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeProvider);
-    final locale = ref.watch(localeProvider);
-
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
@@ -23,13 +21,6 @@ class SettingsPage extends ConsumerWidget {
             title: const Text('主题模式'),
             subtitle: Text(_themeLabel(themeMode)),
             onTap: () => _showThemePicker(context, ref, themeMode),
-          ),
-          // ── 语言切换 ──
-          ListTile(
-            leading: const Icon(Icons.language),
-            title: const Text('语言'),
-            subtitle: Text(_localeLabel(locale)),
-            onTap: () => _showLocalePicker(context, ref, locale),
           ),
           const Divider(),
           // ── 登出 ──
@@ -48,12 +39,6 @@ class SettingsPage extends ConsumerWidget {
         ThemeMode.system => '跟随系统',
         ThemeMode.light => '浅色',
         ThemeMode.dark => '深色',
-      };
-
-  String _localeLabel(Locale? locale) => switch (locale?.languageCode) {
-        'zh' => '中文',
-        'en' => 'English',
-        _ => '跟随系统',
       };
 
   void _showThemePicker(BuildContext context, WidgetRef ref, ThemeMode current) {
@@ -86,50 +71,6 @@ class SettingsPage extends ConsumerWidget {
             trailing: current == ThemeMode.dark ? const Icon(Icons.check) : null,
             onTap: () {
               ref.read(themeProvider.notifier).setMode(ThemeMode.dark);
-              Navigator.pop(ctx);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showLocalePicker(
-      BuildContext context, WidgetRef ref, Locale? current) {
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.brightness_auto),
-            title: const Text('跟随系统'),
-            trailing:
-                current == null ? const Icon(Icons.check) : null,
-            onTap: () {
-              ref.read(localeProvider.notifier).setLocale(null);
-              Navigator.pop(ctx);
-            },
-          ),
-          ListTile(
-            leading: const Text('🇨🇳'),
-            title: const Text('中文'),
-            trailing: current?.languageCode == 'zh'
-                ? const Icon(Icons.check)
-                : null,
-            onTap: () {
-              ref.read(localeProvider.notifier).setLocale(const Locale('zh'));
-              Navigator.pop(ctx);
-            },
-          ),
-          ListTile(
-            leading: const Text('🇺🇸'),
-            title: const Text('English'),
-            trailing: current?.languageCode == 'en'
-                ? const Icon(Icons.check)
-                : null,
-            onTap: () {
-              ref.read(localeProvider.notifier).setLocale(const Locale('en'));
               Navigator.pop(ctx);
             },
           ),

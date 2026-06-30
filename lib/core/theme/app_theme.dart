@@ -40,13 +40,3 @@ class ThemeNotifier extends Notifier<ThemeMode> {
   void setMode(ThemeMode mode) => state = mode;
 }
 
-/// 语言/地区 Provider（Phase 6）。
-final localeProvider =
-    NotifierProvider<LocaleNotifier, Locale?>(LocaleNotifier.new);
-
-class LocaleNotifier extends Notifier<Locale?> {
-  @override
-  Locale? build() => null; // null = 跟随系统
-  void setLocale(Locale? locale) => state = locale;
-}
-
