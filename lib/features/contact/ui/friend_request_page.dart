@@ -67,6 +67,7 @@ class _RequestsList extends StatelessWidget {
       onRefresh: vm.refresh,
       child: state.requests.isEmpty
           ? ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               children: const [
                 SizedBox(
                   height: double.infinity,
@@ -78,6 +79,7 @@ class _RequestsList extends StatelessWidget {
               ],
             )
           : ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
               itemCount: state.requests.length,
               itemBuilder: (context, index) {
                 final req = state.requests[index];

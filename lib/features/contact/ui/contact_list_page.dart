@@ -40,6 +40,7 @@ class ContactListPage extends ConsumerWidget {
           body: RefreshIndicator(
             onRefresh: vm.refresh,
             child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
             children: [
               // 好友申请入口
               ListTile(

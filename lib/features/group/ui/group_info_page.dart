@@ -237,6 +237,7 @@ class _GroupInfoContent extends StatelessWidget {
       body: RefreshIndicator(
         onRefresh: onRefresh,
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           children: [
           // 群基本信息
           Padding(

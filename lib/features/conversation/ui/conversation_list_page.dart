@@ -37,6 +37,7 @@ class ConversationListPage extends ConsumerWidget {
           onRefresh: vm.refresh,
           child: conversations.isEmpty
               ? ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
                   children: [
                     SizedBox(
                       height: MediaQuery.of(context).size.height * 0.6,
@@ -48,6 +49,7 @@ class ConversationListPage extends ConsumerWidget {
                   ],
                 )
               : ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
                   itemCount: conversations.length,
                   itemBuilder: (context, index) {
                     final conv = conversations[index];
