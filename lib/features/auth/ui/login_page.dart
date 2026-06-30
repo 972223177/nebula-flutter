@@ -79,6 +79,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       labelText: '用户名',
                       prefixIcon: Icon(Icons.person_outline),
                     ),
+                    textInputAction: TextInputAction.next,
                     validator: (v) =>
                         v == null || v.trim().isEmpty ? '请输入用户名' : null,
                   ),
@@ -86,6 +87,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   TextFormField(
                     controller: _passwordController,
                     obscureText: _obscurePassword,
+                    textInputAction: TextInputAction.done,
+                    onFieldSubmitted: (_) => _onLogin(),
                     decoration: InputDecoration(
                       labelText: '密码',
                       prefixIcon: const Icon(Icons.lock_outline),

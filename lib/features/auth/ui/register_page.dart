@@ -71,6 +71,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                       labelText: '用户名',
                       prefixIcon: Icon(Icons.person_outline),
                     ),
+                    textInputAction: TextInputAction.next,
                     validator: (v) =>
                         v == null || v.trim().isEmpty ? '请输入用户名' : null,
                   ),
@@ -81,6 +82,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                       labelText: '昵称',
                       prefixIcon: Icon(Icons.badge_outlined),
                     ),
+                    textInputAction: TextInputAction.next,
                     validator: (v) =>
                         v == null || v.trim().isEmpty ? '请输入昵称' : null,
                   ),
@@ -88,6 +90,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                   TextFormField(
                     controller: _passwordController,
                     obscureText: _obscurePassword,
+                    textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
                       labelText: '密码',
                       prefixIcon: const Icon(Icons.lock_outline),
@@ -109,6 +112,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                   TextFormField(
                     controller: _confirmPasswordController,
                     obscureText: _obscureConfirm,
+                    textInputAction: TextInputAction.done,
+                    onFieldSubmitted: (_) => _onRegister(),
                     decoration: InputDecoration(
                       labelText: '确认密码',
                       prefixIcon: const Icon(Icons.lock_outline),

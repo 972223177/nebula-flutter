@@ -23,14 +23,23 @@ extension ViewStateBuildX on BuildContext {
   }) {
     return switch (state) {
       ViewStateIdle() => onIdle?.call() ?? const SizedBox.shrink(),
-      ViewStateLoading() =>
-        onLoading?.call() ?? const Center(child: CircularProgressIndicator()),
+      ViewStateLoading() => onLoading?.call() ?? _buildLoading(),
       ViewStateSuccess(data: final data) => onSuccess(data),
       ViewStateError(message: final message) =>
         onError?.call(message) ?? _buildError(message),
       ViewStateEmpty() =>
         onEmpty?.call() ?? const Center(child: Text('暂无数据')),
     };
+  }
+
+  Widget _buildLoading() {
+    final scheme = Theme.of(this).colorScheme;
+    return Center(
+      child: CircularProgressIndicator(
+        color: scheme.primary,
+        strokeWidth: 2.5,
+      ),
+    );
   }
 
   Widget _buildError(String message) {
@@ -40,7 +49,8 @@ extension ViewStateBuildX on BuildContext {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.error_outline, size: 48, color: Colors.red),
+            Icon(Icons.error_outline,
+                size: 48, color: Theme.of(this).colorScheme.error),
             const SizedBox(height: 16),
             Text(message, textAlign: TextAlign.center),
           ],

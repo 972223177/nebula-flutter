@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../providers/add_friend_view_model.dart';
 
@@ -65,6 +66,8 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
             padding: const EdgeInsets.all(16),
             child: TextField(
               controller: _searchController,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => FocusScope.of(context).unfocus(),
               decoration: InputDecoration(
                 hintText: '搜索用户名...',
                 prefixIcon: const Icon(Icons.search),
@@ -79,10 +82,7 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
           switch (state) {
             AddFriendPageIdle() => const SizedBox.shrink(),
             AddFriendPageSearching() =>
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: CircularProgressIndicator(),
-              ),
+              const ShimmerSearchResults(itemCount: 5),
             AddFriendPageSearchError() => const SizedBox.shrink(),
             AddFriendPageResults(:final users, :final addingUid) =>
               users.isEmpty

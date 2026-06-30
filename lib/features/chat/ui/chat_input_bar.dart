@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// 输入栏组件。
 class ChatInputBar extends StatefulWidget {
@@ -26,6 +27,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
     if (text.isEmpty || _isSending) return;
     _isSending = true;
     widget.onSend(text);
+    HapticFeedback.lightImpact();
     _controller.clear();
     setState(() {
       _hasText = false;

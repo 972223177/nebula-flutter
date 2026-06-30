@@ -20,6 +20,33 @@ import '../features/settings/ui/settings_page.dart';
 import '../features/splash/ui/splash_page.dart';
 import 'auth_guard.dart';
 
+/// 共享转场动画：平台原生滑动。
+CustomTransitionPage<T> _slidePage<T>({
+  required Widget child,
+  required GoRouterState state,
+}) {
+  return CustomTransitionPage<T>(
+    key: state.pageKey,
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      return SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0.05, 0),
+          end: Offset.zero,
+        ).animate(CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOut,
+        )),
+        child: FadeTransition(
+          opacity: animation,
+          child: child,
+        ),
+      );
+    },
+    transitionDuration: const Duration(milliseconds: 200),
+  );
+}
+
 /// GoRouter 配置。
 final goRouterProvider = Provider<GoRouter>((ref) {
   final authListenable = ref.watch(authListenableProvider);
@@ -56,9 +83,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                 routes: [
                   GoRoute(
                     path: ':conversationId',
-                    builder: (context, state) => ChatPage(
-                      conversationId:
-                          state.pathParameters['conversationId']!,
+                    pageBuilder: (context, state) => _slidePage(
+                      child: ChatPage(
+                        conversationId:
+                            state.pathParameters['conversationId']!,
+                      ),
+                      state: state,
                     ),
                   ),
                 ],
@@ -74,13 +104,18 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'requests',
                     name: 'contactsRequests',
-                    builder: (context, state) =>
-                        const FriendRequestPage(),
+                    pageBuilder: (context, state) => _slidePage(
+                      child: const FriendRequestPage(),
+                      state: state,
+                    ),
                   ),
                   GoRoute(
                     path: 'add',
                     name: 'contactsAdd',
-                    builder: (context, state) => const AddFriendPage(),
+                    pageBuilder: (context, state) => _slidePage(
+                      child: const AddFriendPage(),
+                      state: state,
+                    ),
                   ),
                 ],
               ),
@@ -94,7 +129,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                 routes: [
                   GoRoute(
                     path: 'settings',
-                    builder: (context, state) => const SettingsPage(),
+                    pageBuilder: (context, state) => _slidePage(
+                      child: const SettingsPage(),
+                      state: state,
+                    ),
                   ),
                 ],
               ),
@@ -105,13 +143,19 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.createGroup,
         name: 'createGroup',
-        builder: (context, state) => const CreateGroupPage(),
+        pageBuilder: (context, state) => _slidePage(
+          child: const CreateGroupPage(),
+          state: state,
+        ),
       ),
       GoRoute(
         path: RoutePaths.groupInfo,
         name: 'groupInfo',
-        builder: (context, state) => GroupInfoPage(
-          groupId: state.pathParameters['groupId']!,
+        pageBuilder: (context, state) => _slidePage(
+          child: GroupInfoPage(
+            groupId: state.pathParameters['groupId']!,
+          ),
+          state: state,
         ),
       ),
     ],
