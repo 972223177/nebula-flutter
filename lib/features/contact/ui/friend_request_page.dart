@@ -62,40 +62,36 @@ class _RequestsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (state.requests.isEmpty) {
-      return RefreshIndicator(
-        onRefresh: vm.refresh,
-        child: ListView(
-          children: [
-            SizedBox(
-              height: MediaQuery.of(context).size.height * 0.6,
-              child: const EmptyState(
-                icon: Icons.person_add_outlined,
-                message: '暂无好友申请',
-              ),
-            ),
-          ],
-        ),
-      );
-    }
     final theme = Theme.of(context);
     return RefreshIndicator(
       onRefresh: vm.refresh,
-      child: ListView.builder(
-        itemCount: state.requests.length,
-        itemBuilder: (context, index) {
-          final req = state.requests[index];
-          return _RequestTile(
-            req: req,
-            theme: theme,
-            isAccepting: state.isAccepting(req.requestId),
-            isRejecting: state.isRejecting(req.requestId),
-            isOperating: state.isOperating(req.requestId),
-            onAccept: () => vm.accept(req.requestId),
-            onReject: () => vm.reject(req.requestId),
-          );
-        },
-      ),
+      child: state.requests.isEmpty
+          ? ListView(
+              children: [
+                SizedBox(
+                  height: MediaQuery.of(context).size.height * 0.6,
+                  child: const EmptyState(
+                    icon: Icons.person_add_outlined,
+                    message: '暂无好友申请',
+                  ),
+                ),
+              ],
+            )
+          : ListView.builder(
+              itemCount: state.requests.length,
+              itemBuilder: (context, index) {
+                final req = state.requests[index];
+                return _RequestTile(
+                  req: req,
+                  theme: theme,
+                  isAccepting: state.isAccepting(req.requestId),
+                  isRejecting: state.isRejecting(req.requestId),
+                  isOperating: state.isOperating(req.requestId),
+                  onAccept: () => vm.accept(req.requestId),
+                  onReject: () => vm.reject(req.requestId),
+                );
+              },
+            ),
     );
   }
 }

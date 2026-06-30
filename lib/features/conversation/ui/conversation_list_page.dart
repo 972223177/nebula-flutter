@@ -33,10 +33,10 @@ class ConversationListPage extends ConsumerWidget {
           onRetry: vm.refresh,
         ),
       ConversationListPageReady(:final conversations) =>
-        conversations.isEmpty
-            ? RefreshIndicator(
-                onRefresh: vm.refresh,
-                child: ListView(
+        RefreshIndicator(
+          onRefresh: vm.refresh,
+          child: conversations.isEmpty
+              ? ListView(
                   children: [
                     SizedBox(
                       height: MediaQuery.of(context).size.height * 0.6,
@@ -46,11 +46,8 @@ class ConversationListPage extends ConsumerWidget {
                       ),
                     ),
                   ],
-                ),
-              )
-            : RefreshIndicator(
-                onRefresh: vm.refresh,
-                child: ListView.builder(
+                )
+              : ListView.builder(
                   itemCount: conversations.length,
                   itemBuilder: (context, index) {
                     final conv = conversations[index];
