@@ -34,7 +34,7 @@ class ConversationListPage extends ConsumerWidget {
                   physics: const AlwaysScrollableScrollPhysics(),
                   children: const [
                     SizedBox(
-                      height: double.infinity,
+                      height: 400,
                       child: EmptyState(
                         icon: Icons.chat_bubble_outline,
                         message: '暂无会话',

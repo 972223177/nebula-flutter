@@ -70,7 +70,7 @@ class _RequestsList extends StatelessWidget {
               physics: const AlwaysScrollableScrollPhysics(),
               children: const [
                 SizedBox(
-                  height: double.infinity,
+                  height: 400,
                   child: EmptyState(
                     icon: Icons.person_add_outlined,
                     message: '暂无好友申请',
