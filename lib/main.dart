@@ -3,18 +3,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/services/app_init.dart';
-import 'core/services/grpc/grpc_codec_provider.dart';
-import 'core/services/grpc/grpc_host_resolver.dart';
 import 'core/services/local/database.dart';
 import 'core/services/local/database_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/nebula_logger.dart';
 import 'core/widgets/top_notification.dart';
-import 'features/auth/providers/auth_provider.dart';
-import 'features/chat/providers/connection_provider.dart';
 import 'router/app_router.dart';
 
 /// Nebula 品牌色（与 AppTheme._seedColor 一致）
@@ -36,10 +31,10 @@ void main() {
   );
 }
 
-/// 启动引导器。
+/// 启动引导器（纯 UI）。
 ///
-/// 外层固定一个 [MaterialApp]，保证 Navigator 始终可用，
-/// 内部根据初始化状态切换 splash / error / NebulaApp。
+/// 外层固定 [MaterialApp] 保证 Navigator 始终可用。
+/// 启动逻辑由 [AppInit.run] / [AppInit.needsDevHostConfig] / [AppInit.retryWithHost] 承担。
 class NebulaBootstrap extends ConsumerStatefulWidget {
   const NebulaBootstrap({super.key});
 
@@ -49,11 +44,10 @@ class NebulaBootstrap extends ConsumerStatefulWidget {
 
 class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
   static final _log = NebulaLogger('Bootstrap');
-
   final _navigatorKey = GlobalKey<NavigatorState>();
 
   Object? _error;
-  bool _showingDevHostDialog = false;
+  bool _showingDialog = false;
 
   @override
   void initState() {
@@ -62,66 +56,43 @@ class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
   }
 
   Future<void> _bootstrap() async {
-    final container = ProviderScope.containerOf(context, listen: false);
     try {
+      final container = ProviderScope.containerOf(context, listen: false);
       await AppInit.run(container);
-      await _showDevHostDialogIfNeeded(container);
+
+      if (!kReleaseMode && AppInit.needsDevHostConfig) {
+        await _showDevHostDialog();
+      }
+
       if (mounted) setState(() {});
     } catch (e, st) {
-      _log.error('启动初始化失败', error: e, stackTrace: st);
+      _log.error('启动失败', error: e, stackTrace: st);
       if (mounted) setState(() => _error = e);
     }
   }
 
-  /// 仅在 Debug/Profile + 真机 + 未配置开发机 IP 时弹出输入框。
-  Future<void> _showDevHostDialogIfNeeded(ProviderContainer container) async {
-    if (kReleaseMode) return;
-    final resolver = container.read(grpcEngineProvider).defaultHostResolver;
-    if (!resolver.needsManualConfig) return;
-    await _showDevHostDialog(container);
-  }
+  Future<void> _showDevHostDialog() async {
+    if (_showingDialog) return;
+    _showingDialog = true;
 
-  /// 弹出输入框收集开发机 IP，写入 SharedPreferences 后重连 gRPC。
-  Future<void> _showDevHostDialog(ProviderContainer container) async {
-    if (_showingDevHostDialog) return;
-    _showingDevHostDialog = true;
-
-    final navigator = _navigatorKey.currentState!;
     final host = await showDialog<String>(
-      context: navigator.context,
+      context: _navigatorKey.currentState!.context,
       barrierDismissible: false,
       builder: (_) => const _DevHostInputDialog(),
     );
 
     if (host == null || host.trim().isEmpty) {
-      _showingDevHostDialog = false;
+      _showingDialog = false;
       return;
     }
 
-    final ip = host.trim();
-    _log.info('用户输入开发机 IP: $ip');
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(GrpcHostResolver.spKeyDevHost, ip);
-
-    final engine = container.read(grpcEngineProvider);
-    engine.defaultHostResolver.setCustomHost(ip);
-    engine.initHostByDefault();
-
-    try {
-      await initializeGrpcConnection(container);
-      _log.info('开发机 gRPC 连接成功');
-      unawaited(container.read(authNotifierProvider.notifier).checkAuth());
-    } catch (e) {
-      _log.error('开发机 gRPC 连接失败: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(
-          navigator.context,
-        ).showSnackBar(SnackBar(content: Text('连接失败: $e')));
-      }
+    final ok = await AppInit.retryWithHost(host.trim());
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(_navigatorKey.currentState!.context).showSnackBar(
+        SnackBar(content: Text('连接 $host 失败，请检查 IP 是否正确')),
+      );
     }
-
-    _showingDevHostDialog = false;
+    _showingDialog = false;
   }
 
   @override
@@ -134,78 +105,62 @@ class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
   }
 
   Widget _buildHome() {
-    if (_error != null) {
-      return _buildErrorPage();
-    }
-    if (!AppInit.isReady) {
-      return _buildSplashPage();
-    }
+    if (_error != null) return _buildErrorPage();
+    if (!AppInit.isReady) return _buildSplashPage();
     TopNotification.init(ProviderScope.containerOf(context));
     return const NebulaApp();
   }
 
-  Widget _buildSplashPage() {
-    return Scaffold(
-      backgroundColor: _brandColor,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.chat_bubble_outline,
-              color: Colors.white,
-              size: 64,
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Nebula Chat',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
+  Widget _buildSplashPage() => Scaffold(
+        backgroundColor: _brandColor,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: const [
+              Icon(Icons.chat_bubble_outline, color: Colors.white, size: 64),
+              SizedBox(height: 24),
+              Text('Nebula Chat',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold)),
+              SizedBox(height: 32),
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+                ),
               ),
-            ),
-            const SizedBox(height: 32),
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-    );
-  }
+      );
 
-  Widget _buildErrorPage() {
-    return Scaffold(
-      backgroundColor: _brandColor,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline, color: Colors.white, size: 48),
-            const SizedBox(height: 16),
-            const Text(
-              '启动失败',
-              style: TextStyle(color: Colors.white, fontSize: 18),
-            ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () {
-                setState(() => _error = null);
-                Future.microtask(_bootstrap);
-              },
-              child: const Text('重试', style: TextStyle(color: Colors.white70)),
-            ),
-          ],
+  Widget _buildErrorPage() => Scaffold(
+        backgroundColor: _brandColor,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, color: Colors.white, size: 48),
+              const SizedBox(height: 16),
+              const Text('启动失败',
+                  style: TextStyle(color: Colors.white, fontSize: 18)),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () {
+                  setState(() => _error = null);
+                  Future.microtask(_bootstrap);
+                },
+                child: const Text('重试',
+                    style: TextStyle(color: Colors.white70)),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
-  }
+      );
 }
 
 /// 开发机 IP 输入对话框。
@@ -235,7 +190,8 @@ class _DevHostInputDialogState extends State<_DevHostInputDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('检测到真机调试，请输入开发机局域网 IP：', style: TextStyle(fontSize: 14)),
+            const Text('检测到真机调试，请输入开发机局域网 IP：',
+                style: TextStyle(fontSize: 14)),
             const SizedBox(height: 12),
             TextFormField(
               controller: _controller,
@@ -246,10 +202,8 @@ class _DevHostInputDialogState extends State<_DevHostInputDialog> {
                 prefixIcon: Icon(Icons.computer),
                 border: OutlineInputBorder(),
               ),
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return '请输入 IP 地址';
-                return null;
-              },
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? '请输入 IP 地址' : null,
               onFieldSubmitted: (_) => _submit(),
             ),
           ],
@@ -279,7 +233,6 @@ class NebulaApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(goRouterProvider);
-
     return MaterialApp.router(
       title: 'Nebula Chat',
       debugShowCheckedModeBanner: false,
