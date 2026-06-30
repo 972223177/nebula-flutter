@@ -55,6 +55,8 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
   @override
   AddFriendPageState build() {
     ref.onDispose(() => _debounce?.cancel());
+    // 监听全局 ContactNotifier，DB 中 outgoingRequests 变化时重建
+    ref.watch(contactNotifierProvider);
     return const AddFriendPageIdle();
   }
 
@@ -76,7 +78,10 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
       final resp = await ref
           .read(contactNotifierProvider.notifier)
           .searchUser(keyword);
-      state = AddFriendPageResults(users: resp.users.toList());
+      state = AddFriendPageResults(
+        users: resp.users.toList(),
+        sentUids: _dbSentUids(),
+      );
     } catch (e) {
       state = AddFriendPageSearchError('$e');
     }
@@ -99,9 +104,11 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
           .addFriend(toUid, message: '你好');
       final updated = state;
       if (updated is AddFriendPageResults) {
+        // DB sentUids + 本次新加的 uid（立即生效）
+        final sentUids = {..._dbSentUids(), toUid};
         state = AddFriendPageResults(
           users: updated.users,
-          sentUids: {...updated.sentUids, toUid},
+          sentUids: sentUids,
           successMessage: '好友申请已发送',
         );
       }
@@ -115,6 +122,15 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
         );
       }
     }
+  }
+
+  /// 从 DB（outgoingRequests）读取已发送申请的目标 UID。
+  Set<int> _dbSentUids() {
+    final contact = ref.read(contactNotifierProvider);
+    if (contact is ContactLoaded) {
+      return contact.outgoingRequests.map((r) => r.toUid).toSet();
+    }
+    return {};
   }
 
   /// 消费一次性错误。
