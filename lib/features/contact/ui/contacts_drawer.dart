@@ -34,7 +34,6 @@ class ContactsDrawer extends ConsumerWidget {
                 hasUnread: state.hasUnreadRequests,
                 onTap: () {
                   vm.markRequestsRead();
-                  Navigator.pop(context);
                   context.push(RoutePaths.contactsRequests);
                 },
               )
@@ -103,7 +102,6 @@ class ContactsDrawer extends ConsumerWidget {
                                                 fontWeight: FontWeight.w500),
                                       ),
                                       onTap: () {
-                                        Navigator.pop(context);
                                         // TODO: navigate to friend chat
                                       },
                                     ),
@@ -121,7 +119,6 @@ class ContactsDrawer extends ConsumerWidget {
                 width: double.infinity,
                 child: FilledButton.icon(
                   onPressed: () {
-                    Navigator.pop(context);
                     context.push(RoutePaths.contactsAdd);
                   },
                   icon: const Icon(Icons.person_add, size: 18),
