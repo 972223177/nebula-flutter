@@ -20,33 +20,6 @@ import '../features/settings/ui/settings_page.dart';
 import '../features/splash/ui/splash_page.dart';
 import 'auth_guard.dart';
 
-/// 共享转场动画：平台原生滑动。
-CustomTransitionPage<T> _slidePage<T>({
-  required Widget child,
-  required GoRouterState state,
-}) {
-  return CustomTransitionPage<T>(
-    key: state.pageKey,
-    child: child,
-    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      return SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0.05, 0),
-          end: Offset.zero,
-        ).animate(CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOut,
-        )),
-        child: FadeTransition(
-          opacity: animation,
-          child: child,
-        ),
-      );
-    },
-    transitionDuration: const Duration(milliseconds: 200),
-  );
-}
-
 /// GoRouter 配置。
 final goRouterProvider = Provider<GoRouter>((ref) {
   final authListenable = ref.watch(authListenableProvider);
@@ -83,12 +56,9 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                 routes: [
                   GoRoute(
                     path: ':conversationId',
-                    pageBuilder: (context, state) => _slidePage(
-                      child: ChatPage(
-                        conversationId:
-                            state.pathParameters['conversationId']!,
-                      ),
-                      state: state,
+                    builder: (context, state) => ChatPage(
+                      conversationId:
+                          state.pathParameters['conversationId']!,
                     ),
                   ),
                 ],
@@ -104,18 +74,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'requests',
                     name: 'contactsRequests',
-                    pageBuilder: (context, state) => _slidePage(
-                      child: const FriendRequestPage(),
-                      state: state,
-                    ),
+                    builder: (context, state) => const FriendRequestPage(),
                   ),
                   GoRoute(
                     path: 'add',
                     name: 'contactsAdd',
-                    pageBuilder: (context, state) => _slidePage(
-                      child: const AddFriendPage(),
-                      state: state,
-                    ),
+                    builder: (context, state) => const AddFriendPage(),
                   ),
                 ],
               ),
@@ -129,10 +93,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                 routes: [
                   GoRoute(
                     path: 'settings',
-                    pageBuilder: (context, state) => _slidePage(
-                      child: const SettingsPage(),
-                      state: state,
-                    ),
+                    builder: (context, state) => const SettingsPage(),
                   ),
                 ],
               ),
@@ -143,26 +104,20 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.createGroup,
         name: 'createGroup',
-        pageBuilder: (context, state) => _slidePage(
-          child: const CreateGroupPage(),
-          state: state,
-        ),
+        builder: (context, state) => const CreateGroupPage(),
       ),
       GoRoute(
         path: RoutePaths.groupInfo,
         name: 'groupInfo',
-        pageBuilder: (context, state) => _slidePage(
-          child: GroupInfoPage(
-            groupId: state.pathParameters['groupId']!,
-          ),
-          state: state,
+        builder: (context, state) => GroupInfoPage(
+          groupId: state.pathParameters['groupId']!,
         ),
       ),
     ],
   );
 });
 
-/// 占位页面组件，用于路由骨架中尚未实现的页面。
+/// 占位页面组件。
 class PlaceholderPage extends StatelessWidget {
   final String title;
 
