@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../data/models/friend_model.dart';
@@ -41,7 +42,11 @@ class FriendRequestPage extends ConsumerWidget {
       body: switch (state) {
         FriendRequestPageLoading() => const ShimmerSearchResults(itemCount: 6),
         FriendRequestPageLoadError(:final message) =>
-          Center(child: Text('加载失败: $message')),
+          EmptyState(
+            icon: Icons.error_outline,
+            message: '加载失败: $message',
+            onRetry: vm.refresh,
+          ),
         FriendRequestPageReady() => _RequestsList(state: state, vm: vm),
       },
     );

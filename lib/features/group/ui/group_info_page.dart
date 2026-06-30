@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
 import '../data/models/group_model.dart';
@@ -56,7 +57,11 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
         ),
       GroupInfoPageError(:final message) => Scaffold(
           appBar: AppBar(title: const Text('群信息')),
-          body: Center(child: Text('加载失败: $message')),
+          body: EmptyState(
+            icon: Icons.error_outline,
+            message: '加载失败: $message',
+            onRetry: () => vm.loadGroup(widget.groupId),
+          ),
         ),
       GroupInfoPageReady(
         :final group,
