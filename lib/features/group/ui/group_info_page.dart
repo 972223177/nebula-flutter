@@ -37,14 +37,15 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
       Future.microtask(() => vm.loadGroup(widget.groupId));
     }
 
-    // 副作用：操作失败 → 弹 SnackBar + 消费
+    // 副作用：errorMessage 变化时弹 SnackBar + 消费（重复相同值不触发）
     ref.listen<GroupInfoPageState>(groupInfoViewModelProvider, (prev, next) {
-      if (next is GroupInfoPageReady &&
-          next.errorMessage != null &&
-          (prev is! GroupInfoPageReady ||
-              prev.errorMessage != next.errorMessage)) {
-        TopNotification.showErrorCtx(context, next.errorMessage!);
-        vm.clearError();
+      if (next is GroupInfoPageReady && next.errorMessage != null) {
+        final prevError =
+            prev is GroupInfoPageReady ? prev.errorMessage : null;
+        if (next.errorMessage != prevError) {
+          TopNotification.showErrorCtx(context, next.errorMessage!);
+          vm.clearError();
+        }
       }
     });
 

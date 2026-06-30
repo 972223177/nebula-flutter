@@ -6,16 +6,12 @@ import 'contact_notifier.dart';
 // ==========================================================================
 // 好友申请页状态（组合:数据 + 操作态,Widget 零业务判断）
 // ==========================================================================
-//
-// sealed class 表达:
-// - FriendRequestPageLoading — 首次拉取中
-// - FriendRequestPageLoadError — 拉取失败且无缓存
-// - FriendRequestPageReady — 加载完成,含数据 + 操作态 + 一次性错误
+
 sealed class FriendRequestPageState {
   const FriendRequestPageState();
 }
 
-/// 首次加载中（页面显示 loading）。
+/// 首次加载中（页面显示骨架屏）。
 class FriendRequestPageLoading extends FriendRequestPageState {
   const FriendRequestPageLoading();
 }
@@ -49,68 +45,41 @@ class FriendRequestPageReady extends FriendRequestPageState {
     this.errorMessage,
   });
 
-  /// 给定 requestId 是否正在 accept 中（按钮变灰、icon 变色）。
   bool isAccepting(int requestId) => acceptingIds.contains(requestId);
-
-  /// 给定 requestId 是否正在 reject 中。
   bool isRejecting(int requestId) => rejectingIds.contains(requestId);
-
-  /// 给定 requestId 是否处于任意操作中（按钮 disabled 用）。
   bool isOperating(int requestId) =>
       acceptingIds.contains(requestId) || rejectingIds.contains(requestId);
-
-  FriendRequestPageReady copyWith({
-    List<FriendRequestModel>? requests,
-    Set<int>? acceptingIds,
-    Set<int>? rejectingIds,
-    String? errorMessage,
-    bool clearError = false,
-  }) {
-    return FriendRequestPageReady(
-      requests: requests ?? this.requests,
-      acceptingIds: acceptingIds ?? this.acceptingIds,
-      rejectingIds: rejectingIds ?? this.rejectingIds,
-      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
-    );
-  }
 }
 
 // ==========================================================================
 // FriendRequestNotifier — ViewModel（autoDispose）
 // ==========================================================================
 //
-// 业务职责：
-// 1. build() — 内部 watch ContactNotifier 拿数据 + microtask 拉取 + listen 首次 markRead
-// 2. accept/reject — 委派给 ContactNotifier.acceptRequest/rejectRequest
-//
-// 状态管理：
-// - 数据来源：ref.watch(contactNotifierProvider)（Drift Stream 推）
-// - 操作态：acceptingId / rejectingId（mutate internal + state = ...）
-// - 副作用：errorMessage 通过 FriendRequestPageReady.errorMessage 暴露
-//
-// 销毁语义：autoDispose，离开页面自动清理。
+// 操作态（acceptingIds/rejectingIds/errorMessage）用实例字段保存，
+// build() 中直接读取字段而非 `state`，避免首次 build 时 self-read 导致的循环依赖。
+// Stream 推送时 build() 重入，自动从字段中取出当前操作态透传给 Ready。
 class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
+  final _acceptingIds = <int>{};
+  final _rejectingIds = <int>{};
+  String? _errorMessage;
+
   @override
   FriendRequestPageState build() {
-    // 内部订阅 ContactNotifier,Widget 不再直接 watch 全局
     final contact = ref.watch(contactNotifierProvider);
 
-    // 首次进入 ContactLoaded → 标记已读（清红点）
     ref.listen<ContactState>(contactNotifierProvider, (prev, next) {
       if (prev is! ContactLoaded && next is ContactLoaded) {
         ref.read(contactNotifierProvider.notifier).markRequestsRead();
       }
     });
 
-    // 转换 ContactState → FriendRequestPageState
-    // 保留当前操作态(若有),避免 Stream 推送时丢失"按钮置灰"状态
-    final current = state;
+    // 数据来自 ContactNotifier，操作态来自实例字段（无需读 state）
     if (contact is ContactLoaded) {
       return FriendRequestPageReady(
         requests: contact.incomingRequests,
-        acceptingIds: current is FriendRequestPageReady ? current.acceptingIds : const {},
-        rejectingIds: current is FriendRequestPageReady ? current.rejectingIds : const {},
-        errorMessage: current is FriendRequestPageReady ? current.errorMessage : null,
+        acceptingIds: _acceptingIds,
+        rejectingIds: _rejectingIds,
+        errorMessage: _errorMessage,
       );
     }
     if (contact is ContactError) return FriendRequestPageLoadError(contact.message);
@@ -121,7 +90,7 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
 
   /// 接受好友申请。
   ///
-  /// 流程：add acceptingIds → 委派 → 失败设 errorMessage → remove acceptingIds。
+  /// add acceptingIds → 委派 ContactNotifier → 失败设 errorMessage → remove acceptingIds。
   /// 并发安全：add/remove 互不覆盖，Stream 推送不会丢失其他行的操作态。
   Future<void> accept(int requestId) async {
     _addAccepting(requestId);
@@ -151,52 +120,50 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
     _patchReady(clearError: true);
   }
 
-  // ─── 集合操作助手 ───
+  // ─── 内部：更新实例字段 + 触发 rebuild ───
 
   void _addAccepting(int id) {
-    final current = state;
-    if (current is! FriendRequestPageReady) return;
-    state = current.copyWith(
-      acceptingIds: {...current.acceptingIds, id},
-      clearError: true,
-    );
+    if (!_isReady()) return;
+    _acceptingIds.add(id);
+    _errorMessage = null;
+    _emit();
   }
 
   void _removeAccepting(int id) {
-    final current = state;
-    if (current is! FriendRequestPageReady) return;
-    state = current.copyWith(
-      acceptingIds: current.acceptingIds.where((e) => e != id).toSet(),
-    );
+    _acceptingIds.remove(id);
+    _emit();
   }
 
   void _addRejecting(int id) {
-    final current = state;
-    if (current is! FriendRequestPageReady) return;
-    state = current.copyWith(
-      rejectingIds: {...current.rejectingIds, id},
-      clearError: true,
-    );
+    if (!_isReady()) return;
+    _rejectingIds.add(id);
+    _errorMessage = null;
+    _emit();
   }
 
   void _removeRejecting(int id) {
-    final current = state;
-    if (current is! FriendRequestPageReady) return;
-    state = current.copyWith(
-      rejectingIds: current.rejectingIds.where((e) => e != id).toSet(),
-    );
+    _rejectingIds.remove(id);
+    _emit();
   }
 
-  void _patchReady({
-    String? errorMessage,
-    bool clearError = false,
-  }) {
-    final current = state;
-    if (current is! FriendRequestPageReady) return;
-    state = current.copyWith(
-      errorMessage: errorMessage,
-      clearError: clearError,
-    );
+  void _patchReady({String? errorMessage, bool clearError = false}) {
+    _errorMessage = clearError ? null : errorMessage;
+    _emit();
+  }
+
+  bool _isReady() => state is FriendRequestPageReady;
+
+  /// 从全局 Notifier 读取当前数据 + 实例字段，合成新的 Ready state。
+  void _emit() {
+    final contact = ref.read(contactNotifierProvider);
+    if (contact is ContactLoaded) {
+      state = FriendRequestPageReady(
+        requests: contact.incomingRequests,
+        acceptingIds: _acceptingIds,
+        rejectingIds: _rejectingIds,
+        errorMessage: _errorMessage,
+      );
+    }
   }
 }
 

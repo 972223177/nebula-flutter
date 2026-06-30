@@ -34,52 +34,37 @@ class GroupInfoPageReady extends GroupInfoPageState {
     required this.isOwner,
     this.errorMessage,
   });
-
-  GroupInfoPageReady copyWith({
-    GroupModel? group,
-    List<GroupMemberModel>? members,
-    int? currentUserId,
-    bool? isOwner,
-    String? errorMessage,
-    bool clearError = false,
-  }) {
-    return GroupInfoPageReady(
-      group: group ?? this.group,
-      members: members ?? this.members,
-      currentUserId: currentUserId ?? this.currentUserId,
-      isOwner: isOwner ?? this.isOwner,
-      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
-    );
-  }
 }
 
 // ==========================================================================
 // GroupInfoPageNotifier — ViewModel（autoDispose）
 // ==========================================================================
 //
-// 内部 watch groupNotifierProvider（全局）→ 映射为页面 state。
-// build() 在 GroupLoaded 时保留当前 errorMessage（防 Stream 覆盖）。
-// 操作均委派给 groupNotifierProvider.notifier。
+// _errorMessage 用实例字段保存：build() 首次执行时不可读 state，
+// 实例字段直接读取不触发 self-read。
+// Stream 推送时 build() 重入，自动携带当前 _errorMessage。
 class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> {
+  String? _errorMessage;
+
   @override
   GroupInfoPageState build() {
     final group = ref.watch(groupNotifierProvider);
 
     if (group is GroupLoaded) {
-      final current = state;
       final currentUserId = group.currentUserId;
       return GroupInfoPageReady(
         group: group.group,
         members: group.members,
         currentUserId: currentUserId,
         isOwner: group.group.ownerUid == currentUserId,
-        errorMessage:
-            current is GroupInfoPageReady ? current.errorMessage : null,
+        errorMessage: _errorMessage,
       );
     }
     if (group is GroupError) return GroupInfoPageError(group.message);
     return const GroupInfoPageLoading();
   }
+
+  // ─── 操作方法（委派给 groupNotifierProvider.notifier）───
 
   /// 加载群信息（进入页面时调用）。
   Future<void> loadGroup(String groupId) async {
@@ -94,7 +79,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> {
           .inviteMember(groupId, uids);
       await ref.read(groupNotifierProvider.notifier).loadGroup(groupId);
     } catch (e) {
-      _patchReady(errorMessage: '邀请成员失败: $e');
+      _patchError('邀请成员失败: $e');
     }
   }
 
@@ -103,7 +88,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> {
     try {
       await ref.read(groupNotifierProvider.notifier).kickMember(groupId, uid);
     } catch (e) {
-      _patchReady(errorMessage: '踢出成员失败: $e');
+      _patchError('踢出成员失败: $e');
     }
   }
 
@@ -112,7 +97,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> {
     try {
       await ref.read(groupNotifierProvider.notifier).leaveGroup(groupId);
     } catch (e) {
-      _patchReady(errorMessage: '退出群聊失败: $e');
+      _patchError('退出群聊失败: $e');
     }
   }
 
@@ -123,25 +108,32 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> {
           .read(groupNotifierProvider.notifier)
           .updateGroup(groupId, name: name);
     } catch (e) {
-      _patchReady(errorMessage: '更新群信息失败: $e');
+      _patchError('更新群信息失败: $e');
     }
   }
 
   /// 消费一次性错误。
   void clearError() {
-    _patchReady(clearError: true);
+    _errorMessage = null;
+    _emit();
   }
 
-  void _patchReady({
-    String? errorMessage,
-    bool clearError = false,
-  }) {
-    final current = state;
-    if (current is! GroupInfoPageReady) return;
-    state = current.copyWith(
-      errorMessage: errorMessage,
-      clearError: clearError,
-    );
+  void _patchError(String message) {
+    _errorMessage = message;
+    _emit();
+  }
+
+  void _emit() {
+    final group = ref.read(groupNotifierProvider);
+    if (group is GroupLoaded) {
+      state = GroupInfoPageReady(
+        group: group.group,
+        members: group.members,
+        currentUserId: group.currentUserId,
+        isOwner: group.group.ownerUid == group.currentUserId,
+        errorMessage: _errorMessage,
+      );
+    }
   }
 }
 

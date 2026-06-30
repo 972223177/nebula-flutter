@@ -38,17 +38,21 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
         TopNotification.showErrorCtx(context, next.message);
       }
       if (next is AddFriendPageResults) {
-        if (next.errorMessage != null &&
-            (prev is! AddFriendPageResults ||
-                prev.errorMessage != next.errorMessage)) {
-          TopNotification.showErrorCtx(context, next.errorMessage!);
-          vm.clearError();
+        if (next.errorMessage != null) {
+          final prevError =
+              prev is AddFriendPageResults ? prev.errorMessage : null;
+          if (next.errorMessage != prevError) {
+            TopNotification.showErrorCtx(context, next.errorMessage!);
+            vm.clearError();
+          }
         }
-        if (next.successMessage != null &&
-            (prev is! AddFriendPageResults ||
-                prev.successMessage != next.successMessage)) {
-          TopNotification.showSuccess(next.successMessage!);
-          vm.clearSuccess();
+        if (next.successMessage != null) {
+          final prevSuccess =
+              prev is AddFriendPageResults ? prev.successMessage : null;
+          if (next.successMessage != prevSuccess) {
+            TopNotification.showSuccess(next.successMessage!);
+            vm.clearSuccess();
+          }
         }
       }
     });

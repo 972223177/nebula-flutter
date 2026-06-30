@@ -21,16 +21,18 @@ class FriendRequestPage extends ConsumerWidget {
     final state = ref.watch(friendRequestViewModelProvider);
     final vm = ref.read(friendRequestViewModelProvider.notifier);
 
-    // 副作用：监听 ViewModel 一次性错误 → 弹 SnackBar + 消费
+    // 副作用：errorMessage 变化时弹 SnackBar + 消费（重复相同值不触发）
     ref.listen<FriendRequestPageState>(friendRequestViewModelProvider, (
       prev,
       next,
     ) {
-      if (next is FriendRequestPageReady &&
-          next.errorMessage != null &&
-          (prev is! FriendRequestPageReady || prev.errorMessage != next.errorMessage)) {
-        TopNotification.showErrorCtx(context, next.errorMessage!);
-        vm.clearError();
+      if (next is FriendRequestPageReady && next.errorMessage != null) {
+        final prevError =
+            prev is FriendRequestPageReady ? prev.errorMessage : null;
+        if (next.errorMessage != prevError) {
+          TopNotification.showErrorCtx(context, next.errorMessage!);
+          vm.clearError();
+        }
       }
     });
 
