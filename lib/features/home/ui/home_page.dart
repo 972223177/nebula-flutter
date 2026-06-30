@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/widgets/network_banner.dart';
+import '../../contact/providers/contact_notifier.dart';
 import '../../contact/ui/contacts_drawer.dart';
 
 /// 首页。
@@ -22,12 +23,18 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    // 未读好友申请红点
+    final contact = ref.watch(contactNotifierProvider);
+    final hasUnread = contact is ContactLoaded && contact.hasUnreadRequests;
+
     return Scaffold(
       key: _scaffoldKey,
       drawer: const ContactsDrawer(),
       appBar: AppBar(
         leading: IconButton(
-          icon: const Icon(Icons.menu),
+          icon: hasUnread
+              ? Badge(child: const Icon(Icons.menu))
+              : const Icon(Icons.menu),
           tooltip: '联系人',
           onPressed: () => _scaffoldKey.currentState?.openDrawer(),
         ),
@@ -53,7 +60,6 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
   void _onTabChanged(int index) {
-    // Tab 0=消息, 1=我的
     widget.navigationShell.goBranch(index);
   }
 }
