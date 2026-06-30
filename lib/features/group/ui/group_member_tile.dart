@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/models/group_model.dart';
 
-/// 群成员条目组件（Phase 3）。
-///
-/// 头像 + 用户名 + 角色标签（群主/管理员/成员）。
+/// 群成员条目组件。
 class GroupMemberTile extends StatelessWidget {
   final GroupMemberModel member;
   final bool isCurrentUser;
@@ -20,38 +18,74 @@ class GroupMemberTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
 
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: theme.colorScheme.primaryContainer,
-        child: Text(
-          member.display.isNotEmpty ? member.display[0].toUpperCase() : '?',
+    final roleLabel = member.isOwner ? '群主' : null;
+
+    return Card(
+      child: ListTile(
+        leading: CircleAvatar(
+          radius: 22,
+          backgroundColor: scheme.primaryContainer,
+          child: Text(
+            member.display.isNotEmpty
+                ? member.display[0].toUpperCase()
+                : '?',
+            style: TextStyle(
+              color: scheme.onPrimaryContainer,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ),
-      ),
-      title: Row(
-        children: [
-          Flexible(child: Text(member.display)),
-          if (member.isOwner) ...[
-            const SizedBox(width: 4),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withAlpha(30),
-                borderRadius: BorderRadius.circular(4),
-              ),
+        title: Row(
+          children: [
+            Flexible(
               child: Text(
-                '群主',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: theme.colorScheme.primary,
+                member.display,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
+            if (isCurrentUser) ...[
+              const SizedBox(width: 6),
+              Text(
+                '(我)',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            if (roleLabel != null) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: scheme.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  roleLabel,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.primary,
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
+        trailing: onKick != null
+            ? IconButton(
+                icon: const Icon(Icons.person_remove_outlined, size: 20),
+                color: scheme.error,
+                tooltip: '踢出',
+                onPressed: onKick,
+              )
+            : null,
+        onLongPress: onKick,
       ),
-      subtitle: isCurrentUser ? const Text('我') : null,
-      onLongPress: onKick,
     );
   }
 }

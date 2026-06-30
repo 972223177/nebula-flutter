@@ -10,12 +10,6 @@ import '../data/models/friend_model.dart';
 import '../providers/friend_request_view_model.dart';
 
 /// 好友申请页（纯 UI）。
-///
-/// 数据 + 操作态全部走 friendRequestViewModelProvider，Widget 零业务判断：
-/// - 不 watch contactNotifierProvider
-/// - 不 Future.microtask
-/// - 不判 isAccepting / isRejecting
-/// - 列表空/非空/loading 由 state.sealed 分支决定
 class FriendRequestPage extends ConsumerWidget {
   const FriendRequestPage({super.key});
 
@@ -24,15 +18,13 @@ class FriendRequestPage extends ConsumerWidget {
     final state = ref.watch(friendRequestViewModelProvider);
     final vm = ref.read(friendRequestViewModelProvider.notifier);
 
-    // 副作用：errorMessage 变化时弹 SnackBar + 消费（重复相同值不触发）
     ref.listen<FriendRequestPageState>(friendRequestViewModelProvider, (
       prev,
       next,
     ) {
       if (next is FriendRequestPageReady && next.errorMessage != null) {
-        final prevError = prev is FriendRequestPageReady
-            ? prev.errorMessage
-            : null;
+        final prevError =
+            prev is FriendRequestPageReady ? prev.errorMessage : null;
         if (next.errorMessage != prevError) {
           TopNotification.showErrorCtx(context, next.errorMessage!);
           vm.clearError();
@@ -53,7 +45,8 @@ class FriendRequestPage extends ConsumerWidget {
         ],
       ),
       body: switch (state) {
-        FriendRequestPageLoading() => const ShimmerSearchResults(itemCount: 6),
+        FriendRequestPageLoading() =>
+          const ShimmerSearchResults(itemCount: 6),
         FriendRequestPageLoadError(:final message) => EmptyState(
             icon: Icons.error_outline,
             message: '加载失败: $message',
@@ -65,7 +58,6 @@ class FriendRequestPage extends ConsumerWidget {
   }
 }
 
-/// 列表子 Widget（仅在 state = Ready 时构造）。
 class _RequestsList extends StatelessWidget {
   final FriendRequestPageReady state;
   final FriendRequestNotifier vm;
@@ -76,7 +68,7 @@ class _RequestsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return RefreshableListView(
-      showDesktopButton: false, // AppBar 已有刷新按钮
+      showDesktopButton: false,
       onRefresh: vm.refresh,
       isEmpty: state.requests.isEmpty,
       emptyBuilder: (_) => const EmptyState(
@@ -103,7 +95,7 @@ class _RequestsList extends StatelessWidget {
   }
 }
 
-/// 单行好友申请。
+/// 单行好友申请 — Card 包裹 + 排版动作按钮。
 class _RequestTile extends StatelessWidget {
   final FriendRequestModel req;
   final ThemeData theme;
@@ -125,37 +117,125 @@ class _RequestTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: theme.colorScheme.primaryContainer,
-        child: Text(
-          req.displayName.isNotEmpty ? req.displayName[0].toUpperCase() : '?',
+    final scheme = theme.colorScheme;
+    final msg = req.message;
+    final hasMsg = msg != null && msg.isNotEmpty;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 12, 8),
+        child: Row(
+          children: [
+            // 头像
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: CircleAvatar(
+                radius: 24,
+                backgroundColor: scheme.primaryContainer,
+                child: Text(
+                  req.displayName.isNotEmpty
+                      ? req.displayName[0].toUpperCase()
+                      : '?',
+                  style: TextStyle(
+                    color: scheme.onPrimaryContainer,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 18,
+                  ),
+                ),
+              ),
+            ),
+            // 文字区
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    req.displayName,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (hasMsg) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      msg,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            // 操作按钮
+            if (isOperating)
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: scheme.primary,
+                ),
+              )
+            else
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ActionButton(
+                    icon: Icons.close,
+                    color: scheme.error,
+                    tooltip: '拒绝',
+                    onTap: onReject,
+                  ),
+                  const SizedBox(width: 8),
+                  _ActionButton(
+                    icon: Icons.check,
+                    color: scheme.primary,
+                    tooltip: '接受',
+                    onTap: onAccept,
+                  ),
+                ],
+              ),
+          ],
         ),
       ),
-      title: Text(req.displayName),
-      subtitle: req.message != null ? Text(req.message!) : null,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            icon: Icon(
-              Icons.check,
-              color: isAccepting
-                  ? theme.colorScheme.outline
-                  : theme.colorScheme.tertiary,
-            ),
-            onPressed: isOperating ? null : onAccept,
+    );
+  }
+}
+
+/// 圆形操作按钮。
+class _ActionButton extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _ActionButton({
+    required this.icon,
+    required this.color,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.1),
+            shape: BoxShape.circle,
           ),
-          IconButton(
-            icon: Icon(
-              Icons.close,
-              color: isRejecting
-                  ? theme.colorScheme.outline
-                  : theme.colorScheme.error,
-            ),
-            onPressed: isOperating ? null : onReject,
-          ),
-        ],
+          child: Icon(icon, size: 20, color: color),
+        ),
       ),
     );
   }

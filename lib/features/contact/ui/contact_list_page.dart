@@ -71,11 +71,16 @@ class ContactListPage extends ConsumerWidget {
                   ),
                   const Divider(),
                   if (groupedFriends.isEmpty)
-                    const SizedBox(
-                      height: 300,
-                      child: EmptyState(
-                        icon: Icons.people_outline,
-                        message: '暂无好友',
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: Card(
+                        child: SizedBox(
+                          height: 240,
+                          child: EmptyState(
+                            icon: Icons.people_outline,
+                            message: '暂无好友',
+                          ),
+                        ),
                       ),
                     )
                   else
@@ -94,17 +99,30 @@ class ContactListPage extends ConsumerWidget {
                             ),
                           ),
                           for (final friend in entry.value)
-                            ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor:
-                                    theme.colorScheme.primaryContainer,
-                                child: Text(
-                                  friend.display.isNotEmpty
-                                      ? friend.display[0].toUpperCase()
-                                      : '?',
+                            Card(
+                              child: ListTile(
+                                leading: CircleAvatar(
+                                  radius: 22,
+                                  backgroundColor:
+                                      theme.colorScheme.primaryContainer,
+                                  child: Text(
+                                    friend.display.isNotEmpty
+                                        ? friend.display[0].toUpperCase()
+                                        : '?',
+                                    style: TextStyle(
+                                      color: theme
+                                          .colorScheme.onPrimaryContainer,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                title: Text(
+                                  friend.display,
+                                  style: theme.textTheme.bodyMedium
+                                      ?.copyWith(
+                                          fontWeight: FontWeight.w500),
                                 ),
                               ),
-                              title: Text(friend.display),
                             ),
                         ],
                       ),

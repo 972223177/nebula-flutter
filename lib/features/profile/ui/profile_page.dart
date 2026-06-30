@@ -3,14 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../data/models/user_info_model.dart';
 import '../providers/profile_notifier.dart';
 
 /// "我的" Tab 页面——个人中心。
-///
-/// 展示当前用户头像/昵称，提供设置入口和退出登录。
 class ProfilePage extends ConsumerWidget {
   const ProfilePage({super.key});
 
@@ -18,6 +17,7 @@ class ProfilePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(profileNotifierProvider);
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
 
     return Scaffold(
       body: AnimatedSwitcher(
@@ -27,7 +27,8 @@ class ProfilePage extends ConsumerWidget {
               key: const ValueKey('loading'),
               itemCount: 3,
               builder: (_) => const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding:
+                    EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
                 child: _ProfileShimmerTile(),
               ),
             ),
@@ -36,78 +37,26 @@ class ProfilePage extends ConsumerWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  Icon(Icons.error_outline, size: 48, color: scheme.error),
+                  const SizedBox(height: 16),
                   Text(message),
-                  const SizedBox(height: 12),
-                  ElevatedButton(
-                    onPressed: () =>
-                        ref.invalidate(profileNotifierProvider),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () => ref.invalidate(profileNotifierProvider),
                     child: const Text('重试'),
                   ),
                 ],
               ),
             ),
-        ProfileLoaded(:final info) => ListView(
-            key: const ValueKey('loaded'),
-            children: [
-              const SizedBox(height: 32),
-              // ── 用户信息卡片 ──
-              CircleAvatar(
-                radius: 40,
-                backgroundColor: theme.colorScheme.primaryContainer,
-                child: Text(
-                  _avatarLetter(info),
-                  style: theme.textTheme.headlineLarge?.copyWith(
-                    color: theme.colorScheme.onPrimaryContainer,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Center(
-                child: Text(
-                  info?.display ?? '未登录',
-                  style: theme.textTheme.titleMedium,
-                ),
-              ),
-              if (info?.username != null)
-                Center(
-                  child: Text(
-                    '@${info!.username}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 32),
-              const Divider(),
-              // ── 设置入口 ──
-              ListTile(
-                leading: const Icon(Icons.settings),
-                title: const Text('设置'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push(RoutePaths.profileSettings),
-              ),
-              const Divider(),
-              // ── 退出登录 ──
-              ListTile(
-                leading: Icon(Icons.logout, color: theme.colorScheme.error),
-                title: Text(
-                  '退出登录',
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
-                onTap: () => _confirmLogout(context, ref),
-              ),
-            ],
-          ),
-      },
+          ProfileLoaded(:final info) => _ProfileContent(
+              key: const ValueKey('loaded'),
+              theme: theme,
+              info: info,
+              onLogout: () => _confirmLogout(context, ref),
+            ),
+        },
       ),
     );
-  }
-
-  /// 从头像文本（display name 或 username 首字母）提取一个字符作为 CircleAvatar 显示。
-  static String _avatarLetter(UserInfoModel? info) {
-    final display = info?.display;
-    if (display == null || display.isEmpty) return '?';
-    return display[0].toUpperCase();
   }
 
   Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
@@ -121,12 +70,9 @@ class ProfilePage extends ConsumerWidget {
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('取消'),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              '退出',
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
+            child: const Text('退出'),
           ),
         ],
       ),
@@ -137,43 +83,128 @@ class ProfilePage extends ConsumerWidget {
   }
 }
 
-/// 骨架屏占位 Tile，配合 [ShimmerList] 使用。
+/// Profile 已加载内容。
+class _ProfileContent extends StatelessWidget {
+  final ThemeData theme;
+  final UserInfoModel? info;
+  final VoidCallback onLogout;
+
+  const _ProfileContent({
+    super.key,
+    required this.theme,
+    required this.info,
+    required this.onLogout,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = theme.colorScheme;
+    final display = info?.display ?? '未登录';
+
+    return ListView(
+      children: [
+        const SizedBox(height: 40),
+        // ── 用户信息卡片 ──
+        Center(
+          child: Column(
+            children: [
+              CircleAvatar(
+                radius: 44,
+                backgroundColor: scheme.primaryContainer,
+                child: Text(
+                  _avatarLetter(info),
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    color: scheme.onPrimaryContainer,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                display,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (info?.username != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '@${info!.username}',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 32),
+        // ── 设置 ──
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          child: Card(
+            child: ListTile(
+              leading: Icon(Icons.settings_outlined, color: scheme.primary),
+              title: const Text('设置'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push(RoutePaths.profileSettings),
+            ),
+          ),
+        ),
+        // ── 退出登录 ──
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          child: Card(
+            child: ListTile(
+              leading: Icon(Icons.logout, color: scheme.error),
+              title: Text('退出登录',
+                  style: TextStyle(color: scheme.error)),
+              onTap: onLogout,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  static String _avatarLetter(UserInfoModel? info) {
+    final display = info?.display;
+    if (display == null || display.isEmpty) return '?';
+    return display[0].toUpperCase();
+  }
+}
+
+/// 骨架屏占位 Tile。
 class _ProfileShimmerTile extends StatelessWidget {
   const _ProfileShimmerTile();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final c = theme.colorScheme.surfaceContainerHighest;
     return Row(
       children: [
         Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
-            shape: BoxShape.circle,
-          ),
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(color: c, shape: BoxShape.circle),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 16),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              width: 80,
-              height: 12,
+              width: 100,
+              height: 14,
               decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(6),
-              ),
+                  color: c, borderRadius: BorderRadius.circular(7)),
             ),
             const SizedBox(height: 6),
             Container(
-              width: 120,
+              width: 60,
               height: 10,
               decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(5),
-              ),
+                  color: c, borderRadius: BorderRadius.circular(5)),
             ),
           ],
         ),
