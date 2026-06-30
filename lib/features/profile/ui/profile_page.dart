@@ -169,7 +169,7 @@ class _ProfileContent extends StatelessWidget {
 
   static String _avatarLetter(UserInfoModel? info) {
     final display = info?.display;
-    if (display == null || display.isEmpty) return '?';
+    if (display == null || display.isEmpty || display == 'Unknown') return '?';
     return display[0].toUpperCase();
   }
 }

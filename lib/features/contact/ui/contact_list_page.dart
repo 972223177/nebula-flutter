@@ -106,7 +106,8 @@ class ContactListPage extends ConsumerWidget {
                                   backgroundColor:
                                       theme.colorScheme.primaryContainer,
                                   child: Text(
-                                    friend.display.isNotEmpty
+                                    friend.display.isNotEmpty &&
+                                            friend.display != 'Unknown'
                                         ? friend.display[0].toUpperCase()
                                         : '?',
                                     style: TextStyle(

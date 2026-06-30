@@ -133,7 +133,7 @@ class _RequestTile extends StatelessWidget {
                 radius: 24,
                 backgroundColor: scheme.primaryContainer,
                 child: Text(
-                  req.displayName.isNotEmpty
+                  req.displayName.isNotEmpty && req.displayName != 'Unknown'
                       ? req.displayName[0].toUpperCase()
                       : '?',
                   style: TextStyle(

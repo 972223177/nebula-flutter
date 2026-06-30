@@ -28,7 +28,7 @@ class GroupMemberTile extends StatelessWidget {
           radius: 22,
           backgroundColor: scheme.primaryContainer,
           child: Text(
-            member.display.isNotEmpty
+            member.display.isNotEmpty && member.display != 'Unknown'
                 ? member.display[0].toUpperCase()
                 : '?',
             style: TextStyle(
