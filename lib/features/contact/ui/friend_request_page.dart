@@ -63,7 +63,20 @@ class _RequestsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (state.requests.isEmpty) {
-      return const Center(child: Text('暂无好友申请'));
+      return RefreshIndicator(
+        onRefresh: vm.refresh,
+        child: ListView(
+          children: [
+            SizedBox(
+              height: MediaQuery.of(context).size.height * 0.6,
+              child: const EmptyState(
+                icon: Icons.person_add_outlined,
+                message: '暂无好友申请',
+              ),
+            ),
+          ],
+        ),
+      );
     }
     final theme = Theme.of(context);
     return RefreshIndicator(
