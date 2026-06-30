@@ -52,7 +52,7 @@ class RegisterNotifier extends Notifier<RegisterPageState> {
       state = const RegisterPageIdle();
       await ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
     } catch (e) {
-      state = RegisterPageError('$e');
+      state = const RegisterPageError('注册失败，请稍后重试');
     }
   }
 }
