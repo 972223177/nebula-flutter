@@ -206,12 +206,14 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     }
   }
 
-  /// 手动刷新(供 UI 重试按钮调用)
+  /// 手动刷新（供 UI 下拉刷新/刷新按钮调用）。
+  ///
+  /// 不设置 Loading 状态——[RefreshIndicator] 自身已有动画反馈。
+  /// 写库后由 Stream 推 UI；若数据未变则 Stream 不推、UI 维持当前 Ready 态。
   Future<void> refresh() async {
     if (_disposed) return;
     final userId =
         ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
-    state = const ConvListLoading();
     await _fetchFromServer(userId, isBackground: false);
   }
 

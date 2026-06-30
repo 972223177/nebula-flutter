@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../providers/conversation_list_view_model.dart';
 import 'conversation_tile.dart';
@@ -27,33 +28,26 @@ class ConversationListPage extends ConsumerWidget {
           message: '加载失败: $message',
           onRetry: vm.refresh,
         ),
-      ConversationListPageReady(:final conversations) => RefreshIndicator(
+      ConversationListPageReady(:final conversations) =>
+        RefreshableListView(
           onRefresh: vm.refresh,
-          child: conversations.isEmpty
-              ? ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: const [
-                    SizedBox(
-                      height: 400,
-                      child: EmptyState(
-                        icon: Icons.chat_bubble_outline,
-                        message: '暂无会话',
-                      ),
-                    ),
-                  ],
-                )
-              : ListView.builder(
-                  itemCount: conversations.length,
-                  itemBuilder: (context, index) {
-                    final conv = conversations[index];
-                    return ConversationTile(
-                      conversation: conv,
-                      onTap: () => context.go(
-                        '${RoutePaths.conversations}/${conv.conversationId}',
-                      ),
-                    );
-                  },
+          isEmpty: conversations.isEmpty,
+          emptyBuilder: (_) => const EmptyState(
+            icon: Icons.chat_bubble_outline,
+            message: '暂无会话',
+          ),
+          child: ListView.builder(
+            itemCount: conversations.length,
+            itemBuilder: (context, index) {
+              final conv = conversations[index];
+              return ConversationTile(
+                conversation: conv,
+                onTap: () => context.go(
+                  '${RoutePaths.conversations}/${conv.conversationId}',
                 ),
+              );
+            },
+          ),
         ),
     };
   }

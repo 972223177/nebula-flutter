@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,6 +10,7 @@ import '../../features/chat/providers/connection_provider.dart';
 import '../utils/nebula_logger.dart';
 import 'auth/token_manager.dart';
 import 'grpc/grpc_codec_provider.dart';
+import 'grpc/grpc_host_resolver.dart';
 import 'grpc/reconnect_compensation_provider.dart';
 import 'local/database_provider.dart';
 import 'push/push_event_router.dart';
@@ -20,6 +24,11 @@ import 'push/push_event_router.dart';
 /// **Drift 接入说明**：AppDatabase 单例在 [main.dart] 中创建并通过
 /// `appDatabaseProvider.overrideWithValue(db)` 注入到 ProviderContainer,
 /// 本类只负责在启动期调用 `db.open()` 触发 lazy 连接 + warm-up。
+///
+/// ## 真机调试
+///
+/// 非 Release 模式下检测到移动端真机且未配置开发机 IP 时，跳过 gRPC 连接，
+/// 由 [NebulaBootstrap] 弹出输入框收集 IP 后再重连。
 class AppInit {
   AppInit._();
 
@@ -47,7 +56,7 @@ class AppInit {
   /// gRPC 是否已初始化。
   static bool get isGrpcReady => _grpcInitialized;
 
-  /// 执行完整应用初始化：Drift → SharedPreferences → gRPC。
+  /// 执行完整应用初始化：Drift → SharedPreferences → 设备检测 → gRPC。
   ///
   /// 必须在 [runApp] 之后、任何业务 Provider 被读取之前调用一次。
   /// [container] 用于读取 gRPC 相关 Provider 以及注入的 AppDatabase。
@@ -64,35 +73,77 @@ class AppInit {
     _setServices(prefs);
     _log.info('SharedPreferences 初始化完成');
 
-    // 3. gRPC 连接（建立双向流）
-    // host 解析由 grpcEngineProvider.initHostByDefault() 完成。
-    container.read(grpcEngineProvider).initHostByDefault();
-    _grpcInitialized = await initializeGrpcConnection(container);
-    _log.info('gRPC 连接初始化: ${_grpcInitialized ? "成功" : "失败"}');
+    // 3. 设备检测：真机 vs 模拟器
+    final engine = container.read(grpcEngineProvider);
+    final resolver = engine.defaultHostResolver;
+    await _detectDevice(resolver);
+    _log.info('设备检测完成');
 
-    // 4. 注册推送事件系统级路由（LOGOUT → AuthNotifier.logout，
+    // 4. gRPC 连接（建立双向流）
+    final devHost = prefs.getString(GrpcHostResolver.spKeyDevHost);
+    if (devHost != null && devHost.isNotEmpty) {
+      resolver.setCustomHost(devHost);
+      _log.info('已从 SharedPreferences 加载开发机 host: $devHost');
+    }
+
+    // 仅 Debug/Profile + 真机 + 无配置时跳过连接，由 NebulaBootstrap 弹窗收集 IP
+    if (!kReleaseMode && resolver.needsManualConfig) {
+      _log.info('Debug 真机且未配置开发机 IP，跳过 gRPC 连接，等待用户输入');
+      _grpcInitialized = false;
+    } else {
+      engine.initHostByDefault();
+      _grpcInitialized = await initializeGrpcConnection(container);
+      _log.info('gRPC 连接初始化: ${_grpcInitialized ? "成功" : "失败"}');
+    }
+
+    // 5. 注册推送事件系统级路由（LOGOUT → AuthNotifier.logout，
     //    DISCONNECT → ConnectionNotifier.onServerDisconnected，
     //    13 类业务事件以日志占位，待 Phase 2 业务 Notifier 接入后切换为路由）。
     container.read(pushEventRouterStartProvider);
     _log.info('推送事件路由已注册');
 
-    // 5. 订阅 grpcEngine.onReconnectSuccess，重连成功后触发 5 步断连补偿。
+    // 6. 订阅 grpcEngine.onReconnectSuccess，重连成功后触发 5 步断连补偿。
     container.read(reconnectCompensationStartProvider);
     _log.info('断连补偿服务已注册');
 
-    // 6. 启动鉴权（由 GoRouter redirect 根据结果自动跳转 splash→login/home）
+    // 7. 启动鉴权（由 GoRouter redirect 根据结果自动跳转 splash→login/home）
     //
-    // 不 await，改用 Future.microtask 推到 microtask 队列末尾，原因有三：
-    // (1) checkAuth 会触发 authNotifierProvider state 变更；run() 仍在 ProviderContainer
-    //     同步构造期，触发可能踩到 Riverpod 'build 期间禁止改 state' 的不变式。
-    // (2) checkAuth 内部可能阻塞 I/O（tokenReconnect 远程调用）。await 会让
-    //     run() 等几百毫秒才返回，runApp(SplashPage) 推迟首帧，splash 闪烁。
-    // (3) GoRouter refreshListenable 必须在 runApp 之后才能订阅 authStatusProvider；
-    //     若 await 同步推进 auth 状态，redirect 不会被触发，跳转逻辑失效。
-    Future.microtask(() => container.read(authNotifierProvider.notifier).checkAuth());
-    _log.info('启动鉴权已调度');
+    // 仅在 gRPC 已连接时调度鉴权；真机未配置场景由 NebulaBootstrap 在
+    // 用户输入 IP 并重连成功后自行触发 checkAuth。
+    if (_grpcInitialized) {
+      Future.microtask(() => container.read(authNotifierProvider.notifier).checkAuth());
+      _log.info('启动鉴权已调度');
+    } else {
+      _log.info('gRPC 未连接，跳过鉴权调度');
+    }
 
     _log.info('应用初始化完成');
+  }
+
+  /// 通过 device_info_plus 检测真机/模拟器，写入 [GrpcHostResolver.isPhysicalDevice]。
+  ///
+  /// 加 3s 超时防止平台通道在 profile 模式阻塞导致整个启动流程挂死。
+  static Future<void> _detectDevice(GrpcHostResolver resolver) async {
+    try {
+      final plugin = DeviceInfoPlugin();
+      final deviceInfo = await plugin.deviceInfo.timeout(
+        const Duration(seconds: 3),
+      );
+      final isPhysical = deviceInfo.data['isPhysicalDevice'];
+      if (isPhysical is bool) {
+        resolver.isPhysicalDevice = isPhysical;
+        _log.info(
+          '设备检测: ${isPhysical ? "真机" : "模拟器"}'
+          ' (model=${deviceInfo.data['model']})',
+        );
+      } else {
+        _log.warning('设备检测: isPhysicalDevice 字段类型异常');
+      }
+    } on TimeoutException {
+      _log.warning('设备检测超时（将按真机保守处理）');
+    } catch (e) {
+      _log.warning('设备检测失败（将按真机保守处理）: $e');
+    }
   }
 
   /// 设置前置服务（SharedPreferences / TokenManager）。

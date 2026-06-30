@@ -1,22 +1,27 @@
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
 import 'package:nebula_flutter/core/utils/device_manager.dart';
+import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 
 /// 认证仓库。
 ///
-/// 通过 GrpcCodec 与后端通信处理登录/注册流程。
+/// 通过 GrpcCodec 与后端通信处理登录/注册流程，
+/// 成功后同步写入 [UserInfoDao] 供 Profile 页面读取。
 class AuthRepository {
   AuthRepository({
     required this._codec,
     required this._tokenManager,
     required this._deviceManager,
+    required this._userInfoDao,
   });
 
   final GrpcCodec _codec;
   final TokenManager _tokenManager;
   final DeviceManager _deviceManager;
+  final UserInfoDao _userInfoDao;
 
   /// 密码登录
   Future<String> login(String username, String password) async {
@@ -38,6 +43,12 @@ class AuthRepository {
     final userId = response.userId.toInt();
     if (userId > 0) {
       await _tokenManager.saveUserId(userId);
+      // 写入用户信息到本地数据库，供 Profile 页面读取
+      await _userInfoDao.upsert(UserInfoModel(
+        uid: userId,
+        username: username,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      ));
     }
     return token;
   }
@@ -91,6 +102,13 @@ class AuthRepository {
     final uid = response.uid.toInt();
     if (uid > 0) {
       await _tokenManager.saveUserId(uid);
+      // 写入用户信息到本地数据库，供 Profile 页面读取
+      await _userInfoDao.upsert(UserInfoModel(
+        uid: uid,
+        username: username,
+        displayName: nickname,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      ));
     }
     return token;
   }

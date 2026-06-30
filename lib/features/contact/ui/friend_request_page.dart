@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/app_refresh_indicator.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../data/models/friend_model.dart';
@@ -39,14 +41,24 @@ class FriendRequestPage extends ConsumerWidget {
     });
 
     return Scaffold(
-      appBar: AppBar(title: const Text('好友申请')),
+      appBar: AppBar(
+        title: const Text('好友申请'),
+        actions: [
+          if (AppRefreshIndicator.isDesktop)
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: '刷新',
+              onPressed: vm.refresh,
+            ),
+        ],
+      ),
       body: switch (state) {
         FriendRequestPageLoading() => const ShimmerSearchResults(itemCount: 6),
         FriendRequestPageLoadError(:final message) => EmptyState(
-          icon: Icons.error_outline,
-          message: '加载失败: $message',
-          onRetry: vm.refresh,
-        ),
+            icon: Icons.error_outline,
+            message: '加载失败: $message',
+            onRetry: vm.refresh,
+          ),
         FriendRequestPageReady() => _RequestsList(state: state, vm: vm),
       },
     );
@@ -63,37 +75,30 @@ class _RequestsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return RefreshIndicator(
+    return RefreshableListView(
+      showDesktopButton: false, // AppBar 已有刷新按钮
       onRefresh: vm.refresh,
-      child: state.requests.isEmpty
-          ? ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: const [
-                SizedBox(
-                  height: 400,
-                  child: EmptyState(
-                    icon: Icons.person_add_outlined,
-                    message: '暂无好友申请',
-                  ),
-                ),
-              ],
-            )
-          : ListView.builder(
-              physics: const AlwaysScrollableScrollPhysics(),
-              itemCount: state.requests.length,
-              itemBuilder: (context, index) {
-                final req = state.requests[index];
-                return _RequestTile(
-                  req: req,
-                  theme: theme,
-                  isAccepting: state.isAccepting(req.requestId),
-                  isRejecting: state.isRejecting(req.requestId),
-                  isOperating: state.isOperating(req.requestId),
-                  onAccept: () => vm.accept(req.requestId),
-                  onReject: () => vm.reject(req.requestId),
-                );
-              },
-            ),
+      isEmpty: state.requests.isEmpty,
+      emptyBuilder: (_) => const EmptyState(
+        icon: Icons.person_add_outlined,
+        message: '暂无好友申请',
+      ),
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: state.requests.length,
+        itemBuilder: (context, index) {
+          final req = state.requests[index];
+          return _RequestTile(
+            req: req,
+            theme: theme,
+            isAccepting: state.isAccepting(req.requestId),
+            isRejecting: state.isRejecting(req.requestId),
+            isOperating: state.isOperating(req.requestId),
+            onAccept: () => vm.accept(req.requestId),
+            onReject: () => vm.reject(req.requestId),
+          );
+        },
+      ),
     );
   }
 }

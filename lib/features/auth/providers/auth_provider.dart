@@ -4,6 +4,7 @@ import '../../../core/constants/auth_status.dart';
 import '../../../core/services/app_init.dart';
 import '../../../core/services/auth/token_manager.dart';
 import '../../../core/services/grpc/grpc_codec_provider.dart';
+import '../../../core/services/local/database_provider.dart';
 import '../../../core/utils/providers.dart';
 import '../data/repositories/auth_repository.dart';
 import 'token_service.dart';
@@ -44,10 +45,12 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
   final codec = ref.watch(grpcCodecProvider);
   final tokenManager = ref.watch(tokenManagerProvider);
   final deviceManager = ref.watch(deviceManagerProvider);
+  final userInfoDao = ref.watch(userInfoDaoProvider);
   return AuthRepository(
     codec: codec,
     tokenManager: tokenManager,
     deviceManager: deviceManager,
+    userInfoDao: userInfoDao,
   );
 });
 

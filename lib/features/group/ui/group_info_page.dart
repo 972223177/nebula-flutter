@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/widgets/app_refresh_indicator.dart';
 import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/refreshable_list_view.dart';
 import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
 import '../data/models/group_model.dart';
@@ -50,6 +52,8 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
       }
     });
 
+    Future<void> onRefresh() => vm.loadGroup(widget.groupId);
+
     return switch (state) {
       GroupInfoPageLoading() => Scaffold(
           appBar: AppBar(title: const Text('群信息')),
@@ -60,7 +64,7 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
           body: EmptyState(
             icon: Icons.error_outline,
             message: '加载失败: $message',
-            onRetry: () => vm.loadGroup(widget.groupId),
+            onRetry: onRefresh,
           ),
         ),
       GroupInfoPageReady(
@@ -76,7 +80,7 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
           currentUserId: currentUserId,
           vm: vm,
           theme: theme,
-          onRefresh: () => vm.loadGroup(widget.groupId),
+          onRefresh: onRefresh,
           onInviteMembers: () =>
               _inviteMembers(context, widget.groupId, vm),
           onEditName: (name) =>
@@ -227,6 +231,12 @@ class _GroupInfoContent extends StatelessWidget {
       appBar: AppBar(
         title: const Text('群信息'),
         actions: [
+          if (AppRefreshIndicator.isDesktop)
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: '刷新',
+              onPressed: onRefresh,
+            ),
           if (isOwner)
             IconButton(
               icon: const Icon(Icons.edit),
@@ -234,97 +244,100 @@ class _GroupInfoContent extends StatelessWidget {
             ),
         ],
       ),
-      body: RefreshIndicator(
+      body: RefreshableListView(
+        showDesktopButton: false, // AppBar 已有刷新按钮
         onRefresh: onRefresh,
+        isEmpty: false,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
-          // 群基本信息
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                CircleAvatar(
-                  radius: 40,
-                  backgroundColor: theme.colorScheme.primaryContainer,
-                  child: Text(
-                    group.name.isNotEmpty
-                        ? group.name[0].toUpperCase()
-                        : '?',
-                    style: theme.textTheme.headlineMedium,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(group.name, style: theme.textTheme.titleLarge),
-                const SizedBox(height: 4),
-                Text(
-                  '${group.memberCount} 位成员',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Divider(),
-          // 成员列表标题
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text(
-              '群成员',
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          // 成员列表
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: members.length,
-            itemBuilder: (context, index) {
-              final m = members[index];
-              return GroupMemberTile(
-                member: m,
-                isCurrentUser: m.uid == currentUserId,
-                onKick: isOwner && m.uid != currentUserId
-                    ? () => onKick(m.uid, m.display)
-                    : null,
-              );
-            },
-          ),
-          const Divider(),
-          // 操作按钮
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: onInviteMembers,
-                    icon: const Icon(Icons.person_add),
-                    label: const Text('邀请好友'),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () => onLeave(group.name),
-                    icon: Icon(Icons.exit_to_app,
-                        color: theme.colorScheme.error),
-                    label: Text(
-                      '退出群聊',
-                      style: TextStyle(color: theme.colorScheme.error),
+            // 群基本信息
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  CircleAvatar(
+                    radius: 40,
+                    backgroundColor: theme.colorScheme.primaryContainer,
+                    child: Text(
+                      group.name.isNotEmpty
+                          ? group.name[0].toUpperCase()
+                          : '?',
+                      style: theme.textTheme.headlineMedium,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  Text(group.name, style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${group.memberCount} 位成员',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
-      ),
+            const Divider(),
+            // 成员列表标题
+            Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                '群成员',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            // 成员列表
+            ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: members.length,
+              itemBuilder: (context, index) {
+                final m = members[index];
+                return GroupMemberTile(
+                  member: m,
+                  isCurrentUser: m.uid == currentUserId,
+                  onKick: isOwner && m.uid != currentUserId
+                      ? () => onKick(m.uid, m.display)
+                      : null,
+                );
+              },
+            ),
+            const Divider(),
+            // 操作按钮
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: onInviteMembers,
+                      icon: const Icon(Icons.person_add),
+                      label: const Text('邀请好友'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => onLeave(group.name),
+                      icon: Icon(Icons.exit_to_app,
+                          color: theme.colorScheme.error),
+                      label: Text(
+                        '退出群聊',
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

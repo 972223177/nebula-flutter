@@ -2,9 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
+import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/utils/device_manager.dart';
-import 'package:nebula_flutter/generated/nebula/common/common.pbenum.dart';
 import 'package:nebula_flutter/features/auth/data/repositories/auth_repository.dart';
+import 'package:nebula_flutter/generated/nebula/common/common.pbenum.dart';
+import 'package:drift/native.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeEngine extends GrpcEngine {
@@ -27,10 +30,12 @@ void main() {
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
       repo = AuthRepository(
         codec: GrpcCodec(_FakeEngine()),
         tokenManager: _FakeTokenManager(),
         deviceManager: DeviceManager(await SharedPreferences.getInstance()),
+        userInfoDao: UserInfoDao(db),
       );
     });
 

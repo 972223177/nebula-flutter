@@ -1,13 +1,34 @@
 import 'dart:io' show Platform;
 
-import '../../utils/nebula_logger.dart';
-
 /// 平台自适应的后端地址解析器。
-
 class GrpcHostResolver {
-  static final _log = NebulaLogger('GrpcHostResolver');
   static const int _defaultPort = 9090;
+
+  /// SharedPreferences 中开发机 IP 的 key。
+  static const String spKeyDevHost = 'grpc_dev_host';
+
   String? _customHost;
+
+  /// 是否为物理设备。
+  ///
+  /// - `true`：真机
+  /// - `false`：模拟器
+  /// - `null`：未检测
+  bool? isPhysicalDevice;
+
+  /// 是否需要用户手动配置开发机 IP。
+  ///
+  /// 仅移动端真机（或检测失败）且未配置时才返回 `true`。
+  /// 桌面平台使用 `localhost` 即可访问，不触发配置。
+  bool get needsManualConfig {
+    if (_customHost != null) return false;
+    // 非移动端：Desktop 用 localhost，Web 也用 localhost
+    if (!(Platform.isAndroid || Platform.isIOS)) return false;
+    // 移动端：已知模拟器 → 默认地址可用
+    if (isPhysicalDevice == false) return false;
+    // 移动端：真机或检测失败 → 需要配置
+    return true;
+  }
 
   /// 设置自定义 host，覆盖平台默认值。
   void setCustomHost(String host) {
@@ -19,29 +40,9 @@ class GrpcHostResolver {
     if (_customHost != null) {
       return 'http://$_customHost:$_defaultPort';
     }
-
-    // Android 模拟器使用 10.0.2.2 访问宿主机
     if (Platform.isAndroid) {
       return 'http://10.0.2.2:$_defaultPort';
     }
-
-    // iOS 模拟器 / macOS / Linux / Windows
-    // 真机上 localhost 指向设备自身而非开发机，需通过 setCustomHost 指定
-    if (!Platform.isAndroid && !_isSimulator()) {
-      _log.warning(
-        '解析到 localhost，真机可能无法连接后端。'
-        '请通过 GrpcHostResolver.setCustomHost() 设置开发机 IP。',
-      );
-    }
     return 'http://localhost:$_defaultPort';
-  }
-
-  /// 简单模拟器检测（非 Android 平台）。
-  bool _isSimulator() {
-    try {
-      return Platform.isMacOS || Platform.isWindows || Platform.isLinux;
-    } catch (_) {
-      return false;
-    }
   }
 }

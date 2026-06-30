@@ -155,9 +155,9 @@ class GrpcIsolate {
           cmd.host,
           port: cmd.port,
           options: ChannelOptions(
-            credentials: kDebugMode
-                ? ChannelCredentials.insecure()
-                : ChannelCredentials.secure(),
+            credentials: kReleaseMode
+                ? ChannelCredentials.secure()
+                : ChannelCredentials.insecure(),
             keepAlive: ClientKeepAliveOptions(
               // 传输层 keepalive: 30~45s jitter（HTTP/2 PING/PONG）
               // 设计目的：避免心跳风暴、扩大探测窗口、规避 NAT/防火墙老化识别

@@ -1,10 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/utils/device_manager.dart';
 import 'package:nebula_flutter/features/auth/data/repositories/auth_repository.dart';
 import 'package:nebula_flutter/generated/nebula/common/common.pbenum.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
+import 'package:drift/native.dart';
 import 'package:protobuf/protobuf.dart';
 
 /// 手动 Fake GrpcCodec — 仅实现 AuthRepository 用到的 sendRequest
@@ -110,16 +113,20 @@ void main() {
     late FakeGrpcCodec fakeCodec;
     late FakeTokenManager fakeTokenManager;
     late FakeDeviceManager fakeDeviceManager;
+    late UserInfoDao userInfoDao;
     late AuthRepository authRepository;
 
     setUp(() {
       fakeCodec = FakeGrpcCodec();
       fakeTokenManager = FakeTokenManager();
       fakeDeviceManager = FakeDeviceManager();
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      userInfoDao = UserInfoDao(db);
       authRepository = AuthRepository(
         codec: fakeCodec,
         tokenManager: fakeTokenManager,
         deviceManager: fakeDeviceManager,
+        userInfoDao: userInfoDao,
       );
     });
 
