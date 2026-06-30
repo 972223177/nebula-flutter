@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -9,7 +8,6 @@ import '../features/auth/ui/login_page.dart';
 import '../features/auth/ui/register_page.dart';
 import '../features/chat/ui/chat_page.dart';
 import '../features/contact/ui/add_friend_page.dart';
-import '../features/contact/ui/contact_list_page.dart';
 import '../features/contact/ui/friend_request_page.dart';
 import '../features/conversation/ui/conversation_list_page.dart';
 import '../features/group/ui/create_group_page.dart';
@@ -21,6 +19,8 @@ import '../features/splash/ui/splash_page.dart';
 import 'auth_guard.dart';
 
 /// GoRouter 配置。
+///
+/// Tab: 消息 | 我的。联系人通过左侧 Drawer 访问。
 final goRouterProvider = Provider<GoRouter>((ref) {
   final authListenable = ref.watch(authListenableProvider);
   return GoRouter(
@@ -48,6 +48,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state, navigationShell) =>
             HomePage(navigationShell: navigationShell),
         branches: [
+          // Tab 0: 消息
           StatefulShellBranch(
             routes: [
               GoRoute(
@@ -65,26 +66,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: RoutePaths.contacts,
-                builder: (context, state) => const ContactListPage(),
-                routes: [
-                  GoRoute(
-                    path: 'requests',
-                    name: 'contactsRequests',
-                    builder: (context, state) => const FriendRequestPage(),
-                  ),
-                  GoRoute(
-                    path: 'add',
-                    name: 'contactsAdd',
-                    builder: (context, state) => const AddFriendPage(),
-                  ),
-                ],
-              ),
-            ],
-          ),
+          // Tab 1: 我的
           StatefulShellBranch(
             routes: [
               GoRoute(
@@ -101,6 +83,18 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           ),
         ],
       ),
+      // 联系人子页面（Drawer 内 push）
+      GoRoute(
+        path: RoutePaths.contactsRequests,
+        name: 'contactsRequests',
+        builder: (context, state) => const FriendRequestPage(),
+      ),
+      GoRoute(
+        path: RoutePaths.contactsAdd,
+        name: 'contactsAdd',
+        builder: (context, state) => const AddFriendPage(),
+      ),
+      // 群组
       GoRoute(
         path: RoutePaths.createGroup,
         name: 'createGroup',
@@ -116,18 +110,3 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
-
-/// 占位页面组件。
-class PlaceholderPage extends StatelessWidget {
-  final String title;
-
-  const PlaceholderPage({super.key, required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(child: Text(title)),
-    );
-  }
-}
