@@ -71,17 +71,23 @@ class ContactListPage extends ConsumerWidget {
                   ),
                   const Divider(),
                   if (groupedFriends.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 12),
-                      child: Card(
-                        child: SizedBox(
-                          height: 240,
-                          child: EmptyState(
-                            icon: Icons.people_outline,
-                            message: '暂无好友',
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: SizedBox(
+                            height: constraints.maxHeight * 0.65,
+                            child: const Center(
+                              child: Card(
+                                child: EmptyState(
+                                  icon: Icons.people_outline,
+                                  message: '暂无好友',
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     )
                   else
                     for (final entry in groupedFriends.entries)
