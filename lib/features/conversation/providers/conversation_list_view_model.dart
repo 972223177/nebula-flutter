@@ -44,9 +44,9 @@ class ConversationListPageNotifier
     return const ConversationListPageLoading();
   }
 
-  /// 重试加载（委派给全局 Notifier）。
-  void refresh() {
-    ref.read(conversationListProvider.notifier).refresh();
+  /// 重试/刷新加载（委派给全局 Notifier）。
+  Future<void> refresh() async {
+    await ref.read(conversationListProvider.notifier).refresh();
   }
 }
 

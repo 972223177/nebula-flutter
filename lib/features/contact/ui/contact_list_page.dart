@@ -32,7 +32,9 @@ class ContactListPage extends ConsumerWidget {
         :final hasUnreadRequests,
       ) =>
         Scaffold(
-          body: ListView(
+          body: RefreshIndicator(
+            onRefresh: vm.refresh,
+            child: ListView(
             children: [
               // 好友申请入口
               ListTile(
@@ -89,6 +91,7 @@ class ContactListPage extends ConsumerWidget {
                   ],
                 ),
             ],
+          ),
           ),
           floatingActionButton: FloatingActionButton(
             onPressed: () => context.push(RoutePaths.contactsAdd),

@@ -39,17 +39,20 @@ class ConversationListPage extends ConsumerWidget {
       ConversationListPageReady(:final conversations) =>
         conversations.isEmpty
             ? const Center(child: Text('暂无会话'))
-            : ListView.builder(
-                itemCount: conversations.length,
-                itemBuilder: (context, index) {
-                  final conv = conversations[index];
-                  return ConversationTile(
-                    conversation: conv,
-                    onTap: () => context.go(
-                      '${RoutePaths.conversations}/${conv.conversationId}',
-                    ),
-                  );
-                },
+            : RefreshIndicator(
+                onRefresh: vm.refresh,
+                child: ListView.builder(
+                  itemCount: conversations.length,
+                  itemBuilder: (context, index) {
+                    final conv = conversations[index];
+                    return ConversationTile(
+                      conversation: conv,
+                      onTap: () => context.go(
+                        '${RoutePaths.conversations}/${conv.conversationId}',
+                      ),
+                    );
+                  },
+                ),
               ),
     };
   }

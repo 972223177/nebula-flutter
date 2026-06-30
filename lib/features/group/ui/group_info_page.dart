@@ -71,6 +71,7 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
           currentUserId: currentUserId,
           vm: vm,
           theme: theme,
+          onRefresh: () => vm.loadGroup(widget.groupId),
           onInviteMembers: () =>
               _inviteMembers(context, widget.groupId, vm),
           onEditName: (name) =>
@@ -195,6 +196,7 @@ class _GroupInfoContent extends StatelessWidget {
   final int currentUserId;
   final GroupInfoPageNotifier vm;
   final ThemeData theme;
+  final Future<void> Function() onRefresh;
   final VoidCallback onInviteMembers;
   final void Function(String) onEditName;
   final void Function(int, String) onKick;
@@ -207,6 +209,7 @@ class _GroupInfoContent extends StatelessWidget {
     required this.currentUserId,
     required this.vm,
     required this.theme,
+    required this.onRefresh,
     required this.onInviteMembers,
     required this.onEditName,
     required this.onKick,
@@ -226,8 +229,10 @@ class _GroupInfoContent extends StatelessWidget {
             ),
         ],
       ),
-      body: ListView(
-        children: [
+      body: RefreshIndicator(
+        onRefresh: onRefresh,
+        child: ListView(
+          children: [
           // 群基本信息
           Padding(
             padding: const EdgeInsets.all(16),
@@ -313,6 +318,7 @@ class _GroupInfoContent extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }

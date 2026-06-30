@@ -22,9 +22,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   final ScrollController _scrollController = ScrollController();
 
   @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    // 反向列表：position.pixels 接近 maxScrollExtent 时表示滚到顶部（历史消息）
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 100) {
+      ref.read(chatNotifierProvider(widget.conversationId).notifier).loadMore();
+    }
   }
 
   String _conversationTitle(String convId) {

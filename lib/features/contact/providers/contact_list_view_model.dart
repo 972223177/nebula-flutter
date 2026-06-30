@@ -58,6 +58,11 @@ class ContactListPageNotifier extends Notifier<ContactListPageState> {
   void markRequestsRead() {
     ref.read(contactNotifierProvider.notifier).markRequestsRead();
   }
+
+  /// 下拉刷新联系人列表。
+  Future<void> refresh() async {
+    await ref.read(contactNotifierProvider.notifier).refreshContacts();
+  }
 }
 
 final contactListPageViewModelProvider =

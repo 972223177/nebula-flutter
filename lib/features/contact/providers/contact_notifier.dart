@@ -215,12 +215,17 @@ class ContactNotifier extends Notifier<ContactState> {
     _loadAll(toUid);
   }
 
-  // ─── 页面级刷新：每次进入页面强制拉取最新 ───
+  // ─── 页面级刷新：每次进入页面 / 下拉刷新时强制拉取最新 ───
   //
   // 区别于 build() 的 _loadAll（首次 build 触发一次）：
   // - 页面级入口：FriendRequestPage / ContactListPage 进入时主动调
   // - 写入 Drift → Stream 推 UI（不走 state 直接 setState）
   // - 不抛错到 state：失败时只打日志，已有缓存仍可用
+  Future<void> refreshContacts() async {
+    if (_disposed) return;
+    await _loadAll(ref.read(tokenManagerProvider).getCurrentUserId() ?? 0);
+  }
+
   Future<void> refreshRequests() async {
     if (_disposed) return;
     try {
