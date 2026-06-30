@@ -149,6 +149,7 @@ class NebulaApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(goRouterProvider);
+    final locale = ref.watch(localeProvider);
 
     return MaterialApp.router(
       title: 'Nebula Chat',
@@ -156,6 +157,11 @@ class NebulaApp extends ConsumerWidget {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: ref.watch(themeProvider),
+      locale: locale,
+      supportedLocales: const [
+        Locale('zh'),
+        Locale('en'),
+      ],
       routerConfig: router,
     );
   }
