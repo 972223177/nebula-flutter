@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
+import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../providers/contact_list_view_model.dart';
 
@@ -26,7 +27,11 @@ class ContactListPage extends ConsumerWidget {
           builder: (_) => const ShimmerConversationTile(),
         ),
       ContactListPageError(:final message) =>
-        Center(child: Text('加载失败: $message')),
+        EmptyState(
+          icon: Icons.error_outline,
+          message: '加载失败: $message',
+          onRetry: vm.refresh,
+        ),
       ContactListPageReady(
         :final groupedFriends,
         :final hasUnreadRequests,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/top_notification.dart';
+import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../conversation/providers/conversation_list_provider.dart';
 import '../providers/chat_notifier.dart';
@@ -107,7 +108,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (state is ChatError) {
       return Scaffold(
         appBar: AppBar(title: Text(title)),
-        body: Center(child: Text('加载失败: ${state.message}')),
+        body: EmptyState(
+          icon: Icons.error_outline,
+          message: '加载失败: ${state.message}',
+          onRetry: () => ref
+              .invalidate(chatNotifierProvider(widget.conversationId)),
+        ),
       );
     }
 

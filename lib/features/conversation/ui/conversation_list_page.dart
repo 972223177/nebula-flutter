@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
+import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../providers/conversation_list_view_model.dart';
 import 'conversation_tile.dart';
@@ -26,15 +27,10 @@ class ConversationListPage extends ConsumerWidget {
           builder: (_) => const ShimmerConversationTile(),
         ),
       ConversationListPageError(:final message) =>
-        Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text('加载失败: $message'),
-              const SizedBox(height: 16),
-              FilledButton(onPressed: vm.refresh, child: const Text('重试')),
-            ],
-          ),
+        EmptyState(
+          icon: Icons.error_outline,
+          message: '加载失败: $message',
+          onRetry: vm.refresh,
         ),
       ConversationListPageReady(:final conversations) =>
         conversations.isEmpty

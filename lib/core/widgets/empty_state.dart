@@ -1,37 +1,54 @@
 import 'package:flutter/material.dart';
 
 /// 统一空状态/错误组件（Phase 4）。
+///
+/// 用法:
+/// ```dart
+/// EmptyState(
+///   icon: Icons.error_outline,
+///   message: '加载失败: 网络异常',
+///   onRetry: () => vm.refresh(),
+/// )
+/// ```
 class EmptyState extends StatelessWidget {
   final IconData icon;
   final String message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
+  final String? retryLabel;
+  final VoidCallback? onRetry;
 
   const EmptyState({
     super.key,
     required this.icon,
     required this.message,
-    this.actionLabel,
-    this.onAction,
+    this.retryLabel,
+    this.onRetry,
   });
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 64,
-                color: Theme.of(context).colorScheme.onSurfaceVariant),
+            Icon(icon, size: 64, color: theme.colorScheme.outline),
             const SizedBox(height: 16),
-            Text(message,
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            if (actionLabel != null && onAction != null) ...[
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            if (onRetry != null) ...[
               const SizedBox(height: 16),
-              FilledButton.tonal(onPressed: onAction, child: Text(actionLabel!)),
+              FilledButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: Text(retryLabel ?? '重试'),
+              ),
             ],
           ],
         ),
