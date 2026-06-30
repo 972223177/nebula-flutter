@@ -90,26 +90,35 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
           .read(contactNotifierProvider.notifier)
           .searchUser(keyword);
       final users = resp.users.toList();
-      // 批量查询关系
-      final statuses = await _fetchStatuses(users.map((u) => u.uid.toInt()).toList());
-      state = AddFriendPageResults(users: users, statuses: statuses);
+      // 先展示搜索结果（无关系状态），再异步拉取关系
+      state = AddFriendPageResults(users: users);
+      _fetchStatusesAsync(users);
     } catch (e) {
       state = AddFriendPageSearchError('$e');
     }
   }
 
-  /// 调用 friend/batchCheck 获取关系状态。
-  Future<Map<int, FriendRelationStatus>> _fetchStatuses(List<int> uids) async {
-    if (uids.isEmpty) return {};
+  /// 异步拉取关系状态并更新结果。
+  Future<void> _fetchStatusesAsync(List<UserBrief> users) async {
+    final uids = users.map((u) => u.uid.toInt()).toList();
+    if (uids.isEmpty) return;
     try {
       final resp = await ref
           .read(contactNotifierProvider.notifier)
-          .batchCheckRelations(uids);
-      return {
+          .batchCheckRelations(uids)
+          .timeout(const Duration(seconds: 5));
+      final statuses = {
         for (final item in resp.items) item.uid.toInt(): item.status,
       };
+      final current = state;
+      if (current is AddFriendPageResults) {
+        state = AddFriendPageResults(
+          users: current.users,
+          statuses: statuses,
+        );
+      }
     } catch (_) {
-      return {};
+      // batchCheck 不可用时静默降级（用户仍可搜人，仅缺少关系提示）
     }
   }
 
