@@ -94,6 +94,8 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                           final user = users[index];
                           final uid = user.uid.toInt();
                           final isAdding = addingUid == uid;
+                          final isSent = state.sentUids.contains(uid);
+                          final disabled = isAdding || isSent;
                           return ListTile(
                             leading: CircleAvatar(
                               backgroundColor:
@@ -109,8 +111,7 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                                 ? user.displayName
                                 : user.username),
                             trailing: TextButton(
-                              onPressed:
-                                  isAdding ? null : () => vm.addFriend(uid),
+                              onPressed: disabled ? null : () => vm.addFriend(uid),
                               child: isAdding
                                   ? const SizedBox(
                                       width: 16,
@@ -118,7 +119,14 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                                       child: CircularProgressIndicator(
                                           strokeWidth: 2),
                                     )
-                                  : const Text('添加'),
+                                  : Text(
+                                      isSent ? '已申请' : '添加',
+                                      style: TextStyle(
+                                        color: isSent
+                                            ? theme.colorScheme.outline
+                                            : null,
+                                      ),
+                                    ),
                             ),
                           );
                         },

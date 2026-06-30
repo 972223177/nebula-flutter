@@ -24,17 +24,20 @@ class AddFriendPageSearching extends AddFriendPageState {
 class AddFriendPageResults extends AddFriendPageState {
   final List<UserBrief> users;
   final int? addingUid;
+  final Set<int> sentUids;
   final String? errorMessage;
   final String? successMessage;
 
   const AddFriendPageResults({
     required this.users,
     this.addingUid,
+    this.sentUids = const {},
     this.errorMessage,
     this.successMessage,
   });
 
   bool isAdding(int uid) => addingUid == uid;
+  bool isSent(int uid) => sentUids.contains(uid);
 }
 
 class AddFriendPageSearchError extends AddFriendPageState {
@@ -45,9 +48,7 @@ class AddFriendPageSearchError extends AddFriendPageState {
 // ==========================================================================
 // AddFriendNotifier — ViewModel（autoDispose）
 // ==========================================================================
-//
-// 替换原 Widget 内 setState + Timer debounce 反模式。
-// 搜索关键词由 Widget 传入（TextField 的 UI 状态保留在 Widget，但业务逻辑全在 ViewModel）。
+
 class AddFriendNotifier extends Notifier<AddFriendPageState> {
   Timer? _debounce;
 
@@ -88,6 +89,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
 
     state = AddFriendPageResults(
       users: current.users,
+      sentUids: current.sentUids,
       addingUid: toUid,
     );
 
@@ -95,11 +97,11 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
       await ref
           .read(contactNotifierProvider.notifier)
           .addFriend(toUid, message: '你好');
-      // 成功后保留列表 + 成功提示
       final updated = state;
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(
           users: updated.users,
+          sentUids: {...updated.sentUids, toUid},
           successMessage: '好友申请已发送',
         );
       }
@@ -108,29 +110,32 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(
           users: updated.users,
+          sentUids: updated.sentUids,
           errorMessage: '添加失败: $e',
         );
       }
     }
   }
 
-  /// 消费一次性错误（Widget ref.listen 调用）。
+  /// 消费一次性错误。
   void clearError() {
     final current = state;
     if (current is AddFriendPageResults && current.errorMessage != null) {
       state = AddFriendPageResults(
         users: current.users,
+        sentUids: current.sentUids,
         successMessage: current.successMessage,
       );
     }
   }
 
-  /// 消费一次性成功提示（Widget ref.listen 调用）。
+  /// 消费一次性成功提示。
   void clearSuccess() {
     final current = state;
     if (current is AddFriendPageResults && current.successMessage != null) {
       state = AddFriendPageResults(
         users: current.users,
+        sentUids: current.sentUids,
         errorMessage: current.errorMessage,
       );
     }
