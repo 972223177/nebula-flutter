@@ -34,7 +34,20 @@ class ConversationListPage extends ConsumerWidget {
         ),
       ConversationListPageReady(:final conversations) =>
         conversations.isEmpty
-            ? const Center(child: Text('暂无会话'))
+            ? RefreshIndicator(
+                onRefresh: vm.refresh,
+                child: ListView(
+                  children: [
+                    SizedBox(
+                      height: MediaQuery.of(context).size.height * 0.6,
+                      child: const EmptyState(
+                        icon: Icons.chat_bubble_outline,
+                        message: '暂无会话',
+                      ),
+                    ),
+                  ],
+                ),
+              )
             : RefreshIndicator(
                 onRefresh: vm.refresh,
                 child: ListView.builder(
