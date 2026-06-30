@@ -20,29 +20,34 @@ class ProfilePage extends ConsumerWidget {
     final theme = Theme.of(context);
 
     return Scaffold(
-      body: switch (state) {
-        ProfileLoading() => ShimmerList(
-            itemCount: 3,
-            builder: (_) => const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: _ProfileShimmerTile(),
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 200),
+        child: switch (state) {
+          ProfileLoading() => ShimmerList(
+              key: const ValueKey('loading'),
+              itemCount: 3,
+              builder: (_) => const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: _ProfileShimmerTile(),
+              ),
             ),
-          ),
-        ProfileError(:final message) => Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(message),
-                const SizedBox(height: 12),
-                ElevatedButton(
-                  onPressed: () =>
-                      ref.invalidate(profileNotifierProvider),
-                  child: const Text('重试'),
-                ),
-              ],
+          ProfileError(:final message) => Center(
+              key: const ValueKey('error'),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(message),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: () =>
+                        ref.invalidate(profileNotifierProvider),
+                    child: const Text('重试'),
+                  ),
+                ],
+              ),
             ),
-          ),
         ProfileLoaded(:final info) => ListView(
+            key: const ValueKey('loaded'),
             children: [
               const SizedBox(height: 32),
               // ── 用户信息卡片 ──
@@ -94,6 +99,7 @@ class ProfilePage extends ConsumerWidget {
             ],
           ),
       },
+      ),
     );
   }
 
