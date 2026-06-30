@@ -57,6 +57,10 @@ class _FakeGroupRepository extends GroupRepository {
     inviteCalled = true;
     return ConvListResp();
   }
+  @override
+  Future<ConvListResp> update(String groupId, {String? name, String? avatarUrl}) async {
+    return ConvListResp();
+  }
 }
 
 void main() {
@@ -129,6 +133,28 @@ void main() {
       addTearDown(c.dispose);
       c.read(groupNotifierProvider.notifier).onMembersUpdated('g1', GroupMembersResp(members: []));
       expect(c.read(groupNotifierProvider), isA<GroupLoaded>());
+    });
+
+    test('loadGroup GroupLoaded 含 group+members+currentUserId', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      await c.read(groupNotifierProvider.notifier).loadGroup('g1');
+      final state = c.read(groupNotifierProvider);
+      expect(state, isA<GroupLoaded>());
+      final loaded = state as GroupLoaded;
+      expect(loaded.members, isNotNull);
+      expect(loaded.currentUserId, isNotNull);
+    });
+
+    test('updateGroup 成功 → GroupLoaded 保留原有数据', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      await c.read(groupNotifierProvider.notifier).loadGroup('g1');
+      await c.read(groupNotifierProvider.notifier).updateGroup('g1', name: 'newname');
+      final state = c.read(groupNotifierProvider);
+      expect(state, isA<GroupLoaded>());
+      final loaded = state as GroupLoaded;
+      expect(loaded.group.name, equals('newname'));
     });
   });
 }

@@ -1,64 +1,81 @@
-import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fixnum/fixnum.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/group/group.pb.dart';
 
 void main() {
-  group('GroupMemberModel', () {
-    test('fromProto 应正确映射 GroupMember 字段', () {
-      final proto = GroupMember(
-        uid: Int64(100),
-        username: 'alice',
-        displayName: 'Alice Wang',
-        avatarUrl: 'https://example.com/avatar',
-        role: 'owner',
-        joinedAt: Int64(5000),
-      );
-      final model = GroupMemberModel.fromProto(proto);
-      expect(model.uid, equals(100));
-      expect(model.username, equals('alice'));
-      expect(model.displayName, equals('Alice Wang'));
-      expect(model.avatarUrl, equals('https://example.com/avatar'));
-      expect(model.role, equals('owner'));
-      expect(model.joinedAt, equals(5000));
-    });
-
-    test('display 应优先 displayName', () {
-      final m = GroupMemberModel(uid: 1, username: 'u1', displayName: 'User1', joinedAt: 0);
-      expect(m.display, equals('User1'));
-    });
-
-    test('display 应 fallback 到 username', () {
-      final m = GroupMemberModel(uid: 1, username: 'u1', joinedAt: 0);
-      expect(m.display, equals('u1'));
-    });
-
-    test('isOwner 应在 role=owner 时返回 true', () {
-      final owner = GroupMemberModel(uid: 1, username: 'a', role: 'owner', joinedAt: 0);
-      final member = GroupMemberModel(uid: 2, username: 'b', role: 'member', joinedAt: 0);
-      expect(owner.isOwner, isTrue);
-      expect(member.isOwner, isFalse);
-    });
-  });
-
   group('GroupModel', () {
-    test('fromCreate 应正确映射 CreateGroupResp', () {
-      final resp = CreateGroupResp(conversationId: 'g1', name: '测试群');
-      final model = GroupModel.fromCreate(resp, 42);
-      expect(model.groupId, equals('g1'));
-      expect(model.name, equals('测试群'));
-      expect(model.ownerUid, equals(42));
+    test('fromCreate 应正确映射字段', () {
+      final resp = CreateGroupResp(
+        conversationId: 'conv-1',
+        name: 'test_group',
+      );
+      final model = GroupModel.fromCreate(resp, 100);
+      expect(model.groupId, equals('conv-1'));
+      expect(model.name, equals('test_group'));
+      expect(model.ownerUid, equals(100));
       expect(model.memberCount, equals(0));
     });
 
-    test('copyWith 应不可变更新指定字段', () {
-      final orig = GroupModel(groupId: 'g1', name: 'Old', ownerUid: 1, createdAt: 1000);
-      final updated = orig.copyWith(name: 'New', memberCount: 5);
-      expect(orig.name, equals('Old'));
-      expect(updated.name, equals('New'));
-      expect(updated.memberCount, equals(5));
+    test('copyWith 应保持不可变性', () {
+      final model = GroupModel(
+        groupId: 'g1',
+        name: 'old',
+        ownerUid: 1,
+        createdAt: 1000,
+      );
+      final updated = model.copyWith(name: 'new');
+      expect(model.name, equals('old'));
+      expect(updated.name, equals('new'));
       expect(updated.groupId, equals('g1'));
+      expect(updated.ownerUid, equals(1));
+    });
+
+    test('copyWith memberCount 应正确更新', () {
+      final model = GroupModel(
+        groupId: 'g1',
+        name: 'test',
+        ownerUid: 1,
+        createdAt: 1000,
+        memberCount: 3,
+      );
+      final updated = model.copyWith(memberCount: 5);
+      expect(updated.memberCount, equals(5));
+    });
+  });
+
+  group('GroupMemberModel', () {
+    test('fromProto 应正确映射 Proto 字段', () {
+      final proto = GroupMember(
+        uid: Int64(42),
+        username: 'user1',
+        displayName: 'Display User',
+        role: 'member',
+        joinedAt: Int64(1000),
+      );
+      final model = GroupMemberModel.fromProto(proto);
+      expect(model.uid, equals(42));
+      expect(model.username, equals('user1'));
+      expect(model.displayName, equals('Display User'));
+      expect(model.role, equals('member'));
+      expect(model.joinedAt, equals(1000));
+      expect(model.display, equals('Display User'));
+      expect(model.isOwner, isFalse);
+    });
+
+    test('fromProto 空 displayName 应回退 username', () {
+      final proto = GroupMember(
+        uid: Int64(1),
+        username: 'user1',
+        displayName: '',
+        role: 'owner',
+        joinedAt: Int64(0),
+      );
+      final model = GroupMemberModel.fromProto(proto);
+      expect(model.displayName, isNull);
+      expect(model.display, equals('user1'));
+      expect(model.isOwner, isTrue);
     });
   });
 }

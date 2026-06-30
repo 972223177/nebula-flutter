@@ -19,14 +19,27 @@ void main() {
       expect(repo, isA<GroupRepository>());
     });
 
-    // 注：真实 gRPC 调用需要后端运行。以下测试验证 Repository 可实例化且
-    // 方法签名正确，完整 E2E 测试在集成测试阶段进行。
-    test('所有方法签名存在', () {
+    test('create 方法签名存在', () {
       expect(repo.create, isA<Function>());
+    });
+
+    test('invite 方法签名存在', () {
       expect(repo.invite, isA<Function>());
+    });
+
+    test('leave 方法签名存在', () {
       expect(repo.leave, isA<Function>());
+    });
+
+    test('kick 方法签名存在', () {
       expect(repo.kick, isA<Function>());
+    });
+
+    test('update 方法签名存在', () {
       expect(repo.update, isA<Function>());
+    });
+
+    test('groupMembers 方法签名存在', () {
       expect(repo.groupMembers, isA<Function>());
     });
   });
