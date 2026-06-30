@@ -61,20 +61,23 @@ class _RequestsList extends StatelessWidget {
       return const Center(child: Text('暂无好友申请'));
     }
     final theme = Theme.of(context);
-    return ListView.builder(
-      itemCount: state.requests.length,
-      itemBuilder: (context, index) {
-        final req = state.requests[index];
-        return _RequestTile(
-          req: req,
-          theme: theme,
-          isAccepting: state.isAccepting(req.requestId),
-          isRejecting: state.isRejecting(req.requestId),
-          isOperating: state.isOperating(req.requestId),
-          onAccept: () => vm.accept(req.requestId),
-          onReject: () => vm.reject(req.requestId),
-        );
-      },
+    return RefreshIndicator(
+      onRefresh: vm.refresh,
+      child: ListView.builder(
+        itemCount: state.requests.length,
+        itemBuilder: (context, index) {
+          final req = state.requests[index];
+          return _RequestTile(
+            req: req,
+            theme: theme,
+            isAccepting: state.isAccepting(req.requestId),
+            isRejecting: state.isRejecting(req.requestId),
+            isOperating: state.isOperating(req.requestId),
+            onAccept: () => vm.accept(req.requestId),
+            onReject: () => vm.reject(req.requestId),
+          );
+        },
+      ),
     );
   }
 }

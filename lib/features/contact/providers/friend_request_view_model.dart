@@ -88,6 +88,11 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
 
   // ─── 用户操作 ───
 
+  /// 下拉刷新好友申请列表。
+  Future<void> refresh() async {
+    await ref.read(contactNotifierProvider.notifier).refreshRequests();
+  }
+
   /// 接受好友申请。
   ///
   /// add acceptingIds → 委派 ContactNotifier → 失败设 errorMessage → remove acceptingIds。
