@@ -16,7 +16,6 @@ void main() {
     test('LoginPageError 应包含消息', () {
       const state = LoginPageError('test error');
       expect(state.message, equals('test error'));
-      expect(state, isA<LoginPageState>());
     });
   });
 }

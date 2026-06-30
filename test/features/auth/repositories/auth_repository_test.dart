@@ -3,7 +3,9 @@ import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/utils/device_manager.dart';
+import 'package:nebula_flutter/generated/nebula/common/common.pbenum.dart';
 import 'package:nebula_flutter/features/auth/data/repositories/auth_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeEngine extends GrpcEngine {
   _FakeEngine() : super();
@@ -19,22 +21,16 @@ class _FakeTokenManager implements TokenManager {
   @override Future<void> saveUserId(int uid) async {}
 }
 
-class _FakeDeviceManager extends DeviceManager {
-  _FakeDeviceManager() : super();
-
-  @override String getDeviceType() => 'macos';
-  @override String getDeviceId() => 'test-device';
-}
-
 void main() {
   group('AuthRepository', () {
     late AuthRepository repo;
 
-    setUp(() {
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
       repo = AuthRepository(
         codec: GrpcCodec(_FakeEngine()),
         tokenManager: _FakeTokenManager(),
-        deviceManager: _FakeDeviceManager(),
+        deviceManager: DeviceManager(await SharedPreferences.getInstance()),
       );
     });
 
