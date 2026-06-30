@@ -1,100 +1,138 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
-import '../providers/contact_notifier.dart';
+import '../data/models/friend_model.dart';
 import '../providers/friend_request_view_model.dart';
 
-/// 好友申请页。
+/// 好友申请页（纯 UI）。
 ///
-/// 数据来源：ContactNotifier（Drift Stream 推送，SSOT）。
-/// 操作语义：FriendRequestNotifier（页面级 ViewModel）。
+/// 数据 + 操作态全部走 friendRequestViewModelProvider，Widget 零业务判断：
+/// - 不 watch contactNotifierProvider
+/// - 不 Future.microtask
+/// - 不判 isAccepting / isRejecting
+/// - 列表空/非空/loading 由 state.sealed 分支决定
 class FriendRequestPage extends ConsumerWidget {
   const FriendRequestPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // 数据：来自全局 ContactNotifier（Drift Stream 推送）
-    final state = ref.watch(contactNotifierProvider);
+    final state = ref.watch(friendRequestViewModelProvider);
+    final vm = ref.read(friendRequestViewModelProvider.notifier);
 
-    // 操作态：来自页面 ViewModel（Accepting/Rejecting/Error）
-    final viewModel = ref.watch(friendRequestViewModelProvider);
-    final vmNotifier = ref.read(friendRequestViewModelProvider.notifier);
-
-    // 进入页面：主动刷新 + 首次加载完成后标记已读
-    Future.microtask(vmNotifier.refresh);
-    ref.listen(contactNotifierProvider, (prev, next) {
-      if (prev is ContactLoading && next is ContactLoaded) {
-        vmNotifier.markRead();
+    // 副作用：监听 ViewModel 一次性错误 → 弹 SnackBar + 消费
+    ref.listen<FriendRequestPageState>(friendRequestViewModelProvider, (
+      prev,
+      next,
+    ) {
+      if (next is FriendRequestPageReady &&
+          next.errorMessage != null &&
+          (prev is! FriendRequestPageReady || prev.errorMessage != next.errorMessage)) {
+        TopNotification.showErrorCtx(context, next.errorMessage!);
+        vm.clearError();
       }
     });
-
-    // 监听 ViewModel 错误 → 弹 SnackBar（下次操作自动覆盖）
-    ref.listen(friendRequestViewModelProvider, (prev, next) {
-      if (next is FriendRequestPageError && prev is! FriendRequestPageError) {
-        TopNotification.showErrorCtx(context, next.message);
-      }
-    });
-
-    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('好友申请')),
-      body: state is ContactLoaded
-          ? (state).incomingRequests.isEmpty
-              ? const Center(child: Text('暂无好友申请'))
-              : ListView.builder(
-                  itemCount:
-                      (state).incomingRequests.length,
-                  itemBuilder: (context, index) {
-                    final req =
-                        (state).incomingRequests[index];
-                    final isAccepting = viewModel is FriendRequestPageAccepting &&
-                        viewModel.requestId == req.requestId;
-                    final isRejecting = viewModel is FriendRequestPageRejecting &&
-                        viewModel.requestId == req.requestId;
-                    final isBusy = isAccepting || isRejecting;
+      body: switch (state) {
+        FriendRequestPageLoading() => const ShimmerSearchResults(itemCount: 6),
+        FriendRequestPageLoadError(:final message) =>
+          Center(child: Text('加载失败: $message')),
+        FriendRequestPageReady() => _RequestsList(state: state, vm: vm),
+      },
+    );
+  }
+}
 
-                    return ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: theme.colorScheme.primaryContainer,
-                        child: Text(
-                          req.displayName.isNotEmpty
-                              ? req.displayName[0].toUpperCase()
-                              : '?',
-                        ),
-                      ),
-                      title: Text(req.displayName),
-                      subtitle: req.message != null
-                          ? Text(req.message!)
-                          : null,
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: Icon(Icons.check,
-                                color: isAccepting
-                                    ? theme.colorScheme.outline
-                                    : theme.colorScheme.tertiary),
-                            onPressed: isBusy
-                                ? null
-                                : () => vmNotifier.accept(req.requestId),
-                          ),
-                          IconButton(
-                            icon: Icon(Icons.close,
-                                color: isRejecting
-                                    ? theme.colorScheme.outline
-                                    : theme.colorScheme.error),
-                            onPressed: isBusy
-                                ? null
-                                : () => vmNotifier.reject(req.requestId),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                )
-          : const Center(child: CircularProgressIndicator()),
+/// 列表子 Widget（仅在 state = Ready 时构造）。
+class _RequestsList extends StatelessWidget {
+  final FriendRequestPageReady state;
+  final FriendRequestNotifier vm;
+
+  const _RequestsList({required this.state, required this.vm});
+
+  @override
+  Widget build(BuildContext context) {
+    if (state.requests.isEmpty) {
+      return const Center(child: Text('暂无好友申请'));
+    }
+    final theme = Theme.of(context);
+    return ListView.builder(
+      itemCount: state.requests.length,
+      itemBuilder: (context, index) {
+        final req = state.requests[index];
+        return _RequestTile(
+          req: req,
+          theme: theme,
+          isAccepting: state.isAccepting(req.requestId),
+          isRejecting: state.isRejecting(req.requestId),
+          isOperating: state.isOperating(req.requestId),
+          onAccept: () => vm.accept(req.requestId),
+          onReject: () => vm.reject(req.requestId),
+        );
+      },
+    );
+  }
+}
+
+/// 单行好友申请。
+class _RequestTile extends StatelessWidget {
+  final FriendRequestModel req;
+  final ThemeData theme;
+  final bool isAccepting;
+  final bool isRejecting;
+  final bool isOperating;
+  final VoidCallback onAccept;
+  final VoidCallback onReject;
+
+  const _RequestTile({
+    required this.req,
+    required this.theme,
+    required this.isAccepting,
+    required this.isRejecting,
+    required this.isOperating,
+    required this.onAccept,
+    required this.onReject,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: theme.colorScheme.primaryContainer,
+        child: Text(
+          req.displayName.isNotEmpty
+              ? req.displayName[0].toUpperCase()
+              : '?',
+        ),
+      ),
+      title: Text(req.displayName),
+      subtitle: req.message != null ? Text(req.message!) : null,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: Icon(
+              Icons.check,
+              color: isAccepting
+                  ? theme.colorScheme.outline
+                  : theme.colorScheme.tertiary,
+            ),
+            onPressed: isOperating ? null : onAccept,
+          ),
+          IconButton(
+            icon: Icon(
+              Icons.close,
+              color: isRejecting
+                  ? theme.colorScheme.outline
+                  : theme.colorScheme.error,
+            ),
+            onPressed: isOperating ? null : onReject,
+          ),
+        ],
+      ),
     );
   }
 }

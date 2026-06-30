@@ -3,12 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/widgets/top_notification.dart';
-import '../providers/group_notifier.dart';
+import '../providers/create_group_view_model.dart';
 import 'user_search_delegate.dart';
 
-/// 创建群聊页面（Phase 3）。
+/// 创建群聊页面（纯 UI + 搜索选择交互）。
 ///
-/// 步骤 1:搜索/选择好友 → 步骤 2:输入群名 → 步骤 3:创建。
+/// 创建逻辑在 ViewModel，selectedUids 保留在 Widget（搜索选择是 UI 交互态）。
 class CreateGroupPage extends ConsumerStatefulWidget {
   const CreateGroupPage({super.key});
 
@@ -50,32 +50,36 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
       return;
     }
 
-    final resp = await ref
-        .read(groupNotifierProvider.notifier)
-        .createGroup(name, _selectedUids.toList());
-    if (resp != null && mounted) {
-      // 创建成功 → 跳转到新群聊
-      context.go('/chat/${resp.conversationId}');
+    final vm = ref.read(createGroupViewModelProvider.notifier);
+    final convoId = await vm.create(name, _selectedUids.toList());
+    if (convoId != null && mounted) {
+      context.go('/chat/$convoId');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(groupNotifierProvider);
+    final state = ref.watch(createGroupViewModelProvider);
 
-    ref.listen(groupNotifierProvider, (prev, next) {
-      if (next is GroupError && prev is! GroupError) {
-        TopNotification.showError(next.message);
+    // 副作用：创建失败 → 弹 SnackBar
+    ref.listen<CreateGroupPageState>(createGroupViewModelProvider, (
+      prev,
+      next,
+    ) {
+      if (next is CreateGroupPageError && prev is! CreateGroupPageError) {
+        TopNotification.showErrorCtx(context, next.message);
       }
     });
+
+    final isCreating = state is CreateGroupPageCreating;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('创建群聊'),
         actions: [
           TextButton(
-            onPressed: state is GroupLoading ? null : _create,
-            child: state is GroupLoading
+            onPressed: isCreating ? null : _create,
+            child: isCreating
                 ? const SizedBox(
                     width: 20,
                     height: 20,

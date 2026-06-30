@@ -1,13 +1,14 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/top_notification.dart';
-import '../../../generated/nebula/user/user.pb.dart';
-import '../providers/contact_notifier.dart';
+import '../providers/add_friend_view_model.dart';
 
-/// 添加好友页。
+/// 添加好友页（纯 UI）。
+///
+/// 业务逻辑全部走 addFriendViewModelProvider。
+/// TextEditingController 保留在 Widget State（UI 生命周期），
+/// debounce/search/addFriend 委托给 ViewModel。
 class AddFriendPage extends ConsumerStatefulWidget {
   const AddFriendPage({super.key});
 
@@ -17,70 +18,40 @@ class AddFriendPage extends ConsumerStatefulWidget {
 
 class _AddFriendPageState extends ConsumerState<AddFriendPage> {
   final _searchController = TextEditingController();
-  Timer? _debounce;
-  List<UserBrief>? _results;
-  bool _isSearching = false;
-  String? _error;
 
   @override
   void dispose() {
     _searchController.dispose();
-    _debounce?.cancel();
     super.dispose();
-  }
-
-  void _onSearchChanged(String keyword) {
-    _debounce?.cancel();
-    if (keyword.trim().isEmpty) {
-      setState(() {
-        _results = null;
-        _isSearching = false;
-      });
-      return;
-    }
-    _debounce = Timer(const Duration(milliseconds: 300), () {
-      _doSearch(keyword.trim());
-    });
-  }
-
-  Future<void> _doSearch(String keyword) async {
-    setState(() {
-      _isSearching = true;
-      _error = null;
-    });
-    try {
-      final notifier = ref.read(contactNotifierProvider.notifier);
-      final resp = await notifier.searchUser(keyword);
-      setState(() {
-        _results = resp.users.toList();
-        _isSearching = false;
-      });
-    } catch (e) {
-      setState(() {
-        _error = '$e';
-        _isSearching = false;
-      });
-    }
-  }
-
-  Future<void> _addFriend(int toUid) async {
-    try {
-      await ref
-          .read(contactNotifierProvider.notifier)
-          .addFriend(toUid, message: '你好');
-      if (mounted) {
-        TopNotification.showSuccess('好友申请已发送');
-      }
-    } catch (e) {
-      if (mounted) {
-        TopNotification.showError('添加失败: $e');
-      }
-    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final state = ref.watch(addFriendViewModelProvider);
+    final vm = ref.read(addFriendViewModelProvider.notifier);
     final theme = Theme.of(context);
+
+    // 副作用：搜索/添加失败 → 弹 SnackBar + 添加成功 → 弹提示
+    ref.listen<AddFriendPageState>(addFriendViewModelProvider, (prev, next) {
+      if (next is AddFriendPageSearchError &&
+          prev is! AddFriendPageSearchError) {
+        TopNotification.showErrorCtx(context, next.message);
+      }
+      if (next is AddFriendPageResults) {
+        if (next.errorMessage != null &&
+            (prev is! AddFriendPageResults ||
+                prev.errorMessage != next.errorMessage)) {
+          TopNotification.showErrorCtx(context, next.errorMessage!);
+          vm.clearError();
+        }
+        if (next.successMessage != null &&
+            (prev is! AddFriendPageResults ||
+                prev.successMessage != next.successMessage)) {
+          TopNotification.showSuccess(next.successMessage!);
+          vm.clearSuccess();
+        }
+      }
+    });
 
     return Scaffold(
       appBar: AppBar(title: const Text('添加好友')),
@@ -97,49 +68,59 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              onChanged: _onSearchChanged,
+              onChanged: vm.onSearchChanged,
+              onTapOutside: (_) => FocusScope.of(context).unfocus(),
             ),
           ),
-          if (_isSearching)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(),
-            ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-            ),
-          if (_results != null && !_isSearching)
-            Expanded(
-              child: _results!.isEmpty
+          switch (state) {
+            AddFriendPageIdle() => const SizedBox.shrink(),
+            AddFriendPageSearching() =>
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: CircularProgressIndicator(),
+              ),
+            AddFriendPageSearchError() => const SizedBox.shrink(),
+            AddFriendPageResults(:final users, :final addingUid) =>
+              users.isEmpty
                   ? const Center(child: Text('未找到用户'))
-                  : ListView.builder(
-                      itemCount: _results!.length,
-                      itemBuilder: (context, index) {
-                        final user = _results![index];
-                        return ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor:
-                                theme.colorScheme.primaryContainer,
-                            child: Text(
-                              (user.displayName.isNotEmpty
-                                      ? user.displayName[0]
-                                      : '?')
-                                  .toUpperCase(),
+                  : Expanded(
+                      child: ListView.builder(
+                        itemCount: users.length,
+                        itemBuilder: (context, index) {
+                          final user = users[index];
+                          final uid = user.uid.toInt();
+                          final isAdding = addingUid == uid;
+                          return ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor:
+                                  theme.colorScheme.primaryContainer,
+                              child: Text(
+                                (user.displayName.isNotEmpty
+                                        ? user.displayName[0]
+                                        : '?')
+                                    .toUpperCase(),
+                              ),
                             ),
-                          ),
-                          title: Text(user.displayName.isNotEmpty
-                              ? user.displayName
-                              : user.username),
-                          trailing: TextButton(
-                            onPressed: () => _addFriend(user.uid.toInt()),
-                            child: const Text('添加'),
-                          ),
-                        );
-                      },
+                            title: Text(user.displayName.isNotEmpty
+                                ? user.displayName
+                                : user.username),
+                            trailing: TextButton(
+                              onPressed:
+                                  isAdding ? null : () => vm.addFriend(uid),
+                              child: isAdding
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    )
+                                  : const Text('添加'),
+                            ),
+                          );
+                        },
+                      ),
                     ),
-            ),
+          },
         ],
       ),
     );

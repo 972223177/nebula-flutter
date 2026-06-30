@@ -1,0 +1,55 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/models/conversation_model.dart';
+import 'conversation_list_provider.dart';
+
+// ==========================================================================
+// 会话列表页状态
+// ==========================================================================
+
+sealed class ConversationListPageState {
+  const ConversationListPageState();
+}
+
+class ConversationListPageLoading extends ConversationListPageState {
+  const ConversationListPageLoading();
+}
+
+class ConversationListPageError extends ConversationListPageState {
+  final String message;
+  const ConversationListPageError(this.message);
+}
+
+class ConversationListPageReady extends ConversationListPageState {
+  final List<ConversationModel> conversations;
+  const ConversationListPageReady({required this.conversations});
+}
+
+// ==========================================================================
+// ConversationListPageNotifier — ViewModel（autoDispose）
+// ==========================================================================
+//
+// 内部 watch conversationListProvider（全局）→ 映射为页面 state。
+// Widget 只接触 ViewModel，不直接 watch 全局。
+class ConversationListPageNotifier
+    extends Notifier<ConversationListPageState> {
+  @override
+  ConversationListPageState build() {
+    final convList = ref.watch(conversationListProvider);
+
+    if (convList is ConvListLoaded) {
+      return ConversationListPageReady(conversations: convList.conversations);
+    }
+    if (convList is ConvListError) return ConversationListPageError(convList.message);
+    return const ConversationListPageLoading();
+  }
+
+  /// 重试加载（委派给全局 Notifier）。
+  void refresh() {
+    ref.read(conversationListProvider.notifier).refresh();
+  }
+}
+
+final conversationListPageViewModelProvider =
+    NotifierProvider.autoDispose<ConversationListPageNotifier,
+        ConversationListPageState>(ConversationListPageNotifier.new);

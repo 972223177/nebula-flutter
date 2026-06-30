@@ -3,108 +3,98 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
-import '../../../core/widgets/top_notification.dart';
 import '../../../core/widgets/shimmer_list.dart';
-import '../providers/contact_notifier.dart';
+import '../providers/contact_list_view_model.dart';
 
-/// 联系人列表页。
+/// 联系人列表页（纯 UI）。
+///
+/// 数据全部走 contactListPageViewModelProvider，
+/// 不直接 watch contactNotifierProvider。
 class ContactListPage extends ConsumerWidget {
   const ContactListPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(contactNotifierProvider);
+    final state = ref.watch(contactListPageViewModelProvider);
+    final vm = ref.read(contactListPageViewModelProvider.notifier);
     final theme = Theme.of(context);
 
-    ref.listen(contactNotifierProvider, (prev, next) {
-      if (next is ContactError && prev is! ContactError) {
-        TopNotification.showError(next.message);
-      }
-    });
-
-    if (state is ContactLoading) {
-      return ShimmerList(
-        itemCount: 8,
-        builder: (_) => const ShimmerConversationTile(),
-      );
-    }
-
-    if (state is ContactError) {
-      return Center(child: Text('加载失败: ${(state).message}'));
-    }
-
-    if (state is ContactLoaded) {
-      final loaded = state;
-
-      return Scaffold(
-        body: ListView(
-          children: [
-            // 好友申请入口
-            ListTile(
-              leading: Icon(
-                Icons.person_add_outlined,
-                color: Theme.of(context).colorScheme.primary,
+    return switch (state) {
+      ContactListPageLoading() =>
+        ShimmerList(
+          itemCount: 8,
+          builder: (_) => const ShimmerConversationTile(),
+        ),
+      ContactListPageError(:final message) =>
+        Center(child: Text('加载失败: $message')),
+      ContactListPageReady(
+        :final groupedFriends,
+        :final hasUnreadRequests,
+      ) =>
+        Scaffold(
+          body: ListView(
+            children: [
+              // 好友申请入口
+              ListTile(
+                leading: Icon(
+                  Icons.person_add_outlined,
+                  color: theme.colorScheme.primary,
+                ),
+                title: const Text('好友申请'),
+                trailing: hasUnreadRequests
+                    ? Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.error,
+                          shape: BoxShape.circle,
+                        ),
+                      )
+                    : null,
+                onTap: () {
+                  vm.markRequestsRead();
+                  context.push(RoutePaths.contactsRequests);
+                },
               ),
-              title: const Text('好友申请'),
-              trailing: loaded.hasUnreadRequests
-                  ? Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.error,
-                        shape: BoxShape.circle,
+              const Divider(),
+              // 拼音分组
+              for (final entry in groupedFriends.entries)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
                       ),
-                    )
-                  : null,
-              onTap: () {
-                ref.read(contactNotifierProvider.notifier).markRequestsRead();
-                context.push(RoutePaths.contactsRequests);
-              },
-            ),
-            const Divider(),
-            // 拼音分组
-            for (final entry in loaded.groupedFriends.entries)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
-                    ),
-                    child: Text(
-                      entry.key,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                    ),
-                  ),
-                  for (final friend in entry.value)
-                    ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor:
-                            Theme.of(context).colorScheme.primaryContainer,
-                        child: Text(
-                          friend.display.isNotEmpty
-                              ? friend.display[0].toUpperCase()
-                              : '?',
+                      child: Text(
+                        entry.key,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
-                      title: Text(friend.display),
                     ),
-                ],
-              ),
-          ],
+                    for (final friend in entry.value)
+                      ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: theme.colorScheme.primaryContainer,
+                          child: Text(
+                            friend.display.isNotEmpty
+                                ? friend.display[0].toUpperCase()
+                                : '?',
+                          ),
+                        ),
+                        title: Text(friend.display),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+          floatingActionButton: FloatingActionButton(
+            onPressed: () => context.push(RoutePaths.contactsAdd),
+            child: const Icon(Icons.person_search_outlined),
+          ),
         ),
-        floatingActionButton: FloatingActionButton(
-          onPressed: () {
-            context.push(RoutePaths.contactsAdd);
-          },
-          child: const Icon(Icons.person_search_outlined),
-        ),
-      );
-    }
-
-    return const SizedBox.shrink();
+    };
   }
 }

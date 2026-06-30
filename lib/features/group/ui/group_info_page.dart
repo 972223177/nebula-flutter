@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
-import '../providers/group_notifier.dart';
+import '../data/models/group_model.dart';
+import '../providers/group_info_view_model.dart';
 import 'group_member_tile.dart';
 import 'user_search_delegate.dart';
 
-/// 群信息页（Phase 3）。
+/// 群信息页（纯 UI）。
 ///
-/// 展示群信息 + 成员列表 + 操作入口（邀请/退出/编辑/踢人）。
+/// 数据 + 操作全部走 groupInfoViewModelProvider。
+/// initState 中触发首次加载（防 rebuild 重复调用）。
 class GroupInfoPage extends ConsumerStatefulWidget {
   final String groupId;
 
@@ -20,61 +23,197 @@ class GroupInfoPage extends ConsumerStatefulWidget {
 }
 
 class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(() {
-      ref.read(groupNotifierProvider.notifier).loadGroup(widget.groupId);
-    });
-  }
-
-  Future<void> _inviteMembers() async {
-    final uids = await showSearch<Set<int>>(
-      context: context,
-      delegate: UserSearchDelegate(),
-    );
-    if (uids != null && uids.isNotEmpty && mounted) {
-      await ref
-          .read(groupNotifierProvider.notifier)
-          .inviteMember(widget.groupId, uids.toList());
-      if (mounted) ref.read(groupNotifierProvider.notifier).loadGroup(widget.groupId);
-    }
-  }
+  bool _loaded = false;
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(groupNotifierProvider);
+    final state = ref.watch(groupInfoViewModelProvider);
+    final vm = ref.read(groupInfoViewModelProvider.notifier);
     final theme = Theme.of(context);
 
-    ref.listen(groupNotifierProvider, (prev, next) {
-      if (next is GroupError && prev is! GroupError) {
-        TopNotification.showError(next.message);
+    // 首次加载（仅一次）
+    if (!_loaded) {
+      _loaded = true;
+      Future.microtask(() => vm.loadGroup(widget.groupId));
+    }
+
+    // 副作用：操作失败 → 弹 SnackBar + 消费
+    ref.listen<GroupInfoPageState>(groupInfoViewModelProvider, (prev, next) {
+      if (next is GroupInfoPageReady &&
+          next.errorMessage != null &&
+          (prev is! GroupInfoPageReady ||
+              prev.errorMessage != next.errorMessage)) {
+        TopNotification.showErrorCtx(context, next.errorMessage!);
+        vm.clearError();
       }
     });
 
-    if (state is GroupLoading) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('群信息')),
-        body: const Center(child: CircularProgressIndicator()),
-      );
-    }
+    return switch (state) {
+      GroupInfoPageLoading() => Scaffold(
+          appBar: AppBar(title: const Text('群信息')),
+          body: const ShimmerGroupInfo(),
+        ),
+      GroupInfoPageError(:final message) => Scaffold(
+          appBar: AppBar(title: const Text('群信息')),
+          body: Center(child: Text('加载失败: $message')),
+        ),
+      GroupInfoPageReady(
+        :final group,
+        :final members,
+        :final isOwner,
+        :final currentUserId,
+      ) =>
+        _GroupInfoContent(
+          group: group,
+          members: members,
+          isOwner: isOwner,
+          currentUserId: currentUserId,
+          vm: vm,
+          theme: theme,
+          onInviteMembers: () =>
+              _inviteMembers(context, widget.groupId, vm),
+          onEditName: (name) =>
+              _editGroupName(context, name, widget.groupId, vm),
+          onKick: (uid, name) =>
+              _confirmKick(context, uid, name, widget.groupId, vm),
+          onLeave: (name) =>
+              _confirmLeave(context, name, widget.groupId, vm),
+        ),
+    };
+  }
+}
 
-    if (state is GroupError) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('群信息')),
-        body: Center(child: Text('加载失败: ${state.message}')),
-      );
-    }
+// ─── 操作入口（需要 BuildContext 弹 dialog + 导航，保留在 Widget 层） ───
 
-    if (state is! GroupLoaded) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
-    }
+Future<void> _inviteMembers(
+  BuildContext context,
+  String groupId,
+  GroupInfoPageNotifier vm,
+) async {
+  final uids = await showSearch<Set<int>>(
+    context: context,
+    delegate: UserSearchDelegate(),
+  );
+  if (uids != null && uids.isNotEmpty && context.mounted) {
+    await vm.inviteMember(groupId, uids.toList());
+  }
+}
 
-    final loaded = state;
-    final isOwner = loaded.group.ownerUid == loaded.currentUserId;
+void _editGroupName(
+  BuildContext context,
+  String currentName,
+  String groupId,
+  GroupInfoPageNotifier vm,
+) {
+  final controller = TextEditingController(text: currentName);
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('编辑群名称'),
+      content: TextField(
+        controller: controller,
+        decoration: const InputDecoration(hintText: '新群名称'),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+        TextButton(
+          onPressed: () {
+            Navigator.pop(ctx);
+            vm.updateGroup(groupId, name: controller.text.trim());
+          },
+          child: const Text('确定'),
+        ),
+      ],
+    ),
+  );
+}
 
+void _confirmKick(
+  BuildContext context,
+  int uid,
+  String name,
+  String groupId,
+  GroupInfoPageNotifier vm,
+) {
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('踢出成员'),
+      content: Text('确定要踢出 $name 吗？'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+        TextButton(
+          onPressed: () {
+            Navigator.pop(ctx);
+            vm.kickMember(groupId, uid);
+          },
+          child: Text('踢出',
+              style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        ),
+      ],
+    ),
+  );
+}
+
+void _confirmLeave(
+  BuildContext context,
+  String name,
+  String groupId,
+  GroupInfoPageNotifier vm,
+) {
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('退出群聊'),
+      content: Text('确定要退出「$name」吗？'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+        TextButton(
+          onPressed: () {
+            Navigator.pop(ctx);
+            vm.leaveGroup(groupId);
+            if (context.mounted) context.pop();
+          },
+          child: Text('退出',
+              style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        ),
+      ],
+    ),
+  );
+}
+
+// ─── 内容 Widget ───
+
+class _GroupInfoContent extends StatelessWidget {
+  final GroupModel group;
+  final List<GroupMemberModel> members;
+  final bool isOwner;
+  final int currentUserId;
+  final GroupInfoPageNotifier vm;
+  final ThemeData theme;
+  final VoidCallback onInviteMembers;
+  final void Function(String) onEditName;
+  final void Function(int, String) onKick;
+  final void Function(String) onLeave;
+
+  const _GroupInfoContent({
+    required this.group,
+    required this.members,
+    required this.isOwner,
+    required this.currentUserId,
+    required this.vm,
+    required this.theme,
+    required this.onInviteMembers,
+    required this.onEditName,
+    required this.onKick,
+    required this.onLeave,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('群信息'),
@@ -82,7 +221,7 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
           if (isOwner)
             IconButton(
               icon: const Icon(Icons.edit),
-              onPressed: () => _editGroupName(loaded.group.name),
+              onPressed: () => onEditName(group.name),
             ),
         ],
       ),
@@ -97,20 +236,17 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
                   radius: 40,
                   backgroundColor: theme.colorScheme.primaryContainer,
                   child: Text(
-                    loaded.group.name.isNotEmpty
-                        ? loaded.group.name[0].toUpperCase()
+                    group.name.isNotEmpty
+                        ? group.name[0].toUpperCase()
                         : '?',
                     style: theme.textTheme.headlineMedium,
                   ),
                 ),
                 const SizedBox(height: 12),
-                Text(
-                  loaded.group.name,
-                  style: theme.textTheme.titleLarge,
-                ),
+                Text(group.name, style: theme.textTheme.titleLarge),
                 const SizedBox(height: 4),
                 Text(
-                  '${loaded.group.memberCount} 位成员',
+                  '${group.memberCount} 位成员',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -133,14 +269,14 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
           ListView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            itemCount: loaded.members.length,
+            itemCount: members.length,
             itemBuilder: (context, index) {
-              final m = loaded.members[index];
+              final m = members[index];
               return GroupMemberTile(
                 member: m,
-                isCurrentUser: m.uid == loaded.currentUserId,
-                onKick: isOwner && m.uid != loaded.currentUserId
-                    ? () => _confirmKick(m.uid, m.display)
+                isCurrentUser: m.uid == currentUserId,
+                onKick: isOwner && m.uid != currentUserId
+                    ? () => onKick(m.uid, m.display)
                     : null,
               );
             },
@@ -154,7 +290,7 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: _inviteMembers,
+                    onPressed: onInviteMembers,
                     icon: const Icon(Icons.person_add),
                     label: const Text('邀请好友'),
                   ),
@@ -163,7 +299,7 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: () => _confirmLeave(loaded.group.name),
+                    onPressed: () => onLeave(group.name),
                     icon: Icon(Icons.exit_to_app,
                         color: theme.colorScheme.error),
                     label: Text(
@@ -174,73 +310,6 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _editGroupName(String currentName) {
-    final controller = TextEditingController(text: currentName);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('编辑群名称'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(hintText: '新群名称'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ref
-                  .read(groupNotifierProvider.notifier)
-                  .updateGroup(widget.groupId, name: controller.text.trim());
-            },
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _confirmKick(int uid, String name) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('踢出成员'),
-        content: Text('确定要踢出 $name 吗？'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ref.read(groupNotifierProvider.notifier).kickMember(widget.groupId, uid);
-            },
-            child: Text('踢出', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _confirmLeave(String groupName) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('退出群聊'),
-        content: Text('确定要退出「$groupName」吗？'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ref.read(groupNotifierProvider.notifier).leaveGroup(widget.groupId);
-              if (mounted) context.pop();
-            },
-            child: Text('退出', style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
         ],
       ),
