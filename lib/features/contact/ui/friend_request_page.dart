@@ -28,8 +28,9 @@ class FriendRequestPage extends ConsumerWidget {
       next,
     ) {
       if (next is FriendRequestPageReady && next.errorMessage != null) {
-        final prevError =
-            prev is FriendRequestPageReady ? prev.errorMessage : null;
+        final prevError = prev is FriendRequestPageReady
+            ? prev.errorMessage
+            : null;
         if (next.errorMessage != prevError) {
           TopNotification.showErrorCtx(context, next.errorMessage!);
           vm.clearError();
@@ -41,12 +42,11 @@ class FriendRequestPage extends ConsumerWidget {
       appBar: AppBar(title: const Text('好友申请')),
       body: switch (state) {
         FriendRequestPageLoading() => const ShimmerSearchResults(itemCount: 6),
-        FriendRequestPageLoadError(:final message) =>
-          EmptyState(
-            icon: Icons.error_outline,
-            message: '加载失败: $message',
-            onRetry: vm.refresh,
-          ),
+        FriendRequestPageLoadError(:final message) => EmptyState(
+          icon: Icons.error_outline,
+          message: '加载失败: $message',
+          onRetry: vm.refresh,
+        ),
         FriendRequestPageReady() => _RequestsList(state: state, vm: vm),
       },
     );
@@ -67,10 +67,10 @@ class _RequestsList extends StatelessWidget {
       onRefresh: vm.refresh,
       child: state.requests.isEmpty
           ? ListView(
-              children: [
+              children: const [
                 SizedBox(
-                  height: MediaQuery.of(context).size.height * 0.6,
-                  child: const EmptyState(
+                  height: double.infinity,
+                  child: EmptyState(
                     icon: Icons.person_add_outlined,
                     message: '暂无好友申请',
                   ),
@@ -122,9 +122,7 @@ class _RequestTile extends StatelessWidget {
       leading: CircleAvatar(
         backgroundColor: theme.colorScheme.primaryContainer,
         child: Text(
-          req.displayName.isNotEmpty
-              ? req.displayName[0].toUpperCase()
-              : '?',
+          req.displayName.isNotEmpty ? req.displayName[0].toUpperCase() : '?',
         ),
       ),
       title: Text(req.displayName),
