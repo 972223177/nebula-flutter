@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/widgets/nebula_dialog.dart';
 import '../../conversation/data/models/conversation_model.dart';
 
 /// 会话条目组件。
@@ -121,28 +122,13 @@ class ConversationTile extends StatelessWidget {
     return tile;
   }
 
-  Future<bool> _confirmDelete(BuildContext context) async {
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除会话'),
-        content: Text('确定删除与「${conversation.displayName}」的会话吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+  Future<bool> _confirmDelete(BuildContext context) {
+    return NebulaDialog.destructive(
+      context,
+      title: '删除会话',
+      message: '确定删除与「${conversation.displayName}」的会话吗？',
+      confirmText: '删除',
     );
-    return result ?? false;
   }
 
   String _formatTime(int? ts) {

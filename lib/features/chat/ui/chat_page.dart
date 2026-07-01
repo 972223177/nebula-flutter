@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../contact/providers/contact_notifier.dart';
@@ -80,25 +81,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final display = _peerDisplay(currentUserId) ?? '该好友';
     if (peer == null) return;
 
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除好友'),
-        content: Text('确定要删除好友「$display」吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final ok = await NebulaDialog.destructive(
+      context,
+      title: '删除好友',
+      message: '确定要删除好友「$display」吗？',
+      confirmText: '删除',
     );
 
     if (ok != true) return;

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../data/models/user_info_model.dart';
@@ -60,22 +61,11 @@ class ProfilePage extends ConsumerWidget {
   }
 
   Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('退出登录'),
-        content: const Text('确定要退出当前账号吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('退出'),
-          ),
-        ],
-      ),
+    final confirmed = await NebulaDialog.destructive(
+      context,
+      title: '退出登录',
+      message: '确定要退出当前账号吗？',
+      confirmText: '退出',
     );
     if (confirmed != true || !context.mounted) return;
     await ref.read(authNotifierProvider.notifier).logout();

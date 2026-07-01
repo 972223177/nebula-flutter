@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/widgets/app_refresh_indicator.dart';
 import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/nebula_dialog.dart';
 import '../../../../core/widgets/refresh_button.dart';
 import '../../../../core/widgets/refreshable_list_view.dart';
 import '../../../../core/widgets/shimmer_list.dart';
@@ -119,105 +120,56 @@ Future<void> _inviteMembers(
   }
 }
 
-void _editGroupName(
+Future<void> _editGroupName(
   BuildContext context,
   String currentName,
   String groupId,
   GroupInfoPageNotifier vm,
-) {
-  final controller = TextEditingController(text: currentName);
-  showDialog(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('编辑群名称'),
-      content: TextField(
-        controller: controller,
-        autofocus: true,
-        decoration: const InputDecoration(
-          labelText: '群名称',
-          hintText: '请输入新群名称',
-          border: OutlineInputBorder(),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () {
-            Navigator.pop(ctx);
-            vm.updateGroup(groupId, name: controller.text.trim());
-          },
-          child: const Text('确定'),
-        ),
-      ],
-    ),
+) async {
+  final name = await NebulaDialog.input(
+    context,
+    title: '编辑群名称',
+    initial: currentName,
+    hint: '请输入新群名称',
+    labelText: '群名称',
   );
+  if (name != null && name.trim().isNotEmpty) {
+    vm.updateGroup(groupId, name: name.trim());
+  }
 }
 
-void _confirmKick(
+Future<void> _confirmKick(
   BuildContext context,
   int uid,
   String name,
   String groupId,
   GroupInfoPageNotifier vm,
-) {
-  showDialog(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('踢出成员'),
-      content: Text('确定要踢出 $name 吗？'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () {
-            Navigator.pop(ctx);
-            vm.kickMember(groupId, uid);
-          },
-          style: FilledButton.styleFrom(
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-          child: const Text('踢出'),
-        ),
-      ],
-    ),
+) async {
+  final ok = await NebulaDialog.destructive(
+    context,
+    title: '踢出成员',
+    message: '确定要踢出 $name 吗？',
+    confirmText: '踢出',
   );
+  if (ok) vm.kickMember(groupId, uid);
 }
 
-void _confirmLeave(
+Future<void> _confirmLeave(
   BuildContext context,
   String name,
   String groupId,
   GroupInfoPageNotifier vm,
-) {
-  showDialog(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('退出群聊'),
-      content: Text('确定要退出「$name」吗？'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () {
-            Navigator.pop(ctx);
-            vm.leaveGroup(groupId);
-            if (context.mounted) context.pop();
-          },
-          style: FilledButton.styleFrom(
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-          child: const Text('退出'),
-        ),
-      ],
-    ),
+) async {
+  final ok = await NebulaDialog.destructive(
+    context,
+    title: '退出群聊',
+    message: '确定要退出「$name」吗？',
+    confirmText: '退出',
   );
+  if (ok) {
+    vm.leaveGroup(groupId);
+    if (context.mounted) context.pop();
+  }
 }
 
 // ─── 内容 Widget ───
