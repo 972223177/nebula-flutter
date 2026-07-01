@@ -76,8 +76,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
 
   @override
-  ChatState build() {
-    initScope();
+  ChatState scopedBuild() {
 
     // 清理旧订阅
     _sub?.cancel();
