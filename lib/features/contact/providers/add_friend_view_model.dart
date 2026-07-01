@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../generated/nebula/friend/friend.pb.dart';
-import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../../../generated/nebula/user/user.pb.dart';
 import 'contact_notifier.dart';
 
@@ -26,32 +24,20 @@ class AddFriendPageSearching extends AddFriendPageState {
 class AddFriendPageResults extends AddFriendPageState {
   final List<UserBrief> users;
   final int? addingUid;
-  final Map<int, FriendRelationStatus> statuses;
+  final Set<int> sentUids;
   final String? errorMessage;
   final String? successMessage;
 
   const AddFriendPageResults({
     required this.users,
     this.addingUid,
-    this.statuses = const {},
+    this.sentUids = const {},
     this.errorMessage,
     this.successMessage,
   });
 
   bool isAdding(int uid) => addingUid == uid;
-
-  /// 是否已发送申请（服务端判断）。
-  bool isRequestSent(int uid) =>
-      statuses[uid] == FriendRelationStatus.PENDING_SENT;
-
-  /// 是否已是好友。
-  bool isFriend(int uid) => statuses[uid] == FriendRelationStatus.FRIEND;
-
-  /// 是否可添加（无关系 或 已被拒绝）。
-  bool canAdd(int uid) {
-    final s = statuses[uid];
-    return s == null || s == FriendRelationStatus.NONE || s == FriendRelationStatus.REJECTED;
-  }
+  bool isSent(int uid) => sentUids.contains(uid);
 }
 
 class AddFriendPageSearchError extends AddFriendPageState {
@@ -65,7 +51,6 @@ class AddFriendPageSearchError extends AddFriendPageState {
 
 class AddFriendNotifier extends Notifier<AddFriendPageState> {
   Timer? _debounce;
-  int _searchGen = 0; // 代际号，丢弃过期结果
 
   @override
   AddFriendPageState build() {
@@ -73,51 +58,27 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
     return const AddFriendPageIdle();
   }
 
+  /// Widget 中 TextField.onChanged 调用此方法（300ms debounce）。
   void onSearchChanged(String keyword) {
     _debounce?.cancel();
     if (keyword.trim().isEmpty) {
-      _searchGen++;
       state = const AddFriendPageIdle();
       return;
     }
     _debounce = Timer(const Duration(milliseconds: 300), () {
-      _searchGen++;
-      _doSearch(keyword.trim(), _searchGen);
+      _doSearch(keyword.trim());
     });
   }
 
-  Future<void> _doSearch(String keyword, int gen) async {
+  Future<void> _doSearch(String keyword) async {
     state = const AddFriendPageSearching();
     try {
       final resp = await ref
           .read(contactNotifierProvider.notifier)
-          .searchUser(keyword)
-          .timeout(const Duration(seconds: 5));
-      if (_searchGen != gen) return; // 过期，丢弃
-      final users = resp.users.toList();
-      final statuses = await _fetchStatuses(
-          users.map((u) => u.uid.toInt()).toList());
-      if (_searchGen != gen) return; // batchCheck 期间新搜索触发，丢弃
-      state = AddFriendPageResults(users: users, statuses: statuses);
+          .searchUser(keyword);
+      state = AddFriendPageResults(users: resp.users.toList());
     } catch (e) {
-      if (_searchGen != gen) return;
       state = AddFriendPageSearchError('$e');
-    }
-  }
-
-  /// 调用 friend/batchCheck，带超时兜底。
-  Future<Map<int, FriendRelationStatus>> _fetchStatuses(List<int> uids) async {
-    if (uids.isEmpty) return {};
-    try {
-      final resp = await ref
-          .read(contactNotifierProvider.notifier)
-          .batchCheckRelations(uids)
-          .timeout(const Duration(seconds: 5));
-      return {
-        for (final item in resp.items) item.uid.toInt(): item.status,
-      };
-    } catch (_) {
-      return {};
     }
   }
 
@@ -128,7 +89,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
 
     state = AddFriendPageResults(
       users: current.users,
-      statuses: current.statuses,
+      sentUids: current.sentUids,
       addingUid: toUid,
     );
 
@@ -140,7 +101,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(
           users: updated.users,
-          statuses: {...updated.statuses, toUid: FriendRelationStatus.PENDING_SENT},
+          sentUids: {...updated.sentUids, toUid},
           successMessage: '好友申请已发送',
         );
       }
@@ -149,30 +110,32 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(
           users: updated.users,
-          statuses: updated.statuses,
+          sentUids: updated.sentUids,
           errorMessage: '添加失败: $e',
         );
       }
     }
   }
 
+  /// 消费一次性错误。
   void clearError() {
     final current = state;
     if (current is AddFriendPageResults && current.errorMessage != null) {
       state = AddFriendPageResults(
         users: current.users,
-        statuses: current.statuses,
+        sentUids: current.sentUids,
         successMessage: current.successMessage,
       );
     }
   }
 
+  /// 消费一次性成功提示。
   void clearSuccess() {
     final current = state;
     if (current is AddFriendPageResults && current.successMessage != null) {
       state = AddFriendPageResults(
         users: current.users,
-        statuses: current.statuses,
+        sentUids: current.sentUids,
         errorMessage: current.errorMessage,
       );
     }

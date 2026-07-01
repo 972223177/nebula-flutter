@@ -7,8 +7,9 @@ import '../providers/add_friend_view_model.dart';
 
 /// 添加好友页（纯 UI）。
 ///
-/// 搜索用户 → 批量查关系 → 显示操作按钮。
-/// 服务端判断关系状态，跨设备一致。
+/// 业务逻辑全部走 addFriendViewModelProvider。
+/// TextEditingController 保留在 Widget State（UI 生命周期），
+/// debounce/search/addFriend 委托给 ViewModel。
 class AddFriendPage extends ConsumerStatefulWidget {
   const AddFriendPage({super.key});
 
@@ -31,6 +32,7 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
     final vm = ref.read(addFriendViewModelProvider.notifier);
     final theme = Theme.of(context);
 
+    // 副作用：搜索/添加失败 → 弹 SnackBar + 添加成功 → 弹提示
     ref.listen<AddFriendPageState>(addFriendViewModelProvider, (prev, next) {
       if (next is AddFriendPageSearchError &&
           prev is! AddFriendPageSearchError) {
@@ -92,8 +94,8 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                           final user = users[index];
                           final uid = user.uid.toInt();
                           final isAdding = addingUid == uid;
-                          final trailing = _buildTrailing(
-                              theme, state, uid, isAdding, vm);
+                          final isSent = state.sentUids.contains(uid);
+                          final disabled = isAdding || isSent;
                           return ListTile(
                             leading: CircleAvatar(
                               backgroundColor:
@@ -108,7 +110,24 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                             title: Text(user.displayName.isNotEmpty
                                 ? user.displayName
                                 : user.username),
-                            trailing: trailing,
+                            trailing: TextButton(
+                              onPressed: disabled ? null : () => vm.addFriend(uid),
+                              child: isAdding
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    )
+                                  : Text(
+                                      isSent ? '已申请' : '添加',
+                                      style: TextStyle(
+                                        color: isSent
+                                            ? theme.colorScheme.outline
+                                            : null,
+                                      ),
+                                    ),
+                            ),
                           );
                         },
                       ),
@@ -116,39 +135,6 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
           },
         ],
       ),
-    );
-  }
-
-  Widget _buildTrailing(ThemeData theme, AddFriendPageResults state, int uid,
-      bool isAdding, AddFriendNotifier vm) {
-    if (isAdding) {
-      return const SizedBox(
-        width: 20,
-        height: 20,
-        child: CircularProgressIndicator(strokeWidth: 2),
-      );
-    }
-    if (state.isFriend(uid)) {
-      return TextButton(
-        onPressed: null,
-        child: Text('已是好友',
-            style: TextStyle(color: theme.colorScheme.outline)),
-      );
-    }
-    if (state.isRequestSent(uid)) {
-      return TextButton(
-        onPressed: null,
-        child: Text('等待验证',
-            style: TextStyle(color: theme.colorScheme.primary)),
-      );
-    }
-    return FilledButton(
-      onPressed: () => vm.addFriend(uid),
-      style: FilledButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        minimumSize: const Size(0, 32),
-      ),
-      child: const Text('添加'),
     );
   }
 }

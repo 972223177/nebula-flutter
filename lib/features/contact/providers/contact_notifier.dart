@@ -262,12 +262,6 @@ class ContactNotifier extends Notifier<ContactState> {
     return repo.searchUser(keyword);
   }
 
-  /// 批量查询当前用户与目标用户的关系。
-  Future<FriendBatchCheckRelationResp> batchCheckRelations(List<int> uids) async {
-    final repo = ref.read(friendRepositoryProvider);
-    return repo.batchCheck(uids);
-  }
-
   Future<void> addFriend(int toUid, {String? message}) async {
     final repo = ref.read(friendRepositoryProvider);
     await repo.add(toUid, message: message);
