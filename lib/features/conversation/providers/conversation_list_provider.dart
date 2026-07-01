@@ -8,6 +8,7 @@ import 'package:nebula_flutter/features/auth/providers/token_service.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
@@ -181,7 +182,7 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
           conversationId: msg.conversationId,
           userId: currentUserId,
           type: 'single',
-          name: msg.conversationId,
+          name: _resolvePeerName(msg.conversationId, currentUserId),
           lastMessagePreview: msg.content,
           lastMessageTs: msg.serverTs.toInt(),
           lastUpdatedAt: msg.serverTs.toInt(),
@@ -189,6 +190,36 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
         );
 
     dao.upsert(updated);
+  }
+
+  /// 从 ContactNotifier 的已加载好友列表中查找 peer 的显示名。
+  ///
+  /// 对单聊会话 [conversationId] 格式为 "uid1_uid2"，
+  /// 提取非当前用户的 uid 并从好友列表中匹配名称。
+  /// 未找到时返回 `null`，由 [ConversationModel.displayName] 回退到 conversationId。
+  String? _resolvePeerName(String conversationId, int currentUserId) {
+    final contact = ref.read(contactNotifierProvider);
+    if (contact is! ContactLoaded) return null;
+
+    final parts = conversationId.split('_');
+    if (parts.length < 2) return null;
+
+    int? peerUid;
+    for (final part in parts) {
+      final uid = int.tryParse(part);
+      if (uid != null && uid != currentUserId) {
+        peerUid = uid;
+        break;
+      }
+    }
+    if (peerUid == null) return null;
+
+    for (final friend in contact.friends) {
+      if (friend.uid == peerUid) {
+        return friend.display;
+      }
+    }
+    return null;
   }
 
   void _onReadReceipt(dynamic payload, String userId) {
