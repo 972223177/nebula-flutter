@@ -167,41 +167,63 @@ class _FriendTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+
+    // 选择模式 → CheckboxListTile（M3），头像保留在 secondary
+    if (showCheckbox) {
+      return SizedBox(
+        height: ContactSelectList.tileH,
+        child: CheckboxListTile(
+          dense: true,
+          value: isChecked,
+          onChanged: (_) => onToggle?.call(friend.uid),
+          secondary: CircleAvatar(
+            radius: 18,
+            backgroundColor: theme.colorScheme.primaryContainer,
+            child: Text(
+              friend.display.isNotEmpty
+                  ? friend.display[0].toUpperCase()
+                  : '?',
+              style: TextStyle(
+                color: theme.colorScheme.onPrimaryContainer,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          title: Text(
+            friend.display,
+            style: theme.textTheme.bodyMedium
+                ?.copyWith(fontWeight: FontWeight.w500),
+          ),
+        ),
+      );
+    }
+
+    // 非选择模式 → 普通 ListTile
     return SizedBox(
       height: ContactSelectList.tileH,
       child: ListTile(
         dense: true,
-        leading: showCheckbox
-            ? Checkbox(
-                value: isChecked,
-                onChanged: (_) => onToggle?.call(friend.uid),
-              )
-            : CircleAvatar(
-                radius: 18,
-                backgroundColor: theme.colorScheme.primaryContainer,
-                child: Text(
-                  friend.display.isNotEmpty
-                      ? friend.display[0].toUpperCase()
-                      : '?',
-                  style: TextStyle(
-                    color: theme.colorScheme.onPrimaryContainer,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+        leading: CircleAvatar(
+          radius: 18,
+          backgroundColor: theme.colorScheme.primaryContainer,
+          child: Text(
+            friend.display.isNotEmpty
+                ? friend.display[0].toUpperCase()
+                : '?',
+            style: TextStyle(
+              color: theme.colorScheme.onPrimaryContainer,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
         title: Text(
           friend.display,
           style: theme.textTheme.bodyMedium
               ?.copyWith(fontWeight: FontWeight.w500),
         ),
-        onTap: () {
-          if (showCheckbox) {
-            onToggle?.call(friend.uid);
-          } else {
-            onTap?.call(friend);
-          }
-        },
+        onTap: () => onTap?.call(friend),
       ),
     );
   }
