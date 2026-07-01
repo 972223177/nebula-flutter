@@ -54,7 +54,7 @@ class ConversationModel {
       avatarUrl: pb.avatarUrl.isEmpty ? null : pb.avatarUrl,
       lastMessagePreview:
           pb.lastMessagePreview.isEmpty ? null : pb.lastMessagePreview,
-      lastMessageTs: pb.lastMessageTs.toInt(),
+      lastMessageTs: pb.lastMessageTs == 0 ? null : pb.lastMessageTs.toInt(),
       lastUpdatedAt: pb.lastUpdatedAt.toInt(),
       unreadCount: unreadCount ?? 0,
       lastReadMsgId: pb.lastReadMsgId.toInt(),
