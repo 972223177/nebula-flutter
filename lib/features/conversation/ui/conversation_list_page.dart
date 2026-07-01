@@ -41,20 +41,26 @@ class ConversationListPage extends ConsumerWidget {
               icon: Icons.chat_bubble_outline,
               message: '暂无会话',
             ),
-            child: ListView.builder(
-              itemCount: conversations.length,
-              itemBuilder: (context, index) {
-                final conv = conversations[index];
-                return ConversationTile(
-                  conversation: conv,
-                  onTap: () => context.push(
-                    '${RoutePaths.conversations}/${conv.conversationId}',
-                    extra: conv.displayName,
-                  ),
-                  onDelete: () =>
-                      vm.deleteConversation(conv.conversationId),
-                );
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (_) {
+                SwipeActionRegistry.closeAll();
+                return false;
               },
+              child: ListView.builder(
+                itemCount: conversations.length,
+                itemBuilder: (context, index) {
+                  final conv = conversations[index];
+                  return ConversationTile(
+                    conversation: conv,
+                    onTap: () => context.push(
+                      '${RoutePaths.conversations}/${conv.conversationId}',
+                      extra: conv.displayName,
+                    ),
+                    onDelete: () =>
+                        vm.deleteConversation(conv.conversationId),
+                  );
+                },
+              ),
             ),
           ),
       },

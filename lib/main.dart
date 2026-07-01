@@ -226,7 +226,14 @@ class _DevHostInputDialogState extends State<_DevHostInputDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('跳过'),
         ),
-        FilledButton(onPressed: _submit, child: const Text('连接')),
+        FilledButton(
+          onPressed: _submit,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(64, 40),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+          ),
+          child: const Text('连接'),
+        ),
       ],
     );
   }

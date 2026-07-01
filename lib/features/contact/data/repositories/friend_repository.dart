@@ -9,8 +9,8 @@ import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 ///
 /// 负责与后端 friend/user 模块通信：好友 CRUD、好友申请、用户搜索。
 class FriendRepository {
-  FriendRepository({required GrpcCodec codec})
-      : _codec = codec;
+  // ignore: prefer_initializing_formals
+  FriendRepository({required GrpcCodec codec}) : _codec = codec;
 
   final GrpcCodec _codec;
 

@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/error/app_exceptions.dart';
 import '../../../core/services/grpc/cancel_scope.dart';
-import '../data/repositories/auth_repository.dart';
 import 'auth_provider.dart';
 
 // ==========================================================================

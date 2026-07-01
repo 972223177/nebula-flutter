@@ -8,8 +8,8 @@ import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dar
 ///
 /// 负责与后端 conversation 模块通信。
 class ConversationRepository {
-  ConversationRepository({required GrpcCodec codec})
-      : _codec = codec;
+  // ignore: prefer_initializing_formals
+  ConversationRepository({required GrpcCodec codec}) : _codec = codec;
 
   final GrpcCodec _codec;
 
