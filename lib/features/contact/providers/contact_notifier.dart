@@ -153,7 +153,7 @@ class ContactNotifier extends Notifier<ContactState> {
   Future<void> _loadAll(int userId) async {
     try {
       final repo = ref.read(friendRepositoryProvider);
-      final reqResp = await repo.requests();
+      final reqResp = await repo.requests(direction: FriendRequestDirection.BOTH);
       final friendsResp = await repo.list();
       final reqsDao = ref.read(friendRequestsDaoProvider);
       final friendsDao = ref.read(friendsDaoProvider);
@@ -232,7 +232,7 @@ class ContactNotifier extends Notifier<ContactState> {
     if (_disposed) return;
     try {
       final repo = ref.read(friendRepositoryProvider);
-      final reqResp = await repo.requests();
+      final reqResp = await repo.requests(direction: FriendRequestDirection.BOTH);
       if (_disposed) return;
       final reqsDao = ref.read(friendRequestsDaoProvider);
       final userId = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;

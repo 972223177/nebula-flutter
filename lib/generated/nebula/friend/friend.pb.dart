@@ -577,10 +577,14 @@ class FriendBrief extends $pb.GeneratedMessage {
   void clearCreatedAt() => $_clearField(6);
 }
 
-/// ---- friend/requests ----
-/// 获取好友申请列表
 class FriendRequestsReq extends $pb.GeneratedMessage {
-  factory FriendRequestsReq() => create();
+  factory FriendRequestsReq({
+    FriendRequestDirection? direction,
+  }) {
+    final result = create();
+    if (direction != null) result.direction = direction;
+    return result;
+  }
 
   FriendRequestsReq._();
 
@@ -596,6 +600,8 @@ class FriendRequestsReq extends $pb.GeneratedMessage {
       package: const $pb.PackageName(
           _omitMessageNames ? '' : 'com.nebula.chat.friend'),
       createEmptyInstance: create)
+    ..aE<FriendRequestDirection>(1, _omitFieldNames ? '' : 'direction',
+        enumValues: FriendRequestDirection.values)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -616,6 +622,15 @@ class FriendRequestsReq extends $pb.GeneratedMessage {
   static FriendRequestsReq getDefault() => _defaultInstance ??=
       $pb.GeneratedMessage.$_defaultFor<FriendRequestsReq>(create);
   static FriendRequestsReq? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  FriendRequestDirection get direction => $_getN(0);
+  @$pb.TagNumber(1)
+  set direction(FriendRequestDirection value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasDirection() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearDirection() => $_clearField(1);
 }
 
 /// 好友申请列表响应
@@ -679,6 +694,7 @@ class FriendRequestItem extends $pb.GeneratedMessage {
     $core.String? message,
     $core.String? status,
     $fixnum.Int64? createdAt,
+    FriendRequestDirection? direction,
   }) {
     final result = create();
     if (requestId != null) result.requestId = requestId;
@@ -688,6 +704,7 @@ class FriendRequestItem extends $pb.GeneratedMessage {
     if (message != null) result.message = message;
     if (status != null) result.status = status;
     if (createdAt != null) result.createdAt = createdAt;
+    if (direction != null) result.direction = direction;
     return result;
   }
 
@@ -712,6 +729,8 @@ class FriendRequestItem extends $pb.GeneratedMessage {
     ..aOS(5, _omitFieldNames ? '' : 'message')
     ..aOS(6, _omitFieldNames ? '' : 'status')
     ..aInt64(7, _omitFieldNames ? '' : 'createdAt')
+    ..aE<FriendRequestDirection>(8, _omitFieldNames ? '' : 'direction',
+        enumValues: FriendRequestDirection.values)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -795,6 +814,15 @@ class FriendRequestItem extends $pb.GeneratedMessage {
   $core.bool hasCreatedAt() => $_has(6);
   @$pb.TagNumber(7)
   void clearCreatedAt() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  FriendRequestDirection get direction => $_getN(7);
+  @$pb.TagNumber(8)
+  set direction(FriendRequestDirection value) => $_setField(8, value);
+  @$pb.TagNumber(8)
+  $core.bool hasDirection() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearDirection() => $_clearField(8);
 }
 
 /// 好友申请推送载荷（pushEventType = FRIEND_REQUEST）

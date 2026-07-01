@@ -14,6 +14,30 @@ import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
+/// 申请方向
+class FriendRequestDirection extends $pb.ProtobufEnum {
+  static const FriendRequestDirection INCOMING =
+      FriendRequestDirection._(0, _omitEnumNames ? '' : 'INCOMING');
+  static const FriendRequestDirection OUTGOING =
+      FriendRequestDirection._(1, _omitEnumNames ? '' : 'OUTGOING');
+  static const FriendRequestDirection BOTH =
+      FriendRequestDirection._(2, _omitEnumNames ? '' : 'BOTH');
+
+  static const $core.List<FriendRequestDirection> values =
+      <FriendRequestDirection>[
+    INCOMING,
+    OUTGOING,
+    BOTH,
+  ];
+
+  static final $core.List<FriendRequestDirection?> _byValue =
+      $pb.ProtobufEnum.$_initByValueList(values, 2);
+  static FriendRequestDirection? valueOf($core.int value) =>
+      value < 0 || value >= _byValue.length ? null : _byValue[value];
+
+  const FriendRequestDirection._(super.value, super.name);
+}
+
 /// 关系状态枚举
 class FriendRelationStatus extends $pb.ProtobufEnum {
   static const FriendRelationStatus FRIEND =

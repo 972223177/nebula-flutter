@@ -15,6 +15,22 @@ import 'dart:convert' as $convert;
 import 'dart:core' as $core;
 import 'dart:typed_data' as $typed_data;
 
+@$core.Deprecated('Use friendRequestDirectionDescriptor instead')
+const FriendRequestDirection$json = {
+  '1': 'FriendRequestDirection',
+  '2': [
+    {'1': 'INCOMING', '2': 0},
+    {'1': 'OUTGOING', '2': 1},
+    {'1': 'BOTH', '2': 2},
+  ],
+};
+
+/// Descriptor for `FriendRequestDirection`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List friendRequestDirectionDescriptor =
+    $convert.base64Decode(
+        'ChZGcmllbmRSZXF1ZXN0RGlyZWN0aW9uEgwKCElOQ09NSU5HEAASDAoIT1VUR09JTkcQARIICg'
+        'RCT1RIEAI=');
+
 @$core.Deprecated('Use friendRelationStatusDescriptor instead')
 const FriendRelationStatus$json = {
   '1': 'FriendRelationStatus',
@@ -154,11 +170,22 @@ final $typed_data.Uint8List friendBriefDescriptor = $convert.base64Decode(
 @$core.Deprecated('Use friendRequestsReqDescriptor instead')
 const FriendRequestsReq$json = {
   '1': 'FriendRequestsReq',
+  '2': [
+    {
+      '1': 'direction',
+      '3': 1,
+      '4': 1,
+      '5': 14,
+      '6': '.com.nebula.chat.friend.FriendRequestDirection',
+      '10': 'direction'
+    },
+  ],
 };
 
 /// Descriptor for `FriendRequestsReq`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List friendRequestsReqDescriptor =
-    $convert.base64Decode('ChFGcmllbmRSZXF1ZXN0c1JlcQ==');
+final $typed_data.Uint8List friendRequestsReqDescriptor = $convert.base64Decode(
+    'ChFGcmllbmRSZXF1ZXN0c1JlcRJMCglkaXJlY3Rpb24YASABKA4yLi5jb20ubmVidWxhLmNoYX'
+    'QuZnJpZW5kLkZyaWVuZFJlcXVlc3REaXJlY3Rpb25SCWRpcmVjdGlvbg==');
 
 @$core.Deprecated('Use friendRequestsRespDescriptor instead')
 const FriendRequestsResp$json = {
@@ -191,6 +218,14 @@ const FriendRequestItem$json = {
     {'1': 'message', '3': 5, '4': 1, '5': 9, '10': 'message'},
     {'1': 'status', '3': 6, '4': 1, '5': 9, '10': 'status'},
     {'1': 'created_at', '3': 7, '4': 1, '5': 3, '10': 'createdAt'},
+    {
+      '1': 'direction',
+      '3': 8,
+      '4': 1,
+      '5': 14,
+      '6': '.com.nebula.chat.friend.FriendRequestDirection',
+      '10': 'direction'
+    },
   ],
 };
 
@@ -200,7 +235,8 @@ final $typed_data.Uint8List friendRequestItemDescriptor = $convert.base64Decode(
     'JvbV91aWQYAiABKANSB2Zyb21VaWQSIwoNZnJvbV91c2VybmFtZRgDIAEoCVIMZnJvbVVzZXJu'
     'YW1lEh8KC2Zyb21fYXZhdGFyGAQgASgJUgpmcm9tQXZhdGFyEhgKB21lc3NhZ2UYBSABKAlSB2'
     '1lc3NhZ2USFgoGc3RhdHVzGAYgASgJUgZzdGF0dXMSHQoKY3JlYXRlZF9hdBgHIAEoA1IJY3Jl'
-    'YXRlZEF0');
+    'YXRlZEF0EkwKCWRpcmVjdGlvbhgIIAEoDjIuLmNvbS5uZWJ1bGEuY2hhdC5mcmllbmQuRnJpZW'
+    '5kUmVxdWVzdERpcmVjdGlvblIJZGlyZWN0aW9u');
 
 @$core.Deprecated('Use friendRequestPayloadDescriptor instead')
 const FriendRequestPayload$json = {

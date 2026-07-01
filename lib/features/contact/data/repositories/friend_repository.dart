@@ -16,9 +16,12 @@ class FriendRepository {
 
   /// 拉取好友申请列表。
   ///
+  /// [direction] 过滤方向，默认仅拉取收到的申请。
   /// 用于 CONN-06 断连补偿第 5 步：重连后刷新好友申请红点。
-  Future<FriendRequestsResp> requests() {
-    final request = FriendRequestsReq();
+  Future<FriendRequestsResp> requests({
+    FriendRequestDirection direction = FriendRequestDirection.INCOMING,
+  }) {
+    final request = FriendRequestsReq(direction: direction);
     return _codec.sendRequest<FriendRequestsReq, FriendRequestsResp>(
       method: ApiMethods.friendRequests,
       request: request,
