@@ -150,7 +150,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                   ),
                   const SizedBox(height: 16),
                   TextButton(
-                    onPressed: () => context.go('/auth/login'),
+                    onPressed: () => context.pop(),
                     child: const Text('已有账号？返回登录'),
                   ),
                 ],
