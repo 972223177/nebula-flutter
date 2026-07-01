@@ -47,7 +47,7 @@ class ConversationListPage extends ConsumerWidget {
                 final conv = conversations[index];
                 return ConversationTile(
                   conversation: conv,
-                  onTap: () => context.go(
+                  onTap: () => context.push(
                     '${RoutePaths.conversations}/${conv.conversationId}',
                   ),
                 );
