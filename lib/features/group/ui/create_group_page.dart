@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/constants/route_paths.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
@@ -53,7 +54,7 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
     final vm = ref.read(createGroupViewModelProvider.notifier);
     final convId = await vm.create(name, _selectedUids.toList());
     if (convId != null && mounted) {
-      context.go('/chat/$convId');
+      context.go('${RoutePaths.conversations}/$convId');
     }
   }
 
