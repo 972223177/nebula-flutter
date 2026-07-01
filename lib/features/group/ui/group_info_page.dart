@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/widgets/app_refresh_indicator.dart';
 import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/refresh_button.dart';
 import '../../../../core/widgets/refreshable_list_view.dart';
 import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
@@ -232,11 +233,7 @@ class _GroupInfoContent extends StatelessWidget {
         title: const Text('群信息'),
         actions: [
           if (AppRefreshIndicator.isDesktop)
-            IconButton(
-              icon: const Icon(Icons.refresh),
-              tooltip: '刷新',
-              onPressed: onRefresh,
-            ),
+            RefreshButton(onRefresh: onRefresh),
           if (isOwner)
             IconButton(
               icon: const Icon(Icons.edit),

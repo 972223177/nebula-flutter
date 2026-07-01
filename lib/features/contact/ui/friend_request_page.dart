@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/app_refresh_indicator.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/refresh_button.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
@@ -37,11 +38,7 @@ class FriendRequestPage extends ConsumerWidget {
         title: const Text('好友申请'),
         actions: [
           if (AppRefreshIndicator.isDesktop)
-            IconButton(
-              icon: const Icon(Icons.refresh),
-              tooltip: '刷新',
-              onPressed: vm.refresh,
-            ),
+            RefreshButton(onRefresh: vm.refresh),
         ],
       ),
       body: switch (state) {

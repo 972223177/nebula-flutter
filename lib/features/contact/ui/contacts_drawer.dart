@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/refresh_button.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../providers/contact_list_view_model.dart';
 
@@ -140,7 +141,7 @@ class ContactsDrawer extends ConsumerWidget {
 
 /// 联系人抽屉 Header。
 class _ContactsHeader extends StatelessWidget {
-  final VoidCallback onRefresh;
+  final Future<void> Function() onRefresh;
   const _ContactsHeader({required this.onRefresh});
 
   @override
@@ -155,11 +156,7 @@ class _ContactsHeader extends StatelessWidget {
                 style: theme.textTheme.titleLarge
                     ?.copyWith(fontWeight: FontWeight.bold)),
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh, size: 20),
-            tooltip: '刷新',
-            onPressed: onRefresh,
-          ),
+          RefreshButton(onRefresh: onRefresh, size: 20),
         ],
       ),
     );

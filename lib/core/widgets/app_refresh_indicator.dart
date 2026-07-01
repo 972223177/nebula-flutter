@@ -2,6 +2,8 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 
+import 'refresh_button.dart';
+
 /// 跨平台刷新包装器。
 ///
 /// - **移动端**（Android/iOS）：使用 [RefreshIndicator] 下拉刷新。
@@ -34,20 +36,7 @@ class AppRefreshIndicator extends StatelessWidget {
             bottom: 16,
             child: Material(
               color: Colors.transparent,
-              child: IconButton(
-                style: IconButton.styleFrom(
-                  backgroundColor:
-                      Theme.of(context).colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.7),
-                ),
-                icon: Icon(
-                  Icons.refresh,
-                  size: 20,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-                tooltip: '刷新',
-                onPressed: onRefresh,
-              ),
+              child: RefreshButton(onRefresh: onRefresh, showBackground: true),
             ),
           ),
         ],
