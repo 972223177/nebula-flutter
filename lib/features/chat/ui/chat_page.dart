@@ -83,7 +83,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('确认删除'),
+        title: const Text('删除好友'),
         content: Text('确定要删除好友「$display」吗？'),
         actions: [
           TextButton(
@@ -92,6 +92,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
             child: const Text('删除'),
           ),
         ],

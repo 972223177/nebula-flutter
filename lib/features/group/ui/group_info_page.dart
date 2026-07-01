@@ -132,12 +132,19 @@ void _editGroupName(
       title: const Text('编辑群名称'),
       content: TextField(
         controller: controller,
-        decoration: const InputDecoration(hintText: '新群名称'),
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: '群名称',
+          hintText: '请输入新群名称',
+          border: OutlineInputBorder(),
+        ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('取消'),
+        ),
+        FilledButton(
           onPressed: () {
             Navigator.pop(ctx);
             vm.updateGroup(groupId, name: controller.text.trim());
@@ -163,14 +170,18 @@ void _confirmKick(
       content: Text('确定要踢出 $name 吗？'),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('取消'),
+        ),
+        FilledButton(
           onPressed: () {
             Navigator.pop(ctx);
             vm.kickMember(groupId, uid);
           },
-          child: Text('踢出',
-              style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+          child: const Text('踢出'),
         ),
       ],
     ),
@@ -190,15 +201,19 @@ void _confirmLeave(
       content: Text('确定要退出「$name」吗？'),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('取消'),
+        ),
+        FilledButton(
           onPressed: () {
             Navigator.pop(ctx);
             vm.leaveGroup(groupId);
             if (context.mounted) context.pop();
           },
-          child: Text('退出',
-              style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+          child: const Text('退出'),
         ),
       ],
     ),
