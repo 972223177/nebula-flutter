@@ -21,6 +21,7 @@ class HomePage extends ConsumerStatefulWidget {
 
 class _HomePageState extends ConsumerState<HomePage> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  DateTime? _lastBackPress;
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +29,30 @@ class _HomePageState extends ConsumerState<HomePage> {
     final contact = ref.watch(contactNotifierProvider);
     final hasUnread = contact is ContactLoaded && contact.hasUnreadRequests;
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (!_scaffoldKey.currentState!.isDrawerOpen) {
+          final now = DateTime.now();
+          if (_lastBackPress == null ||
+              now.difference(_lastBackPress!) > const Duration(seconds: 2)) {
+            _lastBackPress = now;
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text('再按一次退出应用'),
+                  duration: Duration(seconds: 2),
+                ),
+              );
+            return;
+          }
+          _lastBackPress = null;
+        }
+        context.pop();
+      },
+      child: Scaffold(
       key: _scaffoldKey,
       drawer: const ContactsDrawer(),
       appBar: AppBar(
@@ -63,6 +87,7 @@ class _HomePageState extends ConsumerState<HomePage> {
             label: '我的',
           ),
         ],
+      ),
       ),
     );
   }
