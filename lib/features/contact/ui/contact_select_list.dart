@@ -25,15 +25,27 @@ class ContactSelectList extends StatefulWidget {
 
 class _ContactSelectListState extends State<ContactSelectList> {
   final _scrollController = ScrollController();
-  final _keys = <String, GlobalKey>{};
+  final _sectionOffsets = <String, double>{};
   String? _currentLetter;
+
+  // 高度常量（dense ListTile + section header）
+  static const _headerH = 38.0;
+  static const _tileH = 48.0;
 
   @override
   void initState() {
     super.initState();
-    // 为每个分组建 GlobalKey
-    for (final letter in widget.groupedFriends.keys) {
-      _keys[letter] = GlobalKey();
+    _computeOffsets();
+  }
+
+  /// 按分组顺序预计算每个字母分组的 scroll 偏移量。
+  void _computeOffsets() {
+    _sectionOffsets.clear();
+    double offset = 0;
+    for (final entry in widget.groupedFriends.entries) {
+      _sectionOffsets[entry.key] = offset;
+      // 分组头 + N 个联系人
+      offset += _headerH + entry.value.length * _tileH;
     }
   }
 
@@ -44,18 +56,16 @@ class _ContactSelectListState extends State<ContactSelectList> {
   }
 
   void _scrollToLetter(String letter) {
-    final key = _keys[letter];
-    if (key?.currentContext == null) return;
-
+    final target = _sectionOffsets[letter];
+    if (target == null) return;
     _currentLetter = letter;
-    Scrollable.ensureVisible(
-      key!.currentContext!,
-      alignment: 0, // 对齐到顶部
+    final maxScroll = _scrollController.position.maxScrollExtent;
+    _scrollController.animateTo(
+      target.clamp(0, maxScroll),
       duration: const Duration(milliseconds: 100),
+      curve: Curves.easeOut,
     );
   }
-
-  /// 根据触摸位置计算字母。
 
   @override
   Widget build(BuildContext context) {
@@ -82,7 +92,6 @@ class _ContactSelectListState extends State<ContactSelectList> {
           children: [
             for (final entry in widget.groupedFriends.entries)
               Column(
-                key: _keys[entry.key],
                 children: [
                   _SectionHeader(letter: entry.key),
                   for (final f in entry.value)
@@ -105,14 +114,8 @@ class _ContactSelectListState extends State<ContactSelectList> {
           child: _LetterIndexBar(
             letters: letters,
             currentLetter: _currentLetter,
-            onLetterSelected: (l) {
-              setState(() => _currentLetter = l);
-              _scrollToLetter(l);
-            },
-            onDragLetter: (l) {
-              setState(() => _currentLetter = l);
-              _scrollToLetter(l);
-            },
+            onLetterSelected: (l) => _scrollToLetter(l),
+            onDragLetter: (l) => _scrollToLetter(l),
           ),
         ),
       ],
@@ -129,13 +132,16 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 16, 4),
-      child: Text(
-        letter,
-        style: theme.textTheme.titleSmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w600,
+    return SizedBox(
+      height: ContactSelectList._headerH,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 16, 4),
+        child: Text(
+          letter,
+          style: theme.textTheme.titleSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );
@@ -160,39 +166,42 @@ class _FriendTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ListTile(
-      dense: true,
-      leading: showCheckbox
-          ? Checkbox(
-              value: isChecked,
-              onChanged: (_) => onToggle?.call(friend.uid),
-            )
-          : CircleAvatar(
-              radius: 18,
-              backgroundColor: theme.colorScheme.primaryContainer,
-              child: Text(
-                friend.display.isNotEmpty
-                    ? friend.display[0].toUpperCase()
-                    : '?',
-                style: TextStyle(
-                  color: theme.colorScheme.onPrimaryContainer,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+    return SizedBox(
+      height: ContactSelectList._tileH,
+      child: ListTile(
+        dense: true,
+        leading: showCheckbox
+            ? Checkbox(
+                value: isChecked,
+                onChanged: (_) => onToggle?.call(friend.uid),
+              )
+            : CircleAvatar(
+                radius: 18,
+                backgroundColor: theme.colorScheme.primaryContainer,
+                child: Text(
+                  friend.display.isNotEmpty
+                      ? friend.display[0].toUpperCase()
+                      : '?',
+                  style: TextStyle(
+                    color: theme.colorScheme.onPrimaryContainer,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-            ),
-      title: Text(
-        friend.display,
-        style: theme.textTheme.bodyMedium
-            ?.copyWith(fontWeight: FontWeight.w500),
+        title: Text(
+          friend.display,
+          style: theme.textTheme.bodyMedium
+              ?.copyWith(fontWeight: FontWeight.w500),
+        ),
+        onTap: () {
+          if (showCheckbox) {
+            onToggle?.call(friend.uid);
+          } else {
+            onTap?.call(friend);
+          }
+        },
       ),
-      onTap: () {
-        if (showCheckbox) {
-          onToggle?.call(friend.uid);
-        } else {
-          onTap?.call(friend);
-        }
-      },
     );
   }
 }
