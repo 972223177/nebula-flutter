@@ -105,18 +105,19 @@ class _ContactSelectListState extends State<ContactSelectList> {
               ),
           ],
         ),
-        // 右侧字母索引
-        Positioned(
-          right: 2,
-          top: 0,
-          bottom: 0,
-          child: _LetterIndexBar(
-            letters: letters,
-            currentLetter: _currentLetter,
-            onLetterSelected: (l) => _scrollToLetter(l),
-            onDragLetter: (l) => _scrollToLetter(l),
+        // 右侧字母索引（仅多分类时显示）
+        if (letters.length > 1)
+          Positioned(
+            right: 2,
+            top: 0,
+            bottom: 0,
+            child: _LetterIndexBar(
+              letters: letters,
+              currentLetter: _currentLetter,
+              onLetterSelected: (l) => _scrollToLetter(l),
+              onDragLetter: (l) => _scrollToLetter(l),
+            ),
           ),
-        ),
       ],
     );
   }
@@ -235,7 +236,7 @@ class _LetterIndexBar extends StatelessWidget {
           onVerticalDragUpdate: (d) => _onDrag(d.localPosition.dy, barH),
           onTapUp: (d) => _onDrag(d.localPosition.dy, barH),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.start,
             children: letters.map((l) {
               final isActive = l == currentLetter;
               return SizedBox(
