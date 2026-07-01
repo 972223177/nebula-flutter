@@ -21,6 +21,7 @@ import 'auth_guard.dart';
 /// GoRouter 配置。
 ///
 /// Tab: 消息 | 我的。联系人通过左侧 Drawer 访问。
+/// ChatPage / SettingsPage 是顶层全屏路由，遮盖底部导航。
 final goRouterProvider = Provider<GoRouter>((ref) {
   final authListenable = ref.watch(authListenableProvider);
   return GoRouter(
@@ -44,46 +45,42 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         name: 'register',
         builder: (context, state) => const RegisterPage(),
       ),
+      // Shell: 底部 Tab
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
             HomePage(navigationShell: navigationShell),
         branches: [
-          // Tab 0: 消息
           StatefulShellBranch(
             routes: [
               GoRoute(
                 path: RoutePaths.conversations,
                 builder: (context, state) => const ConversationListPage(),
-                routes: [
-                  GoRoute(
-                    path: ':conversationId',
-                    builder: (context, state) => ChatPage(
-                      conversationId:
-                          state.pathParameters['conversationId']!,
-                    ),
-                  ),
-                ],
               ),
             ],
           ),
-          // Tab 1: 我的
           StatefulShellBranch(
             routes: [
               GoRoute(
                 path: RoutePaths.profile,
                 builder: (context, state) => const ProfilePage(),
-                routes: [
-                  GoRoute(
-                    path: 'settings',
-                    builder: (context, state) => const SettingsPage(),
-                  ),
-                ],
               ),
             ],
           ),
         ],
       ),
-      // 联系人子页面（Drawer 内 push）
+      // ── 顶层全屏路由（遮盖底部 Tab） ──
+      GoRoute(
+        path: '/conversations/:conversationId',
+        builder: (context, state) => ChatPage(
+          conversationId: state.pathParameters['conversationId']!,
+        ),
+      ),
+      GoRoute(
+        path: RoutePaths.profileSettings,
+        name: 'profileSettings',
+        builder: (context, state) => const SettingsPage(),
+      ),
+      // ── 联系人子页面 ──
       GoRoute(
         path: RoutePaths.contactsRequests,
         name: 'contactsRequests',
@@ -94,7 +91,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         name: 'contactsAdd',
         builder: (context, state) => const AddFriendPage(),
       ),
-      // 群组
+      // ── 群组 ──
       GoRoute(
         path: RoutePaths.createGroup,
         name: 'createGroup',
