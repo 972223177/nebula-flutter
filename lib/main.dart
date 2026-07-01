@@ -26,25 +26,24 @@ void main() {
   runApp(
     UncontrolledProviderScope(
       container: container,
-      child: const NebulaBootstrap(),
+      child: const NebulaApp(),
     ),
   );
 }
 
-/// 启动引导器（纯 UI）。
+/// 应用根 Widget。
 ///
-/// 外层固定 [MaterialApp] 保证 Navigator 始终可用。
-/// 启动逻辑由 [AppInit.run] / [AppInit.needsDevHostConfig] / [AppInit.retryWithHost] 承担。
-class NebulaBootstrap extends ConsumerStatefulWidget {
-  const NebulaBootstrap({super.key});
+/// 启动流程：闪屏 → AppInit → DevHost 弹窗 → GoRouter 主页。
+/// 单层 [MaterialApp.router]，不再嵌套。
+class NebulaApp extends ConsumerStatefulWidget {
+  const NebulaApp({super.key});
 
   @override
-  ConsumerState<NebulaBootstrap> createState() => _NebulaBootstrapState();
+  ConsumerState<NebulaApp> createState() => _NebulaAppState();
 }
 
-class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
+class _NebulaAppState extends ConsumerState<NebulaApp> {
   static final _log = NebulaLogger('Bootstrap');
-  final _navigatorKey = GlobalKey<NavigatorState>();
 
   Object? _error;
   bool _showingDialog = false;
@@ -76,7 +75,7 @@ class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
     _showingDialog = true;
 
     final host = await showDialog<String>(
-      context: _navigatorKey.currentState!.context,
+      context: context,
       barrierDismissible: false,
       builder: (_) => const _DevHostInputDialog(),
     );
@@ -88,7 +87,7 @@ class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
 
     final ok = await AppInit.retryWithHost(host.trim());
     if (!ok && mounted) {
-      ScaffoldMessenger.of(_navigatorKey.currentState!.context).showSnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('连接 $host 失败，请检查 IP 是否正确')),
       );
     }
@@ -97,23 +96,30 @@ class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    // 启动失败
+    if (_error != null) return _buildErrorPage();
+
+    // 闪屏 / DevHost 弹窗阶段
+    if (!AppInit.isReady) return _buildSplashPage();
+
+    // 启动完成 → 初始化 TopNotification（需要有效 context）
+    TopNotification.init(ProviderScope.containerOf(context));
+
+    // 真正的应用
+    final router = ref.watch(goRouterProvider);
+    return MaterialApp.router(
+      title: 'Nebula Chat',
       debugShowCheckedModeBanner: false,
-      navigatorKey: _navigatorKey,
-      home: _buildHome(),
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: ref.watch(themeProvider),
+      routerConfig: router,
     );
   }
 
-  Widget _buildHome() {
-    if (_error != null) return _buildErrorPage();
-    if (!AppInit.isReady) return _buildSplashPage();
-    TopNotification.init(ProviderScope.containerOf(context));
-    return const NebulaApp();
-  }
-
-  Widget _buildSplashPage() => Scaffold(
-        backgroundColor: _brandColor,
-        body: Center(
+  Widget _buildSplashPage() => Material(
+        color: _brandColor,
+        child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: const [
@@ -138,9 +144,9 @@ class _NebulaBootstrapState extends ConsumerState<NebulaBootstrap> {
         ),
       );
 
-  Widget _buildErrorPage() => Scaffold(
-        backgroundColor: _brandColor,
-        body: Center(
+  Widget _buildErrorPage() => Material(
+        color: _brandColor,
+        child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -223,23 +229,5 @@ class _DevHostInputDialogState extends State<_DevHostInputDialog> {
     if (_formKey.currentState?.validate() ?? false) {
       Navigator.of(context).pop(_controller.text.trim());
     }
-  }
-}
-
-/// 应用根 Widget。
-class NebulaApp extends ConsumerWidget {
-  const NebulaApp({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final router = ref.watch(goRouterProvider);
-    return MaterialApp.router(
-      title: 'Nebula Chat',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
-      themeMode: ref.watch(themeProvider),
-      routerConfig: router,
-    );
   }
 }
