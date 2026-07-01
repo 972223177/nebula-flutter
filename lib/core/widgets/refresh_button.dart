@@ -1,12 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-/// 通用刷新按钮，带旋转动画。
+/// 刷新按钮状态机。
+enum _RefreshState { idle, loading, success, error }
+
+/// M3 风格刷新按钮。
 ///
-/// 点击后旋转，等待 [onRefresh] Future 完成（成功或失败）后停止。
-/// 旋转期间按钮禁用，防止重复点击。
+/// ```
+/// idle ──tap──→ loading ──ok──→ success ──1.5s──→ idle
+///                         └─fail─→ error  ──2.5s──→ idle
+/// ```
 ///
-/// [showBackground] 控制是否显示半透明背景容器，
-/// AppBar action 传 `false`，悬浮按钮场景传 `true`。
+/// 状态切换使用 [AnimatedSwitcher] 平滑过渡，loading 环取自 [CircularProgressIndicator]。
+///
+/// [showBackground] 为 `true` 时叠加半透明圆形容器，适合悬浮场景。
 class RefreshButton extends StatefulWidget {
   final Future<void> Function() onRefresh;
   final double size;
@@ -27,43 +35,71 @@ class RefreshButton extends StatefulWidget {
   State<RefreshButton> createState() => _RefreshButtonState();
 }
 
-class _RefreshButtonState extends State<RefreshButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  bool _refreshing = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    );
-  }
+class _RefreshButtonState extends State<RefreshButton> {
+  _RefreshState _state = _RefreshState.idle;
+  Timer? _autoRevertTimer;
 
   @override
   void dispose() {
-    _controller.dispose();
+    _autoRevertTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _onTap() async {
-    if (_refreshing) return;
-    _refreshing = true;
-    _controller.repeat();
+    if (_state != _RefreshState.idle) return;
+    setState(() => _state = _RefreshState.loading);
     try {
       await widget.onRefresh();
+      if (!mounted) return;
+      setState(() => _state = _RefreshState.success);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _state = _RefreshState.error);
     } finally {
-      if (mounted) {
-        _refreshing = false;
-        _controller.stop();
-      }
+      _autoRevertTimer?.cancel();
+      _autoRevertTimer = Timer(
+        _state == _RefreshState.success
+            ? const Duration(milliseconds: 1500)
+            : const Duration(milliseconds: 2500),
+        () {
+          if (mounted) setState(() => _state = _RefreshState.idle);
+        },
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final disabled =
+        _state != _RefreshState.idle || _state == _RefreshState.loading;
+
+    final icon = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 300),
+      child: switch (_state) {
+        _RefreshState.idle => Icon(Icons.refresh,
+            key: const ValueKey('idle'),
+            size: widget.size,
+            color: widget.color ?? theme.colorScheme.onSurfaceVariant),
+        _RefreshState.loading => SizedBox(
+            key: const ValueKey('loading'),
+            width: widget.size - 2,
+            height: widget.size - 2,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              color: widget.color ?? theme.colorScheme.primary,
+            ),
+          ),
+        _RefreshState.success => Icon(Icons.check,
+            key: const ValueKey('success'),
+            size: widget.size,
+            color: theme.colorScheme.tertiary),
+        _RefreshState.error => Icon(Icons.close,
+            key: const ValueKey('error'),
+            size: widget.size,
+            color: theme.colorScheme.error),
+      },
+    );
 
     final button = IconButton(
       style: widget.showBackground
@@ -72,24 +108,12 @@ class _RefreshButtonState extends State<RefreshButton>
                   .withValues(alpha: 0.7),
             )
           : null,
-      icon: Icon(
-        Icons.refresh,
-        size: widget.size,
-        color: widget.color ?? theme.colorScheme.onSurfaceVariant,
-      ),
-      tooltip: widget.tooltip,
-      onPressed: _refreshing ? null : _onTap,
+      icon: icon,
+      tooltip:
+          _state == _RefreshState.loading ? '刷新中…' : widget.tooltip,
+      onPressed: disabled ? null : _onTap,
     );
 
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        return Transform.rotate(
-          angle: _controller.value * 2 * 3.141592653589793,
-          child: child,
-        );
-      },
-      child: button,
-    );
+    return button;
   }
 }
