@@ -39,18 +39,16 @@ class AppTheme {
       ),
 
       // ── Card ──
-      // M3 Filled 变体: 用 surfaceContainer 层级表达卡片感,无边框。
-      // 亮色模式: surfaceContainerLow 比 surface 略深 → 视觉边界清晰;
-      // 暗色模式: surfaceContainerHigh 比 surface 浅 → 同样清晰。
-      // M3 倾向用色差分层而非描边,更符合现代审美。
+      // M3 Elevated 变体: 1dp elevation + 浅 surfaceContainerLow 背景,
+      // 立体感强,适合列表卡片 / 突出内容。
+      // M3 规范: elevation 1 = 卡片、elevation 2 = FAB、elevation 3 = 通知。
       cardTheme: CardThemeData(
-        elevation: 0,
+        elevation: 1,
+        // M3: elevation 1 时使用 surface tint overlay(由 Card 自动处理)
+        color: scheme.surfaceContainerLow,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
         ),
-        color: scheme.brightness == Brightness.dark
-            ? scheme.surfaceContainerHigh
-            : scheme.surfaceContainerLow,
         margin: AppSpacing.cardMargin,
       ),
 
