@@ -19,28 +19,16 @@ import 'cancel_token.dart';
 /// ```
 mixin CancelScope<T> on Notifier<T> {
   CancelToken? _cancelToken;
-  bool _disposeRegistered = false;
 
   /// 当前作用域内的 CancelToken。
   CancelToken get cancelToken => _cancelToken!;
 
   /// mixin 接管 build()，自动完成 token 创建/销毁。
-  ///
-  /// 只在首次 build() 注册 ref.onDispose，回调中直接读 _cancelToken 字段
-  /// 确保始终拿到当前 token，同时避免每次 rebuild 在 listenerList 重复追加。
   @override
   T build() {
     _cancelToken?.cancel();
     _cancelToken = CancelToken();
-
-    if (!_disposeRegistered) {
-      _disposeRegistered = true;
-      ref.onDispose(() {
-        _cancelToken?.cancel();
-        _disposeRegistered = false;
-      });
-    }
-
+    ref.onDispose(() => _cancelToken?.cancel());
     return scopedBuild();
   }
 
