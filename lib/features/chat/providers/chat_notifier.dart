@@ -322,9 +322,10 @@ class ChatNotifier extends Notifier<ChatState> {
     final msg = await dao.findByClientId(localId);
     if (msg == null || msg.conversationId != conversationId) return;
 
-    // 恢复为 sending
-    await dao.upsert(msg.copyWith(status: MessageStatus.sending));
-    await _sendModel(msg);
+    // 更新时间戳到当前时刻，重置为 sending
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await dao.upsert(msg.copyWith(status: MessageStatus.sending, clientTs: now));
+    await _sendModel(msg.copyWith(status: MessageStatus.sending, clientTs: now));
   }
 
   Future<void> _sendModel(MessageModel model) async {

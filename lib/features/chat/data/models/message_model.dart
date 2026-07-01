@@ -144,6 +144,7 @@ class MessageModel {
     MessageStatus? status,
     int? serverTs,
     int? seq,
+    int? clientTs,
   }) {
     return MessageModel(
       localId: localId,
@@ -153,7 +154,7 @@ class MessageModel {
       content: content ?? this.content,
       messageType: messageType,
       status: status ?? this.status,
-      clientTs: clientTs,
+      clientTs: clientTs ?? this.clientTs,
       serverTs: serverTs ?? this.serverTs,
       receiverUid: receiverUid,
       seq: seq ?? this.seq,
