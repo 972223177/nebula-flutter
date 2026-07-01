@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:uuid/uuid.dart';
 
 import '../../utils/nebula_logger.dart';
+import 'cancel_token.dart';
 import 'grpc_error_code.dart';
 import 'grpc_response.dart';
 
@@ -33,7 +34,10 @@ class PendingPool {
   /// 注册一个请求，返回 requestId。
   ///
   /// 自动绑定 30s 超时：超时未完成则自动 complete [GrpcErrorCode.requestTimeout] + 移除。
-  String register(Completer<GrpcResponse> completer) {
+  ///
+  /// 通过 [cancelToken] 支持主动取消：token.cancel() 后移除 Completer + 清理 Timer，
+  /// **不** complete Completer —— Future 永不 resolve，已 dispose 的 ViewModel 无人 await。
+  String register(Completer<GrpcResponse> completer, {CancelToken? cancelToken}) {
     final id = _uuid.v4();
     _pending[id] = completer;
     _sentAt[id] = DateTime.now();
@@ -47,7 +51,20 @@ class PendingPool {
         );
       }
     });
-    completer.future.whenComplete(() => timeout.cancel());
+
+    void onDone() {
+      timeout.cancel();
+      _pending.remove(id);
+      _sentAt.remove(id);
+    }
+
+    completer.future.whenComplete(onDone);
+
+    if (cancelToken != null) {
+      cancelToken.whenCancel.then((_) {
+        if (!completer.isCompleted) onDone();
+      });
+    }
 
     return id;
   }

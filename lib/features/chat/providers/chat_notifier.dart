@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/features/auth/providers/token_service.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
@@ -63,21 +64,20 @@ class ChatError extends ChatState {
 // 2. sendMessage 走 dao.upsert 同 PK 覆盖(sending → sent/failed)
 // 3. push 事件不再手动 _appendMessage,改 dao.upsert(Stream 推 UI)
 // 4. loadMore 用 dao.upsertBatch 批量写
-class ChatNotifier extends Notifier<ChatState> {
+class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   ChatNotifier(this.conversationId);
   final String conversationId;
   static final _log = NebulaLogger('ChatNotifier');
   static const _uuid = Uuid();
   StreamSubscription<List<MessageModel>>? _sub;
   final List<StreamSubscription> _pushSubs = [];
-  bool _disposed = false;
 
   String get _userId =>
       ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
 
   @override
   ChatState build() {
-    _disposed = false;
+    initScope();
 
     // 清理旧订阅
     _sub?.cancel();
@@ -91,7 +91,7 @@ class ChatNotifier extends Notifier<ChatState> {
     // 唯一 state 写入点:Stream 回调
     _sub = dao.watchByConversation(conversationId, userId: _userId).listen(
       (msgs) {
-        if (_disposed) return;
+        if (cancelToken.isCancelled) return;
         state = ChatLoaded(
           conversationId: conversationId,
           messages: msgs,
@@ -107,7 +107,6 @@ class ChatNotifier extends Notifier<ChatState> {
     _pushSubs.add(dispatcher.onReadReceipt.listen(_onReadReceipt));
 
     ref.onDispose(() {
-      _disposed = true;
       _sub?.cancel();
       for (final s in _pushSubs) {
         s.cancel();
@@ -134,6 +133,7 @@ class ChatNotifier extends Notifier<ChatState> {
         cursor: 0,
         limit: 20,
         direction: ApiMethods.pullBackward,
+        cancelToken: cancelToken,
       ).timeout(const Duration(seconds: 10));
 
       final dao = ref.read(messagesDaoProvider);
@@ -145,7 +145,7 @@ class ChatNotifier extends Notifier<ChatState> {
       // 更新 hasMore:Stream 不会自动更新这个字段,
       // 用 microtask 写入(基于当前 state 合并)
       Future.microtask(() {
-        if (_disposed) return;
+        if (cancelToken.isCancelled) return;
         final current = state;
         if (current is ChatLoaded) {
           state = ChatLoaded(
@@ -161,7 +161,7 @@ class ChatNotifier extends Notifier<ChatState> {
     } on UnauthorizedException {
       TokenService.route(ref);
     } catch (e) {
-      if (_disposed) return;
+      if (cancelToken.isCancelled) return;
       state = ChatError(conversationId: conversationId, message: '$e');
     }
   }
@@ -200,7 +200,7 @@ class ChatNotifier extends Notifier<ChatState> {
     if (peerUid == null || currentUid == 0) return;
     try {
       final repo = ref.read(conversationRepositoryProvider);
-      await repo.createPrivate(peerUid);
+      await repo.createPrivate(peerUid, cancelToken: cancelToken);
       _log.info('会话已确保存在: $conversationId (peer=$peerUid)');
     } catch (e) {
       _log.warning('创建会话失败(可能已存在): $e');
@@ -233,6 +233,7 @@ class ChatNotifier extends Notifier<ChatState> {
         cursor: earliest.sortKey,
         limit: 20,
         direction: ApiMethods.pullBackward,
+        cancelToken: cancelToken,
       ).timeout(const Duration(seconds: 10));
 
       final dao = ref.read(messagesDaoProvider);
@@ -243,7 +244,7 @@ class ChatNotifier extends Notifier<ChatState> {
       await dao.upsertBatch(newMsgs);
 
       // 合并 hasMore
-      if (_disposed) return;
+      if (cancelToken.isCancelled) return;
       final afterState = state;
       if (afterState is ChatLoaded) {
         state = ChatLoaded(
@@ -255,7 +256,7 @@ class ChatNotifier extends Notifier<ChatState> {
         );
       }
     } catch (e) {
-      if (_disposed) return;
+      if (cancelToken.isCancelled) return;
       state = ChatLoaded(
         conversationId: conversationId,
         messages: current.messages,
@@ -334,6 +335,7 @@ class ChatNotifier extends Notifier<ChatState> {
         content: model.content,
         clientMessageId: model.localId,
         clientTs: model.clientTs,
+        cancelToken: cancelToken,
       ).timeout(const Duration(seconds: 15));
 
       await dao.upsert(MessageModel(
@@ -353,7 +355,7 @@ class ChatNotifier extends Notifier<ChatState> {
       if (current != null) {
         await dao.upsert(current.copyWith(status: MessageStatus.failed));
       }
-      if (_disposed) return;
+      if (cancelToken.isCancelled) return;
       final currentState = state;
       if (currentState is ChatLoaded) {
         state = ChatLoaded(

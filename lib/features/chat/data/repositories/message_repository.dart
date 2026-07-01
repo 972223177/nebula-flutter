@@ -1,5 +1,6 @@
 import 'package:fixnum/fixnum.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/generated/nebula/chat/chat.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
@@ -41,6 +42,7 @@ class MessageRepository {
     required String clientMessageId,
     ChatContentType messageType = ChatContentType.TEXT,
     int? clientTs,
+    CancelToken? cancelToken,
   }) {
     final request = SendMessageReq(
       conversationId: conversationId,
@@ -53,6 +55,7 @@ class MessageRepository {
       method: ApiMethods.chatSend,
       request: request,
       fromBuffer: SendMessageResp.fromBuffer,
+      cancelToken: cancelToken,
     );
   }
 
@@ -85,6 +88,7 @@ class MessageRepository {
     int cursor = 0,
     int limit = 50,
     required String direction,
+    CancelToken? cancelToken,
   }) {
     final request = PullMessagesReq(
       conversationId: conversationId,
@@ -96,6 +100,7 @@ class MessageRepository {
       method: ApiMethods.messagePull,
       request: request,
       fromBuffer: PullMessagesResp.fromBuffer,
+      cancelToken: cancelToken,
     );
   }
 }

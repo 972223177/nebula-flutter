@@ -1,5 +1,6 @@
 import 'package:fixnum/fixnum.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 
@@ -26,13 +27,14 @@ class ConversationRepository {
   /// 创建或恢复到好友的私聊会话（幂等）。
   ///
   /// 返回创建的会话 ID。双方必须是好友。
-  Future<String> createPrivate(int uid) {
+  Future<String> createPrivate(int uid, {CancelToken? cancelToken}) {
     final request = CreatePrivateConversationReq(uid: Int64(uid));
     return _codec
         .sendRequest<CreatePrivateConversationReq, CreatePrivateConversationResp>(
           method: ApiMethods.conversationCreatePrivate,
           request: request,
           fromBuffer: CreatePrivateConversationResp.fromBuffer,
+          cancelToken: cancelToken,
         )
         .then((r) => r.conversationId);
   }

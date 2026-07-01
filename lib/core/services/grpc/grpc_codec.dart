@@ -5,6 +5,7 @@ import 'package:protobuf/protobuf.dart';
 import '../../error/app_exceptions.dart';
 import '../../error/error_mapper.dart';
 import '../../utils/nebula_logger.dart';
+import 'cancel_token.dart';
 import 'grpc_engine.dart';
 import 'grpc_error_code.dart';
 
@@ -37,9 +38,10 @@ class GrpcCodec {
     required T request,
     required R Function(List<int>) fromBuffer,
     Map<String, String> metadata = const {},
+    CancelToken? cancelToken,
   }) async {
     final requestBytes = request.writeToBuffer();
-    final response = await _engine.send(method, requestBytes, metadata);
+    final response = await _engine.send(method, requestBytes, metadata: metadata, cancelToken: cancelToken);
 
     // 检查 Response.code
     if (!response.isSuccess) {

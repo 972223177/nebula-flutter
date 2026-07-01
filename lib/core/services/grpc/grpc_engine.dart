@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../constants/api_methods.dart';
 import '../../error/app_exceptions.dart';
 import '../../utils/nebula_logger.dart';
+import 'cancel_token.dart';
 import 'grpc_error_code.dart';
 import 'grpc_host_resolver.dart';
 import 'grpc_isolate.dart';
@@ -149,9 +150,10 @@ class GrpcEngine {
   /// token 自动注入每请求 metadata["authorization"]。
   Future<GrpcResponse> send(
     String method,
-    List<int> requestBytes, [
+    List<int> requestBytes, {
     Map<String, String> metadata = const {},
-  ]) async {
+    CancelToken? cancelToken,
+  }) async {
     // ── 边界校验 ──
     if (!_methodPattern.hasMatch(method)) {
       _log.warning('send() 拒绝非法 method: "$method"');
@@ -197,7 +199,7 @@ class GrpcEngine {
 
     // ── 注册 pending + 30s 超时 ──
     final completer = Completer<GrpcResponse>();
-    final requestId = _pool.register(completer);
+    final requestId = _pool.register(completer, cancelToken: cancelToken);
 
     _isolateSendPort!.send(
       SendRequestCommand(
