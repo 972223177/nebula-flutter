@@ -29,20 +29,12 @@ class ChatPage extends ConsumerStatefulWidget {
 class _ChatPageState extends ConsumerState<ChatPage> {
   final ScrollController _scrollController = ScrollController();
   String? _previousError;
-  ProviderContainer? _container;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // initState 阶段不能访问 inherited widget；此时 context 已可用。
-    _container ??= ProviderScope.containerOf(context);
-  }
 
   @override
   void dispose() {
     _scrollController.dispose();
-    // 用捕获的 ProviderContainer 释放（不依赖 BuildContext，dispose 中安全）。
-    _container?.invalidate(chatNotifierProvider(widget.conversationId));
+    // CancelScope 在 ChatNotifier 中已处理生命周期：页面离开 → ref.onDispose →
+    // cancelToken.cancel() → 所有 gRPC 请求丢弃 + Stream 订阅清理。
     super.dispose();
   }
 
