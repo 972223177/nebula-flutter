@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/network_banner.dart';
 import '../../contact/providers/contact_notifier.dart';
 import '../../contact/ui/contacts_drawer.dart';
@@ -38,6 +39,13 @@ class _HomePageState extends ConsumerState<HomePage> {
           tooltip: '联系人',
           onPressed: () => _scaffoldKey.currentState?.openDrawer(),
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.add),
+            tooltip: '新建',
+            onPressed: _showCreateSheet,
+          ),
+        ],
       ),
       body: NetworkBanner(child: widget.navigationShell),
       bottomNavigationBar: NavigationBar(
@@ -61,5 +69,47 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   void _onTabChanged(int index) {
     widget.navigationShell.goBranch(index);
+  }
+
+  void _showCreateSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 拖拽手柄 (M3)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Container(
+                width: 32,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .onSurfaceVariant
+                      .withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              leading: Icon(
+                Icons.group_add_outlined,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: const Text('创建群聊'),
+              subtitle: const Text('选择好友创建新的群组'),
+              onTap: () {
+                Navigator.of(context).pop();
+                context.push(RoutePaths.createGroup);
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
   }
 }
