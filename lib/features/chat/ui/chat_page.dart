@@ -32,9 +32,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   ProviderContainer? _container;
 
   @override
-  void initState() {
-    super.initState();
-    _container = ProviderScope.containerOf(context);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // initState 阶段不能访问 inherited widget；此时 context 已可用。
+    _container ??= ProviderScope.containerOf(context);
   }
 
   @override
