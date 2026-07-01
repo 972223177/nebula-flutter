@@ -38,16 +38,13 @@ class ConversationRepository {
   }
 
   /// 删除会话（软删除当前用户 member）。
-  Future<void> delete(String conversationId, {CancelToken? cancelToken}) {
+  Future<void> delete(String conversationId, {CancelToken? cancelToken}) async {
     final request = DeleteConversationReq(conversationId: conversationId);
-    return _codec
-        .sendRequest<DeleteConversationReq, ConvListResp>(
-          method: ApiMethods.conversationDelete,
-          request: request,
-          fromBuffer: (_) => ConvListResp(),
-          cancelToken: cancelToken,
-        )
-        .then((_) {});
+    await _codec.send(
+      method: ApiMethods.conversationDelete,
+      request: request,
+      cancelToken: cancelToken,
+    );
   }
 
   /// 查询群成员列表。

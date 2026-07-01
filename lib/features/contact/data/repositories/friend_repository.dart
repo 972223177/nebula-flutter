@@ -65,10 +65,9 @@ class FriendRepository {
   /// 同意好友申请。
   Future<void> accept(int requestId, {CancelToken? cancelToken}) async {
     final request = FriendAcceptReq(requestId: Int64(requestId));
-    await _codec.sendRequest<FriendAcceptReq, FriendAddResp>(
+    await _codec.send(
       method: ApiMethods.friendAccept,
       request: request,
-      fromBuffer: FriendAddResp.fromBuffer,
       cancelToken: cancelToken,
     );
   }
@@ -76,10 +75,9 @@ class FriendRepository {
   /// 拒绝好友申请。
   Future<void> reject(int requestId, {CancelToken? cancelToken}) async {
     final request = FriendRejectReq(requestId: Int64(requestId));
-    await _codec.sendRequest<FriendRejectReq, FriendAddResp>(
+    await _codec.send(
       method: ApiMethods.friendReject,
       request: request,
-      fromBuffer: FriendAddResp.fromBuffer,
       cancelToken: cancelToken,
     );
   }
@@ -87,10 +85,9 @@ class FriendRepository {
   /// 删除好友。
   Future<void> delete(int uid, {CancelToken? cancelToken}) async {
     final request = FriendDeleteReq(uid: Int64(uid));
-    await _codec.sendRequest<FriendDeleteReq, FriendAddResp>(
+    await _codec.send(
       method: ApiMethods.friendDelete,
       request: request,
-      fromBuffer: FriendAddResp.fromBuffer,
       cancelToken: cancelToken,
     );
   }
