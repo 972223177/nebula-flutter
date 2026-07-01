@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../providers/login_view_model.dart';
 
@@ -75,7 +76,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
+            // M3: 页面水平 24dp 内边距
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
             child: Form(
               key: _formKey,
               child: Column(
@@ -87,7 +89,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     size: 72,
                     color: scheme.primary,
                   ),
-                  const SizedBox(height: 16),
+                  AppSpacing.gapLg,
                   Text(
                     'Nebula Chat',
                     textAlign: TextAlign.center,
@@ -96,7 +98,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       color: scheme.primary,
                     ),
                   ),
-                  const SizedBox(height: 48),
+                  // M3: 48dp 重大分隔
+                  AppSpacing.gapXxl,
+                  AppSpacing.gapXxl,
                   TextFormField(
                     controller: _usernameController,
                     decoration: const InputDecoration(
@@ -107,7 +111,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     validator: (v) =>
                         v == null || v.trim().isEmpty ? '请输入用户名' : null,
                   ),
-                  const SizedBox(height: 16),
+                  AppSpacing.gapLg,
                   TextFormField(
                     controller: _passwordController,
                     obscureText: _obscurePassword,
@@ -130,12 +134,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       return null;
                     },
                   ),
-                  const SizedBox(height: 24),
+                  AppSpacing.gapXl,
                   FilledButton(
                     onPressed: isLoading ? null : _onLogin,
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                    ),
+                    // 移除显式 padding: 沿用全局主题
                     child: isLoading
                         ? SizedBox(
                             height: 20,
@@ -145,9 +147,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                               color: scheme.onPrimary,
                             ),
                           )
-                        : const Text('登录', style: TextStyle(fontSize: 16)),
+                        : const Text('登录'),
                   ),
-                  const SizedBox(height: 16),
+                  AppSpacing.gapLg,
                   TextButton(
                     onPressed: () => context.push(RoutePaths.register),
                     child: const Text('没有账号？立即注册'),

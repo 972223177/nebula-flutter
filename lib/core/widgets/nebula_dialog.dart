@@ -155,6 +155,19 @@ class _NebulaAlertDialog extends StatelessWidget {
     final theme = Theme.of(context);
 
     return AlertDialog(
+      // M3: 28dp 圆角 (shape.corner.extraLarge)
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+      ),
+      // M3: 容器内边距 24dp
+      insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+      // M3: actions 与 content 间距 24dp, 按钮间 8dp
+      actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
+      buttonPadding: const EdgeInsets.symmetric(horizontal: 12),
+      actionsOverflowDirection: VerticalDirection.up,
+      actionsOverflowAlignment: OverflowBarAlignment.end,
       title: Text(title),
       content: contentSlot != null
           ? contentSlot!(context)
@@ -164,15 +177,28 @@ class _NebulaAlertDialog extends StatelessWidget {
           : [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
+                style: TextButton.styleFrom(
+                  // M3: 按钮高度 40dp, 形状为 full-round (text button 默认)
+                  minimumSize: const Size(64, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 child: Text(cancelText),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                style: confirmStyle == NebulaDialogStyle.destructive
-                    ? FilledButton.styleFrom(
-                        backgroundColor: theme.colorScheme.error,
-                      )
-                    : null,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(64, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  // M3: 破坏性操作使用 error 色
+                  backgroundColor: confirmStyle == NebulaDialogStyle.destructive
+                      ? theme.colorScheme.error
+                      : null,
+                  foregroundColor: confirmStyle == NebulaDialogStyle.destructive
+                      ? theme.colorScheme.onError
+                      : null,
+                ),
                 child: Text(confirmText),
               ),
             ],
@@ -200,6 +226,17 @@ class _NebulaInputDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      // M3: 28dp 圆角
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+      ),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+      actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
+      buttonPadding: const EdgeInsets.symmetric(horizontal: 12),
+      actionsOverflowDirection: VerticalDirection.up,
+      actionsOverflowAlignment: OverflowBarAlignment.end,
       title: Text(title),
       content: TextField(
         controller: controller,
@@ -213,10 +250,20 @@ class _NebulaInputDialog extends StatelessWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(64, 40),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
           child: Text(cancelText),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, controller.text.trim()),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(64, 40),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
           child: Text(confirmText),
         ),
       ],

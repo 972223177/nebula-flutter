@@ -38,17 +38,12 @@ class _RefreshButtonState extends State<RefreshButton>
   late final AnimationController _strokeCtrl;
   late final Animation<double> _strokeAnim;
 
-  static const _successLight = Color(0xFF2E7D32); // Green 800
-  static const _successDark = Color(0xFF66BB6A); // Green 400
-  static const _errorLight = Color(0xFFC62828); // Red 800
-  static const _errorDark = Color(0xFFEF5350); // Red 400
+  // M3 语义色: 直接使用 colorScheme,不再硬编码 hex
+  Color _successColor(ThemeData t) => t.colorScheme.primary;
+  Color _errorColor(ThemeData t) => t.colorScheme.error;
+
   static const _successDelay = Duration(milliseconds: 1500);
   static const _errorDelay = Duration(milliseconds: 2500);
-
-  Color _successColor(ThemeData t) =>
-      t.brightness == Brightness.dark ? _successDark : _successLight;
-  Color _errorColor(ThemeData t) =>
-      t.brightness == Brightness.dark ? _errorDark : _errorLight;
 
   @override
   void initState() {
@@ -93,8 +88,9 @@ class _RefreshButtonState extends State<RefreshButton>
     return IconButton(
       style: widget.showBackground
           ? IconButton.styleFrom(
-              backgroundColor: theme.colorScheme.surfaceContainerHighest
-                  .withValues(alpha: 0.7),
+              // M3: 用 secondaryContainer 替代 hardcoded surfaceContainerHighest
+              backgroundColor: theme.colorScheme.secondaryContainer,
+              foregroundColor: theme.colorScheme.onSecondaryContainer,
             )
           : null,
       icon: AnimatedSwitcher(

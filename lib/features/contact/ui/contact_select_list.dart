@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_spacing.dart';
 import '../data/models/friend_model.dart';
 
 /// 联系人选择列表 — 共享于抽屉列表 & 创建群聊。
@@ -136,7 +137,13 @@ class _SectionHeader extends StatelessWidget {
     return SizedBox(
       height: ContactSelectList.headerH,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 16, 4),
+        // M3: 列表分区头 20dp 左对齐 / 12dp 上 / 16dp 右 / 4dp 下
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.xl - AppSpacing.xs, // 20
+          AppSpacing.md, // 12
+          AppSpacing.lg, // 16
+          AppSpacing.xs, // 4
+        ),
         child: Text(
           letter,
           style: theme.textTheme.titleSmall?.copyWith(

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/theme/app_spacing.dart';
+
 /// 输入栏组件。
 class ChatInputBar extends StatefulWidget {
   final Function(String) onSend;
@@ -40,7 +42,13 @@ class _ChatInputBarState extends State<ChatInputBar> {
         color: scheme.surface,
         border: Border(top: BorderSide(color: scheme.outlineVariant)),
       ),
-      padding: EdgeInsets.only(left: 12, right: 8, top: 8, bottom: bottom + 8),
+      // M3: 输入栏 12dp 左 / 8dp 右 / 8dp 上 / 8dp + 安全区下
+      padding: EdgeInsets.only(
+        left: AppSpacing.md,
+        right: AppSpacing.sm,
+        top: AppSpacing.sm,
+        bottom: bottom + AppSpacing.sm,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -56,22 +64,28 @@ class _ChatInputBarState extends State<ChatInputBar> {
                 hintStyle: TextStyle(color: scheme.onSurfaceVariant),
                 filled: true,
                 fillColor: scheme.surfaceContainerHighest,
+                // M3: 输入字段 24dp 圆角 (full round for compact chat input)
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(AppSpacing.xl),
                   borderSide: BorderSide.none,
                 ),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                // M3: 16dp 水平 / 12dp 垂直
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                  vertical: AppSpacing.md,
+                ),
               ),
               onChanged: (v) => setState(() => _hasText = v.trim().isNotEmpty),
               onSubmitted: (_) => _onSend(),
             ),
           ),
-          const SizedBox(width: 4),
+          // M3: 输入字段与发送按钮间距 8dp
+          AppSpacing.gapSm,
           Container(
-            width: 40,
-            height: 40,
-            margin: const EdgeInsets.only(bottom: 2),
+            // M3: FAB mini 40dp
+            width: AppSpacing.fabMiniSize,
+            height: AppSpacing.fabMiniSize,
+            margin: const EdgeInsets.only(bottom: AppSpacing.xs),
             decoration: BoxDecoration(
               color: _hasText ? scheme.primary : scheme.surfaceContainerHighest,
               shape: BoxShape.circle,
@@ -83,6 +97,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                 size: 18,
                 color: _hasText ? scheme.onPrimary : scheme.onSurfaceVariant,
               ),
+              padding: EdgeInsets.zero,
             ),
           ),
         ],

@@ -27,10 +27,6 @@ final globalNavigatorKeyProvider =
 class TopNotification {
   TopNotification._();
 
-  static const Color _errorColor = Color(0xFFE53935);
-  static const Color _successColor = Color(0xFF43A047);
-  static const Color _infoColor = Color(0xFF1E88E5);
-
   /// 持有 [ProviderContainer] 以便无需 BuildContext 访问全局 navigatorKey。
   static ProviderContainer? _container;
 
@@ -56,21 +52,36 @@ class TopNotification {
     String message, {
     Duration duration = const Duration(seconds: 3),
   }) {
-    _showGlobal(message: message, backgroundColor: _errorColor, icon: Icons.error_outline, duration: duration);
+    _showGlobal(
+      message: message,
+      type: _BannerType.error,
+      icon: Icons.error_outline,
+      duration: duration,
+    );
   }
 
   static void showSuccess(
     String message, {
     Duration duration = const Duration(seconds: 2),
   }) {
-    _showGlobal(message: message, backgroundColor: _successColor, icon: Icons.check_circle_outline, duration: duration);
+    _showGlobal(
+      message: message,
+      type: _BannerType.success,
+      icon: Icons.check_circle_outline,
+      duration: duration,
+    );
   }
 
   static void showInfo(
     String message, {
     Duration duration = const Duration(seconds: 3),
   }) {
-    _showGlobal(message: message, backgroundColor: _infoColor, icon: Icons.info_outline, duration: duration);
+    _showGlobal(
+      message: message,
+      type: _BannerType.info,
+      icon: Icons.info_outline,
+      duration: duration,
+    );
   }
 
   // ── 向后兼容调用（使用本地 BuildContext） ──
@@ -80,7 +91,13 @@ class TopNotification {
     String message, {
     Duration duration = const Duration(seconds: 3),
   }) {
-    _show(context, message: message, backgroundColor: _errorColor, icon: Icons.error_outline, duration: duration);
+    _show(
+      context,
+      message: message,
+      type: _BannerType.error,
+      icon: Icons.error_outline,
+      duration: duration,
+    );
   }
 
   static void showSuccessCtx(
@@ -88,7 +105,13 @@ class TopNotification {
     String message, {
     Duration duration = const Duration(seconds: 2),
   }) {
-    _show(context, message: message, backgroundColor: _successColor, icon: Icons.check_circle_outline, duration: duration);
+    _show(
+      context,
+      message: message,
+      type: _BannerType.success,
+      icon: Icons.check_circle_outline,
+      duration: duration,
+    );
   }
 
   static void showInfoCtx(
@@ -96,7 +119,13 @@ class TopNotification {
     String message, {
     Duration duration = const Duration(seconds: 3),
   }) {
-    _show(context, message: message, backgroundColor: _infoColor, icon: Icons.info_outline, duration: duration);
+    _show(
+      context,
+      message: message,
+      type: _BannerType.info,
+      icon: Icons.info_outline,
+      duration: duration,
+    );
   }
 
   // ── 内部实现 ──
@@ -104,31 +133,31 @@ class TopNotification {
   /// 全局 Overlay 通知。
   static void _showGlobal({
     required String message,
-    required Color backgroundColor,
+    required _BannerType type,
     required IconData icon,
     Duration duration = const Duration(seconds: 3),
   }) {
     final overlay = _globalOverlay;
     if (overlay == null) return; // 全局 Overlay 未就绪，静默丢弃
-    _insertBanner(overlay, message: message, backgroundColor: backgroundColor, icon: icon, duration: duration);
+    _insertBanner(overlay, message: message, type: type, icon: icon, duration: duration);
   }
 
   /// 本地 Overlay 通知（页面级）。
   static void _show(
     BuildContext context, {
     required String message,
-    required Color backgroundColor,
+    required _BannerType type,
     required IconData icon,
     Duration duration = const Duration(seconds: 3),
   }) {
     final overlay = Overlay.of(context);
-    _insertBanner(overlay, message: message, backgroundColor: backgroundColor, icon: icon, duration: duration);
+    _insertBanner(overlay, message: message, type: type, icon: icon, duration: duration);
   }
 
   static void _insertBanner(
     OverlayState overlay, {
     required String message,
-    required Color backgroundColor,
+    required _BannerType type,
     required IconData icon,
     Duration duration = const Duration(seconds: 3),
   }) {
@@ -136,7 +165,7 @@ class TopNotification {
     entry = OverlayEntry(
       builder: (_) => _TopBanner(
         message: message,
-        backgroundColor: backgroundColor,
+        type: type,
         icon: icon,
         onDismiss: () => entry.remove(),
       ),
@@ -149,19 +178,21 @@ class TopNotification {
   }
 }
 
+enum _BannerType { error, success, info }
+
 // ==========================================================================
 // 内部组件（不变）
 // ==========================================================================
 
 class _TopBanner extends StatefulWidget {
   final String message;
-  final Color backgroundColor;
+  final _BannerType type;
   final IconData icon;
   final VoidCallback onDismiss;
 
   const _TopBanner({
     required this.message,
-    required this.backgroundColor,
+    required this.type,
     required this.icon,
     required this.onDismiss,
   });
@@ -195,9 +226,31 @@ class _TopBannerState extends State<_TopBanner>
     super.dispose();
   }
 
+  /// M3: 按类型映射语义色 (colorScheme)。
+  Color _bgFor(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return switch (widget.type) {
+      _BannerType.error => scheme.errorContainer,
+      _BannerType.success => scheme.primaryContainer,
+      _BannerType.info => scheme.secondaryContainer,
+    };
+  }
+
+  Color _fgFor(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return switch (widget.type) {
+      _BannerType.error => scheme.onErrorContainer,
+      _BannerType.success => scheme.onPrimaryContainer,
+      _BannerType.info => scheme.onSecondaryContainer,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.of(context).padding.top;
+    final theme = Theme.of(context);
+    final bg = _bgFor(context);
+    final fg = _fgFor(context);
 
     return AnimatedBuilder(
       animation: _slide,
@@ -217,31 +270,37 @@ class _TopBannerState extends State<_TopBanner>
           }
         },
         child: Material(
-          elevation: 6,
-          borderRadius: BorderRadius.circular(12),
-          color: widget.backgroundColor,
+          // M3: elevation 改为 3 (M3 通知建议 1~3dp,大投影显得突兀)
+          elevation: 3,
+          // M3: 28dp 圆角 (shape.corner.extraLarge),与 Dialog/SnackBar 一致
+          borderRadius: BorderRadius.circular(28),
+          color: bg,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             child: Row(
               children: [
-                Icon(widget.icon, color: Colors.white, size: 22),
+                Icon(widget.icon, color: fg, size: 22),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     widget.message,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: fg,
                       height: 1.3,
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                GestureDetector(
-                  onTap: widget.onDismiss,
-                  child: const Padding(
-                    padding: EdgeInsets.all(4),
-                    child: Icon(Icons.close, color: Colors.white70, size: 18),
+                IconButton(
+                  // M3: 关闭按钮使用 IconButton.styleFrom
+                  icon: const Icon(Icons.close, size: 18),
+                  color: fg,
+                  onPressed: widget.onDismiss,
+                  tooltip: '关闭',
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(32, 32),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                 ),
               ],

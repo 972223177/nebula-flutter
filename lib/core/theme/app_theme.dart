@@ -1,26 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'app_spacing.dart';
+
 /// 品牌色
 const Color _seedColor = Color(0xFF4A90D9);
-
-/// 全局间距常量
-abstract final class AppSpacing {
-  static const double xs = 4;
-  static const double sm = 8;
-  static const double md = 12;
-  static const double lg = 16;
-  static const double xl = 24;
-  static const double xxl = 32;
-
-  /// 列表项水平内边距
-  static const double listHorizontal = 16;
-  /// 列表项垂直内边距
-  static const double listVertical = 4;
-  /// 卡片外边距
-  static const EdgeInsets cardMargin =
-      EdgeInsets.symmetric(horizontal: md, vertical: xs);
-}
 
 /// 应用主题定义。
 /// 使用 Material Design 3 ColorScheme.fromSeed。
@@ -45,13 +29,20 @@ class AppTheme {
         scrolledUnderElevation: 1,
         backgroundColor: scheme.surface,
         foregroundColor: scheme.onSurface,
+        // M3: AppBar 标题左对齐 16dp / actions 间距 4dp
+        titleSpacing: AppSpacing.lg,
+        actionsPadding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xs,
+          vertical: AppSpacing.none,
+        ),
+        toolbarHeight: 64,
       ),
 
       // ── Card ──
       cardTheme: CardThemeData(
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
         ),
         color: scheme.surfaceContainerLow,
         margin: AppSpacing.cardMargin,
@@ -59,13 +50,16 @@ class AppTheme {
 
       // ── ListTile ──
       listTileTheme: ListTileThemeData(
+        // M3: ListTile 标准 16dp 水平 / 8dp 垂直
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.listHorizontal,
           vertical: AppSpacing.listVertical,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
         ),
+        // M3: 最小 48dp 触摸目标
+        minVerticalPadding: AppSpacing.sm,
       ),
 
       // ── Input ──
@@ -73,43 +67,56 @@ class AppTheme {
         filled: true,
         fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           borderSide: BorderSide(color: scheme.outline.withValues(alpha: 0.5)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           borderSide: BorderSide(color: scheme.outline.withValues(alpha: 0.3)),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           borderSide: BorderSide(color: scheme.primary, width: 2),
         ),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        // M3: 输入字段 16dp 水平 / 16dp 垂直
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.lg,
+        ),
       ),
 
       // ── Buttons ──
+      // M3 修复: 不再全宽 (double.infinity),改用 touchTarget 高度
+      // Dialog/Sheet/卡片中按钮自行覆盖 minimumSize
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(double.infinity, 48),
+          minimumSize: const Size(64, AppSpacing.touchTarget),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           ),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          minimumSize: const Size(double.infinity, 48),
+          minimumSize: const Size(64, AppSpacing.touchTarget),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(double.infinity, 48),
+          minimumSize: const Size(64, AppSpacing.touchTarget),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(64, AppSpacing.textButtonHeight),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           ),
         ),
       ),
@@ -117,16 +124,19 @@ class AppTheme {
       // ── Chips ──
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: 0,
+        ),
       ),
 
       // ── FAB ──
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         elevation: 2,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         ),
       ),
 

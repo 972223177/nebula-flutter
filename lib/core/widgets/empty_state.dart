@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_spacing.dart';
+
 /// 统一空状态/错误组件。
 ///
 /// 用法:
@@ -31,20 +33,27 @@ class EmptyState extends StatelessWidget {
 
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        // M3: 24dp 容器内边距
+        padding: const EdgeInsets.all(AppSpacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // M3: 88dp large icon background, full-round (medium shape)
             Container(
-              width: 96,
-              height: 96,
+              width: 88,
+              height: 88,
               decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+                color: scheme.surfaceContainerHighest,
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, size: 48, color: scheme.outline),
+              child: Icon(
+                icon,
+                size: 44,
+                color: scheme.onSurfaceVariant,
+              ),
             ),
-            const SizedBox(height: 20),
+            // M3: 图标下方 24dp 间距
+            AppSpacing.gapXl,
             Text(
               message,
               textAlign: TextAlign.center,
@@ -53,11 +62,15 @@ class EmptyState extends StatelessWidget {
               ),
             ),
             if (onRetry != null) ...[
-              const SizedBox(height: 20),
-              FilledButton.icon(
+              // M3: 文字下方 24dp 后放按钮
+              AppSpacing.gapXl,
+              FilledButton.tonalIcon(
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh, size: 18),
                 label: Text(retryLabel ?? '重试'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(120, AppSpacing.textButtonHeight),
+                ),
               ),
             ],
           ],

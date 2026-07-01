@@ -36,18 +36,47 @@ class _NetworkBannerState extends State<NetworkBanner> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
     return Column(
       children: [
         if (!_online)
-          MaterialBanner(
-            content: const Text('网络连接已断开'),
-            leading: const Icon(Icons.wifi_off),
-            actions: [
-              TextButton(
-                onPressed: () => setState(() {}),
-                child: const Text('关闭'),
+          // M3: 用 Container 自实现 Banner (MaterialBanner 在 M3 已被弱化),
+          // 配色用 errorContainer,符合 M3 强调的柔和语义色。
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: scheme.errorContainer,
+              border: Border(
+                bottom: BorderSide(
+                  color: scheme.outlineVariant.withValues(alpha: 0.3),
+                ),
               ),
-            ],
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.wifi_off, color: scheme.onErrorContainer, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    '网络连接已断开',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onErrorContainer,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => setState(() {}),
+                  style: TextButton.styleFrom(
+                    foregroundColor: scheme.onErrorContainer,
+                    minimumSize: const Size(64, 36),
+                  ),
+                  child: const Text('关闭'),
+                ),
+              ],
+            ),
           ),
         Expanded(child: widget.child),
       ],

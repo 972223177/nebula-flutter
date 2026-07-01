@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_spacing.dart';
 import '../data/models/message_model.dart';
 import 'message_status_icon.dart';
 
@@ -29,7 +30,11 @@ class MessageBubble extends StatelessWidget {
         isMine ? scheme.primaryContainer : scheme.outlineVariant.withValues(alpha: 0.3);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      // M3: 12dp 水平 / 4dp 垂直
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.xs,
+      ),
       child: Column(
         crossAxisAlignment: alignment,
         children: [
@@ -37,14 +42,18 @@ class MessageBubble extends StatelessWidget {
             constraints: BoxConstraints(
               maxWidth: MediaQuery.of(context).size.width * 0.75,
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            // M3: 16dp 水平 / 12dp 垂直
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.md,
+            ),
             decoration: BoxDecoration(
               color: bgColor,
               borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(18),
-                topRight: const Radius.circular(18),
-                bottomLeft: Radius.circular(isMine ? 18 : 6),
-                bottomRight: Radius.circular(isMine ? 6 : 18),
+                topLeft: const Radius.circular(AppSpacing.radiusLg),
+                topRight: const Radius.circular(AppSpacing.radiusLg),
+                bottomLeft: Radius.circular(isMine ? AppSpacing.radiusLg : AppSpacing.xs),
+                bottomRight: Radius.circular(isMine ? AppSpacing.xs : AppSpacing.radiusLg),
               ),
               border: Border.all(color: borderColor, width: 0.5),
             ),
@@ -53,7 +62,7 @@ class MessageBubble extends StatelessWidget {
               style: TextStyle(color: textColor, fontSize: 15, height: 1.4),
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: AppSpacing.xs),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -64,7 +73,7 @@ class MessageBubble extends StatelessWidget {
                 ),
               ),
               if (isMine) ...[
-                const SizedBox(width: 4),
+                AppSpacing.gapXs,
                 MessageStatusIcon(
                   localId: message.localId,
                   status: message.status,

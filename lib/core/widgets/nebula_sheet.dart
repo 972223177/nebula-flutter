@@ -37,23 +37,29 @@ class NebulaSheet {
   }) {
     return showModalBottomSheet<T>(
       context: context,
+      // M3: 底部弹窗形状 topLeft/topRight 28dp 圆角，bottom 平直
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      // M3: 关闭拖拽手柄后默认与顶部 title 的距离 = 16dp
+      showDragHandle: true,
       builder: (ctx) => _SheetScaffold(
         title: title,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: values.map((v) {
-            final isSelected = v.$2 == initial;
-            return RadioListTile<T>(
-              value: v.$2,
-              groupValue: initial,
-              title: Text(v.$1),
-              onChanged: (value) {
-                if (value == null) return;
-                Navigator.pop(ctx, value);
-              },
-              selected: isSelected,
-            );
-          }).toList(),
+        child: RadioGroup<T>(
+          groupValue: initial,
+          onChanged: (value) {
+            if (value == null) return;
+            Navigator.pop(ctx, value);
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: values.map((v) {
+              return RadioListTile<T>(
+                value: v.$2,
+                title: Text(v.$1),
+              );
+            }).toList(),
+          ),
         ),
       ),
     );
@@ -67,6 +73,10 @@ class NebulaSheet {
   }) {
     return showModalBottomSheet(
       context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      showDragHandle: true,
       builder: (ctx) => _SheetScaffold(
         title: title,
         child: Column(
@@ -97,6 +107,10 @@ class NebulaSheet {
   }) {
     return showModalBottomSheet<T>(
       context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      showDragHandle: true,
       builder: (ctx) => _SheetScaffold(
         title: title,
         child: builder(ctx, () => Navigator.pop(ctx)),
@@ -135,33 +149,19 @@ class _SheetScaffold extends StatelessWidget {
     return SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // 拖拽手柄 (M3)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Container(
-              width: 32,
-              height: 4,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.onSurfaceVariant
-                    .withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
           if (title != null) ...[
-            const SizedBox(height: 4),
+            // M3: 标题与上方间距 16dp (showDragHandle 自带 12dp, 再加 4dp 凑齐)
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  title!,
-                  style: theme.textTheme.titleMedium,
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+              child: Text(
+                title!,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: theme.colorScheme.onSurface,
                 ),
               ),
             ),
-            const SizedBox(height: 4),
           ],
           child,
           const SizedBox(height: 8),
