@@ -63,6 +63,8 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
 
   Future<void> _load() async {
     try {
+      // 进入页面即标记已读，清除红点
+      ref.read(contactNotifierProvider.notifier).markRequestsRead();
       final repo = ref.read(friendRepositoryProvider);
       final resp = await repo.requests();
       final currentUserId = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;

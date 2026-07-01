@@ -197,6 +197,8 @@ class ContactNotifier extends Notifier<ContactState> {
   // ─── Push 事件处理 — 全部走 dao.upsert ───
 
   Future<void> _onFriendRequest(dynamic payload, int toUid) async {
+    // 新推送到达 → 重置已读标记，重新亮红点
+    _sessionRead = false;
     final reqsDao = ref.read(friendRequestsDaoProvider);
     await reqsDao.upsert(FriendRequestModel(
       requestId: payload.requestId.toInt(),
