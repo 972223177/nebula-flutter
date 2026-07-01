@@ -173,60 +173,20 @@ class ChatNotifier extends Notifier<ChatState> {
     final now = DateTime.now().millisecondsSinceEpoch;
     final dao = ref.read(messagesDaoProvider);
 
-    // 1. 乐观写入(SENDING) — Stream 推 UI
-    await dao.upsert(MessageModel(
+    final model = MessageModel(
       localId: localId,
       conversationId: conversationId,
       senderUid: int.tryParse(_userId) ?? 0,
       content: content,
+      messageType: 'TEXT',
       status: MessageStatus.sending,
       clientTs: now,
-    ));
+    );
 
-    try {
-      final repo = ref.read(messageRepositoryProvider);
-      final resp = await repo.send(
-        conversationId: conversationId,
-        content: content,
-        clientMessageId: localId,
-        clientTs: now,
-      ).timeout(const Duration(seconds: 15));
-
-      // 2. 同 PK 覆盖(SENT + msgId/seq) — Stream 推 UI
-      // 直接用相同 localId upsert 更新,DAO 内部 insertOnConflictUpdate
-      await dao.upsert(MessageModel(
-        localId: localId,
-        conversationId: conversationId,
-        senderUid: int.tryParse(_userId) ?? 0,
-        content: content,
-        messageType: 'TEXT',
-        status: MessageStatus.sent,
-        clientTs: now,
-        serverTs: resp.serverTs.toInt(),
-        msgId: resp.msgId.toInt(),
-        seq: resp.seq.toInt(),
-      ));
-    } catch (e) {
-      // 3. 同 PK 覆盖(FAILED) — Stream 推 UI
-      final current = await dao.findByClientId(localId);
-      if (current != null) {
-        await dao.upsert(current.copyWith(status: MessageStatus.failed));
-      }
-      // 标记 sendError(用户操作即时反馈,Stream 不直接反映)
-      if (_disposed) return;
-      final currentState = state;
-      if (currentState is ChatLoaded) {
-        state = ChatLoaded(
-          conversationId: conversationId,
-          messages: currentState.messages,
-          hasMore: currentState.hasMore,
-          isLoadingMore: currentState.isLoadingMore,
-          currentUserId: currentState.currentUserId,
-          sendError: e is TimeoutException ? '发送超时' : '发送失败',
-          loadMoreError: currentState.loadMoreError,
-        );
-      }
-    }
+    // 1. 乐观写入(SENDING) — Stream 推 UI
+    await dao.upsert(model);
+    // 2. 委托 _sendModel 处理发送+结果写入(与 retryMessage 共用)
+    await _sendModel(model);
   }
 
   // ─── 分页加载 ───

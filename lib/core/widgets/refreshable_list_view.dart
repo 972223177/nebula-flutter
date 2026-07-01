@@ -44,10 +44,12 @@ class RefreshableListView extends StatelessWidget {
       child: isEmpty && emptyBuilder != null
           ? LayoutBuilder(
               builder: (context, constraints) {
+                // 键盘弹出时 body 高度可能为 0，兜底使用屏幕高度
+                final h = constraints.maxHeight > 0 ? constraints.maxHeight : double.infinity;
                 return SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   child: SizedBox(
-                    height: constraints.maxHeight,
+                    height: h,
                     child: Center(child: emptyBuilder!(context)),
                   ),
                 );

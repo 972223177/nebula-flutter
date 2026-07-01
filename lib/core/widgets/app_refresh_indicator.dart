@@ -8,7 +8,7 @@ import 'refresh_button.dart';
 ///
 /// - **移动端**（Android/iOS）：使用 [RefreshIndicator] 下拉刷新。
 /// - **桌面端**（macOS/Windows/Linux）：无 RefreshIndicator（鼠标无法触发 overscroll）。
-///   若 [showDesktopButton] 为 true，在右上角叠加一个半透明刷新按钮。
+///   若 [showDesktopButton] 为 true，在右下角叠加一个半透明刷新按钮。
 ///   页面已有 AppBar 刷新按钮时应传 `false`，避免遮挡内容。
 class AppRefreshIndicator extends StatelessWidget {
   final Future<bool> Function() onRefresh;

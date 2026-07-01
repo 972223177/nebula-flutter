@@ -35,7 +35,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     super.dispose();
   }
 
-  String get _title => widget.title ?? widget.conversationId;
+  String _titleForState(ChatState? state) {
+    if (widget.title != null) return widget.title!;
+    if (state is ChatLoaded) {
+      final display = _peerDisplay(state.currentUserId);
+      if (display != null) return display;
+    }
+    return widget.conversationId;
+  }
 
   /// 从 conversationId 提取 peer UID（仅单聊有效）。
   int? _peerUid(int currentUserId) {
@@ -116,7 +123,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     if (state is ChatLoading) {
       return Scaffold(
-        appBar: AppBar(title: Text(_title)),
+        appBar: AppBar(title: Text(_titleForState(state))),
         body: ShimmerList(
           itemCount: 6,
           builder: (index) => ShimmerMessageBubble(isMe: index.isEven),
@@ -126,7 +133,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     if (state is ChatError) {
       return Scaffold(
-        appBar: AppBar(title: Text(_title)),
+        appBar: AppBar(title: Text(_titleForState(state))),
         body: EmptyState(
           icon: Icons.error_outline,
           message: '加载失败: ${state.message}',
@@ -143,7 +150,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
       return Scaffold(
         appBar: AppBar(
-          title: Text(_title),
+          title: Text(_titleForState(state)),
           actions: [
             if (isSingle)
               PopupMenuButton<String>(
@@ -194,7 +201,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(_title)),
+      appBar: AppBar(title: Text(_titleForState(state))),
       body: const SizedBox.shrink(),
     );
   }

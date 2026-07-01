@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../../../core/widgets/refresh_button.dart' show RefreshColors;
 import '../../../../core/widgets/stroke_icon.dart';
 import '../data/models/message_model.dart';
 
@@ -13,7 +12,8 @@ import '../data/models/message_model.dart';
 ///               └──→ failed(叉画 350ms) ──→ 停留 2s ──→ 静态图标
 /// ```
 ///
-/// 动画仅在新消息刚完成时触发一次；静态展示时直接渲染最终图标。
+/// 动画仅当 `sending → 非sending` 时触发一次；
+/// 若同时收到 delivery_ack 导致 sent→delivered，不重复触发。
 class MessageStatusIcon extends StatefulWidget {
   final String localId;
   final MessageStatus status;
@@ -36,6 +36,16 @@ class _MessageStatusIconState extends State<MessageStatusIcon>
   late final Animation<double> _strokeAnim;
   MessageStatus? _lastStatus;
   Timer? _revertTimer;
+
+  static const _successLight = Color(0xFF2E7D32);
+  static const _successDark = Color(0xFF66BB6A);
+  static const _errorLight = Color(0xFFC62828);
+  static const _errorDark = Color(0xFFEF5350);
+
+  Color _successColor(ThemeData t) =>
+      t.brightness == Brightness.dark ? _successDark : _successLight;
+  Color _errorColor(ThemeData t) =>
+      t.brightness == Brightness.dark ? _errorDark : _errorLight;
 
   @override
   void initState() {
@@ -61,7 +71,6 @@ class _MessageStatusIconState extends State<MessageStatusIcon>
     final prev = oldWidget.status;
     final next = widget.status;
 
-    // 仅在 sending → 成功/失败 时触发动画
     if (prev == MessageStatus.sending && next != MessageStatus.sending) {
       _playCompletion(next);
     }
@@ -88,7 +97,6 @@ class _MessageStatusIconState extends State<MessageStatusIcon>
     final theme = Theme.of(context);
     final status = widget.status;
 
-    // ── sending: 旋转进度环 ──
     if (status == MessageStatus.sending) {
       return const SizedBox(
         width: 12,
@@ -97,21 +105,19 @@ class _MessageStatusIconState extends State<MessageStatusIcon>
       );
     }
 
-    // ── 刚完成: 播放描边动画 ──
     if (_animating && _lastStatus == MessageStatus.sending) {
       final isError = status == MessageStatus.failed;
       return StrokeIcon(
         size: 12,
-        color: isError ? RefreshColors.error : RefreshColors.success,
+        color: isError ? _errorColor(theme) : _successColor(theme),
         type: isError ? StrokeType.cross : StrokeType.check,
         animation: _strokeAnim,
         strokeWidth: 2.0,
       );
     }
 
-    // ── 静态展示 ──
     return switch (status) {
-      MessageStatus.sending => const SizedBox.shrink(), // unreachable
+      MessageStatus.sending => const SizedBox.shrink(),
       MessageStatus.sent =>
         Icon(Icons.check, size: 12, color: theme.colorScheme.onSurfaceVariant),
       MessageStatus.delivered =>

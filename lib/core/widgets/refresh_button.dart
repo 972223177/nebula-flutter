@@ -4,14 +4,6 @@ import 'package:flutter/material.dart';
 
 import 'stroke_icon.dart';
 
-/// 刷新按钮动画颜色常量。
-abstract final class RefreshColors {
-  static const Color success = Color(0xFF4CAF50); // Material Green 500
-  static const Color error = Color(0xFFF44336); // Material Red 500
-  static const Duration successDelay = Duration(milliseconds: 1500);
-  static const Duration errorDelay = Duration(milliseconds: 2500);
-}
-
 /// 刷新按钮。
 ///
 /// ```
@@ -46,6 +38,18 @@ class _RefreshButtonState extends State<RefreshButton>
   late final AnimationController _strokeCtrl;
   late final Animation<double> _strokeAnim;
 
+  static const _successLight = Color(0xFF2E7D32); // Green 800
+  static const _successDark = Color(0xFF66BB6A); // Green 400
+  static const _errorLight = Color(0xFFC62828); // Red 800
+  static const _errorDark = Color(0xFFEF5350); // Red 400
+  static const _successDelay = Duration(milliseconds: 1500);
+  static const _errorDelay = Duration(milliseconds: 2500);
+
+  Color _successColor(ThemeData t) =>
+      t.brightness == Brightness.dark ? _successDark : _successLight;
+  Color _errorColor(ThemeData t) =>
+      t.brightness == Brightness.dark ? _errorDark : _errorLight;
+
   @override
   void initState() {
     super.initState();
@@ -78,7 +82,7 @@ class _RefreshButtonState extends State<RefreshButton>
     _strokeCtrl.forward(from: 0);
     _autoRevertTimer?.cancel();
     _autoRevertTimer = Timer(
-      ok ? RefreshColors.successDelay : RefreshColors.errorDelay,
+      ok ? _successDelay : _errorDelay,
       () { if (mounted) setState(() => _result = null); },
     );
   }
@@ -115,13 +119,12 @@ class _RefreshButtonState extends State<RefreshButton>
       );
     }
     if (_result != null) {
+      final isOk = _result == RefreshResult.success;
       return StrokeIcon(
         key: ValueKey('result-${_result!.name}'),
         size: widget.size,
-        color: _result == RefreshResult.success
-            ? RefreshColors.success
-            : RefreshColors.error,
-        type: _result == RefreshResult.success ? StrokeType.check : StrokeType.cross,
+        color: isOk ? _successColor(theme) : _errorColor(theme),
+        type: isOk ? StrokeType.check : StrokeType.cross,
         animation: _strokeAnim,
       );
     }

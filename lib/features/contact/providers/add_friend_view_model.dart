@@ -87,43 +87,32 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
           .timeout(const Duration(seconds: 5));
       if (_searchGen != gen) return;
       final users = resp.users.toList();
-      // 立即展示搜索结果
-      state = AddFriendPageResults(users: users);
-      // 后台批量查询关系
-      _fetchStatuses(users.map((u) => u.uid.toInt()).toList(), gen);
+      final statuses = await _fetchStatuses(
+          users.map((u) => u.uid.toInt()).toList(), gen);
+      if (_searchGen != gen) return;
+      state = AddFriendPageResults(users: users, statuses: statuses);
     } catch (e) {
       if (_searchGen != gen) return;
       state = AddFriendPageSearchError('$e');
     }
   }
 
-  Future<void> _fetchStatuses(List<int> uids, int gen) async {
-    if (uids.isEmpty) return;
+  Future<Map<int, FriendRelationStatus>> _fetchStatuses(
+      List<int> uids, int gen) async {
+    if (uids.isEmpty) return {};
     try {
       final resp = await ref
           .read(contactNotifierProvider.notifier)
           .batchCheckRelations(uids)
           .timeout(const Duration(seconds: 5));
-      if (_searchGen != gen) return;
+      if (_searchGen != gen) return {};
       final statuses = <int, FriendRelationStatus>{};
-      final requestIds = <int, int>{};
       for (final item in resp.items) {
-        final uid = item.uid.toInt();
-        statuses[uid] = item.status;
-        if (item.status == FriendRelationStatus.PENDING_RECEIVED) {
-          requestIds[uid] = item.requestId.toInt();
-        }
+        statuses[item.uid.toInt()] = item.status;
       }
-      final current = state;
-      if (current is AddFriendPageResults) {
-        state = AddFriendPageResults(
-          users: current.users,
-          statuses: statuses,
-          requestIds: requestIds,
-        );
-      }
+      return statuses;
     } catch (_) {
-      // batchCheck 超时/不可用 → 保留初始"添加"状态
+      return {};
     }
   }
 
