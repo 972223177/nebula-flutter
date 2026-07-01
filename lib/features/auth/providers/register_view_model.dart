@@ -29,14 +29,8 @@ class RegisterPageError extends RegisterPageState {
 // ==========================================================================
 
 class RegisterNotifier extends Notifier<RegisterPageState> {
-  bool _mounted = false;
-
   @override
-  RegisterPageState build() {
-    _mounted = true;
-    ref.onDispose(() => _mounted = false);
-    return const RegisterPageIdle();
-  }
+  RegisterPageState build() => const RegisterPageIdle();
 
   /// 执行注册，直接调用 [AuthRepository]。
   ///
@@ -55,9 +49,9 @@ class RegisterNotifier extends Notifier<RegisterPageState> {
         password: password,
         nickname: nickname,
       );
-      if (!_mounted) return; // provider 已 dispose（用户触发了页面弹出）
+      if (!ref.mounted) return; // provider 已 dispose（用户触发了页面弹出）
       state = const RegisterPageIdle();
-      if (!_mounted) return;
+      if (!ref.mounted) return;
       await ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
     } catch (e) {
       state = const RegisterPageError('注册失败，请稍后重试');
