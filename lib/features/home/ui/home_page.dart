@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
+import '../../../core/widgets/nebula_sheet.dart';
 import '../../../core/widgets/network_banner.dart';
 import '../../contact/providers/contact_notifier.dart';
 import '../../contact/ui/contacts_drawer.dart';
@@ -97,56 +98,17 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
   void _showCreateSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (_) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // 拖拽手柄 (M3)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Container(
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .onSurfaceVariant
-                      .withValues(alpha: 0.4),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            // 标题
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  '新建',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            ListTile(
-              leading: Icon(
-                Icons.group_add_outlined,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              title: const Text('创建群聊'),
-              subtitle: const Text('选择好友创建新的群组'),
-              onTap: () {
-                Navigator.of(context).pop();
-                context.push(RoutePaths.createGroup);
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
+    NebulaSheet.menu(
+      context,
+      title: '新建',
+      items: [
+        NebulaMenuItem(
+          icon: Icons.group_add_outlined,
+          title: '创建群聊',
+          subtitle: '选择好友创建新的群组',
+          onTap: () => context.push(RoutePaths.createGroup),
         ),
-      ),
+      ],
     );
   }
 }
