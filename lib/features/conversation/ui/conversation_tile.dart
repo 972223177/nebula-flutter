@@ -300,66 +300,73 @@ class _SwipeLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // 背景层：露出删除按钮
-        // M3: clipBehavior.antiAlias 防止 Card 投影与红色背景混合形成"伪边框"
-        Positioned.fill(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-            child: Container(
-              alignment: Alignment.centerRight,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: action.background,
-                borderRadius: BorderRadius.circular(12),
+    // 关键: 用 IntrinsicHeight 强制 Stack 的高度 = 前景 Card 的实际高度,
+    // 背景 Container 通过 Positioned.fill 跟随该高度,不再溢出.
+    return IntrinsicHeight(
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // 背景层：露出删除按钮
+          // M3: clipBehavior.antiAlias 防止 Card 投影与红色背景混合形成"伪边框"
+          Positioned.fill(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md, // 12dp
+                vertical: AppSpacing.xs, // 4dp (与 Card margin 一致)
               ),
-              child: SizedBox(
-                width: actionWidth,
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: action.onTap,
-                    borderRadius: const BorderRadius.horizontal(
-                      left: Radius.circular(12),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(action.icon, color: action.foreground),
-                        const SizedBox(height: 4),
-                        Text(
-                          action.label,
-                          style: TextStyle(
-                            color: action.foreground,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
+              child: Container(
+                alignment: Alignment.centerRight,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: action.background,
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                ),
+                child: SizedBox(
+                  width: actionWidth,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: action.onTap,
+                      borderRadius: const BorderRadius.horizontal(
+                        left: Radius.circular(AppSpacing.radiusMd),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(action.icon, color: action.foreground),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            action.label,
+                            style: TextStyle(
+                              color: action.foreground,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-        // 前景：可滑动的 tile（受 progress 控制）
-        Transform.translate(
-          offset: Offset(-progress * actionWidth, 0),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onHorizontalDragStart: (_) => onDragStart(),
-            onHorizontalDragUpdate: (details) {
-              final delta = -details.primaryDelta! / actionWidth;
-              onDragUpdate(progress + delta);
-            },
-            onHorizontalDragEnd: (_) => onDragEnd(),
-            child: child,
+          // 前景：可滑动的 tile（受 progress 控制）
+          Transform.translate(
+            offset: Offset(-progress * actionWidth, 0),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragStart: (_) => onDragStart(),
+              onHorizontalDragUpdate: (details) {
+                final delta = -details.primaryDelta! / actionWidth;
+                onDragUpdate(progress + delta);
+              },
+              onHorizontalDragEnd: (_) => onDragEnd(),
+              child: child,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
