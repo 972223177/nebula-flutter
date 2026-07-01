@@ -51,9 +51,12 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
   final _acceptingIds = <int>{};
   final _rejectingIds = <int>{};
   String? _errorMessage;
+  bool _mounted = false;
 
   @override
   FriendRequestPageState build() {
+    _mounted = true;
+    ref.onDispose(() => _mounted = false);
     Future.microtask(() => _load());
     return const FriendRequestPageLoading();
   }
@@ -68,6 +71,7 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
       ref.read(contactNotifierProvider.notifier).markRequestsRead();
       final repo = ref.read(friendRepositoryProvider);
       final resp = await repo.requests();
+      if (!_mounted) return false; // provider 已 dispose
       final currentUserId = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
       final requests = resp.requests.map((r) => FriendRequestModel(
             requestId: r.requestId.toInt(),

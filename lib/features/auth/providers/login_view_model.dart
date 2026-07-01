@@ -30,8 +30,14 @@ class LoginPageError extends LoginPageState {
 // ==========================================================================
 
 class LoginNotifier extends Notifier<LoginPageState> {
+  bool _mounted = false;
+
   @override
-  LoginPageState build() => const LoginPageIdle();
+  LoginPageState build() {
+    _mounted = true;
+    ref.onDispose(() => _mounted = false);
+    return const LoginPageIdle();
+  }
 
   /// 执行登录，直接调用 [AuthRepository]。
   ///
@@ -42,7 +48,9 @@ class LoginNotifier extends Notifier<LoginPageState> {
     try {
       final repo = ref.read(authRepositoryProvider);
       final token = await repo.login(username, password);
+      if (!_mounted) return; // provider 已 dispose（用户触发了页面弹出）
       state = const LoginPageIdle();
+      if (!_mounted) return;
       await ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
     } on UnauthorizedException {
       state = const LoginPageError('用户名或密码错误');

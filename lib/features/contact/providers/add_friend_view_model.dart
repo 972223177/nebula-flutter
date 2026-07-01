@@ -58,10 +58,15 @@ class AddFriendPageSearchError extends AddFriendPageState {
 class AddFriendNotifier extends Notifier<AddFriendPageState> {
   Timer? _debounce;
   int _searchGen = 0;
+  bool _mounted = false;
 
   @override
   AddFriendPageState build() {
-    ref.onDispose(() => _debounce?.cancel());
+    _mounted = true;
+    ref.onDispose(() {
+      _mounted = false;
+      _debounce?.cancel();
+    });
     return const AddFriendPageIdle();
   }
 
@@ -85,11 +90,11 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
           .read(contactNotifierProvider.notifier)
           .searchUser(keyword)
           .timeout(const Duration(seconds: 5));
-      if (_searchGen != gen) return;
+      if (!_mounted || _searchGen != gen) return;
       final users = resp.users.toList();
       final statuses = await _fetchStatuses(
           users.map((u) => u.uid.toInt()).toList(), gen);
-      if (_searchGen != gen) return;
+      if (!_mounted || _searchGen != gen) return;
       state = AddFriendPageResults(users: users, statuses: statuses);
     } catch (e) {
       if (_searchGen != gen) return;
@@ -105,7 +110,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
           .read(contactNotifierProvider.notifier)
           .batchCheckRelations(uids)
           .timeout(const Duration(seconds: 5));
-      if (_searchGen != gen) return {};
+      if (!_mounted || _searchGen != gen) return {};
       final statuses = <int, FriendRelationStatus>{};
       for (final item in resp.items) {
         statuses[item.uid.toInt()] = item.status;
@@ -131,6 +136,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
       await ref
           .read(contactNotifierProvider.notifier)
           .addFriend(toUid, message: '你好');
+      if (!_mounted) return;
       final updated = state;
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(
