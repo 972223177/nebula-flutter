@@ -39,13 +39,14 @@ class AppTheme {
       ),
 
       // ── Card ──
-      // M3 Elevated 变体: 1dp elevation + 浅 surfaceContainerLow 背景,
-      // 立体感强,适合列表卡片 / 突出内容。
-      // M3 规范: elevation 1 = 卡片、elevation 2 = FAB、elevation 3 = 通知。
+      // M3 Subtle Elevated 变体: 0.5dp 极轻投影 + 接近 surface 的背景,
+      // 立体感柔和, 与项目整体风格一致.
+      // 适合信息密度高的列表(会话/群组), 不抢夺内容注意力.
       cardTheme: CardThemeData(
-        elevation: 1,
-        // M3: elevation 1 时使用 surface tint overlay(由 Card 自动处理)
-        color: scheme.surfaceContainerLow,
+        elevation: 0.5,
+        // 选用 surfaceContainer (中性) 而非 surfaceContainerLow (深)
+        // 亮色下与 surface 差异更小, 暗色下也保持柔和
+        color: scheme.surfaceContainer,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
         ),
