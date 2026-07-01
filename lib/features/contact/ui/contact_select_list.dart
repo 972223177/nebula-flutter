@@ -91,6 +91,7 @@ class _ContactSelectListState extends State<ContactSelectList> {
           children: [
             for (final entry in widget.groupedFriends.entries)
               Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _SectionHeader(letter: entry.key),
                   for (final f in entry.value)
