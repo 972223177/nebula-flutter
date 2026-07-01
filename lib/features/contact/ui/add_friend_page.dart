@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../providers/add_friend_view_model.dart';
 
 /// 添加好友页（纯 UI）。
 ///
+/// 注意: 搜索 Loading 使用 CircularProgressIndicator 而非 ShimmerSearchResults，
+/// 后者在 Column+TextField 布局中 AnimationController 与键盘焦点冲突导致卡死。
+///
 /// 业务逻辑全部走 addFriendViewModelProvider。
-/// TextEditingController 保留在 Widget State（UI 生命周期），
-/// debounce/search/addFriend 委托给 ViewModel。
 class AddFriendPage extends ConsumerStatefulWidget {
   const AddFriendPage({super.key});
 
@@ -32,7 +32,6 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
     final vm = ref.read(addFriendViewModelProvider.notifier);
     final theme = Theme.of(context);
 
-    // 副作用：搜索/添加失败 → 弹 SnackBar + 添加成功 → 弹提示
     ref.listen<AddFriendPageState>(addFriendViewModelProvider, (prev, next) {
       if (next is AddFriendPageSearchError &&
           prev is! AddFriendPageSearchError) {
@@ -66,8 +65,6 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
             padding: const EdgeInsets.all(16),
             child: TextField(
               controller: _searchController,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) => FocusScope.of(context).unfocus(),
               decoration: InputDecoration(
                 hintText: '搜索用户名...',
                 prefixIcon: const Icon(Icons.search),
@@ -81,10 +78,12 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
           ),
           switch (state) {
             AddFriendPageIdle() => const SizedBox.shrink(),
-            AddFriendPageSearching() =>
-              const ShimmerSearchResults(itemCount: 5),
+            AddFriendPageSearching() => const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
+              ),
             AddFriendPageSearchError() => const SizedBox.shrink(),
-            AddFriendPageResults(:final users, :final addingUid) =>
+            AddFriendPageResults(:final users, :final addingUid, :final sentUids) =>
               users.isEmpty
                   ? const Center(child: Text('未找到用户'))
                   : Expanded(
@@ -94,7 +93,7 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                           final user = users[index];
                           final uid = user.uid.toInt();
                           final isAdding = addingUid == uid;
-                          final isSent = state.sentUids.contains(uid);
+                          final isSent = sentUids.contains(uid);
                           final disabled = isAdding || isSent;
                           return ListTile(
                             leading: CircleAvatar(
