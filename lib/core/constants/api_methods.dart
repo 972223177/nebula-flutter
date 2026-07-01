@@ -38,6 +38,7 @@ class ApiMethods {
   static const String friendAccept = 'friend/accept';
   static const String friendReject = 'friend/reject';
   static const String friendDelete = 'friend/delete';
+  static const String friendBatchCheck = 'friend/batchCheck';
 
   // ── metadata key ──
   static const String authorizationHeader = 'authorization';

@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../providers/add_friend_view_model.dart';
 
 /// 添加好友页（纯 UI）。
 ///
-/// 注意: 搜索 Loading 使用 CircularProgressIndicator 而非 ShimmerSearchResults，
-/// 后者在 Column+TextField 布局中 AnimationController 与键盘焦点冲突导致卡死。
-///
-/// 业务逻辑全部走 addFriendViewModelProvider。
+/// 搜索 → 展示结果 → 后台 batchCheck 查询关系 → 按钮状态更新。
+/// 搜索 Loading 使用 CircularProgressIndicator（避免 Shimmer 动画与键盘冲突卡死）。
 class AddFriendPage extends ConsumerStatefulWidget {
   const AddFriendPage({super.key});
 
@@ -33,22 +32,19 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
     final theme = Theme.of(context);
 
     ref.listen<AddFriendPageState>(addFriendViewModelProvider, (prev, next) {
-      if (next is AddFriendPageSearchError &&
-          prev is! AddFriendPageSearchError) {
+      if (next is AddFriendPageSearchError && prev is! AddFriendPageSearchError) {
         TopNotification.showErrorCtx(context, next.message);
       }
       if (next is AddFriendPageResults) {
         if (next.errorMessage != null) {
-          final prevError =
-              prev is AddFriendPageResults ? prev.errorMessage : null;
+          final prevError = prev is AddFriendPageResults ? prev.errorMessage : null;
           if (next.errorMessage != prevError) {
             TopNotification.showErrorCtx(context, next.errorMessage!);
             vm.clearError();
           }
         }
         if (next.successMessage != null) {
-          final prevSuccess =
-              prev is AddFriendPageResults ? prev.successMessage : null;
+          final prevSuccess = prev is AddFriendPageResults ? prev.successMessage : null;
           if (next.successMessage != prevSuccess) {
             TopNotification.showSuccess(next.successMessage!);
             vm.clearSuccess();
@@ -68,9 +64,7 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
               decoration: InputDecoration(
                 hintText: '搜索用户名...',
                 prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
               onChanged: vm.onSearchChanged,
               onTapOutside: (_) => FocusScope.of(context).unfocus(),
@@ -83,7 +77,7 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                 child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
               ),
             AddFriendPageSearchError() => const SizedBox.shrink(),
-            AddFriendPageResults(:final users, :final addingUid, :final sentUids) =>
+            AddFriendPageResults(:final users, :final statuses, :final requestIds) =>
               users.isEmpty
                   ? const Center(child: Text('未找到用户'))
                   : Expanded(
@@ -92,41 +86,14 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                         itemBuilder: (context, index) {
                           final user = users[index];
                           final uid = user.uid.toInt();
-                          final isAdding = addingUid == uid;
-                          final isSent = sentUids.contains(uid);
-                          final disabled = isAdding || isSent;
-                          return ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor:
-                                  theme.colorScheme.primaryContainer,
-                              child: Text(
-                                (user.displayName.isNotEmpty
-                                        ? user.displayName[0]
-                                        : '?')
-                                    .toUpperCase(),
-                              ),
-                            ),
-                            title: Text(user.displayName.isNotEmpty
-                                ? user.displayName
-                                : user.username),
-                            trailing: TextButton(
-                              onPressed: disabled ? null : () => vm.addFriend(uid),
-                              child: isAdding
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2),
-                                    )
-                                  : Text(
-                                      isSent ? '已申请' : '添加',
-                                      style: TextStyle(
-                                        color: isSent
-                                            ? theme.colorScheme.outline
-                                            : null,
-                                      ),
-                                    ),
-                            ),
+                          final status = statuses[uid];
+                          return _UserTile(
+                            user: user,
+                            uid: uid,
+                            status: status,
+                            requestId: requestIds[uid],
+                            theme: theme,
+                            vm: vm,
                           );
                         },
                       ),
@@ -135,5 +102,73 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
         ],
       ),
     );
+  }
+}
+
+class _UserTile extends StatelessWidget {
+  final dynamic user;
+  final int uid;
+  final FriendRelationStatus? status;
+  final int? requestId;
+  final ThemeData theme;
+  final AddFriendNotifier vm;
+
+  const _UserTile({
+    required this.user,
+    required this.uid,
+    required this.status,
+    required this.requestId,
+    required this.theme,
+    required this.vm,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (user.displayName.isNotEmpty ? user.displayName : user.username) as String;
+    final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
+
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: theme.colorScheme.primaryContainer,
+        child: Text(initial),
+      ),
+      title: Text(name),
+      subtitle: _buildSubtitle(),
+      trailing: _buildAction(),
+    );
+  }
+
+  Widget? _buildSubtitle() {
+    if (status == FriendRelationStatus.PENDING_RECEIVED) {
+      return const Text('对方已申请添加你', style: TextStyle(fontSize: 12));
+    }
+    return null;
+  }
+
+  Widget _buildAction() {
+    switch (status) {
+      case FriendRelationStatus.FRIEND:
+        return TextButton(
+          onPressed: null,
+          child: Text('已是好友', style: TextStyle(color: theme.colorScheme.outline)),
+        );
+      case FriendRelationStatus.PENDING_SENT:
+        return TextButton(
+          onPressed: null,
+          child: Text('等待验证', style: TextStyle(color: theme.colorScheme.primary)),
+        );
+      case FriendRelationStatus.PENDING_RECEIVED:
+        return FilledButton(
+          onPressed: () => vm.acceptReceivedRequest(uid, requestId!),
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 32)),
+          child: const Text('接受'),
+        );
+      default: // NONE or REJECTED or null
+        return FilledButton(
+          onPressed: () => vm.addFriend(uid),
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 32)),
+          child: const Text('添加'),
+        );
+    }
   }
 }

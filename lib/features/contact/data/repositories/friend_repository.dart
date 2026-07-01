@@ -115,4 +115,18 @@ class FriendRepository {
       fromBuffer: FriendListResp.fromBuffer,
     );
   }
+
+  /// 批量查询当前用户与目标用户的关系。
+  /// [uids] 目标用户 UID 列表。
+  Future<FriendBatchCheckRelationResp> batchCheck(List<int> uids) {
+    final request = FriendBatchCheckRelationReq(
+      uids: uids.map((id) => Int64(id)).toList(),
+    );
+    return _codec.sendRequest<FriendBatchCheckRelationReq,
+        FriendBatchCheckRelationResp>(
+      method: ApiMethods.friendBatchCheck,
+      request: request,
+      fromBuffer: FriendBatchCheckRelationResp.fromBuffer,
+    );
+  }
 }
