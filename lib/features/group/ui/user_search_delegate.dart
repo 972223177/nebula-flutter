@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../contact/data/repositories/friend_repository_provider.dart';
-import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../generated/nebula/user/user.pb.dart';
 
 /// 用户搜索选择器（Phase 3）。
@@ -50,7 +49,7 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
       future: _search(context),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const ShimmerSearchResults();
+          return const Center(child: CircularProgressIndicator());
         }
         if (snapshot.hasError) {
           return Center(child: Text('搜索失败: ${snapshot.error}'));
