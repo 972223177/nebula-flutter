@@ -1,4 +1,5 @@
 import 'package:fixnum/fixnum.dart';
+import 'package:protobuf/protobuf.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
@@ -44,40 +45,31 @@ class GroupRepository {
 
   /// 退出群聊。
   Future<void> leave(String groupId, {CancelToken? cancelToken}) async {
-    final request = LeaveGroupReq(conversationId: groupId);
-    await _codec.sendRequest<LeaveGroupReq, ConvListResp>(
-      method: ApiMethods.groupLeave,
-      request: request,
-      fromBuffer: ConvListResp.fromBuffer,
+    await _sendVoid(
+      LeaveGroupReq(conversationId: groupId),
+      ApiMethods.groupLeave,
       cancelToken: cancelToken,
     );
   }
 
   /// 踢出成员。
   Future<void> kick(String groupId, int uid, {CancelToken? cancelToken}) async {
-    final request = KickMemberReq(
-      conversationId: groupId,
-      uid: Int64(uid),
-    );
-    await _codec.sendRequest<KickMemberReq, ConvListResp>(
-      method: ApiMethods.groupKick,
-      request: request,
-      fromBuffer: ConvListResp.fromBuffer,
+    await _sendVoid(
+      KickMemberReq(conversationId: groupId, uid: Int64(uid)),
+      ApiMethods.groupKick,
       cancelToken: cancelToken,
     );
   }
 
   /// 编辑群信息（群名 / 头像）。
   Future<void> update(String groupId, {String? name, String? avatarUrl, CancelToken? cancelToken}) async {
-    final request = EditGroupReq(
-      conversationId: groupId,
-      name: name ?? '',
-      avatarUrl: avatarUrl ?? '',
-    );
-    await _codec.sendRequest<EditGroupReq, ConvListResp>(
-      method: ApiMethods.groupEdit,
-      request: request,
-      fromBuffer: ConvListResp.fromBuffer,
+    await _sendVoid(
+      EditGroupReq(
+        conversationId: groupId,
+        name: name ?? '',
+        avatarUrl: avatarUrl ?? '',
+      ),
+      ApiMethods.groupEdit,
       cancelToken: cancelToken,
     );
   }
@@ -89,6 +81,19 @@ class GroupRepository {
       method: ApiMethods.conversationGroupMembers,
       request: request,
       fromBuffer: GroupMembersResp.fromBuffer,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// 发送请求，只检查 code=200，不反序列化响应体。
+  Future<void> _sendVoid(
+    GeneratedMessage request,
+    String method, {
+    CancelToken? cancelToken,
+  }) async {
+    await _codec.send(
+      method: method,
+      request: request,
       cancelToken: cancelToken,
     );
   }

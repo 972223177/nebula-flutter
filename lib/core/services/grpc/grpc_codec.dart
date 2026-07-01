@@ -8,6 +8,7 @@ import '../../utils/nebula_logger.dart';
 import 'cancel_token.dart';
 import 'grpc_engine.dart';
 import 'grpc_error_code.dart';
+import 'grpc_response.dart';
 
 /// 编解码层，作为 Repository 访问后端的唯一入口。
 ///
@@ -59,6 +60,25 @@ class GrpcCodec {
       _log.error('Failed to deserialize response for $method: $e', error: e);
       throw ServerException('响应反序列化失败: $e', code: GrpcErrorCode.deserializeFailed);
     }
+  }
+
+  /// 发送请求，仅检查 code=200，不反序列化响应体。
+  ///
+  /// 用于服务端无标准 Proto Response 的 RPC（如 leave/kick/update）。
+  Future<GrpcResponse> send({
+    required String method,
+    required GeneratedMessage request,
+    Map<String, String> metadata = const {},
+    CancelToken? cancelToken,
+  }) async {
+    final requestBytes = request.writeToBuffer();
+    final response = await _engine.send(method, requestBytes, metadata: metadata, cancelToken: cancelToken);
+
+    if (!response.isSuccess) {
+      _log.warning('Request failed: $method code=${response.code} msg=${response.message}');
+      throw ErrorMapper.map(response.code, response.message ?? '请求失败');
+    }
+    return response;
   }
 
   /// 订阅推送事件，返回强类型 Stream。
