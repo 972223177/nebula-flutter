@@ -35,11 +35,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     super.dispose();
   }
 
-  String _titleForState(ChatState? state) {
+  String _titleForState(ChatState s) {
     if (widget.title != null) return widget.title!;
-    if (state is ChatLoaded) {
-      final display = _peerDisplay(state.currentUserId);
-      if (display != null) return display;
+    // 从 ContactNotifier 获取 peer 显示名（reactive: ref.watch）
+    final contact = ref.watch(contactNotifierProvider);
+    if (s is ChatLoaded && contact is ContactLoaded) {
+      final peer = _peerUid(s.currentUserId);
+      if (peer != null) {
+        for (final f in contact.friends) {
+          if (f.uid == peer) return f.display;
+        }
+      }
     }
     return widget.conversationId;
   }
