@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
@@ -170,6 +172,25 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ],
                 onSelected: (v) {
                   if (v == 'delete') _deleteFriend(currentUserId);
+                },
+              )
+            else
+              PopupMenuButton<String>(
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'info',
+                    child: Text('群组信息'),
+                  ),
+                ],
+                onSelected: (v) {
+                  if (v == 'info') {
+                    context.push(
+                      RoutePaths.groupInfo.replaceFirst(
+                        ':groupId',
+                        widget.conversationId,
+                      ),
+                    );
+                  }
                 },
               ),
           ],
