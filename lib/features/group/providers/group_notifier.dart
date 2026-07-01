@@ -4,6 +4,7 @@ import '../../../core/services/grpc/cancel_token.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/providers/auth_provider.dart';
+import '../../conversation/providers/conversation_list_provider.dart';
 import '../../../core/services/push/push_event_dispatcher.dart';
 import '../../../generated/nebula/conversation/conversation.pb.dart';
 import '../data/models/group_model.dart';
@@ -51,6 +52,17 @@ class GroupNotifier extends Notifier<GroupState> {
 
   String get _userId =>
       ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
+
+  /// 从会话列表获取群名称（回退到 conversationId）。
+  String _getConversationName(String groupId) {
+    final convState = ref.read(conversationListProvider);
+    if (convState is ConvListLoaded) {
+      for (final c in convState.conversations) {
+        if (c.conversationId == groupId) return c.displayName;
+      }
+    }
+    return groupId;
+  }
 
   @override
   GroupState build() {
@@ -110,7 +122,7 @@ class GroupNotifier extends Notifier<GroupState> {
           ? currentState.group
           : GroupModel(
               groupId: groupId,
-              name: groupId,
+              name: _getConversationName(groupId),
               ownerUid: int.parse(_userId),
               createdAt: 0,
             );
@@ -265,7 +277,7 @@ class GroupNotifier extends Notifier<GroupState> {
       group: current is GroupLoaded
           ? current.group.copyWith(memberCount: members.length)
           : GroupModel(
-              groupId: groupId, name: groupId, ownerUid: 0, createdAt: 0),
+              groupId: groupId, name: _getConversationName(groupId), ownerUid: 0, createdAt: 0),
       members: members,
       currentUserId: int.tryParse(_userId) ?? 0,
     );
