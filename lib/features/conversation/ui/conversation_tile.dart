@@ -301,13 +301,16 @@ class _SwipeLayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Stack(
+      clipBehavior: Clip.none,
       children: [
         // 背景层：露出删除按钮
+        // M3: clipBehavior.antiAlias 防止 Card 投影与红色背景混合形成"伪边框"
         Positioned.fill(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
             child: Container(
               alignment: Alignment.centerRight,
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 color: action.background,
                 borderRadius: BorderRadius.circular(12),
