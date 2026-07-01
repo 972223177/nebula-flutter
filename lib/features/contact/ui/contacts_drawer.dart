@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
+import '../../conversation/data/conversation_id_utils.dart' show ConversationIdUtils;
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/refresh_button.dart';
@@ -108,10 +109,12 @@ class ContactsDrawer extends ConsumerWidget {
                                             .read(tokenManagerProvider)
                                             .getCurrentUserId();
                                         if (myId == null) return;
-                                        final a = myId;
-                                        final b = friend.uid;
-                                        final convId = a < b ? '${a}_$b' : '${b}_$a';
-                                        context.push('${RoutePaths.conversations}/$convId');
+                                        final convId = ConversationIdUtils
+                                            .buildPrivateConversationId(myId, friend.uid);
+                                        context.push(
+                                          '${RoutePaths.conversations}/$convId',
+                                          extra: friend.display,
+                                        );
                                       },
                                     ),
                                 ],

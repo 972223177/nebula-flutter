@@ -5,6 +5,7 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../contact/providers/contact_notifier.dart';
+import '../../conversation/data/conversation_id_utils.dart';
 import '../data/models/message_model.dart';
 import '../providers/chat_notifier.dart';
 import 'chat_input_bar.dart';
@@ -37,10 +38,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     super.dispose();
   }
 
-  String _titleForState(ChatState s) {
-    if (widget.title != null) return widget.title!;
-    // 从 ContactNotifier 获取 peer 显示名（reactive: ref.watch）
-    final contact = ref.watch(contactNotifierProvider);
+  String _titleForState(ChatState s, ContactState contact) {
+    // 优先从 ContactNotifier 取 peer 显示名（reactive，好友改名可实时更新）
     if (s is ChatLoaded && contact is ContactLoaded) {
       final peer = _peerUid(s.currentUserId);
       if (peer != null) {
@@ -49,17 +48,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
       }
     }
+    // 回退：路由传入的 title（会话列表已解析的名称）
+    if (widget.title != null && widget.title!.isNotEmpty) return widget.title!;
     return widget.conversationId;
   }
 
   /// 从 conversationId 提取 peer UID（仅单聊有效）。
   int? _peerUid(int currentUserId) {
-    final parts = widget.conversationId.split('_');
-    if (parts.length != 2) return null;
-    final a = int.tryParse(parts[0]);
-    final b = int.tryParse(parts[1]);
-    if (a == null || b == null) return null;
-    return a == currentUserId ? b : a;
+    return ConversationIdUtils.extractPeerUid(
+      widget.conversationId,
+      currentUserId,
+    );
   }
 
   /// 获取 peer 显示名（用于删除确认）。
@@ -118,6 +117,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Widget build(BuildContext context) {
     final convId = widget.conversationId;
     final state = ref.watch(chatNotifierProvider(convId));
+    final contact = ref.watch(contactNotifierProvider);
 
     // 副作用：sendError 变化时弹 SnackBar
     ref.listen<ChatState>(chatNotifierProvider(convId), (prev, next) {
@@ -131,7 +131,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     if (state is ChatLoading) {
       return Scaffold(
-        appBar: AppBar(title: Text(_titleForState(state))),
+        appBar: AppBar(title: Text(_titleForState(state, contact))),
         body: ShimmerList(
           itemCount: 6,
           builder: (index) => ShimmerMessageBubble(isMe: index.isEven),
@@ -141,7 +141,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     if (state is ChatError) {
       return Scaffold(
-        appBar: AppBar(title: Text(_titleForState(state))),
+        appBar: AppBar(title: Text(_titleForState(state, contact))),
         body: EmptyState(
           icon: Icons.error_outline,
           message: '加载失败: ${state.message}',
@@ -158,7 +158,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
       return Scaffold(
         appBar: AppBar(
-          title: Text(_titleForState(state)),
+          title: Text(_titleForState(state, contact)),
           actions: [
             if (isSingle)
               PopupMenuButton<String>(
@@ -209,7 +209,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(_titleForState(state))),
+      appBar: AppBar(title: Text(_titleForState(state, contact))),
       body: const SizedBox.shrink(),
     );
   }

@@ -7,6 +7,7 @@ import '../../../core/services/local/database_provider.dart';
 import '../../../core/services/push/push_event_dispatcher.dart';
 import '../../../core/utils/pinyin_helper.dart';
 import '../../../features/auth/providers/auth_provider.dart';
+import '../../../features/conversation/data/conversation_id_utils.dart';
 import '../../../features/conversation/data/repositories/conversation_repository_provider.dart';
 import '../../../generated/nebula/friend/friend.pb.dart';
 import '../../../generated/nebula/user/user.pb.dart';
@@ -318,9 +319,7 @@ class ContactNotifier extends Notifier<ContactState> {
     await repo.delete(uid);
     // 删除好友 → 同步删除本地 + remote 会话
     if (currentUid > 0) {
-      final convId = currentUid < uid
-          ? '${currentUid}_$uid'
-          : '${uid}_$currentUid';
+      final convId = ConversationIdUtils.buildPrivateConversationId(currentUid, uid);
       final convRepo = ref.read(conversationRepositoryProvider);
       final convDao = ref.read(conversationsDaoProvider);
       try {

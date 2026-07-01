@@ -73,6 +73,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: '/conversations/:conversationId',
         builder: (context, state) => ChatPage(
           conversationId: state.pathParameters['conversationId']!,
+          title: state.extra as String?,
         ),
       ),
       GoRoute(

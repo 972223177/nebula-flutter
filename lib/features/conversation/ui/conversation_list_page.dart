@@ -49,6 +49,7 @@ class ConversationListPage extends ConsumerWidget {
                   conversation: conv,
                   onTap: () => context.push(
                     '${RoutePaths.conversations}/${conv.conversationId}',
+                    extra: conv.displayName,
                   ),
                 );
               },

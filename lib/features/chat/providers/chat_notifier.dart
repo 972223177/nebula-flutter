@@ -11,6 +11,7 @@ import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
+import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:uuid/uuid.dart';
 
@@ -194,13 +195,9 @@ class ChatNotifier extends Notifier<ChatState> {
 
   /// 如果目标会话不存在，调用 createPrivate 创建（幂等）。
   Future<void> _ensureConversationExists() async {
-    final parts = conversationId.split('_');
-    if (parts.length != 2) return; // 非单聊格式
     final currentUid = int.tryParse(_userId) ?? 0;
-    final a = int.tryParse(parts[0]);
-    final b = int.tryParse(parts[1]);
-    if (a == null || b == null || currentUid == 0) return;
-    final peerUid = a == currentUid ? b : a;
+    final peerUid = ConversationIdUtils.extractPeerUid(conversationId, currentUid);
+    if (peerUid == null || currentUid == 0) return;
     try {
       final repo = ref.read(conversationRepositoryProvider);
       await repo.createPrivate(peerUid);
