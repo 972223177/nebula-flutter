@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/grpc/cancel_scope.dart';
+import '../../../core/services/local/database_provider.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../../conversation/data/models/conversation_model.dart';
 import '../providers/group_notifier.dart';
 
 // ==========================================================================
@@ -22,6 +25,11 @@ class CreateGroupPageCreating extends CreateGroupPageState {
 class CreateGroupPageError extends CreateGroupPageState {
   final String message;
   const CreateGroupPageError(this.message);
+}
+
+class CreateGroupPageSuccess extends CreateGroupPageState {
+  final String conversationId;
+  const CreateGroupPageSuccess(this.conversationId);
 }
 
 // ==========================================================================
@@ -46,17 +54,33 @@ class CreateGroupPageNotifier extends Notifier<CreateGroupPageState> with Cancel
   /// 创建群聊。
   ///
   /// 成功时返回 convoId 供 Widget 跳转。
+  /// 同时把新群组 upsert 到 Drift（type='group'），
+  /// 触发 [userGroupsProvider] 的 watchGroups Stream 自动推送新群到"我的群组"列表。
   Future<String?> create(String name, List<int> memberUids) async {
     state = const CreateGroupPageCreating();
     final resp = await ref
         .read(groupNotifierProvider.notifier)
         .createGroup(name, memberUids);
-    if (resp != null) {
-      state = const CreateGroupPageIdle();
-      return resp.conversationId;
+    if (resp == null) {
+      // createGroup 内部已设 GroupError，由 ref.listen 转发
+      return null;
     }
-    // createGroup 内部已设 GroupError，由 ref.listen 转发
-    return null;
+
+    // 把新群组 upsert 到本地 Drift
+    // → 触发 watchGroups Stream → "我的群组"页自动刷新
+    final userId =
+        ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
+    final dao = ref.read(conversationsDaoProvider);
+    await dao.upsert(ConversationModel(
+      conversationId: resp.conversationId,
+      userId: userId,
+      type: 'group',
+      name: resp.name.isNotEmpty ? resp.name : null,
+      lastUpdatedAt: DateTime.now().millisecondsSinceEpoch,
+    ));
+
+    state = CreateGroupPageSuccess(resp.conversationId);
+    return resp.conversationId;
   }
 }
 

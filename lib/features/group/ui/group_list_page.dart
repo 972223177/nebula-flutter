@@ -28,7 +28,16 @@ class GroupListPage extends ConsumerWidget {
     final groupsAsync = ref.watch(userGroupsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('我的群组')),
+      appBar: AppBar(
+        title: const Text('我的群组'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.group_add_outlined),
+            tooltip: '创建群聊',
+            onPressed: () => context.push(RoutePaths.createGroup),
+          ),
+        ],
+      ),
       body: groupsAsync.when(
         loading: () => ShimmerList(
           itemCount: 6,

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/route_paths.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
@@ -52,10 +51,9 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
     }
 
     final vm = ref.read(createGroupViewModelProvider.notifier);
-    final convId = await vm.create(name, _selectedUids.toList());
-    if (convId != null && mounted) {
-      context.go('${RoutePaths.conversations}/$convId');
-    }
+    await vm.create(name, _selectedUids.toList());
+    // 跳转逻辑移至 ref.listen(CreateGroupPageSuccess) 中处理，
+    // 确保 errorMessage 等副作用在同一处统一管理。
   }
 
   @override
@@ -69,6 +67,11 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
     ) {
       if (next is CreateGroupPageError && prev is! CreateGroupPageError) {
         TopNotification.showErrorCtx(context, next.message);
+      } else if (next is CreateGroupPageSuccess && prev is! CreateGroupPageSuccess) {
+        // 群组已 upsert 到 Drift → 上一页（群组列表/会话列表）的 Stream
+        // 已自动收到推送并刷新。直接 pop 关闭创建页即可。
+        TopNotification.showSuccessCtx(context, '群组已创建');
+        context.pop();
       }
     });
 
