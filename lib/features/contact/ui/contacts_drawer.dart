@@ -9,6 +9,7 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/refresh_button.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../providers/contact_list_view_model.dart';
+import 'contact_select_list.dart';
 
 /// 联系人抽屉。
 ///
@@ -21,7 +22,6 @@ class ContactsDrawer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(contactListPageViewModelProvider);
     final vm = ref.read(contactListPageViewModelProvider.notifier);
-    final theme = Theme.of(context);
 
     return Drawer(
       width: MediaQuery.of(context).size.width * 0.82,
@@ -61,65 +61,22 @@ class ContactsDrawer extends ConsumerWidget {
                           icon: Icons.people_outline,
                           message: '暂无好友',
                         )
-                      : ListView(
-                          children: [
-                            for (final entry in groupedFriends.entries)
-                              Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        20, 12, 16, 4),
-                                    child: Text(
-                                      entry.key,
-                                      style:
-                                          theme.textTheme.titleSmall?.copyWith(
-                                        color: theme
-                                            .colorScheme.onSurfaceVariant,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                  for (final friend in entry.value)
-                                    ListTile(
-                                      dense: true,
-                                      leading: CircleAvatar(
-                                        radius: 18,
-                                        backgroundColor: theme
-                                            .colorScheme.primaryContainer,
-                                        child: Text(
-                                          _avatarLetter(friend.display),
-                                          style: TextStyle(
-                                            color: theme.colorScheme
-                                                .onPrimaryContainer,
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                      title: Text(
-                                        friend.display,
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                                fontWeight: FontWeight.w500),
-                                      ),
-                                      onTap: () {
-                                        final myId = ref
-                                            .read(tokenManagerProvider)
-                                            .getCurrentUserId();
-                                        if (myId == null) return;
-                                        final convId = ConversationIdUtils
-                                            .buildPrivateConversationId(myId, friend.uid);
-                                        context.push(
-                                          '${RoutePaths.conversations}/$convId',
-                                          extra: friend.display,
-                                        );
-                                      },
-                                    ),
-                                ],
-                              ),
-                          ],
+                      : ContactSelectList(
+                          groupedFriends: groupedFriends,
+                          onTap: (friend) {
+                            final myId = ref
+                                .read(tokenManagerProvider)
+                                .getCurrentUserId();
+                            if (myId == null) return;
+                            final convId = ConversationIdUtils
+                                .buildPrivateConversationId(
+                                  myId, friend.uid,
+                                );
+                            context.push(
+                              '${RoutePaths.conversations}/$convId',
+                              extra: friend.display,
+                            );
+                          },
                         ),
               },
             ),
@@ -144,10 +101,6 @@ class ContactsDrawer extends ConsumerWidget {
     );
   }
 
-  String _avatarLetter(String text) {
-    if (text.isEmpty || text == 'Unknown') return '?';
-    return text[0].toUpperCase();
-  }
 }
 
 /// 联系人抽屉 Header。

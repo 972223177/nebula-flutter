@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
+import '../../contact/providers/contact_list_view_model.dart';
+import '../../contact/ui/contact_select_list.dart';
 import '../providers/create_group_view_model.dart';
-import 'user_search_delegate.dart';
 
-/// 创建群聊页面（纯 UI + 搜索选择交互）。
+/// 创建群聊页面。
 ///
-/// 创建逻辑在 ViewModel，selectedUids 保留在 Widget（搜索选择是 UI 交互态）。
+/// 显示 DB 中全部好友（字母分组），M3 Checkbox 多选 → 创建群聊。
 class CreateGroupPage extends ConsumerStatefulWidget {
   const CreateGroupPage({super.key});
 
@@ -18,7 +21,7 @@ class CreateGroupPage extends ConsumerStatefulWidget {
 
 class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
   final _nameController = TextEditingController();
-  final Set<int> _selectedUids = {};
+  final _selectedUids = <int>{};
 
   @override
   void dispose() {
@@ -26,17 +29,14 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
     super.dispose();
   }
 
-  Future<void> _selectFriends() async {
-    final uids = await showSearch<Set<int>>(
-      context: context,
-      delegate: UserSearchDelegate(),
-    );
-    if (uids != null && mounted) {
-      setState(() {
-        _selectedUids.clear();
-        _selectedUids.addAll(uids);
-      });
-    }
+  void _toggle(int uid) {
+    setState(() {
+      if (_selectedUids.contains(uid)) {
+        _selectedUids.remove(uid);
+      } else {
+        _selectedUids.add(uid);
+      }
+    });
   }
 
   Future<void> _create() async {
@@ -51,17 +51,17 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
     }
 
     final vm = ref.read(createGroupViewModelProvider.notifier);
-    final convoId = await vm.create(name, _selectedUids.toList());
-    if (convoId != null && mounted) {
-      context.go('/chat/$convoId');
+    final convId = await vm.create(name, _selectedUids.toList());
+    if (convId != null && mounted) {
+      context.go('/chat/$convId');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(createGroupViewModelProvider);
+    final createState = ref.watch(createGroupViewModelProvider);
+    final contactState = ref.watch(contactListPageViewModelProvider);
 
-    // 副作用：创建失败 → 弹 SnackBar
     ref.listen<CreateGroupPageState>(createGroupViewModelProvider, (
       prev,
       next,
@@ -71,7 +71,7 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
       }
     });
 
-    final isCreating = state is CreateGroupPageCreating;
+    final isCreating = createState is CreateGroupPageCreating;
 
     return Scaffold(
       appBar: AppBar(
@@ -85,16 +85,20 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('创建'),
+                : Text(
+                    _selectedUids.isNotEmpty
+                        ? '创建(${_selectedUids.length})'
+                        : '创建',
+                  ),
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
+      body: Column(
+        children: [
+          // 群名称
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextField(
               controller: _nameController,
               decoration: const InputDecoration(
                 labelText: '群名称',
@@ -102,19 +106,54 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
                 border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 16),
-            ListTile(
-              leading: const Icon(Icons.person_add),
-              title: Text(
-                _selectedUids.isNotEmpty
-                    ? '已选择 ${_selectedUids.length} 位好友'
-                    : '选择好友',
+          ),
+          // 选择提示
+          if (_selectedUids.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                '已选择 ${_selectedUids.length} 位好友',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
               ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _selectFriends,
             ),
-          ],
-        ),
+          const SizedBox(height: 4),
+          const Divider(height: 1),
+          // 好友列表
+          Expanded(
+            child: switch (contactState) {
+              ContactListPageLoading() => ShimmerList(
+                  itemCount: 8,
+                  builder: (_) => ListTile(
+                    dense: true,
+                    leading: CircleAvatar(
+                      radius: 18,
+                      backgroundColor:
+                          Theme.of(context).colorScheme.surfaceContainerHighest,
+                    ),
+                    title: Container(
+                      width: 100,
+                      height: 12,
+                      color: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHighest,
+                    ),
+                  ),
+                ),
+              ContactListPageError(:final message) => EmptyState(
+                  icon: Icons.error_outline,
+                  message: message,
+                ),
+              ContactListPageReady(:final groupedFriends) =>
+                ContactSelectList(
+                  groupedFriends: groupedFriends,
+                  selectedUids: _selectedUids,
+                  onToggle: _toggle,
+                ),
+            },
+          ),
+        ],
       ),
     );
   }
