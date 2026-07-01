@@ -35,37 +35,65 @@ class SettingsPage extends ConsumerWidget {
   void _showThemePicker(BuildContext context, WidgetRef ref, ThemeMode current) {
     showModalBottomSheet(
       context: context,
-      builder: (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.brightness_auto),
-            title: const Text('跟随系统'),
-            trailing: current == ThemeMode.system ? const Icon(Icons.check) : null,
-            onTap: () {
-              ref.read(themeProvider.notifier).setMode(ThemeMode.system);
-              Navigator.pop(ctx);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.light_mode),
-            title: const Text('浅色'),
-            trailing: current == ThemeMode.light ? const Icon(Icons.check) : null,
-            onTap: () {
-              ref.read(themeProvider.notifier).setMode(ThemeMode.light);
-              Navigator.pop(ctx);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.dark_mode),
-            title: const Text('深色'),
-            trailing: current == ThemeMode.dark ? const Icon(Icons.check) : null,
-            onTap: () {
-              ref.read(themeProvider.notifier).setMode(ThemeMode.dark);
-              Navigator.pop(ctx);
-            },
-          ),
-        ],
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 拖拽手柄 (M3)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Container(
+                width: 32,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .onSurfaceVariant
+                      .withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            // 标题
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '选择主题',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            RadioGroup<ThemeMode>(
+              groupValue: current,
+              onChanged: (value) {
+                ref.read(themeProvider.notifier).setMode(value);
+                Navigator.pop(ctx);
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: const [
+                  RadioListTile(
+                    value: ThemeMode.system,
+                    title: Text('跟随系统'),
+                  ),
+                  RadioListTile(
+                    value: ThemeMode.light,
+                    title: Text('浅色'),
+                  ),
+                  RadioListTile(
+                    value: ThemeMode.dark,
+                    title: Text('深色'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
       ),
     );
   }
