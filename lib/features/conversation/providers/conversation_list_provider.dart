@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../../core/services/grpc/cancel_token.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
@@ -127,7 +128,7 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
       {bool isBackground = false}) async {
     try {
       final repo = ref.read(conversationRepositoryProvider);
-      final resp = await repo.list();
+      final resp = await repo.list(cancelToken: CancelToken());
       final dao = ref.read(conversationsDaoProvider);
       final currentUserId = int.parse(userId);
 

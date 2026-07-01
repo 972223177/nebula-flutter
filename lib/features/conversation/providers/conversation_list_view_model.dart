@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/grpc/cancel_scope.dart';
 import '../data/models/conversation_model.dart';
 import 'conversation_list_provider.dart';
 
@@ -32,9 +33,9 @@ class ConversationListPageReady extends ConversationListPageState {
 // 内部 watch conversationListProvider（全局）→ 映射为页面 state。
 // Widget 只接触 ViewModel，不直接 watch 全局。
 class ConversationListPageNotifier
-    extends Notifier<ConversationListPageState> {
+    extends Notifier<ConversationListPageState> with CancelScope<ConversationListPageState> {
   @override
-  ConversationListPageState build() {
+  ConversationListPageState scopedBuild() {
     final convList = ref.watch(conversationListProvider);
 
     if (convList is ConvListLoaded) {

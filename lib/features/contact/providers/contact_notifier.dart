@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../../core/services/grpc/cancel_token.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/auth_status.dart';
@@ -155,8 +156,8 @@ class ContactNotifier extends Notifier<ContactState> {
   Future<void> _loadAll(int userId) async {
     try {
       final repo = ref.read(friendRepositoryProvider);
-      final reqResp = await repo.requests(direction: FriendRequestDirection.BOTH);
-      final friendsResp = await repo.list();
+      final reqResp = await repo.requests(cancelToken: CancelToken(), direction: FriendRequestDirection.BOTH);
+      final friendsResp = await repo.list(cancelToken: CancelToken());
       final reqsDao = ref.read(friendRequestsDaoProvider);
       final friendsDao = ref.read(friendsDaoProvider);
       final userIdStr = userId.toString();
@@ -239,7 +240,7 @@ class ContactNotifier extends Notifier<ContactState> {
     if (_disposed) return;
     try {
       final repo = ref.read(friendRepositoryProvider);
-      final reqResp = await repo.requests(direction: FriendRequestDirection.BOTH);
+      final reqResp = await repo.requests(cancelToken: CancelToken(), direction: FriendRequestDirection.BOTH);
       if (_disposed) return;
       final reqsDao = ref.read(friendRequestsDaoProvider);
       final userId = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
@@ -268,22 +269,22 @@ class ContactNotifier extends Notifier<ContactState> {
 
   Future<SearchUserResp> searchUser(String keyword) async {
     final repo = ref.read(friendRepositoryProvider);
-    return repo.searchUser(keyword);
+    return repo.searchUser(cancelToken: CancelToken(), keyword);
   }
 
   Future<FriendBatchCheckRelationResp> batchCheckRelations(List<int> uids) async {
     final repo = ref.read(friendRepositoryProvider);
-    return repo.batchCheck(uids);
+    return repo.batchCheck(cancelToken: CancelToken(), uids);
   }
 
   Future<void> addFriend(int toUid, {String? message}) async {
     final repo = ref.read(friendRepositoryProvider);
-    await repo.add(toUid, message: message);
+    await repo.add(cancelToken: CancelToken(), toUid, message: message);
   }
 
   Future<void> acceptRequest(int requestId) async {
     final repo = ref.read(friendRepositoryProvider);
-    await repo.accept(requestId);
+    await repo.accept(cancelToken: CancelToken(), requestId);
     // 本地状态:把请求标记为 ACCEPTED,Stream 推 UI
     final reqsDao = ref.read(friendRequestsDaoProvider);
     final current = state;
@@ -299,7 +300,7 @@ class ContactNotifier extends Notifier<ContactState> {
 
   Future<void> rejectRequest(int requestId) async {
     final repo = ref.read(friendRepositoryProvider);
-    await repo.reject(requestId);
+    await repo.reject(cancelToken: CancelToken(), requestId);
     final reqsDao = ref.read(friendRequestsDaoProvider);
     final current = state;
     if (current is ContactLoaded) {
@@ -316,14 +317,14 @@ class ContactNotifier extends Notifier<ContactState> {
     final currentUid =
         ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
     final repo = ref.read(friendRepositoryProvider);
-    await repo.delete(uid);
+    await repo.delete(cancelToken: CancelToken(), uid);
     // 删除好友 → 同步删除本地 + remote 会话
     if (currentUid > 0) {
       final convId = ConversationIdUtils.buildPrivateConversationId(currentUid, uid);
       final convRepo = ref.read(conversationRepositoryProvider);
       final convDao = ref.read(conversationsDaoProvider);
       try {
-        await convRepo.delete(convId);
+        await convRepo.delete(convId, cancelToken: CancelToken());
       } catch (_) {
         // remote 删除失败不阻塞本地清理
       }

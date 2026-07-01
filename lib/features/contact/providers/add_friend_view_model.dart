@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/grpc/cancel_scope.dart';
 import '../../../generated/nebula/friend/friend.pb.dart';
 import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../../../generated/nebula/user/user.pb.dart';
@@ -55,12 +56,12 @@ class AddFriendPageSearchError extends AddFriendPageState {
 // AddFriendNotifier — ViewModel（autoDispose）
 // ==========================================================================
 
-class AddFriendNotifier extends Notifier<AddFriendPageState> {
+class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<AddFriendPageState> {
   Timer? _debounce;
   int _searchGen = 0;
 
   @override
-  AddFriendPageState build() {
+  AddFriendPageState scopedBuild() {
     ref.onDispose(() => _debounce?.cancel());
     return const AddFriendPageIdle();
   }
@@ -85,11 +86,11 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
           .read(contactNotifierProvider.notifier)
           .searchUser(keyword)
           .timeout(const Duration(seconds: 5));
-      if (!ref.mounted || _searchGen != gen) return;
+      if (_searchGen != gen) return;
       final users = resp.users.toList();
       final statuses = await _fetchStatuses(
           users.map((u) => u.uid.toInt()).toList(), gen);
-      if (!ref.mounted || _searchGen != gen) return;
+      if (_searchGen != gen) return;
       state = AddFriendPageResults(users: users, statuses: statuses);
     } catch (e) {
       if (_searchGen != gen) return;
@@ -105,7 +106,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
           .read(contactNotifierProvider.notifier)
           .batchCheckRelations(uids)
           .timeout(const Duration(seconds: 5));
-      if (!ref.mounted || _searchGen != gen) return {};
+      if (_searchGen != gen) return {};
       final statuses = <int, FriendRelationStatus>{};
       for (final item in resp.items) {
         statuses[item.uid.toInt()] = item.status;
@@ -131,7 +132,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
       await ref
           .read(contactNotifierProvider.notifier)
           .addFriend(toUid, message: '你好');
-      if (!ref.mounted) return;
+      
       final updated = state;
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(

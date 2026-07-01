@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/grpc/cancel_scope.dart';
 import '../../../features/auth/providers/auth_provider.dart';
 import '../data/models/friend_model.dart';
 import '../data/repositories/friend_repository_provider.dart';
@@ -47,13 +48,13 @@ class FriendRequestPageReady extends FriendRequestPageState {
 //
 // 二级全屏页独立管理状态，不共享一级页的 contactNotifierProvider。
 // 进入时拉取 → 操作时直接更新自身状态 → 离开自动销毁。
-class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
+class FriendRequestNotifier extends Notifier<FriendRequestPageState> with CancelScope<FriendRequestPageState> {
   final _acceptingIds = <int>{};
   final _rejectingIds = <int>{};
   String? _errorMessage;
 
   @override
-  FriendRequestPageState build() {
+  FriendRequestPageState scopedBuild() {
     Future.microtask(() => _load());
     return const FriendRequestPageLoading();
   }
@@ -67,8 +68,7 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
       // 进入页面即标记已读，清除红点
       ref.read(contactNotifierProvider.notifier).markRequestsRead();
       final repo = ref.read(friendRepositoryProvider);
-      final resp = await repo.requests();
-      if (!ref.mounted) return false;
+      final resp = await repo.requests(cancelToken: cancelToken);
       final currentUserId = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
       final requests = resp.requests.map((r) => FriendRequestModel(
             requestId: r.requestId.toInt(),

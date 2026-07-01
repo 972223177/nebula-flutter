@@ -1,5 +1,6 @@
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
 import 'package:nebula_flutter/core/utils/device_manager.dart';
@@ -24,7 +25,7 @@ class AuthRepository {
   final UserInfoDao _userInfoDao;
 
   /// 密码登录
-  Future<String> login(String username, String password) async {
+  Future<String> login(String username, String password, {CancelToken? cancelToken}) async {
     final request = LoginReq(
       username: username,
       password: password,
@@ -36,6 +37,7 @@ class AuthRepository {
       method: ApiMethods.userLogin,
       request: request,
       fromBuffer: LoginResp.fromBuffer,
+      cancelToken: cancelToken,
     );
 
     final token = response.token;
@@ -43,7 +45,6 @@ class AuthRepository {
     final userId = response.userId.toInt();
     if (userId > 0) {
       await _tokenManager.saveUserId(userId);
-      // 写入用户信息到本地数据库，供 Profile 页面读取
       await _userInfoDao.upsert(UserInfoModel(
         uid: userId,
         username: username,
@@ -54,7 +55,7 @@ class AuthRepository {
   }
 
   /// Token 重连
-  Future<String> tokenReconnect(String token) async {
+  Future<String> tokenReconnect(String token, {CancelToken? cancelToken}) async {
     final request = LoginReq(
       token: token,
       deviceType: _deviceManager.getDeviceType(),
@@ -66,6 +67,7 @@ class AuthRepository {
       request: request,
       fromBuffer: LoginResp.fromBuffer,
       metadata: {ApiMethods.authorizationHeader: token},
+      cancelToken: cancelToken,
     );
 
     final newToken = response.token;
@@ -84,6 +86,7 @@ class AuthRepository {
     required String username,
     required String password,
     required String nickname,
+    CancelToken? cancelToken,
   }) async {
     final request = RegisterReq(
       username: username,
@@ -95,6 +98,7 @@ class AuthRepository {
       method: ApiMethods.userRegister,
       request: request,
       fromBuffer: RegisterResp.fromBuffer,
+      cancelToken: cancelToken,
     );
 
     final token = response.token;
@@ -102,7 +106,6 @@ class AuthRepository {
     final uid = response.uid.toInt();
     if (uid > 0) {
       await _tokenManager.saveUserId(uid);
-      // 写入用户信息到本地数据库，供 Profile 页面读取
       await _userInfoDao.upsert(UserInfoModel(
         uid: uid,
         username: username,

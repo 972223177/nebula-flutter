@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/grpc/cancel_scope.dart';
 import '../data/models/group_model.dart';
 import '../providers/group_notifier.dart';
 
@@ -43,11 +44,11 @@ class GroupInfoPageReady extends GroupInfoPageState {
 // _errorMessage 用实例字段保存：build() 首次执行时不可读 state，
 // 实例字段直接读取不触发 self-read。
 // Stream 推送时 build() 重入，自动携带当前 _errorMessage。
-class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> {
+class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> with CancelScope<GroupInfoPageState> {
   String? _errorMessage;
 
   @override
-  GroupInfoPageState build() {
+  GroupInfoPageState scopedBuild() {
     final group = ref.watch(groupNotifierProvider);
 
     if (group is GroupLoaded) {

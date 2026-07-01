@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/grpc/cancel_scope.dart';
 import '../providers/group_notifier.dart';
 
 // ==========================================================================
@@ -29,9 +30,9 @@ class CreateGroupPageError extends CreateGroupPageState {
 //
 // 内部 ref.listen groupNotifierProvider 捕获全局 Error → 转为页面 Error。
 // Widget 只接触 ViewModel。
-class CreateGroupPageNotifier extends Notifier<CreateGroupPageState> {
+class CreateGroupPageNotifier extends Notifier<CreateGroupPageState> with CancelScope<CreateGroupPageState> {
   @override
-  CreateGroupPageState build() {
+  CreateGroupPageState scopedBuild() {
     // 监听全局 GroupNotifier 错误 → 转发为页面 state
     ref.listen<GroupState>(groupNotifierProvider, (prev, next) {
       if (next is GroupError && prev is! GroupError) {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../../core/services/grpc/cancel_token.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/providers/auth_provider.dart';
@@ -87,7 +88,7 @@ class GroupNotifier extends Notifier<GroupState> {
     state = const GroupLoading();
     try {
       final repo = ref.read(groupRepositoryProvider);
-      final resp = await repo.create(name, memberUids);
+      final resp = await repo.create(cancelToken: CancelToken(), name, memberUids);
       state = GroupLoaded(
         group: GroupModel.fromCreate(resp, int.parse(_userId)),
       );
@@ -102,7 +103,7 @@ class GroupNotifier extends Notifier<GroupState> {
     state = const GroupLoading();
     try {
       final repo = ref.read(groupRepositoryProvider);
-      final resp = await repo.groupMembers(groupId);
+      final resp = await repo.groupMembers(cancelToken: CancelToken(), groupId);
 
       final currentState = state;
       final group = currentState is GroupLoaded

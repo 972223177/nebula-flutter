@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/grpc/cancel_scope.dart';
 import '../data/repositories/auth_repository.dart';
 import 'auth_provider.dart';
 
@@ -28,14 +29,10 @@ class RegisterPageError extends RegisterPageState {
 // RegisterNotifier
 // ==========================================================================
 
-class RegisterNotifier extends Notifier<RegisterPageState> {
+class RegisterNotifier extends Notifier<RegisterPageState> with CancelScope<RegisterPageState> {
   @override
-  RegisterPageState build() => const RegisterPageIdle();
+  RegisterPageState scopedBuild() => const RegisterPageIdle();
 
-  /// 执行注册，直接调用 [AuthRepository]。
-  ///
-  /// 失败时设置 [RegisterPageError]，页面通过 [ref.listen] 消费后不再手动重置——
-  /// 下次 register() 调用时 state 变为 Loading 自然覆盖 Error。
   Future<void> register({
     required String username,
     required String password,
@@ -48,10 +45,9 @@ class RegisterNotifier extends Notifier<RegisterPageState> {
         username: username,
         password: password,
         nickname: nickname,
+        cancelToken: cancelToken,
       );
-      if (!ref.mounted) return; // provider 已 dispose（用户触发了页面弹出）
       state = const RegisterPageIdle();
-      if (!ref.mounted) return;
       await ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
     } catch (e) {
       state = const RegisterPageError('注册失败，请稍后重试');

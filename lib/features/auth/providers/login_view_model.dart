@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/error/app_exceptions.dart';
+import '../../../core/services/grpc/cancel_scope.dart';
 import '../data/repositories/auth_repository.dart';
 import 'auth_provider.dart';
 
@@ -29,22 +30,16 @@ class LoginPageError extends LoginPageState {
 // LoginNotifier
 // ==========================================================================
 
-class LoginNotifier extends Notifier<LoginPageState> {
+class LoginNotifier extends Notifier<LoginPageState> with CancelScope<LoginPageState> {
   @override
-  LoginPageState build() => const LoginPageIdle();
+  LoginPageState scopedBuild() => const LoginPageIdle();
 
-  /// 执行登录，直接调用 [AuthRepository]。
-  ///
-  /// 失败时设置 [LoginPageError]，页面通过 [ref.listen] 消费后不再手动重置——
-  /// 下次 login() 调用时 state 变为 Loading 自然覆盖 Error。
   Future<void> login(String username, String password) async {
     state = const LoginPageLoading();
     try {
       final repo = ref.read(authRepositoryProvider);
-      final token = await repo.login(username, password);
-      if (!ref.mounted) return;
+      final token = await repo.login(username, password, cancelToken: cancelToken);
       state = const LoginPageIdle();
-      if (!ref.mounted) return;
       await ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
     } on UnauthorizedException {
       state = const LoginPageError('用户名或密码错误');

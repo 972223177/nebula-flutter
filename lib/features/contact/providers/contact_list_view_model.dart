@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/grpc/cancel_scope.dart';
 import '../data/models/friend_model.dart';
 import 'contact_notifier.dart';
 
@@ -38,9 +39,9 @@ class ContactListPageReady extends ContactListPageState {
 //
 // 内部 watch contactNotifierProvider（全局）→ 映射为页面 state。
 // 副作用（markRequestsRead）在 ViewModel 内完成，Widget 只传回调。
-class ContactListPageNotifier extends Notifier<ContactListPageState> {
+class ContactListPageNotifier extends Notifier<ContactListPageState> with CancelScope<ContactListPageState> {
   @override
-  ContactListPageState build() {
+  ContactListPageState scopedBuild() {
     final contact = ref.watch(contactNotifierProvider);
 
     if (contact is ContactLoaded) {
