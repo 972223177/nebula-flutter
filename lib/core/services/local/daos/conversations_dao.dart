@@ -40,6 +40,13 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
         .go();
   }
 
+  /// 将指定会话的未读数清零。
+  Future<void> markRead(String conversationId) {
+    return (update(conversations)
+          ..where((c) => c.conversationId.equals(conversationId)))
+        .write(const ConversationsCompanion(unreadCount: Value(0)));
+  }
+
   // ── Drift Row ↔ Domain Model 转换 ──
 
   ConversationsCompanion _toCompanion(ConversationModel m) {

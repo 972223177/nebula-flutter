@@ -113,10 +113,11 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       _pushSubs.clear();
     });
 
-    // 初始拉取 + 恢复进程被杀时遗留的 sending 消息
+    // 初始拉取 + 恢复进程被杀时遗留的 sending 消息 + 清除未读
     Future.microtask(() async {
       await _syncFromServer();
       await _recoverStuckMessages();
+      await _clearConversationUnread();
     });
 
     return ChatLoading(conversationId: conversationId);
@@ -203,6 +204,16 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       _log.info('会话已确保存在: $conversationId (peer=$peerUid)');
     } catch (e) {
       _log.warning('创建会话失败(可能已存在): $e');
+    }
+  }
+
+  /// 进入聊天页后将该会话未读数清零。
+  Future<void> _clearConversationUnread() async {
+    try {
+      final dao = ref.read(conversationsDaoProvider);
+      await dao.markRead(conversationId);
+    } catch (_) {
+      // 静默失败，不清未读不影响核心功能
     }
   }
 
