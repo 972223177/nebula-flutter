@@ -59,9 +59,10 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
   }
 
   /// 刷新 / 首次加载。
-  Future<void> refresh() => _load();
+  /// 返回 `true` 表示成功，`false` 表示失败。
+  Future<bool> refresh() => _load();
 
-  Future<void> _load() async {
+  Future<bool> _load() async {
     try {
       // 进入页面即标记已读，清除红点
       ref.read(contactNotifierProvider.notifier).markRequestsRead();
@@ -83,8 +84,10 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
         acceptingIds: _acceptingIds,
         rejectingIds: _rejectingIds,
       );
+      return true;
     } catch (e) {
       state = FriendRequestPageLoadError('$e');
+      return false;
     }
   }
 

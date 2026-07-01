@@ -122,7 +122,7 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     return sorted;
   }
 
-  Future<void> _fetchFromServer(String userId,
+  Future<bool> _fetchFromServer(String userId,
       {bool isBackground = false}) async {
     try {
       final repo = ref.read(conversationRepositoryProvider);
@@ -146,13 +146,18 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
           unreadCount: cachedUnread[pb.conversationId] ?? 0,
         ));
       }
-      // 不写 state!Stream 第一帧即是新数据
+      return true;
     } on UnauthorizedException {
       TokenService.route(ref);
+      if (!isBackground && !_disposed) {
+        state = ConvListError(message: '未授权，请重新登录');
+      }
+      return false;
     } catch (e) {
-      if (isBackground) return; // 后台刷新静默失败
-      if (_disposed) return;
-      state = ConvListError(message: '$e');
+      if (!isBackground && !_disposed) {
+        state = ConvListError(message: '$e');
+      }
+      return false;
     }
   }
 
@@ -241,11 +246,12 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
   ///
   /// 不设置 Loading 状态——[RefreshIndicator] 自身已有动画反馈。
   /// 写库后由 Stream 推 UI；若数据未变则 Stream 不推、UI 维持当前 Ready 态。
-  Future<void> refresh() async {
-    if (_disposed) return;
+  /// 返回 `true` 表示成功，`false` 表示失败（驱动 [RefreshButton] 动画）。
+  Future<bool> refresh() async {
+    if (_disposed) return false;
     final userId =
         ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
-    await _fetchFromServer(userId, isBackground: false);
+    return _fetchFromServer(userId, isBackground: false);
   }
 
   // 供 ReconnectCompensationService 调用

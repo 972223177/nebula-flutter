@@ -223,9 +223,14 @@ class ContactNotifier extends Notifier<ContactState> {
   // - 页面级入口：FriendRequestPage / ContactListPage 进入时主动调
   // - 写入 Drift → Stream 推 UI（不走 state 直接 setState）
   // - 不抛错到 state：失败时只打日志，已有缓存仍可用
-  Future<void> refreshContacts() async {
-    if (_disposed) return;
-    await _loadAll(ref.read(tokenManagerProvider).getCurrentUserId() ?? 0);
+  Future<bool> refreshContacts() async {
+    if (_disposed) return false;
+    try {
+      await _loadAll(ref.read(tokenManagerProvider).getCurrentUserId() ?? 0);
+      return state is! ContactError;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> refreshRequests() async {

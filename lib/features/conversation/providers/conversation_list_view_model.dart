@@ -45,8 +45,9 @@ class ConversationListPageNotifier
   }
 
   /// 重试/刷新加载（委派给全局 Notifier）。
-  Future<void> refresh() async {
-    await ref.read(conversationListProvider.notifier).refresh();
+  /// 返回 `true` 表示成功，`false` 表示失败。
+  Future<bool> refresh() async {
+    return ref.read(conversationListProvider.notifier).refresh();
   }
 }
 

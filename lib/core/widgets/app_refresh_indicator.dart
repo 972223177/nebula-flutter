@@ -11,7 +11,7 @@ import 'refresh_button.dart';
 ///   若 [showDesktopButton] 为 true，在右上角叠加一个半透明刷新按钮。
 ///   页面已有 AppBar 刷新按钮时应传 `false`，避免遮挡内容。
 class AppRefreshIndicator extends StatelessWidget {
-  final Future<void> Function() onRefresh;
+  final Future<bool> Function() onRefresh;
   final Widget child;
   final bool showDesktopButton;
 
@@ -43,7 +43,7 @@ class AppRefreshIndicator extends StatelessWidget {
       );
     }
     return RefreshIndicator(
-      onRefresh: onRefresh,
+      onRefresh: () async => await onRefresh(),
       child: child,
     );
   }

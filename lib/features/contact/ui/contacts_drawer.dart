@@ -141,7 +141,7 @@ class ContactsDrawer extends ConsumerWidget {
 
 /// 联系人抽屉 Header。
 class _ContactsHeader extends StatelessWidget {
-  final Future<void> Function() onRefresh;
+  final Future<bool> Function() onRefresh;
   const _ContactsHeader({required this.onRefresh});
 
   @override

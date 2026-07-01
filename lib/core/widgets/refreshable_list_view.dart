@@ -21,7 +21,7 @@ import 'app_refresh_indicator.dart';
 /// )
 /// ```
 class RefreshableListView extends StatelessWidget {
-  final Future<void> Function() onRefresh;
+  final Future<bool> Function() onRefresh;
   final bool isEmpty;
   final Widget child;
   final WidgetBuilder? emptyBuilder;

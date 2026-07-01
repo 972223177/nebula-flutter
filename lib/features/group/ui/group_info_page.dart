@@ -53,7 +53,15 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
       }
     });
 
-    Future<void> onRefresh() => vm.loadGroup(widget.groupId);
+    Future<bool> onRefresh() async {
+      try {
+        await vm.loadGroup(widget.groupId);
+        final s = ref.read(groupInfoViewModelProvider);
+        return s is! GroupInfoPageError;
+      } catch (_) {
+        return false;
+      }
+    }
 
     return switch (state) {
       GroupInfoPageLoading() => Scaffold(
@@ -206,7 +214,7 @@ class _GroupInfoContent extends StatelessWidget {
   final int currentUserId;
   final GroupInfoPageNotifier vm;
   final ThemeData theme;
-  final Future<void> Function() onRefresh;
+  final Future<bool> Function() onRefresh;
   final VoidCallback onInviteMembers;
   final void Function(String) onEditName;
   final void Function(int, String) onKick;

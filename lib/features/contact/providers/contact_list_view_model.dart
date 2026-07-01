@@ -60,8 +60,9 @@ class ContactListPageNotifier extends Notifier<ContactListPageState> {
   }
 
   /// 下拉刷新联系人列表。
-  Future<void> refresh() async {
-    await ref.read(contactNotifierProvider.notifier).refreshContacts();
+  /// 返回 `true` 表示成功，`false` 表示失败。
+  Future<bool> refresh() async {
+    return ref.read(contactNotifierProvider.notifier).refreshContacts();
   }
 }
 
