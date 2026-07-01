@@ -63,6 +63,8 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
   final _rejectingIds = <int>{};
   String? _errorMessage;
 
+  bool _refreshed = false;
+
   @override
   FriendRequestPageState build() {
     final contact = ref.watch(contactNotifierProvider);
@@ -73,7 +75,12 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> {
       }
     });
 
-    // 数据来自 ContactNotifier，操作态来自实例字段（无需读 state）
+    // 二级全屏页：每次进入强制刷新，不依赖全局缓存
+    if (!_refreshed) {
+      _refreshed = true;
+      Future.microtask(() => ref.read(contactNotifierProvider.notifier).refreshRequests());
+    }
+
     if (contact is ContactLoaded) {
       return FriendRequestPageReady(
         requests: contact.incomingRequests,
