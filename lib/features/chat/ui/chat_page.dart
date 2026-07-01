@@ -33,8 +33,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   @override
   void dispose() {
     _scrollController.dispose();
-    // 退出页面时销毁 ChatNotifier，释放内存和订阅
-    ref.invalidate(chatNotifierProvider(widget.conversationId));
+    // autoDispose.family 会在页面离开时自动销毁 Notifier，无需手动 invalidate
     super.dispose();
   }
 
