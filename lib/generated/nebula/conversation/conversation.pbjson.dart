@@ -330,6 +330,42 @@ final $typed_data.Uint8List groupDissolvedPayloadDescriptor = $convert.base64Dec
     'ChVHcm91cERpc3NvbHZlZFBheWxvYWQSJwoPY29udmVyc2F0aW9uX2lkGAEgASgJUg5jb252ZX'
     'JzYXRpb25JZA==');
 
+@$core.Deprecated('Use groupListReqDescriptor instead')
+const GroupListReq$json = {
+  '1': 'GroupListReq',
+  '2': [
+    {'1': 'limit', '3': 1, '4': 1, '5': 5, '10': 'limit'},
+    {'1': 'cursor', '3': 2, '4': 1, '5': 3, '10': 'cursor'},
+  ],
+};
+
+/// Descriptor for `GroupListReq`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List groupListReqDescriptor = $convert.base64Decode(
+    'CgxHcm91cExpc3RSZXESFAoFbGltaXQYASABKAVSBWxpbWl0EhYKBmN1cnNvchgCIAEoA1IGY3'
+    'Vyc29y');
+
+@$core.Deprecated('Use groupListRespDescriptor instead')
+const GroupListResp$json = {
+  '1': 'GroupListResp',
+  '2': [
+    {
+      '1': 'groups',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.com.nebula.chat.conversation.ConversationBrief',
+      '10': 'groups'
+    },
+    {'1': 'has_more', '3': 2, '4': 1, '5': 8, '10': 'hasMore'},
+  ],
+};
+
+/// Descriptor for `GroupListResp`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List groupListRespDescriptor = $convert.base64Decode(
+    'Cg1Hcm91cExpc3RSZXNwEkcKBmdyb3VwcxgBIAMoCzIvLmNvbS5uZWJ1bGEuY2hhdC5jb252ZX'
+    'JzYXRpb24uQ29udmVyc2F0aW9uQnJpZWZSBmdyb3VwcxIZCghoYXNfbW9yZRgCIAEoCFIHaGFz'
+    'TW9yZQ==');
+
 @$core.Deprecated('Use deleteConversationReqDescriptor instead')
 const DeleteConversationReq$json = {
   '1': 'DeleteConversationReq',

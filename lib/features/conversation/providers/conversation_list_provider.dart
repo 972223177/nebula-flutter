@@ -237,6 +237,21 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     }
   }
 
+  /// 删除会话（仅删除会话记录，不删好友/不退群）。
+  Future<void> deleteConversation(String conversationId) async {
+    try {
+      final repo = ref.read(conversationRepositoryProvider);
+      await repo.delete(conversationId);
+      // 同步删除本地缓存 → Stream 自动推 UI
+      final dao = ref.read(conversationsDaoProvider);
+      await dao.deleteById(conversationId);
+    } catch (_) {
+      // 远端删除失败不阻塞本地清理
+      final dao = ref.read(conversationsDaoProvider);
+      await dao.deleteById(conversationId);
+    }
+  }
+
   /// 手动刷新（供 UI 下拉刷新/刷新按钮调用）。
   ///
   /// 不设置 Loading 状态——[RefreshIndicator] 自身已有动画反馈。

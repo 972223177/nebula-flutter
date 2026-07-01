@@ -22,6 +22,7 @@ class ContactsDrawer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(contactListPageViewModelProvider);
     final vm = ref.read(contactListPageViewModelProvider.notifier);
+    final theme = Theme.of(context);
 
     return Drawer(
       width: MediaQuery.of(context).size.width * 0.82,
@@ -42,6 +43,23 @@ class ContactsDrawer extends ConsumerWidget {
               )
             else
               const _RequestEntryShimmer(),
+            // ── 我的群组入口 ──
+            ListTile(
+              leading: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.tertiaryContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(Icons.group_outlined,
+                    size: 20, color: theme.colorScheme.tertiary),
+              ),
+              title: const Text('我的群组',
+                  style: TextStyle(fontWeight: FontWeight.w500)),
+              trailing: const Icon(Icons.chevron_right, size: 20),
+              onTap: () => context.push(RoutePaths.groupList),
+            ),
             const Divider(height: 1),
             // ── 好友列表 ──
             Expanded(

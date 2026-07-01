@@ -1322,6 +1322,135 @@ class GroupDissolvedPayload extends $pb.GeneratedMessage {
   void clearConversationId() => $_clearField(1);
 }
 
+class GroupListReq extends $pb.GeneratedMessage {
+  factory GroupListReq({
+    $core.int? limit,
+    $fixnum.Int64? cursor,
+  }) {
+    final result = create();
+    if (limit != null) result.limit = limit;
+    if (cursor != null) result.cursor = cursor;
+    return result;
+  }
+
+  GroupListReq._();
+
+  factory GroupListReq.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory GroupListReq.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GroupListReq',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.conversation'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'limit')
+    ..aInt64(2, _omitFieldNames ? '' : 'cursor')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GroupListReq clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GroupListReq copyWith(void Function(GroupListReq) updates) =>
+      super.copyWith((message) => updates(message as GroupListReq))
+          as GroupListReq;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static GroupListReq create() => GroupListReq._();
+  @$core.override
+  GroupListReq createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static GroupListReq getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GroupListReq>(create);
+  static GroupListReq? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get limit => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set limit($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasLimit() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearLimit() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get cursor => $_getI64(1);
+  @$pb.TagNumber(2)
+  set cursor($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasCursor() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearCursor() => $_clearField(2);
+}
+
+class GroupListResp extends $pb.GeneratedMessage {
+  factory GroupListResp({
+    $core.Iterable<ConversationBrief>? groups,
+    $core.bool? hasMore,
+  }) {
+    final result = create();
+    if (groups != null) result.groups.addAll(groups);
+    if (hasMore != null) result.hasMore = hasMore;
+    return result;
+  }
+
+  GroupListResp._();
+
+  factory GroupListResp.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory GroupListResp.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GroupListResp',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.conversation'),
+      createEmptyInstance: create)
+    ..pPM<ConversationBrief>(1, _omitFieldNames ? '' : 'groups',
+        subBuilder: ConversationBrief.create)
+    ..aOB(2, _omitFieldNames ? '' : 'hasMore')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GroupListResp clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GroupListResp copyWith(void Function(GroupListResp) updates) =>
+      super.copyWith((message) => updates(message as GroupListResp))
+          as GroupListResp;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static GroupListResp create() => GroupListResp._();
+  @$core.override
+  GroupListResp createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static GroupListResp getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GroupListResp>(create);
+  static GroupListResp? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<ConversationBrief> get groups => $_getList(0);
+
+  @$pb.TagNumber(2)
+  $core.bool get hasMore => $_getBF(1);
+  @$pb.TagNumber(2)
+  set hasMore($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasHasMore() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearHasMore() => $_clearField(2);
+}
+
 /// ---- conversation/delete ----
 /// 从会话列表删除会话（软删除当前用户的 member 记录）
 class DeleteConversationReq extends $pb.GeneratedMessage {

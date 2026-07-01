@@ -33,6 +33,16 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     return into(conversations).insertOnConflictUpdate(_toCompanion(model));
   }
 
+  /// 订阅用户的群组会话列表（type='group'）。
+  Stream<List<ConversationModel>> watchGroups(String userId) {
+    final query = select(conversations)
+      ..where((c) => c.userId.equals(userId) & c.type.equals('group'))
+      ..orderBy([(c) => OrderingTerm.desc(c.lastUpdatedAt)]);
+    return query.watch().map(
+          (rows) => rows.map(_toModel).toList(growable: false),
+        );
+  }
+
   /// 删除指定 conversationId
   Future<int> deleteById(String conversationId) {
     return (delete(conversations)

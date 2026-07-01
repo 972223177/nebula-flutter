@@ -15,5 +15,6 @@ class RoutePaths {
   static const String contactsRequests = '/contacts/requests';
   static const String contactsAdd = '/contacts/add';
   static const String createGroup = '/group/create';
+  static const String groupList = '/groups';
   static const String groupInfo = '/group/:groupId';
 }

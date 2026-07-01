@@ -12,6 +12,7 @@ import '../features/contact/ui/friend_request_page.dart';
 import '../features/conversation/ui/conversation_list_page.dart';
 import '../features/group/ui/create_group_page.dart';
 import '../features/group/ui/group_info_page.dart';
+import '../features/group/ui/group_list_page.dart';
 import '../features/home/ui/home_page.dart';
 import '../features/profile/ui/profile_page.dart';
 import '../features/settings/ui/settings_page.dart';
@@ -93,6 +94,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const AddFriendPage(),
       ),
       // ── 群组 ──
+      GoRoute(
+        path: RoutePaths.groupList,
+        name: 'groupList',
+        builder: (context, state) => const GroupListPage(),
+      ),
       GoRoute(
         path: RoutePaths.createGroup,
         name: 'createGroup',

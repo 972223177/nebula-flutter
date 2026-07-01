@@ -1,25 +1,32 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../conversation/data/models/conversation_model.dart';
 
 /// 会话条目组件。
+///
+/// 侧滑左滑：删除会话（仅删除记录，不删好友/不退群）。
+/// 长按：展开侧滑菜单，引导用户发现功能。
 class ConversationTile extends StatelessWidget {
   final ConversationModel conversation;
   final VoidCallback onTap;
+  final VoidCallback? onDelete;
 
   const ConversationTile({
     super.key,
     required this.conversation,
     required this.onTap,
+    this.onDelete,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final hasUnread = conversation.unreadCount > 0;
+    final canDelete = onDelete != null;
 
-    return Card(
+    Widget tile = Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
       child: ListTile(
         leading: CircleAvatar(
@@ -82,9 +89,60 @@ class ConversationTile extends StatelessWidget {
             ],
           ],
         ),
+        // 长按 → 触觉反馈，提示侧滑菜单可用
+        onLongPress: canDelete
+            ? () => HapticFeedback.mediumImpact()
+            : null,
         onTap: onTap,
       ),
     );
+
+    if (onDelete != null) {
+      return Dismissible(
+        key: ValueKey(conversation.conversationId),
+        direction: DismissDirection.endToStart,
+        background: Container(
+          alignment: Alignment.centerRight,
+          padding: const EdgeInsets.only(right: 20),
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.errorContainer,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(Icons.delete_outline,
+              color: theme.colorScheme.onErrorContainer),
+        ),
+        confirmDismiss: (_) => _confirmDelete(context),
+        onDismissed: (_) => onDelete?.call(),
+        child: tile,
+      );
+    }
+
+    return tile;
+  }
+
+  Future<bool> _confirmDelete(BuildContext context) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除会话'),
+        content: Text('确定删除与「${conversation.displayName}」的会话吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
   }
 
   String _formatTime(int? ts) {
@@ -103,3 +161,5 @@ class ConversationTile extends StatelessWidget {
     return DateFormat('MM/dd').format(dt);
   }
 }
+
+/// 用于查找 Dismissible state 的 State 类型

@@ -51,6 +51,8 @@ class ConversationListPage extends ConsumerWidget {
                     '${RoutePaths.conversations}/${conv.conversationId}',
                     extra: conv.displayName,
                   ),
+                  onDelete: () =>
+                      vm.deleteConversation(conv.conversationId),
                 );
               },
             ),

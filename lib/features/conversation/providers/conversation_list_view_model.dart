@@ -50,6 +50,13 @@ class ConversationListPageNotifier
   Future<bool> refresh() async {
     return ref.read(conversationListProvider.notifier).refresh();
   }
+
+  /// 删除会话（仅删除记录）。
+  Future<void> deleteConversation(String conversationId) async {
+    await ref
+        .read(conversationListProvider.notifier)
+        .deleteConversation(conversationId);
+  }
 }
 
 final conversationListPageViewModelProvider =
