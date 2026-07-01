@@ -329,3 +329,43 @@ const GroupDissolvedPayload$json = {
 final $typed_data.Uint8List groupDissolvedPayloadDescriptor = $convert.base64Decode(
     'ChVHcm91cERpc3NvbHZlZFBheWxvYWQSJwoPY29udmVyc2F0aW9uX2lkGAEgASgJUg5jb252ZX'
     'JzYXRpb25JZA==');
+
+@$core.Deprecated('Use deleteConversationReqDescriptor instead')
+const DeleteConversationReq$json = {
+  '1': 'DeleteConversationReq',
+  '2': [
+    {'1': 'conversation_id', '3': 1, '4': 1, '5': 9, '10': 'conversationId'},
+  ],
+};
+
+/// Descriptor for `DeleteConversationReq`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List deleteConversationReqDescriptor = $convert.base64Decode(
+    'ChVEZWxldGVDb252ZXJzYXRpb25SZXESJwoPY29udmVyc2F0aW9uX2lkGAEgASgJUg5jb252ZX'
+    'JzYXRpb25JZA==');
+
+@$core.Deprecated('Use createPrivateConversationReqDescriptor instead')
+const CreatePrivateConversationReq$json = {
+  '1': 'CreatePrivateConversationReq',
+  '2': [
+    {'1': 'uid', '3': 1, '4': 1, '5': 3, '10': 'uid'},
+  ],
+};
+
+/// Descriptor for `CreatePrivateConversationReq`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List createPrivateConversationReqDescriptor =
+    $convert.base64Decode(
+        'ChxDcmVhdGVQcml2YXRlQ29udmVyc2F0aW9uUmVxEhAKA3VpZBgBIAEoA1IDdWlk');
+
+@$core.Deprecated('Use createPrivateConversationRespDescriptor instead')
+const CreatePrivateConversationResp$json = {
+  '1': 'CreatePrivateConversationResp',
+  '2': [
+    {'1': 'conversation_id', '3': 1, '4': 1, '5': 9, '10': 'conversationId'},
+  ],
+};
+
+/// Descriptor for `CreatePrivateConversationResp`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List createPrivateConversationRespDescriptor =
+    $convert.base64Decode(
+        'Ch1DcmVhdGVQcml2YXRlQ29udmVyc2F0aW9uUmVzcBInCg9jb252ZXJzYXRpb25faWQYASABKA'
+        'lSDmNvbnZlcnNhdGlvbklk');

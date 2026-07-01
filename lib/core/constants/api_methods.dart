@@ -20,6 +20,8 @@ class ApiMethods {
   // ── conversation ──
   static const String conversationList = 'conversation/list';
   static const String conversationGroupMembers = 'conversation/group_members';
+  static const String conversationDelete = 'conversation/delete';
+  static const String conversationCreatePrivate = 'conversation/create_private';
 
   // ── group (Phase 3) ──
   static const String groupCreate = 'conversation/create_group';

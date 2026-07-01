@@ -10,6 +10,7 @@ import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
+import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:uuid/uuid.dart';
 
@@ -185,8 +186,28 @@ class ChatNotifier extends Notifier<ChatState> {
 
     // 1. 乐观写入(SENDING) — Stream 推 UI
     await dao.upsert(model);
-    // 2. 委托 _sendModel 处理发送+结果写入(与 retryMessage 共用)
+    // 2. 确保会话存在（幂等 createPrivate）
+    await _ensureConversationExists();
+    // 3. 委托 _sendModel 处理发送+结果写入(与 retryMessage 共用)
     await _sendModel(model);
+  }
+
+  /// 如果目标会话不存在，调用 createPrivate 创建（幂等）。
+  Future<void> _ensureConversationExists() async {
+    final parts = conversationId.split('_');
+    if (parts.length != 2) return; // 非单聊格式
+    final currentUid = int.tryParse(_userId) ?? 0;
+    final a = int.tryParse(parts[0]);
+    final b = int.tryParse(parts[1]);
+    if (a == null || b == null || currentUid == 0) return;
+    final peerUid = a == currentUid ? b : a;
+    try {
+      final repo = ref.read(conversationRepositoryProvider);
+      await repo.createPrivate(peerUid);
+      _log.info('会话已确保存在: $conversationId (peer=$peerUid)');
+    } catch (e) {
+      _log.warning('创建会话失败(可能已存在): $e');
+    }
   }
 
   // ─── 分页加载 ───

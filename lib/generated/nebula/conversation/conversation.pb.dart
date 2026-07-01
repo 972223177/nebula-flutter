@@ -1322,6 +1322,182 @@ class GroupDissolvedPayload extends $pb.GeneratedMessage {
   void clearConversationId() => $_clearField(1);
 }
 
+/// ---- conversation/delete ----
+/// 从会话列表删除会话（软删除当前用户的 member 记录）
+class DeleteConversationReq extends $pb.GeneratedMessage {
+  factory DeleteConversationReq({
+    $core.String? conversationId,
+  }) {
+    final result = create();
+    if (conversationId != null) result.conversationId = conversationId;
+    return result;
+  }
+
+  DeleteConversationReq._();
+
+  factory DeleteConversationReq.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DeleteConversationReq.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DeleteConversationReq',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.conversation'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'conversationId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeleteConversationReq clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeleteConversationReq copyWith(
+          void Function(DeleteConversationReq) updates) =>
+      super.copyWith((message) => updates(message as DeleteConversationReq))
+          as DeleteConversationReq;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DeleteConversationReq create() => DeleteConversationReq._();
+  @$core.override
+  DeleteConversationReq createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DeleteConversationReq getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DeleteConversationReq>(create);
+  static DeleteConversationReq? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get conversationId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set conversationId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasConversationId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearConversationId() => $_clearField(1);
+}
+
+/// ---- conversation/create_private ----
+/// 创建或恢复到好友的私聊会话
+class CreatePrivateConversationReq extends $pb.GeneratedMessage {
+  factory CreatePrivateConversationReq({
+    $fixnum.Int64? uid,
+  }) {
+    final result = create();
+    if (uid != null) result.uid = uid;
+    return result;
+  }
+
+  CreatePrivateConversationReq._();
+
+  factory CreatePrivateConversationReq.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory CreatePrivateConversationReq.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CreatePrivateConversationReq',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.conversation'),
+      createEmptyInstance: create)
+    ..aInt64(1, _omitFieldNames ? '' : 'uid')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CreatePrivateConversationReq clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CreatePrivateConversationReq copyWith(
+          void Function(CreatePrivateConversationReq) updates) =>
+      super.copyWith(
+              (message) => updates(message as CreatePrivateConversationReq))
+          as CreatePrivateConversationReq;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static CreatePrivateConversationReq create() =>
+      CreatePrivateConversationReq._();
+  @$core.override
+  CreatePrivateConversationReq createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static CreatePrivateConversationReq getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CreatePrivateConversationReq>(create);
+  static CreatePrivateConversationReq? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $fixnum.Int64 get uid => $_getI64(0);
+  @$pb.TagNumber(1)
+  set uid($fixnum.Int64 value) => $_setInt64(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasUid() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearUid() => $_clearField(1);
+}
+
+class CreatePrivateConversationResp extends $pb.GeneratedMessage {
+  factory CreatePrivateConversationResp({
+    $core.String? conversationId,
+  }) {
+    final result = create();
+    if (conversationId != null) result.conversationId = conversationId;
+    return result;
+  }
+
+  CreatePrivateConversationResp._();
+
+  factory CreatePrivateConversationResp.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory CreatePrivateConversationResp.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CreatePrivateConversationResp',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.conversation'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'conversationId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CreatePrivateConversationResp clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CreatePrivateConversationResp copyWith(
+          void Function(CreatePrivateConversationResp) updates) =>
+      super.copyWith(
+              (message) => updates(message as CreatePrivateConversationResp))
+          as CreatePrivateConversationResp;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static CreatePrivateConversationResp create() =>
+      CreatePrivateConversationResp._();
+  @$core.override
+  CreatePrivateConversationResp createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static CreatePrivateConversationResp getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CreatePrivateConversationResp>(create);
+  static CreatePrivateConversationResp? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get conversationId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set conversationId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasConversationId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearConversationId() => $_clearField(1);
+}
+
 const $core.bool _omitFieldNames =
     $core.bool.fromEnvironment('protobuf.omit_field_names');
 const $core.bool _omitMessageNames =
