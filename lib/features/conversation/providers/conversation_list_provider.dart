@@ -140,11 +140,19 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
       }
 
       for (final pb in resp.conversations) {
-        await dao.upsert(ConversationModel.fromProto(
+        var model = ConversationModel.fromProto(
           pb,
           userId: currentUserId,
           unreadCount: cachedUnread[pb.conversationId] ?? 0,
-        ));
+        );
+        // 单聊且服务端未返回 name → 从好友列表解析 peer 名
+        if (model.type == 'single' && model.name == null) {
+          final resolved = _resolvePeerName(model.conversationId, currentUserId);
+          if (resolved != null) {
+            model = model.copyWith(name: resolved);
+          }
+        }
+        await dao.upsert(model);
       }
       // 不写 state!Stream 第一帧即是新数据
     } on UnauthorizedException {
