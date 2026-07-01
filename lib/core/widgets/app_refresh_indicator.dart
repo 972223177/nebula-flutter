@@ -30,8 +30,8 @@ class AppRefreshIndicator extends StatelessWidget {
         children: [
           child,
           Positioned(
-            right: 8,
-            top: 8,
+            right: 16,
+            bottom: 16,
             child: Material(
               color: Colors.transparent,
               child: IconButton(
