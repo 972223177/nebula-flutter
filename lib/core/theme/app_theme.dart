@@ -39,12 +39,18 @@ class AppTheme {
       ),
 
       // ── Card ──
+      // M3 Filled 变体: 用 surfaceContainer 层级表达卡片感,无边框。
+      // 亮色模式: surfaceContainerLow 比 surface 略深 → 视觉边界清晰;
+      // 暗色模式: surfaceContainerHigh 比 surface 浅 → 同样清晰。
+      // M3 倾向用色差分层而非描边,更符合现代审美。
       cardTheme: CardThemeData(
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
         ),
-        color: scheme.surfaceContainerLow,
+        color: scheme.brightness == Brightness.dark
+            ? scheme.surfaceContainerHigh
+            : scheme.surfaceContainerLow,
         margin: AppSpacing.cardMargin,
       ),
 
