@@ -70,7 +70,7 @@ class SettingsPage extends ConsumerWidget {
             RadioGroup<ThemeMode>(
               groupValue: current,
               onChanged: (value) {
-                ref.read(themeProvider.notifier).setMode(value);
+                ref.read(themeProvider.notifier).setMode(value!);
                 Navigator.pop(ctx);
               },
               child: Column(
