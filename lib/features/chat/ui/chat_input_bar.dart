@@ -14,7 +14,6 @@ class ChatInputBar extends StatefulWidget {
 class _ChatInputBarState extends State<ChatInputBar> {
   final _controller = TextEditingController();
   bool _hasText = false;
-  bool _isSending = false;
 
   @override
   void dispose() {
@@ -24,15 +23,11 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
   void _onSend() {
     final text = _controller.text.trim();
-    if (text.isEmpty || _isSending) return;
-    _isSending = true;
+    if (text.isEmpty) return;
     widget.onSend(text);
     HapticFeedback.lightImpact();
     _controller.clear();
-    setState(() {
-      _hasText = false;
-      _isSending = false;
-    });
+    setState(() => _hasText = false);
   }
 
   @override
@@ -50,28 +45,26 @@ class _ChatInputBarState extends State<ChatInputBar> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
-            child: Container(
-              constraints: const BoxConstraints(maxHeight: 120),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: TextField(
-                controller: _controller,
-                maxLines: 5,
-                minLines: 1,
-                textInputAction: TextInputAction.newline,
-                style: TextStyle(fontSize: 15, color: scheme.onSurface),
-                decoration: InputDecoration(
-                  hintText: '输入消息...',
-                  hintStyle: TextStyle(color: scheme.onSurfaceVariant),
-                  border: InputBorder.none,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: TextField(
+              controller: _controller,
+              maxLines: 5,
+              minLines: 1,
+              textInputAction: TextInputAction.newline,
+              style: TextStyle(fontSize: 15, color: scheme.onSurface),
+              decoration: InputDecoration(
+                hintText: '输入消息...',
+                hintStyle: TextStyle(color: scheme.onSurfaceVariant),
+                filled: true,
+                fillColor: scheme.surfaceContainerHighest,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide.none,
                 ),
-                onChanged: (v) => setState(() => _hasText = v.trim().isNotEmpty),
-                onSubmitted: (_) => _onSend(),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               ),
+              onChanged: (v) => setState(() => _hasText = v.trim().isNotEmpty),
+              onSubmitted: (_) => _onSend(),
             ),
           ),
           const SizedBox(width: 4),

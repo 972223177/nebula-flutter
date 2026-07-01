@@ -7,11 +7,13 @@ import 'message_status_icon.dart';
 class MessageBubble extends StatelessWidget {
   final MessageModel message;
   final bool isMine;
+  final VoidCallback? onRetry;
 
   const MessageBubble({
     super.key,
     required this.message,
     required this.isMine,
+    this.onRetry,
   });
 
   @override
@@ -63,7 +65,11 @@ class MessageBubble extends StatelessWidget {
               ),
               if (isMine) ...[
                 const SizedBox(width: 4),
-                MessageStatusIcon(status: message.status),
+                MessageStatusIcon(
+                  localId: message.localId,
+                  status: message.status,
+                  onRetry: onRetry,
+                ),
               ],
             ],
           ),

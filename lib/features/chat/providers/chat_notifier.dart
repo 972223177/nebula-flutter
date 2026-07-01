@@ -113,8 +113,11 @@ class ChatNotifier extends Notifier<ChatState> {
       _pushSubs.clear();
     });
 
-    // 初始拉取 — 写库,Stream 推 UI(不写 state)
-    Future.microtask(() => _syncFromServer());
+    // 初始拉取 + 恢复进程被杀时遗留的 sending 消息
+    Future.microtask(() async {
+      await _syncFromServer();
+      await _recoverStuckMessages();
+    });
 
     return ChatLoading(conversationId: conversationId);
   }
@@ -315,6 +318,74 @@ class ChatNotifier extends Notifier<ChatState> {
           await dao.upsert(m.copyWith(status: MessageStatus.delivered));
           break;
         }
+      }
+    }
+  }
+
+  Future<void> _recoverStuckMessages() async {
+    final dao = ref.read(messagesDaoProvider);
+    final stuck = await dao.findByConversationAndStatus(
+      conversationId,
+      status: MessageStatus.sending,
+    );
+    if (stuck.isEmpty) return;
+    _log.info('恢复 ${stuck.length} 条进程中断的 sending 消息为 failed');
+    for (final msg in stuck) {
+      await dao.upsert(msg.copyWith(status: MessageStatus.failed));
+    }
+  }
+
+  /// 重试发送失败/中断的消息。
+  Future<void> retryMessage(String localId) async {
+    final dao = ref.read(messagesDaoProvider);
+    final msg = await dao.findByClientId(localId);
+    if (msg == null || msg.conversationId != conversationId) return;
+
+    // 恢复为 sending
+    await dao.upsert(msg.copyWith(status: MessageStatus.sending));
+    await _sendModel(msg);
+  }
+
+  Future<void> _sendModel(MessageModel model) async {
+    final dao = ref.read(messagesDaoProvider);
+    try {
+      final repo = ref.read(messageRepositoryProvider);
+      final resp = await repo.send(
+        conversationId: model.conversationId,
+        content: model.content,
+        clientMessageId: model.localId,
+        clientTs: model.clientTs,
+      ).timeout(const Duration(seconds: 15));
+
+      await dao.upsert(MessageModel(
+        localId: model.localId,
+        conversationId: model.conversationId,
+        senderUid: model.senderUid,
+        content: model.content,
+        messageType: model.messageType,
+        status: MessageStatus.sent,
+        clientTs: model.clientTs,
+        serverTs: resp.serverTs.toInt(),
+        msgId: resp.msgId.toInt(),
+        seq: resp.seq.toInt(),
+      ));
+    } catch (e) {
+      final current = await dao.findByClientId(model.localId);
+      if (current != null) {
+        await dao.upsert(current.copyWith(status: MessageStatus.failed));
+      }
+      if (_disposed) return;
+      final currentState = state;
+      if (currentState is ChatLoaded) {
+        state = ChatLoaded(
+          conversationId: conversationId,
+          messages: currentState.messages,
+          hasMore: currentState.hasMore,
+          isLoadingMore: currentState.isLoadingMore,
+          currentUserId: currentState.currentUserId,
+          sendError: e is TimeoutException ? '发送超时' : '发送失败',
+          loadMoreError: currentState.loadMoreError,
+        );
       }
     }
   }

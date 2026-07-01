@@ -14,9 +14,16 @@ import '../data/models/message_model.dart';
 ///
 /// 动画仅在新消息刚完成时触发一次；静态展示时直接渲染最终图标。
 class MessageStatusIcon extends StatefulWidget {
+  final String localId;
   final MessageStatus status;
+  final VoidCallback? onRetry;
 
-  const MessageStatusIcon({super.key, required this.status});
+  const MessageStatusIcon({
+    super.key,
+    required this.localId,
+    required this.status,
+    this.onRetry,
+  });
 
   @override
   State<MessageStatusIcon> createState() => _MessageStatusIconState();
@@ -110,8 +117,10 @@ class _MessageStatusIconState extends State<MessageStatusIcon>
         Icon(Icons.done_all, size: 12, color: theme.colorScheme.onSurfaceVariant),
       MessageStatus.read =>
         Icon(Icons.done_all, size: 12, color: theme.colorScheme.primary),
-      MessageStatus.failed =>
-        Icon(Icons.error_outline, size: 12, color: theme.colorScheme.error),
+      MessageStatus.failed => GestureDetector(
+        onTap: widget.onRetry,
+        child: Icon(Icons.error_outline, size: 12, color: theme.colorScheme.error),
+      ),
     };
   }
 }

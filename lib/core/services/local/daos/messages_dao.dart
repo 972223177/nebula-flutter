@@ -71,6 +71,21 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     return row == null ? null : _toModel(row);
   }
 
+  /// 查询某会话中指定状态的消息（用于启动时恢复 SENDING 消息）。
+  Future<List<MessageModel>> findByConversationAndStatus(
+    String conversationId, {
+    required MessageStatus status,
+  }) async {
+    final rows = await (select(messages)
+          ..where(
+            (m) =>
+                m.conversationId.equals(conversationId) &
+                m.status.equals(status.index),
+          ))
+        .get();
+    return rows.map(_toModel).toList(growable: false);
+  }
+
   // ── Drift Row ↔ Domain Model 转换 ──
 
   MessagesCompanion _toCompanion(MessageModel m) {

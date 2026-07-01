@@ -133,7 +133,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 itemBuilder: (context, index) {
                   final msg = chat.messages[index];
                   final isMine = msg.senderUid == currentUserId;
-                  return MessageBubble(message: msg, isMine: isMine);
+                  return MessageBubble(
+                    message: msg,
+                    isMine: isMine,
+                    onRetry: msg.status == MessageStatus.failed
+                        ? () => ref
+                            .read(chatNotifierProvider(convId).notifier)
+                            .retryMessage(msg.localId)
+                        : null,
+                  );
                 },
               ),
             ),
