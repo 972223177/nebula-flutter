@@ -117,53 +117,59 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
     );
   }
 
-  Widget _buildSplashPage() => Material(
-        color: _brandColor,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: const [
-              Icon(Icons.chat_bubble_outline, color: Colors.white, size: 64),
-              SizedBox(height: 24),
-              Text('Nebula Chat',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold)),
-              SizedBox(height: 32),
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+  Widget _buildSplashPage() => Directionality(
+        textDirection: TextDirection.ltr,
+        child: Material(
+          color: _brandColor,
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: const [
+                Icon(Icons.chat_bubble_outline, color: Colors.white, size: 64),
+                SizedBox(height: 24),
+                Text('Nebula Chat',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold)),
+                SizedBox(height: 32),
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
 
-  Widget _buildErrorPage() => Material(
-        color: _brandColor,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.error_outline, color: Colors.white, size: 48),
-              const SizedBox(height: 16),
-              const Text('启动失败',
-                  style: TextStyle(color: Colors.white, fontSize: 18)),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () {
-                  setState(() => _error = null);
-                  Future.microtask(_bootstrap);
-                },
-                child: const Text('重试',
-                    style: TextStyle(color: Colors.white70)),
-              ),
-            ],
+  Widget _buildErrorPage() => Directionality(
+        textDirection: TextDirection.ltr,
+        child: Material(
+          color: _brandColor,
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline, color: Colors.white, size: 48),
+                const SizedBox(height: 16),
+                const Text('启动失败',
+                    style: TextStyle(color: Colors.white, fontSize: 18)),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () {
+                    setState(() => _error = null);
+                    Future.microtask(_bootstrap);
+                  },
+                  child: const Text('重试',
+                      style: TextStyle(color: Colors.white70)),
+                ),
+              ],
+            ),
           ),
         ),
       );
