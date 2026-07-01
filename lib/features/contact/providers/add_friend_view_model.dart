@@ -65,6 +65,7 @@ class AddFriendPageSearchError extends AddFriendPageState {
 
 class AddFriendNotifier extends Notifier<AddFriendPageState> {
   Timer? _debounce;
+  int _searchGen = 0; // 代际号，丢弃过期结果
 
   @override
   AddFriendPageState build() {
@@ -75,26 +76,31 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
   void onSearchChanged(String keyword) {
     _debounce?.cancel();
     if (keyword.trim().isEmpty) {
+      _searchGen++;
       state = const AddFriendPageIdle();
       return;
     }
     _debounce = Timer(const Duration(milliseconds: 300), () {
-      _doSearch(keyword.trim());
+      _searchGen++;
+      _doSearch(keyword.trim(), _searchGen);
     });
   }
 
-  Future<void> _doSearch(String keyword) async {
+  Future<void> _doSearch(String keyword, int gen) async {
     state = const AddFriendPageSearching();
     try {
       final resp = await ref
           .read(contactNotifierProvider.notifier)
-          .searchUser(keyword);
+          .searchUser(keyword)
+          .timeout(const Duration(seconds: 5));
+      if (_searchGen != gen) return; // 过期，丢弃
       final users = resp.users.toList();
-      // 等两个接口都返回再展示，避免按钮闪烁
       final statuses = await _fetchStatuses(
           users.map((u) => u.uid.toInt()).toList());
+      if (_searchGen != gen) return; // batchCheck 期间新搜索触发，丢弃
       state = AddFriendPageResults(users: users, statuses: statuses);
     } catch (e) {
+      if (_searchGen != gen) return;
       state = AddFriendPageSearchError('$e');
     }
   }
@@ -111,7 +117,6 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> {
         for (final item in resp.items) item.uid.toInt(): item.status,
       };
     } catch (_) {
-      // 超时/不可用 → 空状态，按钮仍显示"添加"
       return {};
     }
   }
