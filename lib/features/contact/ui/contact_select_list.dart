@@ -6,6 +6,9 @@ import '../data/models/friend_model.dart';
 ///
 /// 字母分组 + CircleAvatar + 可选 M3 Checkbox + 右侧字母索引。
 class ContactSelectList extends StatefulWidget {
+  static const headerH = 38.0;
+  static const tileH = 48.0;
+
   final Map<String, List<FriendModel>> groupedFriends;
   final Set<int> selectedUids;
   final ValueChanged<int>? onToggle;
@@ -28,10 +31,6 @@ class _ContactSelectListState extends State<ContactSelectList> {
   final _sectionOffsets = <String, double>{};
   String? _currentLetter;
 
-  // 高度常量（dense ListTile + section header）
-  static const _headerH = 38.0;
-  static const _tileH = 48.0;
-
   @override
   void initState() {
     super.initState();
@@ -45,7 +44,7 @@ class _ContactSelectListState extends State<ContactSelectList> {
     for (final entry in widget.groupedFriends.entries) {
       _sectionOffsets[entry.key] = offset;
       // 分组头 + N 个联系人
-      offset += _headerH + entry.value.length * _tileH;
+      offset += ContactSelectList.headerH + entry.value.length * ContactSelectList.tileH;
     }
   }
 
@@ -133,7 +132,7 @@ class _SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return SizedBox(
-      height: ContactSelectList._headerH,
+      height: ContactSelectList.headerH,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 16, 4),
         child: Text(
@@ -167,7 +166,7 @@ class _FriendTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return SizedBox(
-      height: ContactSelectList._tileH,
+      height: ContactSelectList.tileH,
       child: ListTile(
         dense: true,
         leading: showCheckbox
