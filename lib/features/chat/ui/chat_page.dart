@@ -1,19 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/top_notification.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/shimmer_list.dart';
-import '../../conversation/providers/conversation_list_provider.dart';
+import '../../../core/widgets/top_notification.dart';
+import '../../contact/providers/contact_notifier.dart';
+import '../data/models/message_model.dart';
 import '../providers/chat_notifier.dart';
 import 'chat_input_bar.dart';
 import 'message_bubble.dart';
 
-/// 聊天页。
+/// 聊天页面。
 class ChatPage extends ConsumerStatefulWidget {
   final String conversationId;
+  final String? title;
 
-  const ChatPage({super.key, required this.conversationId});
+  const ChatPage({
+    super.key,
+    required this.conversationId,
+    this.title,
+  });
 
   @override
   ConsumerState<ChatPage> createState() => _ChatPageState();
@@ -21,12 +27,7 @@ class ChatPage extends ConsumerStatefulWidget {
 
 class _ChatPageState extends ConsumerState<ChatPage> {
   final ScrollController _scrollController = ScrollController();
-
-  @override
-  void initState() {
-    super.initState();
-    _scrollController.addListener(_onScroll);
-  }
+  String? _previousError;
 
   @override
   void dispose() {
@@ -34,31 +35,67 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     super.dispose();
   }
 
-  void _onScroll() {
-    if (!_scrollController.hasClients) return;
-    // 反向列表：position.pixels 接近 maxScrollExtent 时表示滚到顶部（历史消息）
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 100) {
-      ref.read(chatNotifierProvider(widget.conversationId).notifier).loadMore();
-    }
+  String get _title => widget.title ?? widget.conversationId;
+
+  /// 从 conversationId 提取 peer UID（仅单聊有效）。
+  int? _peerUid(int currentUserId) {
+    final parts = widget.conversationId.split('_');
+    if (parts.length != 2) return null;
+    final a = int.tryParse(parts[0]);
+    final b = int.tryParse(parts[1]);
+    if (a == null || b == null) return null;
+    return a == currentUserId ? b : a;
   }
 
-  String _conversationTitle(String convId) {
-    final convState = ref.read(conversationListProvider);
-    if (convState case ConvListLoaded(conversations: final list)) {
-      final c = list.where((c) => c.conversationId == convId).firstOrNull;
-      if (c != null && c.displayName.isNotEmpty) return c.displayName;
+  /// 获取 peer 显示名（用于删除确认）。
+  String? _peerDisplay(int currentUserId) {
+    final contact = ref.read(contactNotifierProvider);
+    if (contact is! ContactLoaded) return null;
+    final peer = _peerUid(currentUserId);
+    if (peer == null) return null;
+    for (final f in contact.friends) {
+      if (f.uid == peer) return f.display;
     }
-    return convId;
+    return null;
   }
 
-  void _scrollToBottom() {
-    if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-      );
+  Future<void> _deleteFriend(int currentUserId) async {
+    final peer = _peerUid(currentUserId);
+    final display = _peerDisplay(currentUserId) ?? '该好友';
+    if (peer == null) return;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('确认删除'),
+        content: Text('确定要删除好友「$display」吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+
+    if (ok != true) return;
+    try {
+      await ref.read(contactNotifierProvider.notifier).deleteFriend(peer);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已删除好友「$display」')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('删除失败: $e')),
+        );
+      }
     }
   }
 
@@ -66,38 +103,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Widget build(BuildContext context) {
     final convId = widget.conversationId;
     final state = ref.watch(chatNotifierProvider(convId));
-    final title = _conversationTitle(convId);
 
-    ref.listen(chatNotifierProvider(convId), (prev, next) {
-      if (next is ChatError && prev is! ChatError) {
-        TopNotification.showError(next.message);
-      }
-      // 发送失败通知
-      if (next is ChatLoaded &&
-          prev is ChatLoaded &&
-          next.sendError != null &&
-          next.sendError != prev.sendError) {
-        TopNotification.showError(next.sendError!);
-      }
-      if (next is ChatLoaded &&
-          prev is ChatLoaded &&
-          next.loadMoreError != null &&
-          next.loadMoreError != prev.loadMoreError) {
-        TopNotification.showError(next.loadMoreError!);
-      }
-      // 新消息自动滚底
-      if (next is ChatLoaded && prev is ChatLoaded) {
-        final prevLen = prev.messages.length;
-        final nextLen = next.messages.length;
-        if (nextLen > prevLen && next.messages.first.localId != prev.messages.first.localId) {
-          WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    // 副作用：sendError 变化时弹 SnackBar
+    ref.listen<ChatState>(chatNotifierProvider(convId), (prev, next) {
+      if (next is ChatLoaded && next.sendError != null) {
+        if (next.sendError != _previousError) {
+          _previousError = next.sendError;
+          TopNotification.showErrorCtx(context, next.sendError!);
         }
       }
     });
 
     if (state is ChatLoading) {
       return Scaffold(
-        appBar: AppBar(title: Text(title)),
+        appBar: AppBar(title: Text(_title)),
         body: ShimmerList(
           itemCount: 6,
           builder: (index) => ShimmerMessageBubble(isMe: index.isEven),
@@ -107,12 +126,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     if (state is ChatError) {
       return Scaffold(
-        appBar: AppBar(title: Text(title)),
+        appBar: AppBar(title: Text(_title)),
         body: EmptyState(
           icon: Icons.error_outline,
           message: '加载失败: ${state.message}',
-          onRetry: () => ref
-              .invalidate(chatNotifierProvider(widget.conversationId)),
+          onRetry: () =>
+              ref.invalidate(chatNotifierProvider(widget.conversationId)),
         ),
       );
     }
@@ -120,9 +139,26 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (state is ChatLoaded) {
       final chat = state;
       final currentUserId = chat.currentUserId;
+      final isSingle = _peerUid(currentUserId) != null;
 
       return Scaffold(
-        appBar: AppBar(title: Text(title)),
+        appBar: AppBar(
+          title: Text(_title),
+          actions: [
+            if (isSingle)
+              PopupMenuButton<String>(
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Text('删除好友'),
+                  ),
+                ],
+                onSelected: (v) {
+                  if (v == 'delete') _deleteFriend(currentUserId);
+                },
+              ),
+          ],
+        ),
         body: Column(
           children: [
             Expanded(
@@ -157,6 +193,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     }
 
-    return const SizedBox.shrink();
+    return Scaffold(
+      appBar: AppBar(title: Text(_title)),
+      body: const SizedBox.shrink(),
+    );
   }
 }

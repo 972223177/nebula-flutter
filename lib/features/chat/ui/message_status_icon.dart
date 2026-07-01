@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/refresh_button.dart' show RefreshColors;
 import '../../../../core/widgets/stroke_icon.dart';
 import '../data/models/message_model.dart';
 
@@ -101,7 +102,7 @@ class _MessageStatusIconState extends State<MessageStatusIcon>
       final isError = status == MessageStatus.failed;
       return StrokeIcon(
         size: 12,
-        color: isError ? theme.colorScheme.error : theme.colorScheme.tertiary,
+        color: isError ? RefreshColors.error : RefreshColors.success,
         type: isError ? StrokeType.cross : StrokeType.check,
         animation: _strokeAnim,
         strokeWidth: 2.0,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/refresh_button.dart';
@@ -103,7 +104,14 @@ class ContactsDrawer extends ConsumerWidget {
                                                 fontWeight: FontWeight.w500),
                                       ),
                                       onTap: () {
-                                        // TODO: navigate to friend chat
+                                        final myId = ref
+                                            .read(tokenManagerProvider)
+                                            .getCurrentUserId();
+                                        if (myId == null) return;
+                                        final a = myId;
+                                        final b = friend.uid;
+                                        final convId = a < b ? '${a}_$b' : '${b}_$a';
+                                        context.push('${RoutePaths.conversations}/$convId');
                                       },
                                     ),
                                 ],

@@ -4,15 +4,20 @@ import 'package:flutter/material.dart';
 
 import 'stroke_icon.dart';
 
+/// 刷新按钮动画颜色常量。
+abstract final class RefreshColors {
+  static const Color success = Color(0xFF4CAF50); // Material Green 500
+  static const Color error = Color(0xFFF44336); // Material Red 500
+  static const Duration successDelay = Duration(milliseconds: 1500);
+  static const Duration errorDelay = Duration(milliseconds: 2500);
+}
+
 /// 刷新按钮。
 ///
 /// ```
 /// idle ──tap──→ loading(进度环) ──true──→ ✓(画勾,1.5s) ──→ idle
 ///                                └─false──→ ✕(画叉,2.5s) ──→ idle
 /// ```
-///
-/// [onRefresh] 返回 `true` 时画绿色勾号，`false` 时画红色叉号。
-/// [showBackground] 为 `true` 时叠加半透明圆形容器。
 class RefreshButton extends StatefulWidget {
   final Future<bool> Function() onRefresh;
   final double size;
@@ -73,7 +78,7 @@ class _RefreshButtonState extends State<RefreshButton>
     _strokeCtrl.forward(from: 0);
     _autoRevertTimer?.cancel();
     _autoRevertTimer = Timer(
-      ok ? const Duration(milliseconds: 1500) : const Duration(milliseconds: 2500),
+      ok ? RefreshColors.successDelay : RefreshColors.errorDelay,
       () { if (mounted) setState(() => _result = null); },
     );
   }
@@ -114,8 +119,8 @@ class _RefreshButtonState extends State<RefreshButton>
         key: ValueKey('result-${_result!.name}'),
         size: widget.size,
         color: _result == RefreshResult.success
-            ? theme.colorScheme.tertiary
-            : theme.colorScheme.error,
+            ? RefreshColors.success
+            : RefreshColors.error,
         type: _result == RefreshResult.success ? StrokeType.check : StrokeType.cross,
         animation: _strokeAnim,
       );
