@@ -29,11 +29,19 @@ class ChatPage extends ConsumerStatefulWidget {
 class _ChatPageState extends ConsumerState<ChatPage> {
   final ScrollController _scrollController = ScrollController();
   String? _previousError;
+  ProviderContainer? _container;
+
+  @override
+  void initState() {
+    super.initState();
+    _container = ProviderScope.containerOf(context);
+  }
 
   @override
   void dispose() {
     _scrollController.dispose();
-    // autoDispose.family 会在页面离开时自动销毁 Notifier，无需手动 invalidate
+    // 用捕获的 ProviderContainer 释放（不依赖 BuildContext，dispose 中安全）。
+    _container?.invalidate(chatNotifierProvider(widget.conversationId));
     super.dispose();
   }
 

@@ -389,4 +389,4 @@ class ChatNotifier extends Notifier<ChatState> {
 }
 
 final chatNotifierProvider =
-    NotifierProvider.autoDispose.family<ChatNotifier, ChatState, String>(ChatNotifier.new);
+    NotifierProvider.family<ChatNotifier, ChatState, String>(ChatNotifier.new);
