@@ -57,6 +57,7 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
   final List<StreamSubscription> _pushSubs = [];
   bool _disposed = false;
   static final _log = NebulaLogger('ConversationListNotifier');
+
   /// 已上报过的最大 msgId（按会话），单调递增去重。
   final Map<String, int> _lastReportedRead = {};
 
@@ -99,9 +100,11 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
 
     // push 事件 → 委派给 handler → 写库 → Stream 推 UI
     final dispatcher = ref.read(pushEventDispatcherProvider);
-    _pushSubs.add(dispatcher.onChatMessage.listen((msg) {
-      handleChatMessage(ref, msg, userId);
-    }));
+    _pushSubs.add(
+      dispatcher.onChatMessage.listen((msg) {
+        handleChatMessage(ref, msg, userId);
+      }),
+    );
 
     ref.onDispose(() {
       _disposed = true;
@@ -113,16 +116,17 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     });
 
     // 初始拉取 — 委派给 handler(Stream 自动推 UI,不写 state)
-    Future.microtask(
-      () => fetchAndWriteConversations(
+    Future.microtask(() {
+      if (_disposed) return;
+      fetchAndWriteConversations(
         ref,
         userId,
         isBackground: false,
         onError: (msg) {
           if (!_disposed) state = ConvListError(message: msg);
         },
-      ),
-    );
+      );
+    });
 
     return const ConvListLoading();
   }
@@ -185,12 +189,11 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
   /// 测试无法伪造 push(grpcCodecProvider.fake 没真实 isolate),
   /// 直接暴露此方法模拟 push 效果。
   /// 命名为 `debug*` 前缀提示非业务调用,生产代码**禁止**使用。
-  Future<void> debugOnChatMessage(ChatMessage msg) =>
-      handleChatMessage(
-        ref,
-        msg,
-        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0',
-      );
+  Future<void> debugOnChatMessage(ChatMessage msg) => handleChatMessage(
+    ref,
+    msg,
+    ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0',
+  );
 
   // ── 已读上报 ──
 
@@ -207,10 +210,7 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
       if (maxMsgId <= (_lastReportedRead[conversationId] ?? 0)) return;
 
       final repo = ref.read(messageRepositoryProvider);
-      await repo.read(
-        conversationId: conversationId,
-        lastReadMsgId: maxMsgId,
-      );
+      await repo.read(conversationId: conversationId, lastReadMsgId: maxMsgId);
       _lastReportedRead[conversationId] = maxMsgId;
       _log.info('已读上报成功 conv=$conversationId msgId=$maxMsgId');
     } catch (e) {
@@ -221,5 +221,5 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
 
 final conversationListProvider =
     NotifierProvider<ConversationListNotifier, ConversationListState>(
-  ConversationListNotifier.new,
-);
+      ConversationListNotifier.new,
+    );
