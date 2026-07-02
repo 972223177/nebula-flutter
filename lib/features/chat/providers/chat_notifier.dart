@@ -51,6 +51,25 @@ class ChatLoaded extends ChatState {
     this.sendError,
     this.loadMoreError,
   });
+
+  ChatLoaded copyWith({
+    List<MessageModel>? messages,
+    bool? hasMore,
+    bool? isLoadingMore,
+    int? currentUserId,
+    String? sendError,
+    String? loadMoreError,
+  }) {
+    return ChatLoaded(
+      conversationId: conversationId,
+      messages: messages ?? this.messages,
+      hasMore: hasMore ?? this.hasMore,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      currentUserId: currentUserId ?? this.currentUserId,
+      sendError: sendError ?? this.sendError,
+      loadMoreError: loadMoreError ?? this.loadMoreError,
+    );
+  }
 }
 
 class ChatError extends ChatState {
@@ -95,14 +114,20 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     final dao = ref.watch(messagesDaoProvider);
 
     // 唯一 state 写入点:Stream 回调
+    // 若已有 ChatLoaded（后续 push），用 copyWith 保留 hasMore/isLoadingMore 等字段。
     _sub = dao.watchByConversation(conversationId, userId: _userId).listen(
       (msgs) {
         if (token.isCancelled) return;
-        state = ChatLoaded(
-          conversationId: conversationId,
-          messages: msgs,
-          currentUserId: int.tryParse(_userId) ?? 0,
-        );
+        final prev = state;
+        if (prev is ChatLoaded) {
+          state = prev.copyWith(messages: msgs);
+        } else {
+          state = ChatLoaded(
+            conversationId: conversationId,
+            messages: msgs,
+            currentUserId: int.tryParse(_userId) ?? 0,
+          );
+        }
       },
     );
 
@@ -176,18 +201,12 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     await dao.upsertBatch(newMsgs);
 
     // 更新 hasMore:Stream 不会自动更新这个字段,
-    // 用 microtask 写入(基于当前 state 合并)
+    // 用 microtask 写入——Drift Stream 先推 messages，本 microtask 后补 hasMore。
     Future.microtask(() {
+      if (cancelToken.isCancelled) return;
       final current = state;
       if (current is ChatLoaded) {
-        state = ChatLoaded(
-          conversationId: conversationId,
-          messages: current.messages,
-          hasMore: resp.hasMore,
-          currentUserId: current.currentUserId,
-          sendError: current.sendError,
-          loadMoreError: current.loadMoreError,
-        );
+        state = current.copyWith(hasMore: resp.hasMore);
       }
     });
   }
@@ -290,15 +309,8 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       return;
     }
 
-    final currentUserId = int.tryParse(_userId) ?? 0;
     // 设置 isLoadingMore 标志
-    state = ChatLoaded(
-      conversationId: conversationId,
-      messages: current.messages,
-      hasMore: current.hasMore,
-      isLoadingMore: true,
-      currentUserId: currentUserId,
-    );
+    state = current.copyWith(isLoadingMore: true);
 
     try {
       final repo = ref.read(messageRepositoryProvider);
@@ -323,21 +335,12 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       if (token.isCancelled) return;
       final afterState = state;
       if (afterState is ChatLoaded) {
-        state = ChatLoaded(
-          conversationId: conversationId,
-          messages: afterState.messages,
-          hasMore: resp.hasMore,
-          isLoadingMore: false,
-          currentUserId: afterState.currentUserId,
-        );
+        state = afterState.copyWith(hasMore: resp.hasMore, isLoadingMore: false);
       }
     } catch (e) {
       if (token.isCancelled) return;
-      state = ChatLoaded(
-        conversationId: conversationId,
-        messages: current.messages,
-        hasMore: current.hasMore,
-        currentUserId: currentUserId,
+      state = current.copyWith(
+        isLoadingMore: false,
         loadMoreError: e is TimeoutException ? '加载超时' : '加载失败',
       );
       _log.warning('分页加载失败: $e');
@@ -452,14 +455,8 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       if (token.isCancelled) return;
       final currentState = state;
       if (currentState is ChatLoaded) {
-        state = ChatLoaded(
-          conversationId: conversationId,
-          messages: currentState.messages,
-          hasMore: currentState.hasMore,
-          isLoadingMore: currentState.isLoadingMore,
-          currentUserId: currentState.currentUserId,
+        state = currentState.copyWith(
           sendError: e is TimeoutException ? '发送超时' : '发送失败',
-          loadMoreError: currentState.loadMoreError,
         );
       }
     }
