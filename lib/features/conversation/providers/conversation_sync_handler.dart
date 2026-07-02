@@ -19,26 +19,62 @@ import 'package:nebula_flutter/features/conversation/data/models/conversation_mo
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 
-/// 服务端拉取会话列表并写库(初次拉取 / 手动刷新路径)。
+/// 服务端拉取会话列表并写库(初次拉取路径)。
 ///
 /// 返回 `true` 表示成功,`false` 表示失败。
 ///
 /// [onError] 失败时回调(notifier 用此设置 Error state;Reconnect 流程传 null
 /// ——失败由 service 自身的 errors map 记录,不污染 state)。
+///
+/// **注意**:`UnauthorizedException` 时会直接调用 [TokenService.route]
+/// 跳转登录页。这是冷启动场景的正确行为(token 无效应跳登录)。手动刷新
+/// 应使用 [refreshConversations],避免刷新失败把用户踢出。
 Future<bool> fetchAndWriteConversations(
   Ref ref,
   String userId, {
+  CancelToken? cancelToken,
   bool isBackground = false,
   void Function(String message)? onError,
 }) async {
   try {
     final repo = ref.read(conversationRepositoryProvider);
-    final resp = await repo.list(cancelToken: CancelToken());
+    final resp =
+        await repo.list(cancelToken: cancelToken ?? CancelToken());
     await writeConvListResp(ref, resp, userId);
     return true;
   } on UnauthorizedException {
     TokenService.route(ref);
     onError?.call('未授权，请重新登录');
+    return false;
+  } catch (e) {
+    onError?.call('$e');
+    return false;
+  }
+}
+
+/// 服务端拉取会话列表并写库(手动刷新 / 下拉刷新路径)。
+///
+/// 与 [fetchAndWriteConversations] 的区别:
+///   - `UnauthorizedException` **不**跳登录页,仅通过 [onError] 回调返回错误。
+///     手动刷新时 token 意外失效不应把用户踢出当前页面。
+///   - 冷启动 / 未登录等场景应使用 [fetchAndWriteConversations]。
+///
+/// [cancelToken] 可选传入外部管理的令牌。不传时内部创建独立令牌(不可被外部取消)。
+Future<bool> refreshConversations(
+  Ref ref,
+  String userId, {
+  CancelToken? cancelToken,
+  bool isBackground = false,
+  void Function(String message)? onError,
+}) async {
+  try {
+    final repo = ref.read(conversationRepositoryProvider);
+    final resp =
+        await repo.list(cancelToken: cancelToken ?? CancelToken());
+    await writeConvListResp(ref, resp, userId);
+    return true;
+  } on UnauthorizedException {
+    onError?.call('会话已过期，请重新登录');
     return false;
   } catch (e) {
     onError?.call('$e');

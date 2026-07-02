@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
 import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
@@ -52,20 +53,19 @@ class ConvListError extends ConversationListState {
 // 2. **唯一** state = Loaded(...) 写入点是 Stream 回调
 // 3. 写入路径(初始拉取 / push / 用户操作)**只**调 dao.upsert(model),**不**写 state
 // 4. 错误状态(Error)由 Service / Handler 异常路径触发
-class ConversationListNotifier extends Notifier<ConversationListState> {
+class ConversationListNotifier extends Notifier<ConversationListState>
+    with CancelScope<ConversationListState> {
   StreamSubscription<List<ConversationModel>>? _sub;
   final List<StreamSubscription> _pushSubs = [];
-  bool _disposed = false;
   static final _log = NebulaLogger('ConversationListNotifier');
 
   /// 已上报过的最大 msgId（按会话），单调递增去重。
   final Map<String, int> _lastReportedRead = {};
 
   @override
-  ConversationListState build() {
+  ConversationListState scopedBuild() {
     // 监听鉴权状态——切换用户/登录后触发 rebuild 重新加载数据
     final authStatus = ref.watch(authStatusProvider);
-    _disposed = false;
 
     // 清理旧订阅(避免 push event 在切用户后泄漏)
     _sub?.cancel();
@@ -77,7 +77,6 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     // 未登录：跳过数据加载,返回空列表
     if (authStatus != AuthStatus.authenticated) {
       ref.onDispose(() {
-        _disposed = true;
         _sub?.cancel();
         for (final s in _pushSubs) {
           s.cancel();
@@ -94,7 +93,7 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     // 唯一 state 写入点:Stream 回调
     // DAO watchAll 已保证未读优先 + lastUpdatedAt DESC 输出,无需内存重排。
     _sub = dao.watchAll(userId).listen((convs) {
-      if (_disposed) return;
+      if (cancelToken.isCancelled) return;
       state = ConvListLoaded(conversations: convs);
     });
 
@@ -107,7 +106,6 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     );
 
     ref.onDispose(() {
-      _disposed = true;
       _sub?.cancel();
       for (final s in _pushSubs) {
         s.cancel();
@@ -116,14 +114,16 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     });
 
     // 初始拉取 — 委派给 handler(Stream 自动推 UI,不写 state)
+    // CancelScope mixin 已自动创建 cancelToken,同时管理 build/refresh 的令牌生命周期。
     Future.microtask(() {
-      if (_disposed) return;
+      if (cancelToken.isCancelled) return;
       fetchAndWriteConversations(
         ref,
         userId,
+        cancelToken: cancelToken,
         isBackground: false,
         onError: (msg) {
-          if (!_disposed) state = ConvListError(message: msg);
+          if (!cancelToken.isCancelled) state = ConvListError(message: msg);
         },
       );
     });
@@ -137,15 +137,17 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
   /// 写库后由 Stream 推 UI;若数据未变则 Stream 不推、UI 维持当前 Ready 态。
   /// 返回 `true` 表示成功,`false` 表示失败(驱动 [RefreshButton] 动画)。
   Future<bool> refresh() async {
-    if (_disposed) return false;
+    if (cancelToken.isCancelled) return false;
     final userId =
         ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
-    return fetchAndWriteConversations(
+    // CancelScope mixin 已管理 cancelToken 生命周期,直接复用。
+    return refreshConversations(
       ref,
       userId,
+      cancelToken: cancelToken,
       isBackground: false,
       onError: (msg) {
-        if (!_disposed) state = ConvListError(message: msg);
+        if (!cancelToken.isCancelled) state = ConvListError(message: msg);
       },
     );
   }
