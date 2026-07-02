@@ -217,8 +217,12 @@ void main() {
 
     testWidgets('导航到联系人子路由 /contacts/requests', (tester) async {
       final router = GoRouter(
-        initialLocation: '/contacts',
+        initialLocation: '/contacts/requests',
         routes: [
+          GoRoute(
+            path: '/contacts',
+            redirect: (_, _) => '/contacts/requests',
+          ),
           GoRoute(
             path: '/contacts/requests',
             builder: (_, _) => const Scaffold(

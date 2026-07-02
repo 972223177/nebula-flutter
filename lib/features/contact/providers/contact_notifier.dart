@@ -79,6 +79,11 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
   // 红点:实例字段保存 session 内的"已读"标记,build() 首次执行时
   // 重置为 false 避免循环依赖(Stream 推 state 时读取该字段)。
   bool _sessionRead = false;
+  // build-once 守卫:scopedBuild 内部 _loadAll microtask 只在**首次** build 时跑
+  // (即 notifier 实例化时),后续 ref.watch 触发的 rebuild 不重复拉取。
+  // 防止外部写库(ReconnectCompensationService 调 onFriendsRefreshed) →
+  // Stream 推 → watch 重建 → _loadAll 又跑一次的循环。
+  bool _initialLoadScheduled = false;
 
   String get _userId =>
       ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
@@ -160,8 +165,13 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
       _pushSubs.clear();
     });
 
-    // 初始拉取 — 写库,Stream 推 UI(不写 state)
-    Future.microtask(() => _loadAll(userIdInt, token));
+    // 初始拉取 — 写库,Stream 推 UI(不写 state)。
+    // build-once 守卫:rebuild 不再重复拉取(防止 onFriendsRefreshed 写库 →
+    // watch 重建 → 二次 _loadAll 的循环)。
+    if (!_initialLoadScheduled) {
+      _initialLoadScheduled = true;
+      Future.microtask(() => _loadAll(userIdInt, token));
+    }
 
     return const ContactLoading();
   }
@@ -178,44 +188,54 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
       if (token.isCancelled) return;
       final friendsResp = await repo.list(cancelToken: token);
       if (token.isCancelled) return;
-      final reqsDao = ref.read(friendRequestsDaoProvider);
-      final friendsDao = ref.read(friendsDaoProvider);
-      final userIdStr = userId.toString();
-
-      // 好友请求(只 upsert PENDING/ACCEPTED/REJECTED,跳过临时状态)
-      // 注意:FriendRequestItem proto 不含 toUid(toUid = 当前用户,即 userId)
-      for (final r in reqResp.requests) {
-        if (token.isCancelled) return;
-        await reqsDao.upsert(FriendRequestModel(
-          requestId: r.requestId.toInt(),
-          fromUid: r.fromUid.toInt(),
-          toUid: userId,
-          fromUsername: r.fromUsername,
-          fromAvatar: r.fromAvatar,
-          message: r.message,
-          status: r.status,
-          createdAt: r.createdAt.toInt(),
-        ));
-      }
-
-      // 好友列表
-      for (final f in friendsResp.friends) {
-        if (token.isCancelled) return;
-        await friendsDao.upsert(
-          FriendModel(
-            uid: f.uid.toInt(),
-            username: f.username,
-            displayName: f.displayName,
-            avatarUrl: f.avatarUrl,
-            status: 'active',
-            createdAt: f.createdAt.toInt(),
-          ),
-          userId: userIdStr,
-        );
-      }
+      await _writeFriendsToDb(reqResp, friendsResp, userId);
     } catch (e) {
       if (token.isCancelled) return;
       state = ContactError(message: '$e');
+    }
+  }
+
+  /// 把 `FriendRequestsResp` + `FriendListResp` 写库(Stream 自动推 UI)。
+  ///
+  /// `_loadAll` 与 `onFriendsRefreshed` 共用——前者先 RPC 再调此,
+  /// 后者直接传入补偿流程已拉到的数据。
+  Future<void> _writeFriendsToDb(
+    FriendRequestsResp reqResp,
+    FriendListResp friendsResp,
+    int userId,
+  ) async {
+    final reqsDao = ref.read(friendRequestsDaoProvider);
+    final friendsDao = ref.read(friendsDaoProvider);
+    final userIdStr = userId.toString();
+
+    // 好友请求(只 upsert PENDING/ACCEPTED/REJECTED,跳过临时状态)
+    // 注意:FriendRequestItem proto 不含 toUid(toUid = 当前用户,即 userId)
+    for (final r in reqResp.requests) {
+      await reqsDao.upsert(FriendRequestModel(
+        requestId: r.requestId.toInt(),
+        fromUid: r.fromUid.toInt(),
+        toUid: userId,
+        fromUsername: r.fromUsername,
+        fromAvatar: r.fromAvatar,
+        message: r.message,
+        status: r.status,
+        createdAt: r.createdAt.toInt(),
+      ));
+    }
+
+    // 好友列表
+    for (final f in friendsResp.friends) {
+      await friendsDao.upsert(
+        FriendModel(
+          uid: f.uid.toInt(),
+          username: f.username,
+          displayName: f.displayName,
+          avatarUrl: f.avatarUrl,
+          status: 'active',
+          createdAt: f.createdAt.toInt(),
+        ),
+        userId: userIdStr,
+      );
     }
   }
 
@@ -405,11 +425,14 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     }
   }
 
-  // 供 ReconnectCompensationService 调用
-  void onFriendsRefreshed(FriendRequestsResp requests, FriendListResp friends) {
-    // 重新走 dao.upsert 路径(简化:触发 _loadAll)
+  // 供 ReconnectCompensationService 调用。
+  // 数据已由 service 拉好,这里只**写库**(避免再调一次 RPC)。
+  Future<void> onFriendsRefreshed(
+    FriendRequestsResp requests,
+    FriendListResp friends,
+  ) async {
     final userIdInt = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
-    _loadAll(userIdInt, cancelToken);
+    await _writeFriendsToDb(requests, friends, userIdInt);
   }
 }
 

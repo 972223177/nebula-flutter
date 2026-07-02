@@ -200,14 +200,9 @@ void main() {
     });
 
     test('login 构造正确的 LoginReq 参数', () async {
-      LoginReq? capturedRequest;
-      String? capturedMethod;
-      Map<String, String>? capturedMetadata;
-
-      // 重写 sendRequest 捕获参数
+      // 重写 sendRequest 返回特定 token,验证 login 路径能拿到
       fakeCodec.mockResponse('user/login', LoginResp(token: 'captured-token'));
 
-      // 验证参数通过监听 sendRequest 的返回值来间接验证
       final token = await authRepository.login('testuser', 'password123');
       expect(token, equals('captured-token'));
     });

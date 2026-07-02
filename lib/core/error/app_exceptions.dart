@@ -7,7 +7,7 @@ sealed class AppException implements Exception {
   const AppException(this.message, {this.code});
 
   @override
-  String toString() => message;
+  String toString() => code != null ? '$message (code: $code)' : message;
 }
 
 /// 网络不通、超时、DNS 失败

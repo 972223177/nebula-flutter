@@ -74,6 +74,11 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   static const _uuid = Uuid();
   StreamSubscription<List<MessageModel>>? _sub;
   final List<StreamSubscription> _pushSubs = [];
+  // build-once 守卫:scopedBuild 内的 microtask(_syncFromServer + 恢复 + 清未读)
+  // 只在**首次** build 时跑,后续 watch 触发的 rebuild 不重复执行。
+  // 防止外部写库(ReconnectCompensationService 调 onMessagesPulled) → Stream 推
+  // → watch 重建 → 二次 _syncFromServer(pull RPC)的循环。
+  bool _initialSyncScheduled = false;
 
   String get _userId =>
       ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
@@ -119,15 +124,20 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       _pushSubs.clear();
     });
 
-    // 初始拉取 + 恢复进程被杀时遗留的 sending 消息 + 清除未读
-    Future.microtask(() async {
-      if (token.isCancelled) return;
-      await _syncFromServer(token);
-      if (token.isCancelled) return;
-      await _recoverStuckMessages(token);
-      if (token.isCancelled) return;
-      await _clearConversationUnread();
-    });
+    // 初始拉取 + 恢复进程被杀时遗留的 sending 消息 + 清除未读。
+    // build-once 守卫:rebuild 不再重复执行(防止 onMessagesPulled 写库 →
+    // watch 重建 → 二次 _syncFromServer(pull RPC)的循环)。
+    if (!_initialSyncScheduled) {
+      _initialSyncScheduled = true;
+      Future.microtask(() async {
+        if (token.isCancelled) return;
+        await _syncFromServer(token);
+        if (token.isCancelled) return;
+        await _recoverStuckMessages(token);
+        if (token.isCancelled) return;
+        await _clearConversationUnread();
+      });
+    }
 
     return ChatLoading(conversationId: conversationId);
   }
@@ -146,35 +156,41 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       ).timeout(const Duration(seconds: 10));
 
       if (token.isCancelled) return;
-
-      final dao = ref.read(messagesDaoProvider);
-      final newMsgs = resp.messages
-          .map((m) => MessageModel.fromProto(m, status: MessageStatus.sent))
-          .toList();
-      await dao.upsertBatch(newMsgs);
-
-      // 更新 hasMore:Stream 不会自动更新这个字段,
-      // 用 microtask 写入(基于当前 state 合并)
-      Future.microtask(() {
-        if (token.isCancelled) return;
-        final current = state;
-        if (current is ChatLoaded) {
-          state = ChatLoaded(
-            conversationId: conversationId,
-            messages: current.messages,
-            hasMore: resp.hasMore,
-            currentUserId: current.currentUserId,
-            sendError: current.sendError,
-            loadMoreError: current.loadMoreError,
-          );
-        }
-      });
+      await _writeMessagesToDb(resp);
     } on UnauthorizedException {
       TokenService.route(ref);
     } catch (e) {
       if (token.isCancelled) return;
       state = ChatError(conversationId: conversationId, message: '$e');
     }
+  }
+
+  /// 把 `PullMessagesResp` 写库并同步 `hasMore` 字段(Stream 自动推 messages)。
+  ///
+  /// `_syncFromServer` 与 `onMessagesPulled` 共用——前者先 RPC 再调此,
+  /// 后者直接传入补偿流程已拉到的数据。
+  Future<void> _writeMessagesToDb(PullMessagesResp resp) async {
+    final dao = ref.read(messagesDaoProvider);
+    final newMsgs = resp.messages
+        .map((m) => MessageModel.fromProto(m, status: MessageStatus.sent))
+        .toList();
+    await dao.upsertBatch(newMsgs);
+
+    // 更新 hasMore:Stream 不会自动更新这个字段,
+    // 用 microtask 写入(基于当前 state 合并)
+    Future.microtask(() {
+      final current = state;
+      if (current is ChatLoaded) {
+        state = ChatLoaded(
+          conversationId: conversationId,
+          messages: current.messages,
+          hasMore: resp.hasMore,
+          currentUserId: current.currentUserId,
+          sendError: current.sendError,
+          loadMoreError: current.loadMoreError,
+        );
+      }
+    });
   }
 
   // ─── 消息发送(乐观更新走 SSOT) ───
@@ -466,7 +482,10 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   }
 
   // 供 ReconnectCompensationService 调用
-  void onMessagesPulled(PullMessagesResp resp) => _syncFromServer(cancelToken);
+  /// 供 ReconnectCompensationService 调用。
+  /// 数据已由 service 拉好,这里只**写库**(避免再调一次 RPC)。
+  Future<void> onMessagesPulled(PullMessagesResp resp) =>
+      _writeMessagesToDb(resp);
 }
 
 final chatNotifierProvider =

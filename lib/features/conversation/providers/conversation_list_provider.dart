@@ -51,6 +51,10 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
   StreamSubscription<List<ConversationModel>>? _sub;
   final List<StreamSubscription> _pushSubs = [];
   bool _disposed = false;
+  // build-once 守卫:_fetchFromServer microtask 只在**首次** build 时跑。
+  // 防止外部写库(ReconnectCompensationService 调 onConversationsFetched) →
+  // Stream 推 → watch 重建 → _fetchFromServer 又跑一次的循环。
+  bool _initialFetchScheduled = false;
 
   @override
   ConversationListState build() {
@@ -107,8 +111,13 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
       _pushSubs.clear();
     });
 
-    // 初始拉取 — 写库,Stream 自动推 UI(不写 state)
-    Future.microtask(() => _fetchFromServer(userId, isBackground: false));
+    // 初始拉取 — 写库,Stream 自动推 UI(不写 state)。
+    // build-once 守卫:rebuild 不再重复拉取(防止 onConversationsFetched 写库 →
+    // watch 重建 → 二次 _fetchFromServer 的循环)。
+    if (!_initialFetchScheduled) {
+      _initialFetchScheduled = true;
+      Future.microtask(() => _fetchFromServer(userId, isBackground: false));
+    }
 
     return const ConvListLoading();
   }
@@ -129,25 +138,7 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     try {
       final repo = ref.read(conversationRepositoryProvider);
       final resp = await repo.list(cancelToken: CancelToken());
-      final dao = ref.read(conversationsDaoProvider);
-      final currentUserId = int.parse(userId);
-
-      // 保留当前未读计数(防止服务端拉回时未读被清零)
-      final Map<String, int> cachedUnread = {};
-      final currentState = state;
-      if (currentState is ConvListLoaded) {
-        for (final c in currentState.conversations) {
-          if (c.unreadCount > 0) cachedUnread[c.conversationId] = c.unreadCount;
-        }
-      }
-
-      for (final pb in resp.conversations) {
-        await dao.upsert(ConversationModel.fromProto(
-          pb,
-          userId: currentUserId,
-          unreadCount: cachedUnread[pb.conversationId] ?? 0,
-        ));
-      }
+      await _writeConversationsToDb(resp, userId);
       return true;
     } on UnauthorizedException {
       TokenService.route(ref);
@@ -160,6 +151,30 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
         state = ConvListError(message: '$e');
       }
       return false;
+    }
+  }
+
+  /// 把 `ConvListResp` 写库(Stream 自动推 UI)。
+  ///
+  /// `_fetchFromServer` 与 `onConversationsFetched` 共用——前者先 RPC 再调此,
+  /// 后者直接传入补偿流程已拉到的数据。保留当前已缓存的未读计数,防止
+  /// 服务端拉回时把本地未读清零。
+  Future<void> _writeConversationsToDb(ConvListResp resp, String userId) async {
+    final dao = ref.read(conversationsDaoProvider);
+    final currentUserId = int.parse(userId);
+    final Map<String, int> cachedUnread = {};
+    final currentState = state;
+    if (currentState is ConvListLoaded) {
+      for (final c in currentState.conversations) {
+        if (c.unreadCount > 0) cachedUnread[c.conversationId] = c.unreadCount;
+      }
+    }
+    for (final pb in resp.conversations) {
+      await dao.upsert(ConversationModel.fromProto(
+        pb,
+        userId: currentUserId,
+        unreadCount: cachedUnread[pb.conversationId] ?? 0,
+      ));
     }
   }
 
@@ -287,11 +302,13 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     return _fetchFromServer(userId, isBackground: false);
   }
 
-  // 供 ReconnectCompensationService 调用
-  void onConversationsFetched(ConvListResp resp) {
+  // 供 ReconnectCompensationService 调用。
+  // 数据已由 service 拉好,这里只**写库**(避免再调一次 RPC)。
+  // Stream 推 UI 自动反映新数据。
+  Future<void> onConversationsFetched(ConvListResp resp) async {
     final userId =
         ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
-    _fetchFromServer(userId, isBackground: true);
+    await _writeConversationsToDb(resp, userId);
   }
 
   /// **测试专用入口**:绕过 push dispatcher 直接调 [_onChatMessage]。
@@ -303,10 +320,11 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
   Future<void> debugOnChatMessage(ChatMessage msg) =>
       _onChatMessage(msg, ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0');
 
+  /// 供 ReconnectCompensationService 调用的收尾通知。
+  /// 当前无副作用(数据已写库),保留入口为后续补偿状态可观察性预留。
   void onCompensationComplete(CompensateState state) {
-    final userId =
-        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
-    _fetchFromServer(userId, isBackground: true);
+    // no-op:补偿流程的每一步已各自写库(Stream 自动推 UI),
+    // 不再触发额外的 RPC 拉取以避免重复请求。
   }
 }
 

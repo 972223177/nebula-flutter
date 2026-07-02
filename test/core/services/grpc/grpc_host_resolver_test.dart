@@ -26,11 +26,8 @@ void main() {
     });
 
     test('setCustomHost 后覆盖平台默认值', () {
-      // 先获取默认值
-      final defaultUrl = GrpcHostResolver().resolve();
       resolver.setCustomHost('10.0.0.1');
       final customUrl = resolver.resolve();
-      // 自定义后应该和默认值不同
       expect(customUrl, equals('http://10.0.0.1:9090'));
     });
 

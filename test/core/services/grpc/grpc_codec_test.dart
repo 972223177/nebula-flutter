@@ -39,7 +39,6 @@ class FakeGrpcEngine implements GrpcEngine {
   }
 
   GrpcResponse? _sendResponse;
-  Map<String, GrpcResponse>? _sendResponsesByMethod;
   Stream<List<int>>? _subscribeResponse;
 
   void mockSend(GrpcResponse response) {

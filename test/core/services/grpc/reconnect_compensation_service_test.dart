@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/native.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,8 @@ import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show authStatusProvider, tokenManagerProvider;
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository.dart';
@@ -208,8 +211,13 @@ void main() {
       messageRepo = FakeMessageRepository();
       conversationRepo = FakeConversationRepository();
       friendRepo = FakeFriendRepository();
+      // in-memory db：让 Notifier 入口（onConversationsFetched / onFriendsRefreshed /
+      // onMessagesPulled）能把补偿数据写库,Stream 推 UI。避免再调一次 RPC。
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
       container = ProviderContainer(
         overrides: [
+          appDatabaseProvider.overrideWithValue(db),
           messageRepositoryProvider.overrideWithValue(messageRepo),
           conversationRepositoryProvider.overrideWithValue(conversationRepo),
           friendRepositoryProvider.overrideWithValue(friendRepo),
@@ -259,10 +267,17 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
       // 5 个 RPC 都应被调
-      expect(conversationRepo.listCalls, hasLength(1));
+      // (1) service 步 1: list 1 次
+      // (2) Notifier build() 初始拉取 microtask: list 1 次(合法初始化)
+      // 总计 2 次
+      expect(conversationRepo.listCalls, hasLength(2));
       expect(messageRepo.getSeqCalls, hasLength(2));
-      expect(messageRepo.pullCalls, hasLength(2));
+      // pull 4 次:service 步 2 forward×2 (conv-1/2) + chatNotifier build 初始反向×2
+      expect(messageRepo.pullCalls, hasLength(4));
+      // friendRepo 4 次:service 步 3 (req+list) + ContactNotifier build (req+list)
       expect(friendRepo.calls.map((c) => c.method).toList(), [
+        'requests',
+        'list',
         'requests',
         'list',
       ]);
@@ -323,8 +338,8 @@ void main() {
       // 步骤 1 失败被记录
       // 步骤 2 因为 convListResp=null 跳过（无会话列表）
       expect(messageRepo.getSeqCalls, isEmpty);
-      // 步骤 3 仍执行
-      expect(friendRepo.calls, hasLength(2));
+      // 步骤 3 仍执行(2 次 service + 2 次 ContactNotifier build 初始 = 4 次)
+      expect(friendRepo.calls, hasLength(4));
       // 步骤 4 因为 convListResp=null 跳过
       expect(conversationRepo.groupMembersCalls, isEmpty);
     });
@@ -351,12 +366,12 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
-      // 步骤 1 成功
-      expect(conversationRepo.listCalls, hasLength(1));
+      // 步骤 1 成功(2 次 = service 步 1 + Notifier build 初始拉取)
+      expect(conversationRepo.listCalls, hasLength(2));
       // 步骤 2 在第一个会话就抛错
       expect(messageRepo.getSeqCalls.length, greaterThanOrEqualTo(1));
-      // 步骤 3 仍执行
-      expect(friendRepo.calls, hasLength(2));
+      // 步骤 3 仍执行(2 次 = service 步 3 + ContactNotifier build 初始)
+      expect(friendRepo.calls, hasLength(4));
     });
 
     test('无 gap：seq=0 lastSeen=0 → 不调 pull', () async {
@@ -400,12 +415,15 @@ void main() {
         );
         await Future<void>.delayed(const Duration(milliseconds: 50));
 
-        expect(messageRepo.pullCalls, hasLength(1));
-        final call = messageRepo.pullCalls.first;
-        expect(call.conversationId, equals('conv-1'));
-        expect(call.cursor, equals(0));
-        expect(call.limit, equals(50));
-        expect(call.direction, equals('forward'));
+        // 2 次:service 步 2 forward + chatNotifier build 初始 backward
+        expect(messageRepo.pullCalls, hasLength(2));
+        // service 步 2 调的是 forward(cursor=0, limit=50)——验证"有 gap 调 forward"
+        final forwardCall = messageRepo.pullCalls.firstWhere(
+          (c) => c.direction == 'forward',
+        );
+        expect(forwardCall.conversationId, equals('conv-1'));
+        expect(forwardCall.cursor, equals(0));
+        expect(forwardCall.limit, equals(50));
       },
     );
 
