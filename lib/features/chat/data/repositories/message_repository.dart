@@ -43,6 +43,7 @@ class MessageRepository {
     required String clientMessageId,
     ChatContentType messageType = ChatContentType.TEXT,
     int? clientTs,
+    int? targetUid,
     CancelToken? cancelToken,
   }) {
     final request = SendMessageReq(
@@ -51,6 +52,7 @@ class MessageRepository {
       clientMessageId: clientMessageId,
       messageType: messageType,
       clientTs: Int64(clientTs ?? serverClock.nowMs()),
+      targetUid: targetUid != null ? Int64(targetUid) : null,
     );
     return _codec.sendRequest<SendMessageReq, SendMessageResp>(
       method: ApiMethods.chatSend,

@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/conversation_touchpoint.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/features/auth/providers/token_service.dart';
@@ -14,10 +16,11 @@ import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
-import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
-import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
+import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
+import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 import 'package:uuid/uuid.dart';
 
 // ==========================================================================
@@ -41,6 +44,7 @@ class ChatLoaded extends ChatState {
   final int currentUserId;
   final String? sendError;
   final String? loadMoreError;
+  final bool isDissolved;
 
   ChatLoaded({
     required this.conversationId,
@@ -50,6 +54,7 @@ class ChatLoaded extends ChatState {
     this.currentUserId = 0,
     this.sendError,
     this.loadMoreError,
+    this.isDissolved = false,
   });
 
   ChatLoaded copyWith({
@@ -59,6 +64,7 @@ class ChatLoaded extends ChatState {
     int? currentUserId,
     String? sendError,
     String? loadMoreError,
+    bool? isDissolved,
   }) {
     return ChatLoaded(
       conversationId: conversationId,
@@ -68,6 +74,7 @@ class ChatLoaded extends ChatState {
       currentUserId: currentUserId ?? this.currentUserId,
       sendError: sendError ?? this.sendError,
       loadMoreError: loadMoreError ?? this.loadMoreError,
+      isDissolved: isDissolved ?? this.isDissolved,
     );
   }
 }
@@ -139,6 +146,13 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     final dispatcher = ref.read(pushEventDispatcherProvider);
     _pushSubs.add(dispatcher.onDeliveryAck.listen(_onDeliveryAck));
     _pushSubs.add(dispatcher.onReadReceipt.listen(_onReadReceipt));
+    _pushSubs.add(dispatcher.onGroupDissolved.listen((payload) {
+      if (payload.conversationId != conversationId) return;
+      final current = state;
+      if (current is ChatLoaded) {
+        state = current.copyWith(isDissolved: true);
+      }
+    }));
 
     // 预先捕获 ConversationListNotifier（ref.onDispose 内不允许 ref.read）
     final convListNotifier = ref.read(conversationListProvider.notifier);
@@ -251,10 +265,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       timestamp: now,
     );
     if (token.isCancelled) return;
-    // 3. 确保会话存在（幂等 createPrivate）
-    await _ensureConversationExists(token);
-    if (token.isCancelled) return;
-    // 4. 委托 _sendModel 处理发送+结果写入(与 retryMessage 共用)
+    // 3. 委托 _sendModel 处理发送+结果写入(与 retryMessage 共用)
     await _sendModel(model, token);
   }
 
@@ -276,21 +287,6 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
           );
     } catch (e) {
       _log.warning('通知会话元数据更新失败: $e');
-    }
-  }
-
-  /// 如果目标会话不存在，调用 createPrivate 创建（幂等）。
-  Future<void> _ensureConversationExists(CancelToken token) async {
-    final currentUid = int.tryParse(_userId) ?? 0;
-    final peerUid = ConversationIdUtils.extractPeerUid(conversationId, currentUid);
-    if (peerUid == null || currentUid == 0) return;
-    if (token.isCancelled) return;
-    try {
-      final repo = ref.read(conversationRepositoryProvider);
-      await repo.createPrivate(peerUid, cancelToken: token);
-      _log.info('会话已确保存在: $conversationId (peer=$peerUid)');
-    } catch (e) {
-      _log.warning('创建会话失败(可能已存在): $e');
     }
   }
 
@@ -422,18 +418,27 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     final dao = ref.read(messagesDaoProvider);
     try {
       final repo = ref.read(messageRepositoryProvider);
+      final myUid = int.tryParse(_userId) ?? 0;
+      final peerUid = ConversationIdUtils.extractPeerUid(
+        model.conversationId, myUid,
+      );
       final resp = await repo.send(
         conversationId: model.conversationId,
         content: model.content,
         clientMessageId: model.localId,
         clientTs: model.clientTs,
+        targetUid: peerUid,
         cancelToken: token,
       ).timeout(const Duration(seconds: 15));
 
       if (token.isCancelled) return;
+
+      // 服务端可能返回实际 conversationId（懒加载场景）
+      final actualConvId = resp.hasConversationId() ? resp.conversationId : model.conversationId;
+
       await dao.upsert(MessageModel(
         localId: model.localId,
-        conversationId: model.conversationId,
+        conversationId: actualConvId,
         senderUid: model.senderUid,
         content: model.content,
         messageType: model.messageType,
@@ -443,6 +448,46 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         msgId: resp.msgId.toInt(),
         seq: resp.seq.toInt(),
       ));
+
+      // 懒加载：服务端新建/恢复了会话，写入本地会话表
+      if (resp.hasConversation()) {
+        final convDao = ref.read(conversationsDaoProvider);
+        final userId = int.tryParse(_userId) ?? 0;
+        final conv = ConversationModel.fromProto(
+          resp.conversation,
+          userId: userId,
+        );
+        await convDao.upsert(conv);
+        _log.info('会话已创建/恢复: $actualConvId');
+
+        // 未命名私聊：通过 user/batchGet 查询对方显示名
+        if ((conv.name == null || conv.name!.isEmpty) &&
+            conv.type == 'single') {
+          final peerUid = ConversationIdUtils.extractPeerUid(actualConvId, userId);
+          if (peerUid != null) {
+            try {
+              final codec = ref.read(grpcCodecProvider);
+              final batchResp = await codec.sendRequest(
+                method: ApiMethods.userBatchGet,
+                request: BatchIdRequest(uids: [Int64(peerUid)]),
+                fromBuffer: BatchGetUserResp.fromBuffer,
+                cancelToken: token,
+              );
+              if (!token.isCancelled && batchResp.users.isNotEmpty) {
+                final peer = batchResp.users.first;
+                if (peer.displayName.isNotEmpty) {
+                  await convDao.upsert(
+                    conv.copyWith(name: peer.displayName),
+                  );
+                  _log.info('会话名称已更新: $actualConvId -> ${peer.displayName}');
+                }
+              }
+            } catch (e) {
+              _log.warning('查询用户信息失败: $e');
+            }
+          }
+        }
+      }
     } catch (e) {
       if (!token.isCancelled) {
         final current = await dao.findByClientId(model.localId);

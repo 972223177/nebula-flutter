@@ -11,6 +11,7 @@ class ApiMethods {
   static const String userLogin = 'user/login';
   static const String userRegister = 'user/register';
   static const String userSearch = 'user/search';
+  static const String userBatchGet = 'user/batchGet';
 
   // ── message ──
   static const String messageSeq = 'message/seq';

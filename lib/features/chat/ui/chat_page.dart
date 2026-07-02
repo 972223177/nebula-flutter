@@ -232,13 +232,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 },
               ),
             ),
-            ChatInputBar(
-              onSend: (content) {
-                ref
-                    .read(chatNotifierProvider(convId).notifier)
-                    .sendMessage(content);
-              },
-            ),
+            if (!chat.isDissolved)
+              ChatInputBar(
+                onSend: (content) {
+                  ref
+                      .read(chatNotifierProvider(convId).notifier)
+                      .sendMessage(content);
+                },
+              ),
           ],
         ),
       );

@@ -15,20 +15,34 @@ import 'dart:core' as $core;
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
-import '../message_type.pbenum.dart' as $0;
+import '../conversation/conversation.pb.dart' as $0;
+import '../message_type.pbenum.dart' as $1;
 
 export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
 
 /// ---- chat/send ----
 /// 发送消息请求
+///
+/// 私聊会话寻址（conversation_id 与 target_uid 二选一）：
+/// - 已有会话：传 conversation_id（消息发到该会话）
+/// - 懒加载：传 target_uid（服务端自动 get-or-create 私聊会话，等价于先 create_private 再 send）
+///   - 适用场景：第一次给某人发消息 / 之前用 conversation/delete 删过又想恢复发消息
+/// - 群聊会话：只允许传 conversation_id（群聊不支持懒加载，误传 target_uid 会因好友校验失败抛 NOT_FRIEND）
+///
+/// 校验规则：
+/// - 私聊 + 只传 conversation_id：保持原行为，会话不存在则报 CONV_NOT_FOUND
+/// - 私聊 + 只传 target_uid：懒加载创建/恢复会话，响应 conversation 字段填入 Brief
+/// - 私聊 + 两个都传：以 target_uid 为准触发懒加载（conversation_id 被忽略）
+/// - 私聊 + 两个都不传：CONV_NOT_FOUND
 class SendMessageReq extends $pb.GeneratedMessage {
   factory SendMessageReq({
     $core.String? conversationId,
-    $0.ChatContentType? messageType,
+    $1.ChatContentType? messageType,
     $core.String? content,
     $core.List<$core.int>? payload,
     $fixnum.Int64? clientTs,
     $core.String? clientMessageId,
+    $fixnum.Int64? targetUid,
   }) {
     final result = create();
     if (conversationId != null) result.conversationId = conversationId;
@@ -37,6 +51,7 @@ class SendMessageReq extends $pb.GeneratedMessage {
     if (payload != null) result.payload = payload;
     if (clientTs != null) result.clientTs = clientTs;
     if (clientMessageId != null) result.clientMessageId = clientMessageId;
+    if (targetUid != null) result.targetUid = targetUid;
     return result;
   }
 
@@ -55,13 +70,14 @@ class SendMessageReq extends $pb.GeneratedMessage {
           _omitMessageNames ? '' : 'com.nebula.chat.chat'),
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'conversationId')
-    ..aE<$0.ChatContentType>(2, _omitFieldNames ? '' : 'messageType',
-        enumValues: $0.ChatContentType.values)
+    ..aE<$1.ChatContentType>(2, _omitFieldNames ? '' : 'messageType',
+        enumValues: $1.ChatContentType.values)
     ..aOS(3, _omitFieldNames ? '' : 'content')
     ..a<$core.List<$core.int>>(
         4, _omitFieldNames ? '' : 'payload', $pb.PbFieldType.OY)
     ..aInt64(5, _omitFieldNames ? '' : 'clientTs')
     ..aOS(6, _omitFieldNames ? '' : 'clientMessageId')
+    ..aInt64(7, _omitFieldNames ? '' : 'targetUid')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -93,9 +109,9 @@ class SendMessageReq extends $pb.GeneratedMessage {
   void clearConversationId() => $_clearField(1);
 
   @$pb.TagNumber(2)
-  $0.ChatContentType get messageType => $_getN(1);
+  $1.ChatContentType get messageType => $_getN(1);
   @$pb.TagNumber(2)
-  set messageType($0.ChatContentType value) => $_setField(2, value);
+  set messageType($1.ChatContentType value) => $_setField(2, value);
   @$pb.TagNumber(2)
   $core.bool hasMessageType() => $_has(1);
   @$pb.TagNumber(2)
@@ -136,6 +152,15 @@ class SendMessageReq extends $pb.GeneratedMessage {
   $core.bool hasClientMessageId() => $_has(5);
   @$pb.TagNumber(6)
   void clearClientMessageId() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $fixnum.Int64 get targetUid => $_getI64(6);
+  @$pb.TagNumber(7)
+  set targetUid($fixnum.Int64 value) => $_setInt64(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasTargetUid() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearTargetUid() => $_clearField(7);
 }
 
 /// 发送消息响应
@@ -144,11 +169,15 @@ class SendMessageResp extends $pb.GeneratedMessage {
     $fixnum.Int64? msgId,
     $fixnum.Int64? serverTs,
     $fixnum.Int64? seq,
+    $core.String? conversationId,
+    $0.ConversationBrief? conversation,
   }) {
     final result = create();
     if (msgId != null) result.msgId = msgId;
     if (serverTs != null) result.serverTs = serverTs;
     if (seq != null) result.seq = seq;
+    if (conversationId != null) result.conversationId = conversationId;
+    if (conversation != null) result.conversation = conversation;
     return result;
   }
 
@@ -169,6 +198,9 @@ class SendMessageResp extends $pb.GeneratedMessage {
     ..aInt64(1, _omitFieldNames ? '' : 'msgId')
     ..aInt64(2, _omitFieldNames ? '' : 'serverTs')
     ..aInt64(3, _omitFieldNames ? '' : 'seq')
+    ..aOS(4, _omitFieldNames ? '' : 'conversationId')
+    ..aOM<$0.ConversationBrief>(5, _omitFieldNames ? '' : 'conversation',
+        subBuilder: $0.ConversationBrief.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -216,6 +248,32 @@ class SendMessageResp extends $pb.GeneratedMessage {
   $core.bool hasSeq() => $_has(2);
   @$pb.TagNumber(3)
   void clearSeq() => $_clearField(3);
+
+  /// 实际使用的会话 ID。
+  /// 懒加载场景：填入 createPrivateConversation 实际生成的 convId
+  /// 已有会话场景：与请求的 conversation_id 一致
+  @$pb.TagNumber(4)
+  $core.String get conversationId => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set conversationId($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasConversationId() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearConversationId() => $_clearField(4);
+
+  /// 懒加载新建/恢复的会话元信息（仅懒加载场景填）。
+  /// 用 optional 显式声明，使客户端能通过 hasConversation() 区分"懒加载触发了" vs "已有会话"。
+  /// proto3 默认 singular message 字段无 has 字段，会让客户端无法判别。
+  @$pb.TagNumber(5)
+  $0.ConversationBrief get conversation => $_getN(4);
+  @$pb.TagNumber(5)
+  set conversation($0.ConversationBrief value) => $_setField(5, value);
+  @$pb.TagNumber(5)
+  $core.bool hasConversation() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearConversation() => $_clearField(5);
+  @$pb.TagNumber(5)
+  $0.ConversationBrief ensureConversation() => $_ensure(4);
 }
 
 const $core.bool _omitFieldNames =
