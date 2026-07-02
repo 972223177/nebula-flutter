@@ -35,6 +35,24 @@ class UserInfoDao extends DatabaseAccessor<AppDatabase>
     return into(userInfos).insertOnConflictUpdate(_toCompanion(model));
   }
 
+  /// 仅在行不存在时插入（不覆盖已有数据）。
+  ///
+  /// **使用场景**:群成员惰性 upsert 路径,本地可能已有"比服务端缓存新"的
+  /// displayName/avatarUrl(用户在其他场景如 chat 私聊中拉过),此路径应
+  /// 信任本地,只在本地完全没有该 uid 的占位行时才创建。
+  ///
+  /// **与 [upsert] 的区别**:`upsert` 是 PK 冲突覆盖(用于 auth_repository
+  /// 登录/注册自己,本地一定没有或允许覆盖);本方法是"插入语义",用于
+  /// "从外部拉来数据补充本地但不应破坏已有数据"的场景。
+  ///
+  /// 返回 1 = 新插入,0 = 已存在跳过。
+  Future<int> upsertIfAbsent(UserInfoModel model) async {
+    final existing = await findByUid(model.uid);
+    if (existing != null) return 0;
+    await upsert(model);
+    return 1;
+  }
+
   /// 删除
   Future<int> deleteByUid(int uid) {
     return (delete(userInfos)..where((u) => u.uid.equals(uid))).go();

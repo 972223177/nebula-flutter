@@ -142,12 +142,16 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
       // displayName/avatarUrl/username 写本地 db,后续 chat/contact
       // 路径查"对方名字"时(走 [UserInfoDao.findByUid])直接命中。
       // 触发点:进入群信息页时一次性更新,避免后续零散拉取。
-      // 注:[UserInfoDao.upsert] 是 PK 冲突覆盖,但仍保留旧 updatedAt 不变
-      // —— 本路径用 serverClock 写新 updatedAt 是有意为之(更新语义)。
+      //
+      // **写入策略(Phase 6 轻量 SSOT)**:
+      // - user_info 行**不存在**时,upsert 创建(用 proto 数据)
+      // - user_info 行**已存在**时,**保留本地**,不覆盖
+      //   (本地值可能比服务端缓存的旧 proto 新 —— 信任本地)
+      // 这样后续 [enrichMembersWithUserInfo] 才能用本地最新值覆盖 proto。
       if (members.isNotEmpty) {
         final userInfoDao = ref.read(userInfoDaoProvider);
         for (final m in members) {
-          await userInfoDao.upsert(UserInfoModel(
+          await userInfoDao.upsertIfAbsent(UserInfoModel(
             uid: m.uid,
             username: m.username,
             displayName: m.displayName,
@@ -157,9 +161,17 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
         }
       }
 
+      // Phase 6 轻量 SSOT:用 user_info 表的 displayName/avatarUrl 丰富成员
+      // (proto 默认值可能比本地 user_info 旧 —— 服务端缓存可能滞后)。
+      // 见 [enrichMembersWithUserInfo]。
+      final enrichedMembers = await enrichMembersWithUserInfo(
+        members,
+        (uid) => ref.read(userInfoDaoProvider).findByUid(uid),
+      );
+
       state = GroupLoaded(
-        group: group.copyWith(memberCount: members.length),
-        members: members,
+        group: group.copyWith(memberCount: enrichedMembers.length),
+        members: enrichedMembers,
         currentUserId: int.parse(_userId),
       );
     } catch (e) {
@@ -307,6 +319,12 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
   /// 抛 StateError。name 在没有 cache 时用 groupId 兜底,接受"显示稍
   /// 差一点"的妥协 —— 用户在群信息页主动 reload 时会走 [loadGroup] 重新
   /// 查 db 拿到正确名字。
+  ///
+  /// **注意**:重连补偿路径不调用 `enrichMembersWithUserInfo`,原因:
+  /// 1. 同步签名限制(async 会导致 ref disposed 后访问 _userId 抛 StateError)
+  /// 2. 重连补偿发生在用户未打开群信息页时,UI 不消费 state 成员
+  /// 3. user_info 表已在 `loadGroup` 路径中惰性 upsert,数据最终一致
+  ///    下次用户进入群信息页 reload 时会走 [loadGroup] 完成 enrich
   void onMembersUpdated(String groupId, GroupMembersResp resp) {
     final members =
         resp.members.map((m) => GroupMemberModel.fromProto(m)).toList();

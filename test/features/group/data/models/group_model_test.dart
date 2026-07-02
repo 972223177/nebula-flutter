@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
+import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/group/group.pb.dart';
 
@@ -76,6 +77,144 @@ void main() {
       expect(model.displayName, isNull);
       expect(model.display, equals('user1'));
       expect(model.isOwner, isTrue);
+    });
+  });
+
+  group('enrichMembersWithUserInfo', () {
+    GroupMemberModel mkMember(int uid, String username, String? display, String? avatar) {
+      return GroupMemberModel(
+        uid: uid,
+        username: username,
+        displayName: display,
+        avatarUrl: avatar,
+        role: 'member',
+        joinedAt: 0,
+      );
+    }
+
+    test('user_info 不存在 → 保留原 proto 字段', () async {
+      final members = [mkMember(1, 'alice', 'Alice', 'avatar1')];
+      final enriched = await enrichMembersWithUserInfo(
+        members,
+        (_) async => null,
+      );
+      expect(enriched, hasLength(1));
+      expect(enriched[0].displayName, equals('Alice'));
+      expect(enriched[0].avatarUrl, equals('avatar1'));
+    });
+
+    test('user_info 存在且新 → 覆盖 proto 默认值', () async {
+      final members = [mkMember(1, 'alice', 'Alice', 'avatar1')];
+      final enriched = await enrichMembersWithUserInfo(
+        members,
+        (_) async => UserInfoModel(
+          uid: 1,
+          username: 'alice',
+          displayName: 'Alice Updated',
+          avatarUrl: 'avatar1-updated',
+          updatedAt: 12345,
+        ),
+      );
+      expect(enriched[0].displayName, equals('Alice Updated'));
+      expect(enriched[0].avatarUrl, equals('avatar1-updated'));
+    });
+
+    test('user_info.displayName 为空 → 不覆盖 proto displayName', () async {
+      final members = [mkMember(1, 'alice', 'Alice', 'avatar1')];
+      final enriched = await enrichMembersWithUserInfo(
+        members,
+        (_) async => UserInfoModel(
+          uid: 1,
+          username: 'alice',
+          displayName: null, // 空
+          avatarUrl: 'avatar1-updated',
+          updatedAt: 12345,
+        ),
+      );
+      expect(enriched[0].displayName, equals('Alice')); // 保留 proto
+      expect(enriched[0].avatarUrl, equals('avatar1-updated'));
+    });
+
+    test('user_info.avatarUrl 为空 → 不覆盖 proto avatarUrl', () async {
+      final members = [mkMember(1, 'alice', 'Alice', 'avatar1')];
+      final enriched = await enrichMembersWithUserInfo(
+        members,
+        (_) async => UserInfoModel(
+          uid: 1,
+          username: 'alice',
+          displayName: 'Alice Updated',
+          avatarUrl: null, // 空
+          updatedAt: 12345,
+        ),
+      );
+      expect(enriched[0].displayName, equals('Alice Updated'));
+      expect(enriched[0].avatarUrl, equals('avatar1')); // 保留 proto
+    });
+
+    test('user_info.updatedAt = 0 (占位行) → 跳过 enrich', () async {
+      final members = [mkMember(1, 'alice', 'Alice', 'avatar1')];
+      final enriched = await enrichMembersWithUserInfo(
+        members,
+        (_) async => UserInfoModel(
+          uid: 1,
+          username: 'alice',
+          displayName: 'Should Not Apply',
+          avatarUrl: 'should-not-apply',
+          updatedAt: 0, // 占位行
+        ),
+      );
+      expect(enriched[0].displayName, equals('Alice'));
+      expect(enriched[0].avatarUrl, equals('avatar1'));
+    });
+
+    test('user_info 字段与 proto 相同 → 返回原对象(指针相等)', () async {
+      final members = [mkMember(1, 'alice', 'Alice', 'avatar1')];
+      final enriched = await enrichMembersWithUserInfo(
+        members,
+        (_) async => UserInfoModel(
+          uid: 1,
+          username: 'alice',
+          displayName: 'Alice', // 同 proto
+          avatarUrl: 'avatar1', // 同 proto
+          updatedAt: 12345,
+        ),
+      );
+      expect(identical(enriched[0], members[0]), isTrue);
+    });
+
+    test('多成员 + 部分命中 user_info', () async {
+      final members = [
+        mkMember(1, 'alice', 'Alice', 'a1'),
+        mkMember(2, 'bob', null, null),
+        mkMember(3, 'carol', 'Carol', 'c1'),
+      ];
+      final enriched = await enrichMembersWithUserInfo(
+        members,
+        (uid) async {
+          if (uid == 2) {
+            return UserInfoModel(
+              uid: 2,
+              username: 'bob',
+              displayName: 'Bob Local',
+              avatarUrl: 'b1',
+              updatedAt: 999,
+            );
+          }
+          return null;
+        },
+      );
+      expect(enriched[0].displayName, equals('Alice')); // 未命中 → 原值
+      expect(enriched[1].displayName, equals('Bob Local')); // 命中 → 覆盖
+      expect(enriched[1].avatarUrl, equals('b1'));
+      expect(enriched[2].displayName, equals('Carol')); // 未命中 → 原值
+    });
+
+    test('空成员列表 → 返回空', () async {
+      final enriched = await enrichMembersWithUserInfo(
+        const [],
+        (_) async => null,
+      );
+      expect(enriched, isEmpty);
     });
   });
 }

@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
@@ -12,7 +13,9 @@ import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository_provider.dart';
 import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
+import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
+import 'package:nebula_flutter/generated/nebula/group/group.pb.dart';
 
 class _FakeEngine extends GrpcEngine {
   _FakeEngine() : super();
@@ -33,12 +36,14 @@ class _FakeTokenManager implements TokenManager {
 }
 
 class _FakeGroupRepository extends GroupRepository {
-  _FakeGroupRepository() : super(codec: _FakeCodec());
+  _FakeGroupRepository({this.members = const []}) : super(codec: _FakeCodec());
   bool createCalled = false;
   bool loadCalled = false;
   bool leaveCalled = false;
   bool kickCalled = false;
   bool inviteCalled = false;
+
+  final List<GroupMember> members;
 
   @override
   Future<CreateGroupResp> create(String name, List<int> memberUids, {CancelToken? cancelToken}) async {
@@ -49,7 +54,7 @@ class _FakeGroupRepository extends GroupRepository {
   @override
   Future<GroupMembersResp> groupMembers(String groupId, {CancelToken? cancelToken}) async {
     loadCalled = true;
-    return GroupMembersResp(members: []);
+    return GroupMembersResp(members: members);
   }
 
   @override Future<void> leave(String groupId, {CancelToken? cancelToken}) async { leaveCalled = true; }
@@ -60,6 +65,11 @@ class _FakeGroupRepository extends GroupRepository {
   }
   @override
   Future<void> update(String groupId, {String? name, String? avatarUrl, CancelToken? cancelToken}) async {}
+}
+
+/// 可指定成员的 mock repo(用于 loadGroup + user_info enrich 集成测试)
+class _FakeGroupRepositoryWithMembers extends _FakeGroupRepository {
+  _FakeGroupRepositoryWithMembers(List<GroupMember> members) : super(members: members);
 }
 
 void main() {
@@ -154,6 +164,63 @@ void main() {
       expect(state, isA<GroupLoaded>());
       final loaded = state as GroupLoaded;
       expect(loaded.group.name, equals('newname'));
+    });
+
+    test('loadGroup 后 user_info 已存在 → enriched 成员用 user_info 字段', () async {
+      // 预置 user_info 行:本地有 alice 的更新版 displayName/avatarUrl
+      final userInfoDao = db.userInfoDao;
+      await userInfoDao.upsert(UserInfoModel(
+        uid: 1,
+        username: 'alice',
+        displayName: 'Alice Local',
+        avatarUrl: 'avatar-local',
+        updatedAt: 99999,
+      ));
+      // mock repo 返回 proto 成员(旧 displayName)
+      repo = _FakeGroupRepositoryWithMembers([
+        GroupMember(
+          uid: Int64(1),
+          username: 'alice',
+          displayName: 'Alice Proto', // proto 字段
+          avatarUrl: 'avatar-proto',
+          role: 'member',
+          joinedAt: Int64(0),
+        ),
+      ]);
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      await c.read(groupNotifierProvider.notifier).loadGroup('g1');
+      final state = c.read(groupNotifierProvider) as GroupLoaded;
+      expect(state.members, hasLength(1));
+      // 应被 user_info 覆盖
+      expect(state.members[0].displayName, equals('Alice Local'));
+      expect(state.members[0].avatarUrl, equals('avatar-local'));
+    });
+
+    test('loadGroup 后 user_info 不存在 → 成员保留 proto 字段', () async {
+      // mock repo 返回 proto 成员,user_info 表为空
+      repo = _FakeGroupRepositoryWithMembers([
+        GroupMember(
+          uid: Int64(99),
+          username: 'bob',
+          displayName: 'Bob Proto',
+          avatarUrl: 'avatar-bob',
+          role: 'member',
+          joinedAt: Int64(0),
+        ),
+      ]);
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      await c.read(groupNotifierProvider.notifier).loadGroup('g1');
+      final state = c.read(groupNotifierProvider) as GroupLoaded;
+      expect(state.members, hasLength(1));
+      // user_info 不存在,保留 proto
+      expect(state.members[0].displayName, equals('Bob Proto'));
+      expect(state.members[0].avatarUrl, equals('avatar-bob'));
+      // loadGroup 应已把 bob upsert 到 user_info
+      final userInfo = await db.userInfoDao.findByUid(99);
+      expect(userInfo, isNotNull);
+      expect(userInfo!.displayName, equals('Bob Proto'));
     });
   });
 }
