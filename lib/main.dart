@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/services/app_init.dart';
+import 'core/services/grpc/app_lifecycle_notifier.dart';
+import 'core/services/grpc/connection_guard_service.dart';
 import 'core/services/local/database.dart';
 import 'core/services/local/database_provider.dart';
 import 'core/theme/app_theme.dart';
@@ -58,6 +60,10 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
     try {
       final container = ProviderScope.containerOf(context, listen: false);
       await AppInit.run(container);
+
+      // 注册生命周期观察者 + 启动前台恢复守卫
+      ref.read(appLifecycleNotifierProvider);
+      ref.read(connectionGuardProvider);
 
       if (!kReleaseMode && AppInit.needsDevHostConfig) {
         await _showDevHostDialog();
