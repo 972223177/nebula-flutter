@@ -11,6 +11,8 @@ import 'package:nebula_flutter/features/conversation/providers/conversation_ops_
     as ops;
 import 'package:nebula_flutter/features/conversation/providers/conversation_push_handler.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_sync_handler.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 
@@ -54,6 +56,9 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
   StreamSubscription<List<ConversationModel>>? _sub;
   final List<StreamSubscription> _pushSubs = [];
   bool _disposed = false;
+  static final _log = NebulaLogger('ConversationListNotifier');
+  /// 已上报过的最大 msgId（按会话），单调递增去重。
+  final Map<String, int> _lastReportedRead = {};
 
   @override
   ConversationListState build() {
@@ -96,9 +101,6 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     final dispatcher = ref.read(pushEventDispatcherProvider);
     _pushSubs.add(dispatcher.onChatMessage.listen((msg) {
       handleChatMessage(ref, msg, userId);
-    }));
-    _pushSubs.add(dispatcher.onReadReceipt.listen((payload) {
-      handleReadReceipt(ref, payload);
     }));
 
     ref.onDispose(() {
@@ -189,6 +191,32 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
         msg,
         ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0',
       );
+
+  // ── 已读上报 ──
+
+  /// 上报指定会话的已读水位（本 Notifier 生命周期与 Home 等长，无 CancelToken 问题）。
+  ///
+  /// 触发时机：ChatNotifier 进入/退出 ChatPage 时各调一次。
+  /// 内部从 messages 表查 `max(msgId)`，经单调递增去重后发 `message/read` RPC。
+  /// RPC 是"尽力而为"语义，失败不影响聊天体验。
+  Future<void> reportRead(String conversationId) async {
+    try {
+      final dao = ref.read(messagesDaoProvider);
+      final maxMsgId = await dao.getMaxMsgId(conversationId);
+      if (maxMsgId <= 0) return;
+      if (maxMsgId <= (_lastReportedRead[conversationId] ?? 0)) return;
+
+      final repo = ref.read(messageRepositoryProvider);
+      await repo.read(
+        conversationId: conversationId,
+        lastReadMsgId: maxMsgId,
+      );
+      _lastReportedRead[conversationId] = maxMsgId;
+      _log.info('已读上报成功 conv=$conversationId msgId=$maxMsgId');
+    } catch (e) {
+      _log.warning('已读上报失败 conv=$conversationId: $e');
+    }
+  }
 }
 
 final conversationListProvider =

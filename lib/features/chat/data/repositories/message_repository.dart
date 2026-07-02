@@ -60,21 +60,32 @@ class MessageRepository {
     );
   }
 
-  /// 标记消息已读。
+  /// 标记会话中读到 [lastReadMsgId]。
   ///
-  /// 通知服务端已读到 [msgId]，用于更新已读回执（READ_RECEIPT push）。
-  /// [conversationId] 会话 ID。
-  /// [msgId] 已读到的最新消息 ID。
+  /// 服务端以此消息 ID 为锚点生成 READ_RECEIPT push 推送给会话内其他成员，
+  /// 供对端把"未读 1"消除、"已读 ✓✓"更新。
   ///
-  /// TODO: MessageReadReq proto 类型生成后，替换为完整 Proto 请求。
-  Future<void> read(String conversationId, int msgId) {
-    // 临时方案：复用 MessageSeqReq 发送最小的 proto bytes
-    final request = MessageSeqReq(conversationId: conversationId);
-    return _codec.sendRequest<MessageSeqReq, MessageSeqResp>(
+  /// - 仅对**自己发出的消息**产生回执：对端发的消息由对端触发 read。
+  /// - [lastReadMsgId] 取**当前会话可见窗口中本端未读最大 msgId**（不是最新一条），
+  ///   避免一次 read 把后续未读消息也"顺手"标为已读。
+  /// - 后端无响应体（仅 ACK 200），故返回 `void`。
+  Future<void> read({
+    required String conversationId,
+    required int lastReadMsgId,
+    CancelToken? cancelToken,
+  }) {
+    final request = ReadReportReq(
+      conversationId: conversationId,
+      lastReadMsgId: Int64(lastReadMsgId),
+    );
+    return _codec
+        .sendRequest<ReadReportReq, ReadReportReq>(
       method: ApiMethods.messageRead,
       request: request,
-      fromBuffer: MessageSeqResp.fromBuffer,
-    ).then((_) => null);
+      fromBuffer: ReadReportReq.fromBuffer,
+      cancelToken: cancelToken,
+    )
+        .then((_) => null);
   }
 
   /// 拉取会话消息（向前/向后）。

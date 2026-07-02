@@ -125,28 +125,26 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final state = ref.watch(chatNotifierProvider(convId));
     final contact = ref.watch(contactNotifierProvider);
 
-    // 副作用 1:首次进入 ChatLoaded → 滚到底部。
-    // reverse=true 的 ListView 中,maxScrollExtent 位置 = 屏幕底部 = msgs[0] 处
-    // (msgs[0] 是最新消息,详见 messages_dao.watchByConversation 的排序约定)。
-    // 必须用 addPostFrameCallback:此时 ListView 尚未完成首帧布局,
-    // ScrollController.position 还未 attach,直接 jumpTo 会抛 NoSuchMethodError。
-    // 副作用 2:sendError 变化时弹 SnackBar。
-    ref.listen<ChatState>(chatNotifierProvider(convId), (prev, next) {
-      if (next is ChatLoaded && !_hasInitialScrolled) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          if (!_scrollController.hasClients) return;
-          _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-          _hasInitialScrolled = true;
-        });
+  // 副作用 1:首次进入 ChatLoaded → 滚到底部。
+  // 副作用 2:sendError 变化时弹 SnackBar。
+  // 注：已读上报由 ChatNotifier 在进入/退出时委派 ConversationListNotifier 完成，
+  // 不走页面级 build 驱动。
+  ref.listen<ChatState>(chatNotifierProvider(convId), (prev, next) {
+    if (next is ChatLoaded && !_hasInitialScrolled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (!_scrollController.hasClients) return;
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+        _hasInitialScrolled = true;
+      });
+    }
+    if (next is ChatLoaded && next.sendError != null) {
+      if (next.sendError != _previousError) {
+        _previousError = next.sendError;
+        TopNotification.showErrorCtx(context, next.sendError!);
       }
-      if (next is ChatLoaded && next.sendError != null) {
-        if (next.sendError != _previousError) {
-          _previousError = next.sendError;
-          TopNotification.showErrorCtx(context, next.sendError!);
-        }
-      }
-    });
+    }
+  });
 
     if (state is ChatLoading) {
       return Scaffold(

@@ -109,7 +109,11 @@ class FakeMessageRepository implements MessageRepository {
       SendMessageResp();
 
   @override
-  Future<void> read(String conversationId, int msgId) async {}
+  Future<void> read({
+    required String conversationId,
+    required int lastReadMsgId,
+    CancelToken? cancelToken,
+  }) async {}
 }
 
 /// 记录调用的 Fake ConversationRepository（subclass）。

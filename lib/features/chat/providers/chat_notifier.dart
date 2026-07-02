@@ -15,6 +15,7 @@ import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
+import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:uuid/uuid.dart';
@@ -111,7 +112,12 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     _pushSubs.add(dispatcher.onDeliveryAck.listen(_onDeliveryAck));
     _pushSubs.add(dispatcher.onReadReceipt.listen(_onReadReceipt));
 
+    // 预先捕获 ConversationListNotifier（ref.onDispose 内不允许 ref.read）
+    final convListNotifier = ref.read(conversationListProvider.notifier);
+
     ref.onDispose(() {
+      // 离开会话：委派 ConversationListNotifier（全局生命周期）上报最终已读水位。
+      convListNotifier.reportRead(conversationId);
       _sub?.cancel();
       for (final s in _pushSubs) {
         s.cancel();
@@ -119,7 +125,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       _pushSubs.clear();
     });
 
-    // 初始拉取 + 恢复进程被杀时遗留的 sending 消息 + 清除未读
+    // 初始拉取 + 恢复进程被杀时遗留的 sending 消息 + 清除未读 + 上报已读水位
     Future.microtask(() async {
       if (token.isCancelled) return;
       await _syncFromServer(token);
@@ -127,6 +133,9 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       await _recoverStuckMessages(token);
       if (token.isCancelled) return;
       await _clearConversationUnread();
+      if (token.isCancelled) return;
+      // 进入会话：委派 ConversationListNotifier（全局生命周期）上报最新已读水位。
+      convListNotifier.reportRead(conversationId);
     });
 
     return ChatLoading(conversationId: conversationId);

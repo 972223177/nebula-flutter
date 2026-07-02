@@ -15,6 +15,7 @@ import 'package:nebula_flutter/features/conversation/data/models/conversation_mo
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
+import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/generated/nebula/chat/chat.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
@@ -83,6 +84,22 @@ class _FakeMessageRepository extends MessageRepository {
   }
 }
 
+/// Fake ConversationListNotifier：拦截 reportRead 调用，不依赖真实 push 基础设施。
+class _FakeConversationListNotifier extends ConversationListNotifier {
+  final List<String> reportReadCalls = [];
+
+  @override
+  ConversationListState build() {
+    ref.onDispose(() {});
+    return const ConvListLoaded(conversations: []);
+  }
+
+  @override
+  Future<void> reportRead(String conversationId) async {
+    reportReadCalls.add(conversationId);
+  }
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────
 
 Future<ChatLoaded> _waitForLoaded(
@@ -104,10 +121,12 @@ void main() {
   group('ChatNotifier SSOT', () {
     late AppDatabase db;
     late _FakeMessageRepository repo;
+    late _FakeConversationListNotifier fakeConvListNotifier;
 
     setUp(() {
       db = AppDatabase.forTesting(NativeDatabase.memory());
       repo = _FakeMessageRepository();
+      fakeConvListNotifier = _FakeConversationListNotifier();
     });
 
     tearDown(() async {
@@ -119,6 +138,8 @@ void main() {
         appDatabaseProvider.overrideWithValue(db),
         messageRepositoryProvider.overrideWithValue(repo),
         tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+        // 用 fake 拦截 reportRead 调用，不触发真实 ConversationListNotifier
+        conversationListProvider.overrideWith(() => fakeConvListNotifier),
         // P0:用 fake engine 的无 isolate broadcast stream 替代真实 push 流
         grpcCodecProvider.overrideWithValue(_FakeCodec()),
       ]);
@@ -284,6 +305,40 @@ void main() {
           reason: 'sendMessage 后 lastMessageTs 应推进');
       expect(conv.unreadCount, equals(0),
           reason: '活跃 chat 期间 unreadCount 不应被错误累加');
+    });
+
+    group('已读上报（进入/退出委托 ConversationListNotifier）', () {
+      test('进入会话后应调用 ConversationListNotifier.reportRead', () async {
+        final c = buildContainer();
+        addTearDown(c.dispose);
+        c.read(chatNotifierProvider(testConvId));
+        await _waitForLoaded(c);
+
+        // reportRead 由 Future.microtask 异步调用，等待执行完成
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(
+          fakeConvListNotifier.reportReadCalls,
+          equals([testConvId]),
+          reason: 'ChatNotifier 进入会话后应委派 reportRead',
+        );
+      });
+
+      test('退出会话后应再次调用 ConversationListNotifier.reportRead', () async {
+        final c = buildContainer();
+        c.read(chatNotifierProvider(testConvId));
+        await _waitForLoaded(c);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        // 确认初始进入已触发一次
+        expect(fakeConvListNotifier.reportReadCalls.length, equals(1));
+
+        // 退出会话（dispose 触发 ref.onDispose）
+        c.dispose();
+        expect(
+          fakeConvListNotifier.reportReadCalls,
+          equals([testConvId, testConvId]),
+          reason: 'ChatNotifier 退出会话时应再次委派 reportRead',
+        );
+      });
     });
   });
 }

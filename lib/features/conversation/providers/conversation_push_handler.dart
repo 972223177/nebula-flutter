@@ -7,7 +7,6 @@
 ///
 /// 拆出后:
 ///   - `handleChatMessage`: CHAT_MESSAGE 推送 → 写库 + 累加未读
-///   - `handleReadReceipt`: READ_RECEIPT 推送 → 原子 reset 未读
 ///
 /// 不持有 state,handler 内通过 [Ref] 读 dao / repo。
 library;
@@ -72,18 +71,6 @@ Future<void> handleChatMessage(Ref ref, ChatMessage msg, String userId) async {
   if (!isCurrentlyViewing) {
     await dao.incrementUnread(msg.conversationId);
   }
-}
-
-/// 处理一条 READ_RECEIPT push 事件。
-///
-/// 对方读了我们的消息 → 我方会话未读清零。
-/// 用原子 `resetUnread` 替代"读 state + copyWith + upsert",避免
-/// read-modify-write 竞态。
-Future<void> handleReadReceipt(Ref ref, dynamic payload) async {
-  final convId = payload.conversationId as String?;
-  if (convId == null) return;
-  final dao = ref.read(conversationsDaoProvider);
-  await dao.resetUnread(convId);
 }
 
 /// 从 friends 表查对方显示名(SSOT:不读 ContactNotifier 内存)。
