@@ -137,20 +137,38 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
 
   /// 写入或更新,但**保留**当前数据库的 unreadCount(用于服务端拉回场景)。
   ///
-  /// 背景:[upsert] 会用传入的 unreadCount 覆盖 DB 原值,而 push 路径上的
-  /// 未读由 [incrementUnread]/[resetUnread] 原子维护。当服务端拉回
-  /// `ConvListResp` 时,我们不希望把"本地累加的未读"清零——本方法先 SELECT
-  /// 当前 unreadCount,再用其值走 [upsert] 覆盖。
-  ///
-  /// 用法:服务端拉取 / 手动刷新。
-  /// 不用法:push 路径(应走 [upsert] / [updateMetadata] + [incrementUnread])。
+  /// 使用原子 `UPDATE` 跳过 `unread_count` 字段，消除 read-modify-write 竞态。
+  /// 覆盖除 `unreadCount` 以外的所有字段（包括 type/name/lastReadMsgId 等）。
+  /// 如果行不存在（首次同步），则用 model 的 unreadCount 全量写入。
   Future<void> upsertPreservingUnread(ConversationModel model) async {
-    final existing = await findById(model.conversationId);
-    await upsert(
-      model.copyWith(
-        unreadCount: existing?.unreadCount ?? model.unreadCount,
-      ),
+    final affected = await customUpdate(
+      'UPDATE conversations SET '
+      'user_id = ?1, '
+      'type = ?2, '
+      'name = ?3, '
+      'avatar_url = ?4, '
+      'last_message_preview = ?5, '
+      'last_message_ts = ?6, '
+      'last_updated_at = ?7, '
+      'last_read_msg_id = ?8 '
+      'WHERE conversation_id = ?9',
+      variables: [
+        Variable<String>(model.userId.toString()),
+        Variable<String>(model.type),
+        Variable<String>(model.name ?? ''),
+        Variable<String>(model.avatarUrl ?? ''),
+        Variable<String>(model.lastMessagePreview ?? ''),
+        Variable<int>(model.lastMessageTs ?? 0),
+        Variable<int>(model.lastUpdatedAt),
+        Variable<int>(model.lastReadMsgId ?? 0),
+        Variable<String>(model.conversationId),
+      ],
+      updates: {conversations},
     );
+    // 行不存在 → 全量 upsert（首次同步的新会话，unread 初始为 0 没问题）
+    if (affected == 0) {
+      await upsert(model);
+    }
   }
 
   /// 仅更新会话的展示元数据(lastMessagePreview / lastMessageTs /
