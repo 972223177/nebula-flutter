@@ -3,8 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/nebula_sheet.dart';
+import 'server_clock_debug_section.dart';
 
-/// 设置页（主题切换）。
+/// 设置页（主题切换 + 调试面板）。
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -22,6 +23,10 @@ class SettingsPage extends ConsumerWidget {
             subtitle: Text(_themeLabel(themeMode)),
             onTap: () => _showThemePicker(context, ref, themeMode),
           ),
+          const Divider(height: 1),
+          // ── ServerClock 调试(仅 debug 模式可见)──
+          // 内部用 kDebugMode 守卫,release 包整段不渲染
+          const ServerClockDebugSection(),
         ],
       ),
     );
