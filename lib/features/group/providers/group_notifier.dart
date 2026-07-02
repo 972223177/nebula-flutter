@@ -144,14 +144,14 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
       // 触发点:进入群信息页时一次性更新,避免后续零散拉取。
       //
       // **写入策略(Phase 6 轻量 SSOT)**:
-      // - user_info 行**不存在**时,upsert 创建(用 proto 数据)
-      // - user_info 行**已存在**时,**保留本地**,不覆盖
-      //   (本地值可能比服务端缓存的旧 proto 新 —— 信任本地)
-      // 这样后续 [enrichMembersWithUserInfo] 才能用本地最新值覆盖 proto。
+      // - 后端 `conversation/group_members` 直查 DB 拉取,**保证最新**
+      // - 因此用 `upsert`(覆盖语义)写入 user_info,本地不保留过期值
+      // - 这样 user_info 表是"全平台成员元数据缓存",跨群/私聊/好友页一致
+      //   都从 user_info 拿,而 user_info 由群 pull 持续刷新
       if (members.isNotEmpty) {
         final userInfoDao = ref.read(userInfoDaoProvider);
         for (final m in members) {
-          await userInfoDao.upsertIfAbsent(UserInfoModel(
+          await userInfoDao.upsert(UserInfoModel(
             uid: m.uid,
             username: m.username,
             displayName: m.displayName,
@@ -161,9 +161,13 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
         }
       }
 
-      // Phase 6 轻量 SSOT:用 user_info 表的 displayName/avatarUrl 丰富成员
-      // (proto 默认值可能比本地 user_info 旧 —— 服务端缓存可能滞后)。
-      // 见 [enrichMembersWithUserInfo]。
+      // Phase 6 轻量 SSOT:用 user_info 表的 displayName/avatarUrl 丰富成员。
+      // 由于 user_info 已被群 pull 写入(覆盖式),enrich 等价于"用同
+      // 一份数据再走一遍 user_info 读出"。意义在于:
+      // - 未来 user_info 由其他路径(私聊消息中提到某人等)更新时,
+      //   enrich 自动取到那个更新版的元数据,无需在此处再写逻辑
+      // - 保持"群成员走 user_info"的统一抽象,Phase 7+ 切到 group_members
+      //   表时,enrich 接口签名不变
       final enrichedMembers = await enrichMembersWithUserInfo(
         members,
         (uid) => ref.read(userInfoDaoProvider).findByUid(uid),

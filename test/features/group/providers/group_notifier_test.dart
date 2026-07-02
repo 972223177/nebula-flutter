@@ -166,23 +166,23 @@ void main() {
       expect(loaded.group.name, equals('newname'));
     });
 
-    test('loadGroup 后 user_info 已存在 → enriched 成员用 user_info 字段', () async {
-      // 预置 user_info 行:本地有 alice 的更新版 displayName/avatarUrl
+    test('loadGroup 后服务端数据 → 覆盖式写入 user_info(信任后端)', () async {
+      // 预置 user_info 行(过期值,模拟本地缓存)
       final userInfoDao = db.userInfoDao;
       await userInfoDao.upsert(UserInfoModel(
         uid: 1,
         username: 'alice',
-        displayName: 'Alice Local',
-        avatarUrl: 'avatar-local',
-        updatedAt: 99999,
+        displayName: 'Stale Local',
+        avatarUrl: 'avatar-stale',
+        updatedAt: 1000,
       ));
-      // mock repo 返回 proto 成员(旧 displayName)
+      // mock repo 返回 proto 成员(后端最新)
       repo = _FakeGroupRepositoryWithMembers([
         GroupMember(
           uid: Int64(1),
           username: 'alice',
-          displayName: 'Alice Proto', // proto 字段
-          avatarUrl: 'avatar-proto',
+          displayName: 'Alice Fresh', // 后端最新
+          avatarUrl: 'avatar-fresh',
           role: 'member',
           joinedAt: Int64(0),
         ),
@@ -192,12 +192,16 @@ void main() {
       await c.read(groupNotifierProvider.notifier).loadGroup('g1');
       final state = c.read(groupNotifierProvider) as GroupLoaded;
       expect(state.members, hasLength(1));
-      // 应被 user_info 覆盖
-      expect(state.members[0].displayName, equals('Alice Local'));
-      expect(state.members[0].avatarUrl, equals('avatar-local'));
+      // 应显示后端最新值(user_info 已被覆盖)
+      expect(state.members[0].displayName, equals('Alice Fresh'));
+      expect(state.members[0].avatarUrl, equals('avatar-fresh'));
+      // 验证 user_info 已被覆盖
+      final userInfo = await userInfoDao.findByUid(1);
+      expect(userInfo!.displayName, equals('Alice Fresh'));
+      expect(userInfo.avatarUrl, equals('avatar-fresh'));
     });
 
-    test('loadGroup 后 user_info 不存在 → 成员保留 proto 字段', () async {
+    test('loadGroup 后 user_info 不存在 → 成员用 proto 字段并写入 user_info', () async {
       // mock repo 返回 proto 成员,user_info 表为空
       repo = _FakeGroupRepositoryWithMembers([
         GroupMember(
@@ -214,7 +218,7 @@ void main() {
       await c.read(groupNotifierProvider.notifier).loadGroup('g1');
       final state = c.read(groupNotifierProvider) as GroupLoaded;
       expect(state.members, hasLength(1));
-      // user_info 不存在,保留 proto
+      // user_info 不存在,写入并用 proto
       expect(state.members[0].displayName, equals('Bob Proto'));
       expect(state.members[0].avatarUrl, equals('avatar-bob'));
       // loadGroup 应已把 bob upsert 到 user_info
