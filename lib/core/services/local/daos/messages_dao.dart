@@ -6,6 +6,14 @@ import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 
 part 'messages_dao.g.dart';
 
+/// 分页默认窗口大小（本地 IO 廉价,慷慨给）。
+///
+/// 选择 100 的理由:
+/// - IM 聊天单屏 ≈ 8 条,100 条 ≈ 12 屏,向上滚动 12 屏才需要拉下一页
+/// - Drift Stream 重新计算成本与 limit 线性相关,100 是平衡点
+/// - 超过此值用户体验不到差别,徒增 DB 压力
+const int kDefaultPageLimit = 100;
+
 /// 消息 DAO — Stream watch 是 SSOT 唯一读取入口
 ///
 /// 三件套:watchByConversation / upsert / deleteById
@@ -31,26 +39,100 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
   }) {
     final query = select(messages)
       ..where((m) => m.conversationId.equals(conversationId))
-      ..orderBy([
-        // 业务时间倒序(serverTs 优先,缺失时退化到 clientTs)。
-        // CustomExpression 直写 SQL,等价于 COALESCE(server_ts, client_ts) DESC。
-        // 避坑:drift 的 `coalesce` 顶层函数要求 `T extends Object`,而
-        // serverTs/clientTs 是 `IntColumn`(可空),类型不匹配;`customExpression`
-        // 是类不是函数。改用 CustomExpression 直接拼列名(SQL 标识符
-        // 都是 Drift 内部名,跨方言无差异)。
-        (m) => OrderingTerm(
-              expression: const CustomExpression<int>(
-                'COALESCE(server_ts, client_ts)',
-              ),
-              mode: OrderingMode.desc,
-            ),
-        (m) => OrderingTerm.asc(m.localId), // 同 ms 内稳定排序
-      ]);
+      ..orderBy([_sortBySortKeyDesc, _stableLocalIdAsc]);
 
     return query.watch().map(
           (rows) => rows.map(_toModel).toList(growable: false),
         );
   }
+
+  /// 订阅指定会话的"分页窗口"(向上滚动加载历史用)。
+  ///
+  /// **设计动机**:
+  /// - 一次订阅全表(万级)会触发 Drift 持续重算,UI 滚动会卡
+  /// - 聊天 UI 只需当前可视区域 + 上下各几屏
+  /// - 本地 SQLite IO 廉价,**慷慨给 limit**(默认 100,而非 20)
+  ///
+  /// **入参**:
+  /// - [conversationId] 会话 ID
+  /// - [beforeSortKey] 仅拉 sortKey 严格小于此值的消息(向上翻历史)
+  ///   - `null` 表示拉"最新"窗口(等同 `watchByConversation` 但带 limit)
+  /// - [limit] 窗口大小,默认 [kDefaultPageLimit]=100
+  ///
+  /// **排序**:与 [watchByConversation] 一致(sortKey DESC + localId ASC),
+  /// 保持 sortKey 跨页连续。
+  ///
+  /// **Stream 行为**:与 [watchByConversation] 相同,数据库变更触发新一帧。
+  /// 注意:窗口是基于当前 DB 快照,新增消息如 sortKey > beforeSortKey
+  /// (即"新消息")会被排除;需结合 `watchByConversation` 单独订阅新消息。
+  Stream<List<MessageModel>> watchPage(
+    String conversationId, {
+    int? beforeSortKey,
+    int limit = kDefaultPageLimit,
+  }) {
+    assert(limit > 0, 'limit must be positive');
+    // sortKey = COALESCE(server_ts, client_ts)
+    // 之前用 drift Expression + isSmallerThanValue,CustomExpression<int>
+    // 无法与 int 值直接比较(类型推断错),改用 customSelect 直写 SQL。
+    final sql = StringBuffer(
+      'SELECT * FROM messages WHERE conversation_id = ?',
+    );
+    final variables = <Variable<Object>>[Variable.withString(conversationId)];
+    if (beforeSortKey != null) {
+      sql.write(' AND COALESCE(server_ts, client_ts) < ?');
+      variables.add(Variable.withInt(beforeSortKey));
+    }
+    sql.write(' ORDER BY COALESCE(server_ts, client_ts) DESC, local_id ASC LIMIT ?');
+    variables.add(Variable.withInt(limit));
+
+    return customSelect(
+      sql.toString(),
+      variables: variables,
+      readsFrom: {messages},
+    ).watch().map((rows) {
+      return rows.map((row) {
+        // customSelect 不应用 TypeConverter,status 字段读出来是 int,
+        // 手动用 MessageStatusConverter 转换
+        final statusInt = row.read<int>('status');
+        final status = MessageStatusConverter().fromSql(statusInt);
+        return _toModel(Message(
+          localId: row.read<String>('local_id'),
+          conversationId: row.read<String>('conversation_id'),
+          msgId: row.readNullable<int>('msg_id'),
+          senderUid: row.read<int>('sender_uid'),
+          content: row.read<String>('content'),
+          messageType: row.read<String>('message_type'),
+          status: status,
+          clientTs: row.read<int>('client_ts'),
+          serverTs: row.readNullable<int>('server_ts'),
+          receiverUid: row.readNullable<int>('receiver_uid'),
+          seq: row.readNullable<int>('seq'),
+        ));
+      }).toList(growable: false);
+    });
+  }
+
+  // ── 排序片段(避免在 watchByConversation / watchPage 重复) ──
+  // 注:Drift 的 orderBy 期望 `(m) => OrderingTerm` 函数,
+  // 把这两个作为方法引用(函数对象)传入。
+
+  /// `sortKey DESC` —— 业务时间倒序(serverTs 优先,缺失时退化到 clientTs)。
+  ///
+  /// CustomExpression 直写 SQL,等价于 COALESCE(server_ts, client_ts) DESC。
+  /// 避坑:drift 的 `coalesce` 顶层函数要求 `T extends Object`,而
+  /// serverTs/clientTs 是 `IntColumn`(可空),类型不匹配;`customExpression`
+  /// 是类不是函数。改用 CustomExpression 直接拼列名(SQL 标识符
+  /// 都是 Drift 内部名,跨方言无差异)。
+  OrderingTerm _sortBySortKeyDesc($MessagesTable m) => OrderingTerm(
+        expression: const CustomExpression<int>(
+          'COALESCE(server_ts, client_ts)',
+        ),
+        mode: OrderingMode.desc,
+      );
+
+  /// `localId ASC` —— 同 sortKey 内按 localId 升序,稳定排序。
+  OrderingTerm _stableLocalIdAsc($MessagesTable m) =>
+      OrderingTerm.asc(m.localId);
 
   /// 写入或更新(PK 冲突覆盖) — 消息状态流转走同 PK 覆盖
   Future<void> upsert(MessageModel model) {
@@ -104,6 +186,95 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     return row == null ? null : _toModel(row);
   }
 
+  /// 全文搜索消息内容(Phase 6 G 任务)。
+  ///
+  /// **FTS5 搜索**:
+  /// - 使用 `messages_fts` 影子表(由 [Fts5Setup] 创建 + 3 触发器同步)
+  /// - query 支持 FTS5 语法:`hello world`(包含两个词)、`hello*`(前缀)
+  ///   `"exact phrase"`(短语)、`hello NOT world`(排除)
+  /// - 高亮:`snippet()` 用 `<b>...</b>` 包裹匹配项
+  ///
+  /// **结果字段**:
+  /// - [MessageSearchResult] 包含 localId / conversationId / senderUid / sortKey /
+  ///   原 content / 截取的高亮片段(`<b>...</b>` 包裹匹配)
+  ///
+  /// **入参**:
+  /// - [query] 用户搜索词(空字符串返回空列表,不去做空查询浪费 DB)
+  /// - [conversationId] 可选,只搜某会话;`null` = 跨会话全局搜
+  /// - [limit] 最多返回条数,默认 50
+  ///
+  /// **性能**:FTS5 索引查询,O(log n),远快于 `content LIKE '%xxx%'`
+  Future<List<MessageSearchResult>> searchByContent(
+    String query, {
+    String? conversationId,
+    int limit = 50,
+  }) async {
+    if (query.trim().isEmpty) return const [];
+    assert(limit > 0, 'limit must be positive');
+
+    // 直写 SQL:用 FTS5 MATCH + snippet 函数(Drift 不直接支持 virtual table join)
+    // 通过 fts 表搜到匹配的 rowid,再 join messages 表拿到 senderUid/content
+    // 等字段(fts 影子表只索引 content/conversation_id/sender_uid,业务完整
+    // 字段还需从 messages 表读)。
+    //
+    // 注:snippet 函数的字符串参数用单引号(SQLite 标准),不能双引号
+    // (双引号在 SQLite 是 identifier 引用,会被解析为列名)。
+    final ftsQuery = escapeFtsQuery(query);
+    final sql = StringBuffer(
+      "SELECT m.local_id, m.conversation_id, m.sender_uid, "
+      'm.server_ts, m.client_ts, m.content, '
+      "snippet(messages_fts, 0, '<b>', '</b>', '...', 16) AS snippet "
+      'FROM messages_fts '
+      'JOIN messages m ON m.rowid = messages_fts.rowid '
+      'WHERE messages_fts MATCH ?',
+    );
+    final variables = <Variable<Object>>[Variable.withString(ftsQuery)];
+    if (conversationId != null) {
+      sql.write(' AND m.conversation_id = ?');
+      variables.add(Variable.withString(conversationId));
+    }
+    sql.write(' ORDER BY COALESCE(m.server_ts, m.client_ts) DESC LIMIT ?');
+    variables.add(Variable.withInt(limit));
+
+    final rows = await customSelect(
+      sql.toString(),
+      variables: variables,
+      readsFrom: {messages},
+    ).get();
+
+    return rows.map((row) {
+      return MessageSearchResult(
+        localId: row.read<String>('local_id'),
+        conversationId: row.read<String>('conversation_id'),
+        senderUid: row.read<int>('sender_uid'),
+        sortKey: row.read<int?>('server_ts') ?? row.read<int>('client_ts'),
+        content: row.read<String>('content'),
+        snippet: row.read<String>('snippet'),
+      );
+    }).toList(growable: false);
+  }
+
+  /// FTS5 用户查询转义(防特殊字符改变查询语义)。
+  ///
+  /// FTS5 query 语法中这些字符有特殊含义,需**用双引号包整个 token** 转义:
+  ///   - `"` 短语引用
+  ///   - `*` 前缀匹配
+  ///   - `(` `)` 组合
+  ///   - `:` 列名限定符
+  ///
+  /// 注意:FTS5 不支持反斜杠转义(`\"` 仍视为特殊字符),必须用双引号包裹。
+  /// 例:`alpha-bravo` → `"alpha-bravo"`
+  /// 多个词之间用空格分隔(OR 语义),不会被双引号整体包成 phrase:
+  /// `hello world` → `"hello" "world"`(两个独立 token)
+  String escapeFtsQuery(String raw) {
+    // 按空格拆 token,每个 token 用双引号包,内部双引号转义为两个双引号
+    return raw
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .map((t) => '"${t.replaceAll('"', '""')}"')
+        .join(' ');
+  }
+
   /// 查询某会话中指定状态的消息（用于启动时恢复 SENDING 消息）。
   Future<List<MessageModel>> findByConversationAndStatus(
     String conversationId, {
@@ -152,4 +323,26 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
       seq: data.seq,
     );
   }
+}
+
+/// 消息搜索结果(Phase 6 G 任务)。
+///
+/// 跨 conversations/聊天的统一搜索返回。
+/// [snippet] 包含 `<b>...</b>` 高亮标记,UI 渲染时需正确处理(转义或 RichText)。
+class MessageSearchResult {
+  final String localId;
+  final String conversationId;
+  final int senderUid;
+  final int sortKey;
+  final String content; // 原 content(完整)
+  final String snippet; // 高亮截取片段(约 ±16 token)
+
+  const MessageSearchResult({
+    required this.localId,
+    required this.conversationId,
+    required this.senderUid,
+    required this.sortKey,
+    required this.content,
+    required this.snippet,
+  });
 }

@@ -16,19 +16,13 @@ import 'tables/user_info_table.dart';
 
 part 'database.g.dart';
 
+part 'fts5_setup.dart';
+
 /// Drift 数据库入口
 ///
-/// 4 张表(Conversations / Messages / Friends / FriendRequests)
-/// 4 个 DAO(ConversationsDao / MessagesDao / FriendsDao / FriendRequestsDao)
-///
-/// 跨端配置:用 [driftDatabase] 官方工厂一行封装:
-///   - macOS / iOS / Android:NativeDatabase.createInBackground + getApplicationSupportDirectory
-///   - Android tmp 目录 OOM:drift_flutter 自动处理 sqlite3.tempDirectory
-///   - 不需要 sqlite3_flutter_libs(drift 2.32+ 自带 native lib)
-///   - Web 暂不支持(需 WasmDatabase + worker 脚本,Phase 4+ 再考虑)
-///
-/// 编译模式:tables/daos 是普通 Dart 文件(import drift),drift 生成的代码
-/// 通过 `part 'database.g.dart';` 把 _$AppDatabase 等混入 database.dart。
+/// 5 张表(Conversations / Messages / Friends / FriendRequests / UserInfos)
+/// 5 个 DAO(ConversationsDao / MessagesDao / FriendsDao / FriendRequestsDao / UserInfoDao)
+/// 1 个 FTS5 virtual table(messages_fts,由 Fts5Setup 创建)
 @DriftDatabase(
   tables: [Conversations, Messages, Friends, FriendRequests, UserInfos],
   daos: [ConversationsDao, MessagesDao, FriendsDao, FriendRequestsDao, UserInfoDao],
@@ -38,16 +32,23 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (m) => m.createAll(),
+        onCreate: (m) async {
+          await m.createAll();
+          // v3 新增:FTS5 virtual table + 3 触发器
+          await Fts5Setup.create(this);
+        },
         onUpgrade: (m, from, to) async {
           if (from < 2) await m.createTable(userInfos);
+          if (from < 3) {
+            // v3 升级:装 FTS5 + 回填已有 messages
+            await Fts5Setup.create(this);
+            await Fts5Setup.backfill(this);
+          }
         },
-        // 后续 Phase 3+ 升级时:
-        // onUpgrade: (m, from, to) async { ... }
       );
 
   static QueryExecutor _openConnection() {

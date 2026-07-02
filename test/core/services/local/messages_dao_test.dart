@@ -1,6 +1,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 
 /// 验证 `MessagesDao.watchByConversation` 排序行为。
@@ -163,5 +164,258 @@ void main() {
       equals(['a', 'b', 'c']),
       reason: '同 sortKey 内 localId 升序,保证稳定排序',
     );
+  });
+
+  // ─────────────────────────────────────────────────────────────────
+  // G 任务:watchPage 分页 + FTS5 搜索
+  // ─────────────────────────────────────────────────────────────────
+
+  group('watchPage 分页', () {
+    /// 灌入 250 条消息,clientTs 从 1000 递增。
+    Future<void> seed250Messages() async {
+      for (int i = 0; i < 250; i++) {
+        await db.messagesDao.upsert(MessageModel(
+          localId: 'm-$i',
+          conversationId: 'conv-page',
+          senderUid: 100,
+          content: 'msg $i',
+          status: MessageStatus.sent,
+          clientTs: 1000 + i,
+          serverTs: 1000 + i,
+        ));
+      }
+    }
+
+    test('beforeSortKey=null + limit=100 → 最新 100 条(sortKey DESC)', () async {
+      await seed250Messages();
+      final list = await db.messagesDao
+          .watchPage('conv-page', limit: 100)
+          .first;
+      expect(list, hasLength(100));
+      // 最新 100 条 clientTs 范围 1150..1249
+      expect(list.first.localId, equals('m-249'));
+      expect(list.last.localId, equals('m-150'));
+    });
+
+    test('beforeSortKey=1300 + limit=100 → 1150..1249 范围', () async {
+      await seed250Messages();
+      // 拿 sortKey=1300 作为上界,期望 clientTs<1300 中最新 100 条
+      final list = await db.messagesDao
+          .watchPage('conv-page', beforeSortKey: 1300, limit: 100)
+          .first;
+      expect(list, hasLength(100));
+      expect(list.first.localId, equals('m-249'));
+      expect(list.last.localId, equals('m-150'));
+    });
+
+    test('beforeSortKey=1200 → 严格小于 1200 的最新 100 条', () async {
+      await seed250Messages();
+      // 250 条,clientTs=1000+i(i=0..249),即 1000..1249
+      // beforeSortKey=1200 → ts<1200 中最新 100 条 = m-199..m-100(ts=1199..1100)
+      final list = await db.messagesDao
+          .watchPage('conv-page', beforeSortKey: 1200, limit: 100)
+          .first;
+      expect(list, hasLength(100));
+      expect(list.first.localId, equals('m-199'));
+      expect(list.last.localId, equals('m-100'));
+    });
+
+    test('跨页连续:第 1 页末尾 sortKey = 第 2 页首条 sortKey + 1', () async {
+      await seed250Messages();
+      final page1 = await db.messagesDao
+          .watchPage('conv-page', limit: 100)
+          .first;
+      // 翻页 anchor = 第 1 页最末条的 sortKey
+      final anchor = page1.last.sortKey;
+      final page2 = await db.messagesDao
+          .watchPage('conv-page', beforeSortKey: anchor, limit: 100)
+          .first;
+      // 严格 < anchor,无重复
+      expect(page2.first.sortKey, lessThan(anchor));
+      expect(page2.length, equals(100));
+      // 无重复
+      final page1Ids = page1.map((m) => m.localId).toSet();
+      final page2Ids = page2.map((m) => m.localId).toSet();
+      expect(page1Ids.intersection(page2Ids), isEmpty);
+    });
+
+    test('limit 大于总条数 → 返回全部', () async {
+      await seed250Messages();
+      final list = await db.messagesDao
+          .watchPage('conv-page', limit: 500)
+          .first;
+      expect(list, hasLength(250));
+    });
+
+    test('空会话 → 返回空列表', () async {
+      final list = await db.messagesDao
+          .watchPage('conv-empty', limit: 100)
+          .first;
+      expect(list, isEmpty);
+    });
+
+    test('limit=0 触发 assert', () async {
+      expect(
+        () => db.messagesDao.watchPage('conv-page', limit: 0),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+  });
+
+  group('searchByContent FTS5', () {
+    setUp(() async {
+      // 灌入混合数据:3 个会话,文本各不相同。
+      // 注意:每条 localId 必须唯一(主键),否则 upsert 覆盖。
+      for (final entry in [
+        ['c-1-msg-1', 'c-1', 100, 'Hello world from Alice'],
+        ['c-1-msg-2', 'c-1', 200, 'Hi there, hello back'],
+        ['c-1-msg-3', 'c-1', 100, 'How are you today'],
+        ['c-2-msg-1', 'c-2', 300, 'Coffee at 3pm?'],
+        ['c-2-msg-2', 'c-2', 300, 'Coffee was great, see you tomorrow'],
+        ['c-3-msg-1', 'c-3', 400, 'Good morning everyone'],
+      ]) {
+        await db.messagesDao.upsert(MessageModel(
+          localId: entry[0] as String,
+          conversationId: entry[1] as String,
+          senderUid: entry[2] as int,
+          content: entry[3] as String,
+          status: MessageStatus.sent,
+          clientTs: 1000,
+          serverTs: 1000,
+        ));
+      }
+    });
+
+    test('基本词搜:跨会话搜 "hello" → 2 条命中', () async {
+      final results = await db.messagesDao.searchByContent('hello');
+      expect(results, hasLength(2));
+      // 两条都含 hello
+      for (final r in results) {
+        expect(r.content.toLowerCase(), contains('hello'));
+      }
+    });
+
+    test('FTS5 snippet 高亮:命中词用 <b> 包裹', () async {
+      final results = await db.messagesDao.searchByContent('hello');
+      // 至少一条 snippet 应包含 <b>hello</b>(case-insensitive)
+      final withHighlight = results.where((r) => r.snippet.toLowerCase().contains('<b>hello</b>'));
+      expect(withHighlight, isNotEmpty);
+    });
+
+    test('conversationId 过滤:只搜 c-2 → 命中 "coffee" 2 条', () async {
+      final results = await db.messagesDao.searchByContent(
+        'coffee',
+        conversationId: 'c-2',
+      );
+      expect(results, hasLength(2));
+      for (final r in results) {
+        expect(r.conversationId, equals('c-2'));
+      }
+    });
+
+    test('无匹配 → 返回空', () async {
+      final results = await db.messagesDao.searchByContent('xyz-not-found');
+      expect(results, isEmpty);
+    });
+
+    test('空 query → 返回空(不浪费 DB)', () async {
+      expect(await db.messagesDao.searchByContent(''), isEmpty);
+      expect(await db.messagesDao.searchByContent('   '), isEmpty);
+    });
+
+    test('大小写不敏感(unicode61 默认行为)', () async {
+      final lower = await db.messagesDao.searchByContent('hello');
+      final upper = await db.messagesDao.searchByContent('HELLO');
+      expect(upper, hasLength(lower.length));
+    });
+
+    test('FTS 触发器:新增消息立即可搜', () async {
+      // 触发器应在 INSERT 时同步到 messages_fts,无需手动维护
+      await db.messagesDao.upsert(MessageModel(
+        localId: 'c-1-msg-new',
+        conversationId: 'c-1',
+        senderUid: 100,
+        content: 'A new searchable message: alpha-bravo',
+        status: MessageStatus.sent,
+        clientTs: 2000,
+        serverTs: 2000,
+      ));
+      final results = await db.messagesDao.searchByContent('alpha-bravo');
+      expect(results, hasLength(1));
+      expect(results[0].content, contains('alpha-bravo'));
+    });
+
+    test('FTS 触发器:删除消息后不再被搜到', () async {
+      // 已有 2 条含 alice
+      expect(await db.messagesDao.searchByContent('alice'), hasLength(1));
+      await db.messagesDao.deleteById('c-1-msg-1');
+      // 删后 0 条
+      final results = await db.messagesDao.searchByContent('alice');
+      expect(results, isEmpty);
+    });
+
+    test('FTS 触发器:更新消息内容后新内容可搜', () async {
+      // 原 "Hello world from Alice" → 改为 "Goodbye world"
+      await db.messagesDao.upsert(MessageModel(
+        localId: 'c-1-msg-1',
+        conversationId: 'c-1',
+        senderUid: 100,
+        content: 'Goodbye world from Alice',
+        status: MessageStatus.sent,
+        clientTs: 1000,
+        serverTs: 1000,
+      ));
+      // "hello" 现在只剩 1 条(bob 那条)
+      expect(await db.messagesDao.searchByContent('hello'), hasLength(1));
+      // "goodbye" 应能搜到
+      final results = await db.messagesDao.searchByContent('goodbye');
+      expect(results, hasLength(1));
+    });
+
+    test('limit 生效', () async {
+      // 'hello' 命中 2 条("Hello world from Alice" + "Hi there, hello back")
+      final results = await db.messagesDao.searchByContent('hello', limit: 1);
+      expect(results, hasLength(1));
+    });
+
+    test('结果按 sortKey DESC 排序', () async {
+      // 现有 3 条都含 hello 的:hello world/Hi there hello/hello from the future?
+      // 实际只有 c-1-msg-1 (Hello world) + c-1-msg-2 (Hi there, hello)
+      // 加一条更新的:
+      await db.messagesDao.upsert(MessageModel(
+        localId: 'c-1-msg-newer',
+        conversationId: 'c-1',
+        senderUid: 100,
+        content: 'hello from the future',
+        status: MessageStatus.sent,
+        clientTs: 9000,
+        serverTs: 9000,
+      ));
+      final results = await db.messagesDao.searchByContent('hello');
+      // sortKey DESC:9000 排第一
+      expect(results.first.localId, equals('c-1-msg-newer'));
+    });
+
+    test('特殊字符:含连字符的查询应被正确 tokenize', () async {
+      // seed 一条含 alpha-bravo 的消息(setUp 没这条)
+      await db.messagesDao.upsert(MessageModel(
+        localId: 'c-1-msg-dash',
+        conversationId: 'c-1',
+        senderUid: 100,
+        content: 'A new searchable message: alpha-bravo',
+        status: MessageStatus.sent,
+        clientTs: 2000,
+        serverTs: 2000,
+      ));
+      // escapeFtsQuery 把 "alpha-bravo" → "\"alpha-bravo\""(FTS5 短语引用)
+      final results = await db.messagesDao.searchByContent('alpha-bravo');
+      expect(results, hasLength(1));
+    });
+  });
+
+  group('kDefaultPageLimit 常量', () {
+    test('值为 100(本地 IO 廉价,慷慨给)', () {
+      expect(kDefaultPageLimit, equals(100));
+    });
   });
 }
