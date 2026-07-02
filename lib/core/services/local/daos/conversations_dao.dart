@@ -135,6 +135,24 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
+  /// 写入或更新,但**保留**当前数据库的 unreadCount(用于服务端拉回场景)。
+  ///
+  /// 背景:[upsert] 会用传入的 unreadCount 覆盖 DB 原值,而 push 路径上的
+  /// 未读由 [incrementUnread]/[resetUnread] 原子维护。当服务端拉回
+  /// `ConvListResp` 时,我们不希望把"本地累加的未读"清零——本方法先 SELECT
+  /// 当前 unreadCount,再用其值走 [upsert] 覆盖。
+  ///
+  /// 用法:服务端拉取 / 手动刷新。
+  /// 不用法:push 路径(应走 [upsert] / [updateMetadata] + [incrementUnread])。
+  Future<void> upsertPreservingUnread(ConversationModel model) async {
+    final existing = await findById(model.conversationId);
+    await upsert(
+      model.copyWith(
+        unreadCount: existing?.unreadCount ?? model.unreadCount,
+      ),
+    );
+  }
+
   /// 仅更新会话的展示元数据(lastMessagePreview / lastMessageTs /
   /// lastUpdatedAt / name),**不动** unreadCount。
   ///
