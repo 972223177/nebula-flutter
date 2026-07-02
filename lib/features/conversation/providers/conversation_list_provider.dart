@@ -51,10 +51,6 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
   StreamSubscription<List<ConversationModel>>? _sub;
   final List<StreamSubscription> _pushSubs = [];
   bool _disposed = false;
-  // build-once 守卫:_fetchFromServer microtask 只在**首次** build 时跑。
-  // 防止外部写库(ReconnectCompensationService 调 onConversationsFetched) →
-  // Stream 推 → watch 重建 → _fetchFromServer 又跑一次的循环。
-  bool _initialFetchScheduled = false;
 
   @override
   ConversationListState build() {
@@ -111,13 +107,8 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
       _pushSubs.clear();
     });
 
-    // 初始拉取 — 写库,Stream 自动推 UI(不写 state)。
-    // build-once 守卫:rebuild 不再重复拉取(防止 onConversationsFetched 写库 →
-    // watch 重建 → 二次 _fetchFromServer 的循环)。
-    if (!_initialFetchScheduled) {
-      _initialFetchScheduled = true;
-      Future.microtask(() => _fetchFromServer(userId, isBackground: false));
-    }
+    // 初始拉取 — 写库,Stream 自动推 UI(不写 state)
+    Future.microtask(() => _fetchFromServer(userId, isBackground: false));
 
     return const ConvListLoading();
   }

@@ -79,11 +79,6 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
   // 红点:实例字段保存 session 内的"已读"标记,build() 首次执行时
   // 重置为 false 避免循环依赖(Stream 推 state 时读取该字段)。
   bool _sessionRead = false;
-  // build-once 守卫:scopedBuild 内部 _loadAll microtask 只在**首次** build 时跑
-  // (即 notifier 实例化时),后续 ref.watch 触发的 rebuild 不重复拉取。
-  // 防止外部写库(ReconnectCompensationService 调 onFriendsRefreshed) →
-  // Stream 推 → watch 重建 → _loadAll 又跑一次的循环。
-  bool _initialLoadScheduled = false;
 
   String get _userId =>
       ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
@@ -165,13 +160,8 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
       _pushSubs.clear();
     });
 
-    // 初始拉取 — 写库,Stream 推 UI(不写 state)。
-    // build-once 守卫:rebuild 不再重复拉取(防止 onFriendsRefreshed 写库 →
-    // watch 重建 → 二次 _loadAll 的循环)。
-    if (!_initialLoadScheduled) {
-      _initialLoadScheduled = true;
-      Future.microtask(() => _loadAll(userIdInt, token));
-    }
+    // 初始拉取 — 写库,Stream 推 UI(不写 state)
+    Future.microtask(() => _loadAll(userIdInt, token));
 
     return const ContactLoading();
   }

@@ -74,11 +74,6 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   static const _uuid = Uuid();
   StreamSubscription<List<MessageModel>>? _sub;
   final List<StreamSubscription> _pushSubs = [];
-  // build-once 守卫:scopedBuild 内的 microtask(_syncFromServer + 恢复 + 清未读)
-  // 只在**首次** build 时跑,后续 watch 触发的 rebuild 不重复执行。
-  // 防止外部写库(ReconnectCompensationService 调 onMessagesPulled) → Stream 推
-  // → watch 重建 → 二次 _syncFromServer(pull RPC)的循环。
-  bool _initialSyncScheduled = false;
 
   String get _userId =>
       ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
@@ -124,20 +119,15 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       _pushSubs.clear();
     });
 
-    // 初始拉取 + 恢复进程被杀时遗留的 sending 消息 + 清除未读。
-    // build-once 守卫:rebuild 不再重复执行(防止 onMessagesPulled 写库 →
-    // watch 重建 → 二次 _syncFromServer(pull RPC)的循环)。
-    if (!_initialSyncScheduled) {
-      _initialSyncScheduled = true;
-      Future.microtask(() async {
-        if (token.isCancelled) return;
-        await _syncFromServer(token);
-        if (token.isCancelled) return;
-        await _recoverStuckMessages(token);
-        if (token.isCancelled) return;
-        await _clearConversationUnread();
-      });
-    }
+    // 初始拉取 + 恢复进程被杀时遗留的 sending 消息 + 清除未读
+    Future.microtask(() async {
+      if (token.isCancelled) return;
+      await _syncFromServer(token);
+      if (token.isCancelled) return;
+      await _recoverStuckMessages(token);
+      if (token.isCancelled) return;
+      await _clearConversationUnread();
+    });
 
     return ChatLoading(conversationId: conversationId);
   }
