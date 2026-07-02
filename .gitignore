@@ -71,3 +71,6 @@ app.*.map.json
 .codegraph/
 .workbuddy/
 skills-lock.json
+
+# Plan mode generated documents
+.codebuddy/plans/
