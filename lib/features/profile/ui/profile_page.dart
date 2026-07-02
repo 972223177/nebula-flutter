@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/utils/string_utils.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -116,7 +117,7 @@ class _ProfileContent extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              if (info?.username != null) ...[
+              if (isNonEmpty(info?.username)) ...[
                 const SizedBox(height: 4),
                 Text(
                   '@${info!.username}',
