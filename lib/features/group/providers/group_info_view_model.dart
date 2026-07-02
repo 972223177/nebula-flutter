@@ -69,46 +69,71 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> with CancelScop
 
   /// 加载群信息（进入页面时调用）。
   Future<void> loadGroup(String groupId) async {
-    await ref.read(groupNotifierProvider.notifier).loadGroup(groupId);
+    await ref.read(groupNotifierProvider.notifier).loadGroup(groupId, cancelToken: cancelToken);
   }
 
   /// 邀请成员。
   Future<void> inviteMember(String groupId, List<int> uids) async {
+    final token = cancelToken;
     try {
       await ref
           .read(groupNotifierProvider.notifier)
-          .inviteMember(groupId, uids);
-      await ref.read(groupNotifierProvider.notifier).loadGroup(groupId);
+          .inviteMember(groupId, uids, cancelToken: token);
+      if (token.isCancelled) return;
+      await ref.read(groupNotifierProvider.notifier).loadGroup(groupId, cancelToken: token);
+      if (token.isCancelled) return;
+      // 成功后清错误：防止上一次失败残留
+      _errorMessage = null;
+      _emit();
     } catch (e) {
+      if (token.isCancelled) return;
       _patchError('邀请成员失败: $e');
     }
   }
 
   /// 踢出成员。
   Future<void> kickMember(String groupId, int uid) async {
+    final token = cancelToken;
     try {
-      await ref.read(groupNotifierProvider.notifier).kickMember(groupId, uid);
+      await ref.read(groupNotifierProvider.notifier).kickMember(groupId, uid, cancelToken: token);
+      if (token.isCancelled) return;
+      // 成功后清错误
+      _errorMessage = null;
+      _emit();
     } catch (e) {
+      if (token.isCancelled) return;
       _patchError('踢出成员失败: $e');
     }
   }
 
   /// 退出群聊。
   Future<void> leaveGroup(String groupId) async {
+    final token = cancelToken;
     try {
-      await ref.read(groupNotifierProvider.notifier).leaveGroup(groupId);
+      await ref.read(groupNotifierProvider.notifier).leaveGroup(groupId, cancelToken: token);
+      if (token.isCancelled) return;
+      // 成功后清错误
+      _errorMessage = null;
+      _emit();
     } catch (e) {
+      if (token.isCancelled) return;
       _patchError('退出群聊失败: $e');
     }
   }
 
   /// 更新群名称/头像。
   Future<void> updateGroup(String groupId, {String? name}) async {
+    final token = cancelToken;
     try {
       await ref
           .read(groupNotifierProvider.notifier)
-          .updateGroup(groupId, name: name);
+          .updateGroup(groupId, name: name, cancelToken: token);
+      if (token.isCancelled) return;
+      // 成功后清错误
+      _errorMessage = null;
+      _emit();
     } catch (e) {
+      if (token.isCancelled) return;
       _patchError('更新群信息失败: $e');
     }
   }

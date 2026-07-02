@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
 
 /// 好友 Domain Model。
 ///
@@ -139,7 +140,7 @@ class FriendRequestModel {
       status: Value(status),
       fromUsername: Value(fromUsername),
       fromAvatar: Value(fromAvatar),
-      createdAt: Value(createdAt ?? DateTime.now().millisecondsSinceEpoch),
+      createdAt: Value(createdAt ?? serverClock.nowMs()),
     );
   }
 

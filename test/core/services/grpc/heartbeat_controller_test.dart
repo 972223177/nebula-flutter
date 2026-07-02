@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:grpc/grpc.dart';
 import 'package:nebula_flutter/core/services/grpc/heartbeat_controller.dart';
 
 void main() {

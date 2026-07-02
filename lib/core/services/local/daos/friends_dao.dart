@@ -40,6 +40,19 @@ class FriendsDao extends DatabaseAccessor<AppDatabase>
         .go();
   }
 
+  /// 按 userId + uid 查询单条好友记录。
+  ///
+  /// 用于 push 处理或 chat 头部展示等需要"按 uid 查找好友详情"场景,
+  /// 避免跨 Notifier ref.read(state) 拿业务数据(违反 SSOT 原则)。
+  /// 返回 null 表示该 uid 不在当前用户的好友列表中。
+  Future<FriendModel?> findByUid(String userId, int uid) async {
+    final query = select(friends)
+      ..where((f) => f.userId.equals(userId) & f.uid.equals(uid))
+      ..limit(1);
+    final row = await query.getSingleOrNull();
+    return row == null ? null : _toModel(row);
+  }
+
   // ── Drift Row ↔ Domain Model 转换 ──
 
   FriendsCompanion _toCompanion(FriendModel m, {required String userId}) {

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_host_resolver.dart';
@@ -61,9 +62,10 @@ class FakeGrpcEngine implements GrpcEngine {
   @override
   Future<GrpcResponse> send(
     String method,
-    List<int> requestBytes, [
+    List<int> requestBytes, {
     Map<String, String> metadata = const {},
-  ]) async {
+    CancelToken? cancelToken,
+  }) async {
     if (_sendResponse != null) return _sendResponse!;
     return const GrpcResponse(code: 200, resultBytes: null);
   }
@@ -74,7 +76,7 @@ class FakeGrpcEngine implements GrpcEngine {
   }
 
   @override
-  Future<void> disconnect() async {}
+  void forceReconnect() {}
 
   @override
   Future<void> dispose() async {}

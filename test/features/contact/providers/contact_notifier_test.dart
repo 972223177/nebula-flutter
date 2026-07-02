@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
@@ -52,32 +53,35 @@ class _FakeFriendRepository extends FriendRepository {
   List<FriendBrief> mockFriends = [];
 
   @override
-  Future<FriendRequestsResp> requests() async {
+  Future<FriendRequestsResp> requests({
+    FriendRequestDirection direction = FriendRequestDirection.INCOMING,
+    CancelToken? cancelToken,
+  }) async {
     return FriendRequestsResp(requests: mockRequests);
   }
 
   @override
-  Future<FriendListResp> list({int cursor = 0, int limit = 50}) async {
+  Future<FriendListResp> list({int cursor = 0, int limit = 50, CancelToken? cancelToken}) async {
     return FriendListResp(friends: mockFriends);
   }
 
   @override
-  Future<void> accept(int requestId) async {
+  Future<void> accept(int requestId, {CancelToken? cancelToken}) async {
     acceptCalled = true;
   }
 
   @override
-  Future<void> reject(int requestId) async {
+  Future<void> reject(int requestId, {CancelToken? cancelToken}) async {
     rejectCalled = true;
   }
 
   @override
-  Future<void> delete(int uid) async {
+  Future<void> delete(int uid, {CancelToken? cancelToken}) async {
     deleteCalled = true;
   }
 
   @override
-  Future<FriendAddResp> add(int toUid, {String? message}) async {
+  Future<FriendAddResp> add(int toUid, {String? message, CancelToken? cancelToken}) async {
     addCalled = true;
     return FriendAddResp();
   }
@@ -127,9 +131,9 @@ void main() {
 
     test('build 初始状态 应返回 ContactLoading', () {
       final c = buildContainer();
+      addTearDown(c.dispose);
       final s = c.read(contactNotifierProvider);
       expect(s, isA<ContactLoading>());
-      c.dispose();
     });
 
     test('dao.upsert friends + reqs 后 stream 推 state 应反映', () async {

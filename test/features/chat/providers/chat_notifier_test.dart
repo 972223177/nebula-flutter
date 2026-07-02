@@ -3,6 +3,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
@@ -10,6 +11,7 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
@@ -58,6 +60,7 @@ class _FakeMessageRepository extends MessageRepository {
     required String clientMessageId,
     ChatContentType messageType = ChatContentType.TEXT,
     int? clientTs,
+    CancelToken? cancelToken,
   }) async {
     callSend = true;
     if (shouldThrow) throw Exception('发送失败');
@@ -74,6 +77,7 @@ class _FakeMessageRepository extends MessageRepository {
     int cursor = 0,
     int limit = 50,
     required String direction,
+    CancelToken? cancelToken,
   }) async {
     return PullMessagesResp(messages: [], hasMore: false);
   }
@@ -244,6 +248,42 @@ void main() {
       await c.read(chatNotifierProvider(testConvId).notifier).loadMore();
       final after = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
       expect(after.messages.length, equals(1));
+    });
+
+    test('sendMessage 成功后 conversations 表元数据应更新', () async {
+      // 预置 conversations 行(模拟"进入 chat 前的会话元数据")
+      await db.conversationsDao.upsert(
+        ConversationModel(
+          conversationId: testConvId,
+          userId: 100,
+          type: 'single',
+          name: 'Alice',
+          lastMessagePreview: '旧消息',
+          lastMessageTs: 500,
+          lastUpdatedAt: 500,
+          unreadCount: 0,
+        ),
+      );
+
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(chatNotifierProvider(testConvId));
+      await _waitForLoaded(c);
+
+      // sendMessage → 应触发 ConversationTouchpoint 更新元数据
+      await c.read(chatNotifierProvider(testConvId).notifier).sendMessage('新消息');
+
+      // 等 touchpoint 异步完成 + stream 推送
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final conv = await db.conversationsDao.findById(testConvId);
+      expect(conv, isNotNull);
+      expect(conv!.lastMessagePreview, equals('新消息'),
+          reason: 'sendMessage 后会话预览应更新为新内容');
+      expect(conv.lastMessageTs, greaterThan(500),
+          reason: 'sendMessage 后 lastMessageTs 应推进');
+      expect(conv.unreadCount, equals(0),
+          reason: '活跃 chat 期间 unreadCount 不应被错误累加');
     });
   });
 }

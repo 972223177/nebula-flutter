@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/services/conversation_touchpoint.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/features/auth/providers/token_service.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
@@ -77,6 +80,9 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
   @override
   ChatState scopedBuild() {
+    // 闭包捕获本轮 build 的 token，避开 build 重建时字段被替换导致
+    // 旧 stream/microtask 误读新 token 跳过 cancel 守卫。
+    final token = cancelToken;
 
     // 清理旧订阅
     _sub?.cancel();
@@ -90,7 +96,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     // 唯一 state 写入点:Stream 回调
     _sub = dao.watchByConversation(conversationId, userId: _userId).listen(
       (msgs) {
-        if (cancelToken.isCancelled) return;
+        if (token.isCancelled) return;
         state = ChatLoaded(
           conversationId: conversationId,
           messages: msgs,
@@ -115,8 +121,11 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
     // 初始拉取 + 恢复进程被杀时遗留的 sending 消息 + 清除未读
     Future.microtask(() async {
-      await _syncFromServer();
-      await _recoverStuckMessages();
+      if (token.isCancelled) return;
+      await _syncFromServer(token);
+      if (token.isCancelled) return;
+      await _recoverStuckMessages(token);
+      if (token.isCancelled) return;
       await _clearConversationUnread();
     });
 
@@ -125,7 +134,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
   // ─── 初始/分页拉取 ───
 
-  Future<void> _syncFromServer() async {
+  Future<void> _syncFromServer(CancelToken token) async {
     try {
       final repo = ref.read(messageRepositoryProvider);
       final resp = await repo.pull(
@@ -133,8 +142,10 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         cursor: 0,
         limit: 20,
         direction: ApiMethods.pullBackward,
-        cancelToken: cancelToken,
+        cancelToken: token,
       ).timeout(const Duration(seconds: 10));
+
+      if (token.isCancelled) return;
 
       final dao = ref.read(messagesDaoProvider);
       final newMsgs = resp.messages
@@ -145,7 +156,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       // 更新 hasMore:Stream 不会自动更新这个字段,
       // 用 microtask 写入(基于当前 state 合并)
       Future.microtask(() {
-        if (cancelToken.isCancelled) return;
+        if (token.isCancelled) return;
         final current = state;
         if (current is ChatLoaded) {
           state = ChatLoaded(
@@ -161,7 +172,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     } on UnauthorizedException {
       TokenService.route(ref);
     } catch (e) {
-      if (cancelToken.isCancelled) return;
+      if (token.isCancelled) return;
       state = ChatError(conversationId: conversationId, message: '$e');
     }
   }
@@ -170,9 +181,15 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
   Future<void> sendMessage(String content) async {
     if (content.trim().isEmpty) return;
+    // 捕获调用瞬间的 token：避免 build 重建后字段被替换，
+    // 旧 sendMessage 链继续用新 token 跳过 cancel 守卫。
+    final token = cancelToken;
+    if (token.isCancelled) return;
 
     final localId = _uuid.v4();
-    final now = DateTime.now().millisecondsSinceEpoch;
+    // 用 serverClock 校准时间:乐观消息时间戳用于"今天/昨天"UI 展示
+    // 和排序兜位(serverTs 未到时),客户端时间错会显示异常。
+    final now = serverClock.nowMs();
     final dao = ref.read(messagesDaoProvider);
 
     final model = MessageModel(
@@ -187,20 +204,52 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
     // 1. 乐观写入(SENDING) — Stream 推 UI
     await dao.upsert(model);
-    // 2. 确保会话存在（幂等 createPrivate）
-    await _ensureConversationExists();
-    // 3. 委托 _sendModel 处理发送+结果写入(与 retryMessage 共用)
-    await _sendModel(model);
+    if (token.isCancelled) return;
+    // 2. 通知会话列表:刷新"最后一条消息预览",避免退出 chat 页面后
+    // 会话列表还显示旧的预览。这是 sendMessage 路径**唯一**触达
+    // ConversationListNotifier 的入口(没有 push 事件会到达)。
+    await _touchConversation(
+      preview: content,
+      timestamp: now,
+    );
+    if (token.isCancelled) return;
+    // 3. 确保会话存在（幂等 createPrivate）
+    await _ensureConversationExists(token);
+    if (token.isCancelled) return;
+    // 4. 委托 _sendModel 处理发送+结果写入(与 retryMessage 共用)
+    await _sendModel(model, token);
+  }
+
+  /// 通知会话列表刷新元数据(走 [ConversationTouchpoint])。
+  ///
+  /// 调用时机:本会话有"消息落地"时 —— 自己发送(sendMessage 入口)
+  /// 或收到 push([_onIncomingMessage] 写库后)。未读计数交由
+  /// [ActiveChatRegistry] 在 ConversationListNotifier._onChatMessage
+  /// 中决定,本方法**只**更新预览/时间戳。
+  Future<void> _touchConversation({
+    required String preview,
+    required int timestamp,
+  }) async {
+    try {
+      await ref.read(conversationTouchpointProvider).onMessageLanded(
+            conversationId: conversationId,
+            preview: preview,
+            timestamp: timestamp,
+          );
+    } catch (e) {
+      _log.warning('通知会话元数据更新失败: $e');
+    }
   }
 
   /// 如果目标会话不存在，调用 createPrivate 创建（幂等）。
-  Future<void> _ensureConversationExists() async {
+  Future<void> _ensureConversationExists(CancelToken token) async {
     final currentUid = int.tryParse(_userId) ?? 0;
     final peerUid = ConversationIdUtils.extractPeerUid(conversationId, currentUid);
     if (peerUid == null || currentUid == 0) return;
+    if (token.isCancelled) return;
     try {
       final repo = ref.read(conversationRepositoryProvider);
-      await repo.createPrivate(peerUid, cancelToken: cancelToken);
+      await repo.createPrivate(peerUid, cancelToken: token);
       _log.info('会话已确保存在: $conversationId (peer=$peerUid)');
     } catch (e) {
       _log.warning('创建会话失败(可能已存在): $e');
@@ -220,6 +269,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   // ─── 分页加载 ───
 
   Future<void> loadMore() async {
+    final token = cancelToken;
     final current = state;
     if (current is! ChatLoaded || !current.hasMore || current.isLoadingMore) {
       return;
@@ -243,9 +293,10 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         cursor: earliest.sortKey,
         limit: 20,
         direction: ApiMethods.pullBackward,
-        cancelToken: cancelToken,
+        cancelToken: token,
       ).timeout(const Duration(seconds: 10));
 
+      if (token.isCancelled) return;
       final dao = ref.read(messagesDaoProvider);
       final newMsgs = resp.messages
           .map((m) => MessageModel.fromProto(m, status: MessageStatus.sent))
@@ -254,7 +305,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       await dao.upsertBatch(newMsgs);
 
       // 合并 hasMore
-      if (cancelToken.isCancelled) return;
+      if (token.isCancelled) return;
       final afterState = state;
       if (afterState is ChatLoaded) {
         state = ChatLoaded(
@@ -266,7 +317,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         );
       }
     } catch (e) {
-      if (cancelToken.isCancelled) return;
+      if (token.isCancelled) return;
       state = ChatLoaded(
         conversationId: conversationId,
         messages: current.messages,
@@ -293,6 +344,13 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     final model =
         MessageModel.fromProto(msg, status: MessageStatus.delivered);
     await dao.upsert(model);
+    // 通知会话列表:push 已落地,刷新预览/时间戳。
+    // 注:这里不调 push 路径的 unreadCount 逻辑(unreadCount 仍由
+    // ConversationListNotifier._onChatMessage 决定,本处不重做)。
+    await _touchConversation(
+      preview: msg.content,
+      timestamp: model.serverTs ?? model.clientTs,
+    );
   }
 
   Future<void> _onDeliveryAck(dynamic ack) async {
@@ -311,32 +369,40 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     }
   }
 
-  Future<void> _recoverStuckMessages() async {
+  Future<void> _recoverStuckMessages(CancelToken token) async {
+    if (token.isCancelled) return;
     final dao = ref.read(messagesDaoProvider);
     final stuck = await dao.findByConversationAndStatus(
       conversationId,
       status: MessageStatus.sending,
     );
     if (stuck.isEmpty) return;
+    if (token.isCancelled) return;
     _log.info('恢复 ${stuck.length} 条进程中断的 sending 消息为 failed');
     for (final msg in stuck) {
+      if (token.isCancelled) return;
       await dao.upsert(msg.copyWith(status: MessageStatus.failed));
     }
   }
 
   /// 重试发送失败/中断的消息。
   Future<void> retryMessage(String localId) async {
+    final token = cancelToken;
     final dao = ref.read(messagesDaoProvider);
     final msg = await dao.findByClientId(localId);
     if (msg == null || msg.conversationId != conversationId) return;
+    if (token.isCancelled) return;
 
     // 更新时间戳到当前时刻，重置为 sending
-    final now = DateTime.now().millisecondsSinceEpoch;
+    final now = serverClock.nowMs();
     await dao.upsert(msg.copyWith(status: MessageStatus.sending, clientTs: now));
-    await _sendModel(msg.copyWith(status: MessageStatus.sending, clientTs: now));
+    if (token.isCancelled) return;
+    await _sendModel(msg.copyWith(status: MessageStatus.sending, clientTs: now), token);
   }
 
-  Future<void> _sendModel(MessageModel model) async {
+  Future<void> _sendModel(MessageModel model, CancelToken token) async {
+    // 发送路径由调用方持有的 token 控制：sendMessage 走 scopedBuild 入口的 token，
+    // retryMessage 走 cancelToken 字段（用户主动重试，按当前作用域 token 取消）。
     final dao = ref.read(messagesDaoProvider);
     try {
       final repo = ref.read(messageRepositoryProvider);
@@ -345,9 +411,10 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         content: model.content,
         clientMessageId: model.localId,
         clientTs: model.clientTs,
-        cancelToken: cancelToken,
+        cancelToken: token,
       ).timeout(const Duration(seconds: 15));
 
+      if (token.isCancelled) return;
       await dao.upsert(MessageModel(
         localId: model.localId,
         conversationId: model.conversationId,
@@ -361,11 +428,13 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         seq: resp.seq.toInt(),
       ));
     } catch (e) {
-      final current = await dao.findByClientId(model.localId);
-      if (current != null) {
-        await dao.upsert(current.copyWith(status: MessageStatus.failed));
+      if (!token.isCancelled) {
+        final current = await dao.findByClientId(model.localId);
+        if (current != null) {
+          await dao.upsert(current.copyWith(status: MessageStatus.failed));
+        }
       }
-      if (cancelToken.isCancelled) return;
+      if (token.isCancelled) return;
       final currentState = state;
       if (currentState is ChatLoaded) {
         state = ChatLoaded(
@@ -397,7 +466,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   }
 
   // 供 ReconnectCompensationService 调用
-  void onMessagesPulled(PullMessagesResp resp) => _syncFromServer();
+  void onMessagesPulled(PullMessagesResp resp) => _syncFromServer(cancelToken);
 }
 
 final chatNotifierProvider =

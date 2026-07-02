@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/utils/device_manager.dart';
@@ -30,11 +32,22 @@ class FakeGrpcCodec implements GrpcCodec {
     required T request,
     required R Function(List<int>) fromBuffer,
     Map<String, String> metadata = const {},
+    CancelToken? cancelToken,
   }) async {
     if (_shouldThrow) throw Exception('登录失败');
     final resp = _responses[method] as R?;
     if (resp == null) throw Exception('未 Mock 方法: $method');
     return resp;
+  }
+
+  @override
+  Future<GrpcResponse> send({
+    required String method,
+    required GeneratedMessage request,
+    Map<String, String> metadata = const {},
+    CancelToken? cancelToken,
+  }) async {
+    throw UnimplementedError('FakeGrpcCodec.send 不被测试使用');
   }
 
   @override

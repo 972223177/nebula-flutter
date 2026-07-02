@@ -3,7 +3,9 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
+import 'package:nebula_flutter/core/services/active_chat_registry.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
@@ -15,6 +17,7 @@ import 'package:nebula_flutter/features/conversation/data/repositories/conversat
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
+import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 
 // ── Fakes ─────────────────────────────────────────────────────────────────
 
@@ -50,7 +53,7 @@ class _FakeRepo extends ConversationRepository {
   Exception? nextError;
 
   @override
-  Future<ConvListResp> list({int limit = 50, int cursor = 0}) async {
+  Future<ConvListResp> list({int limit = 50, int cursor = 0, CancelToken? cancelToken}) async {
     if (nextError != null) throw nextError!;
     return nextResp ??
         ConvListResp(conversations: [
@@ -226,5 +229,119 @@ void main() {
     // 注:ConvListError 路径不宜在此测试——SSOT 设计下 DAO stream 发射
     // 会在 microtask 抛 Error 后覆盖 state。并行发送错误+stream 推 UI 的
     // 同模式已在 chat_notifier_test.dart 的 sendMessage FAILED 测试中覆盖。
+  });
+
+  // ── 活跃 chat 期间 push 不增未读 ─────────────────────────────────────
+  group('ConversationListNotifier 活跃 chat 屏蔽未读', () {
+    late AppDatabase db;
+    late _FakeRepo repo;
+
+    setUp(() {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+      repo = _FakeRepo();
+      // 每个 case 前清空注册表,防止污染
+      ActiveChatRegistry.reset();
+    });
+
+    tearDown(() async {
+      ActiveChatRegistry.reset();
+      await db.close();
+    });
+
+    ProviderContainer buildContainer() {
+      return ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
+        conversationRepositoryProvider.overrideWithValue(repo),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+        grpcCodecProvider.overrideWithValue(_FakeCodec()),
+      ]);
+    }
+
+    ChatMessage mkMsg(String convId, {int serverTs = 1000, String content = 'hi'}) {
+      return ChatMessage(
+        conversationId: convId,
+        senderUid: Int64(200),
+        content: content,
+        serverTs: Int64(serverTs),
+      );
+    }
+
+    test('活跃 chat 期间 push:unreadCount 始终为 0', () async {
+      repo.nextResp = ConvListResp(conversations: []);
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(conversationListProvider);
+      await _waitForLoaded(c);
+
+      // 模拟 chat 页面 mount → 注册活跃会话
+      ActiveChatRegistry.register('c1');
+
+      // 模拟 5 条 push 到达(串行 await,模拟 push 真实顺序处理)
+      final notifier = c.read(conversationListProvider.notifier);
+      for (int i = 0; i < 5; i++) {
+        await notifier.debugOnChatMessage(mkMsg('c1', serverTs: 1000 + i));
+      }
+
+      // 等 stream 推送所有变更
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      final conv = await db.conversationsDao.findById('c1');
+      expect(conv, isNotNull, reason: '会话应被 upsert 创建');
+      expect(conv!.unreadCount, equals(0),
+          reason: '活跃 chat 期间 push 不应累加未读');
+    });
+
+    test('退出 chat 后 push:unreadCount 累加', () async {
+      repo.nextResp = ConvListResp(conversations: []);
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(conversationListProvider);
+      await _waitForLoaded(c);
+
+      // 1. 先在 chat 页面:push 不增未读
+      ActiveChatRegistry.register('c1');
+      await c
+          .read(conversationListProvider.notifier)
+          .debugOnChatMessage(mkMsg('c1', serverTs: 1000));
+
+      // 2. 退出 chat 页面
+      ActiveChatRegistry.unregister('c1');
+
+      // 3. 退出后 push 到达:应增未读
+      await c
+          .read(conversationListProvider.notifier)
+          .debugOnChatMessage(mkMsg('c1', serverTs: 2000));
+      await c
+          .read(conversationListProvider.notifier)
+          .debugOnChatMessage(mkMsg('c1', serverTs: 3000));
+
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      final conv = await db.conversationsDao.findById('c1');
+      expect(conv!.unreadCount, equals(2),
+          reason: '退出 chat 后两条 push 应累加为 2');
+    });
+
+    test('多条并发 push 累加不丢(原子 increment)', () async {
+      repo.nextResp = ConvListResp(conversations: []);
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(conversationListProvider);
+      await _waitForLoaded(c);
+
+      // 不注册活跃 chat:所有 push 都应增未读
+      // 模拟 10 条 push 并发到达
+      final notifier = c.read(conversationListProvider.notifier);
+      await Future.wait(List.generate(10, (i) async {
+        notifier.debugOnChatMessage(mkMsg('c1', serverTs: 1000 + i));
+      }));
+
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      final conv = await db.conversationsDao.findById('c1');
+      expect(conv!.unreadCount, equals(10),
+          reason: '原子 incrementUnread 不应在并发下丢更新');
+    });
   });
 }

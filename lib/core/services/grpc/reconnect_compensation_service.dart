@@ -17,6 +17,7 @@ import '../../../features/conversation/providers/conversation_list_provider.dart
 import '../../../features/group/providers/group_notifier.dart';
 import '../../../generated/nebula/conversation/conversation.pb.dart';
 import '../../utils/nebula_logger.dart';
+import '../server_clock.dart';
 import 'grpc_isolate_event.dart';
 
 /// 断连补偿流程的状态快照。
@@ -136,7 +137,7 @@ class ReconnectCompensationService {
     _log.info(
       '开始执行断连补偿 5 步流程 (userId=$userId, reconnectedAt=${event.reconnectedAt})',
     );
-    final state = CompensateState(startedAt: DateTime.now());
+    final state = CompensateState(startedAt: serverClock.now());
     final errors = <String, Object>{};
 
     // 步骤 1: 拉取会话列表

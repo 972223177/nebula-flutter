@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
@@ -40,27 +41,25 @@ class _FakeGroupRepository extends GroupRepository {
   bool inviteCalled = false;
 
   @override
-  Future<CreateGroupResp> create(String name, List<int> memberUids) async {
+  Future<CreateGroupResp> create(String name, List<int> memberUids, {CancelToken? cancelToken}) async {
     createCalled = true;
     return CreateGroupResp(conversationId: 'g-test', name: name);
   }
 
   @override
-  Future<GroupMembersResp> groupMembers(String groupId) async {
+  Future<GroupMembersResp> groupMembers(String groupId, {CancelToken? cancelToken}) async {
     loadCalled = true;
     return GroupMembersResp(members: []);
   }
 
-  @override Future<void> leave(String groupId) async { leaveCalled = true; }
-  @override Future<void> kick(String groupId, int uid) async { kickCalled = true; }
-  @override Future<ConvListResp> invite(String groupId, List<int> uids) async {
+  @override Future<void> leave(String groupId, {CancelToken? cancelToken}) async { leaveCalled = true; }
+  @override Future<void> kick(String groupId, int uid, {CancelToken? cancelToken}) async { kickCalled = true; }
+  @override Future<ConvListResp> invite(String groupId, List<int> uids, {CancelToken? cancelToken}) async {
     inviteCalled = true;
     return ConvListResp();
   }
   @override
-  Future<ConvListResp> update(String groupId, {String? name, String? avatarUrl}) async {
-    return ConvListResp();
-  }
+  Future<void> update(String groupId, {String? name, String? avatarUrl, CancelToken? cancelToken}) async {}
 }
 
 void main() {
@@ -128,7 +127,7 @@ void main() {
       expect(repo.leaveCalled, isTrue);
     });
 
-    test('onMembersUpdated → GroupLoaded', () {
+    test('onMembersUpdated → GroupLoaded', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
       c.read(groupNotifierProvider.notifier).onMembersUpdated('g1', GroupMembersResp(members: []));

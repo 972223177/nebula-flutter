@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../utils/nebula_logger.dart';
+import '../server_clock.dart';
 
 /// 应用级加盐密钥（不依赖外部 crypto 库，仅做本地 obfuscation）。
 final class _TokenCipher {
@@ -67,7 +68,7 @@ class TokenManager {
       _log.error('saveToken 写入 SharedPreferences 失败');
       throw Exception('Token 存储失败');
     }
-    await _prefs.setInt(_tokenSavedAtKey, DateTime.now().millisecondsSinceEpoch);
+    await _prefs.setInt(_tokenSavedAtKey, serverClock.nowMs());
   }
 
   /// 获取 Token（解密读取）。
@@ -116,7 +117,11 @@ class TokenManager {
     final savedAt = _prefs.getInt(_tokenSavedAtKey);
     if (savedAt == null) return true;
 
-    final age = DateTime.now().millisecondsSinceEpoch - savedAt;
+    // 用 serverClock 校准时间算 age:客户端时间错乱(如用户改本机时钟)
+    // 会让 token 永远不刷新 / 立即被判定过期。升级后旧 token 写入的
+    // savedAt 是客户端时间,与 serverClock 偏差最大为 offset(秒级),
+    // 与 7 天 TTL 相比可忽略。
+    final age = serverClock.nowMs() - savedAt;
     return age > _tokenTtl.inMilliseconds;
   }
 }

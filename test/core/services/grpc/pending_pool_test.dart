@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 import 'package:nebula_flutter/core/services/grpc/pending_pool.dart';
@@ -89,9 +90,7 @@ void main() {
       pool.startLateWindow();
       // 立即 cancel：保证 c 不会被强制完成
       pool.cancelLateWindow();
-      // 模拟后续响应正常完成
-      final id = c.isCompleted ? '' : ''; // 无法获取 id，因已被 drain 路径污染
-      // 改用正常 complete
+      // 改用正常 complete 验证 cancelLateWindow 后仍可正常完成
       final c2 = Completer<GrpcResponse>();
       final id2 = pool.register(c2);
       pool.startLateWindow();
@@ -107,6 +106,77 @@ void main() {
       pool.startLateWindow();
       pool.dispose();
       expect(pool.size, 0);
+    });
+
+    // ─── cancelToken 路径（P2-3 补充）───
+
+    test('cancelToken.cancel() 移除 pending，completer 永不完成', () async {
+      final c = Completer<GrpcResponse>();
+      final token = CancelToken();
+      pool.register(c, cancelToken: token);
+      expect(pool.size, 1);
+
+      token.cancel();
+      // 等几个 microtask 让 then 回调跑完
+      await Future<void>.delayed(Duration.zero);
+      expect(pool.size, 0);
+      // completer 永远未完成（这是设计：PendingPool 移除但不 complete）
+      expect(c.isCompleted, isFalse);
+    });
+
+    test('cancelToken.cancel() 后服务端响应无影响（不会复活 pending）', () async {
+      final c = Completer<GrpcResponse>();
+      final token = CancelToken();
+      final id = pool.register(c, cancelToken: token);
+
+      token.cancel();
+      await Future<void>.delayed(Duration.zero);
+      // 此时 c 已被 onDone 清理路径摘除
+      final ok = pool.complete(id, const GrpcResponse(code: 200));
+      expect(ok, isFalse, reason: 'cancel 后的 requestId 不应再匹配成功');
+      expect(c.isCompleted, isFalse);
+    });
+
+    test('正常 complete 后 cancelToken.cancel() 不报错', () async {
+      final c = Completer<GrpcResponse>();
+      final token = CancelToken();
+      final id = pool.register(c, cancelToken: token);
+
+      final ok = pool.complete(id, const GrpcResponse(code: 200));
+      expect(ok, isTrue);
+      expect((await c.future).code, 200);
+
+      // 已 complete 后再 cancel token，whenCancel.then 回调内
+      // if (!completer.isCompleted) onDone() 守卫通过 → 无副作用
+      token.cancel();
+      // 给 then 链跑完
+      await Future<void>.delayed(Duration.zero);
+      expect(pool.size, 0);
+    });
+
+    test('多个 cancelToken 并发：各自的 pending 互不影响', () async {
+      final c1 = Completer<GrpcResponse>();
+      final c2 = Completer<GrpcResponse>();
+      final t1 = CancelToken();
+      final t2 = CancelToken();
+      pool.register(c1, cancelToken: t1);
+      pool.register(c2, cancelToken: t2);
+      expect(pool.size, 2);
+
+      t1.cancel();
+      await Future<void>.delayed(Duration.zero);
+      expect(pool.size, 1, reason: '只有 c1 被清理，c2 应保留');
+      expect(c1.isCompleted, isFalse);
+      expect(c2.isCompleted, isFalse);
+    });
+
+    test('register 不传 cancelToken 时行为不变（兼容旧调用）', () {
+      final c = Completer<GrpcResponse>();
+      pool.register(c);
+      expect(pool.size, 1);
+      pool.complete(pool.size.toString().padLeft(1, 'x'), const GrpcResponse(code: 200));
+      // 不会因为 cancelToken 路径报错
+      expect(pool.size, 1, reason: 'complete 的 id 找不到，pool 保持原状');
     });
   });
 }

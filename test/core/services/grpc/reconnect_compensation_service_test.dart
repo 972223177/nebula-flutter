@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
-    show tokenManagerProvider;
+    show authStatusProvider, tokenManagerProvider;
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
@@ -73,6 +75,7 @@ class FakeMessageRepository implements MessageRepository {
     int cursor = 0,
     int limit = 50,
     required String direction,
+    CancelToken? cancelToken,
   }) {
     pullCalls.add((
       method: 'pull',
@@ -92,6 +95,7 @@ class FakeMessageRepository implements MessageRepository {
     required String clientMessageId,
     ChatContentType messageType = ChatContentType.TEXT,
     int? clientTs,
+    CancelToken? cancelToken,
   }) async =>
       SendMessageResp();
 
@@ -109,14 +113,14 @@ class FakeConversationRepository implements ConversationRepository {
   Object? groupMembersError;
 
   @override
-  Future<ConvListResp> list({int limit = 50, int cursor = 0}) {
+  Future<ConvListResp> list({int limit = 50, int cursor = 0, CancelToken? cancelToken}) {
     listCalls.add((method: 'list', conversationId: ''));
     if (listError != null) throw listError!;
     return Future.value(listResponse ?? ConvListResp());
   }
 
   @override
-  Future<GroupMembersResp> groupMembers(String conversationId) {
+  Future<GroupMembersResp> groupMembers(String conversationId, {CancelToken? cancelToken}) {
     groupMembersCalls.add((
       method: 'groupMembers',
       conversationId: conversationId,
@@ -126,6 +130,12 @@ class FakeConversationRepository implements ConversationRepository {
       groupMembersByConv[conversationId] ?? GroupMembersResp(),
     );
   }
+
+  @override
+  Future<String> createPrivate(int uid, {CancelToken? cancelToken}) async => 'conv-$uid';
+
+  @override
+  Future<void> delete(String conversationId, {CancelToken? cancelToken}) async {}
 }
 
 /// 记录调用的 Fake FriendRepository（subclass）。
@@ -137,36 +147,47 @@ class FakeFriendRepository implements FriendRepository {
   Object? listError;
 
   @override
-  Future<FriendRequestsResp> requests() {
+  Future<FriendRequestsResp> requests({
+    FriendRequestDirection direction = FriendRequestDirection.INCOMING,
+    CancelToken? cancelToken,
+  }) {
     calls.add((method: 'requests'));
     if (requestsError != null) throw requestsError!;
     return Future.value(requestsResponse ?? FriendRequestsResp());
   }
 
   @override
-  Future<FriendListResp> list({int cursor = 0, int limit = 50}) {
+  Future<FriendListResp> list({int cursor = 0, int limit = 50, CancelToken? cancelToken}) {
     calls.add((method: 'list'));
     if (listError != null) throw listError!;
     return Future.value(listResponse ?? FriendListResp());
   }
 
   @override
-  Future<SearchUserResp> searchUser(String keyword,
-      {int cursor = 0, int limit = 20}) async =>
+  Future<SearchUserResp> searchUser(
+    String keyword, {
+    int cursor = 0,
+    int limit = 20,
+    CancelToken? cancelToken,
+  }) async =>
       SearchUserResp();
 
   @override
-  Future<FriendAddResp> add(int toUid, {String? message}) async =>
+  Future<FriendAddResp> add(int toUid, {String? message, CancelToken? cancelToken}) async =>
       FriendAddResp();
 
   @override
-  Future<void> accept(int requestId) async {}
+  Future<void> accept(int requestId, {CancelToken? cancelToken}) async {}
 
   @override
-  Future<void> reject(int requestId) async {}
+  Future<void> reject(int requestId, {CancelToken? cancelToken}) async {}
 
   @override
-  Future<void> delete(int uid) async {}
+  Future<void> delete(int uid, {CancelToken? cancelToken}) async {}
+
+  @override
+  Future<FriendBatchCheckRelationResp> batchCheck(List<int> uids, {CancelToken? cancelToken}) async =>
+      FriendBatchCheckRelationResp();
 }
 
 void main() {
@@ -193,6 +214,8 @@ void main() {
           conversationRepositoryProvider.overrideWithValue(conversationRepo),
           friendRepositoryProvider.overrideWithValue(friendRepo),
           tokenManagerProvider.overrideWithValue(TokenManager(prefs)),
+          // 显式设为 authenticated：service 入口守卫要求此状态才执行补偿
+          authStatusProvider.overrideWithValue(AuthStatus.authenticated),
         ],
       );
       // 手动构造 Service（不走 reconnectCompensationServiceProvider，

@@ -2,6 +2,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/generated/nebula/chat/chat.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
@@ -49,7 +50,7 @@ class MessageRepository {
       content: content,
       clientMessageId: clientMessageId,
       messageType: messageType,
-      clientTs: Int64(clientTs ?? DateTime.now().millisecondsSinceEpoch),
+      clientTs: Int64(clientTs ?? serverClock.nowMs()),
     );
     return _codec.sendRequest<SendMessageReq, SendMessageResp>(
       method: ApiMethods.chatSend,

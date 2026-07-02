@@ -1,3 +1,4 @@
+import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/group/group.pb.dart';
 
@@ -30,7 +31,7 @@ class GroupModel {
       groupId: resp.conversationId,
       name: resp.name,
       ownerUid: ownerUid,
-      createdAt: DateTime.now().millisecondsSinceEpoch,
+      createdAt: serverClock.nowMs(),
     );
   }
 

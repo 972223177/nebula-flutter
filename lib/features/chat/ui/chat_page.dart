@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
+import '../../../core/services/active_chat_registry.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/shimmer_list.dart';
@@ -32,9 +33,21 @@ class ChatPage extends ConsumerStatefulWidget {
 class _ChatPageState extends ConsumerState<ChatPage> {
   final ScrollController _scrollController = ScrollController();
   String? _previousError;
+  // 标记是否已经做过首次滚动,避免每次 messages 变化都重置位置
+  bool _hasInitialScrolled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 把当前会话 id 注册到全局活跃 chat 注册表。
+    // ConversationListNotifier 在收到 push 时通过该注册表判断
+    // "该 push 是否来自用户正在浏览的会话",是则跳过未读累加。
+    ActiveChatRegistry.register(widget.conversationId);
+  }
 
   @override
   void dispose() {
+    ActiveChatRegistry.unregister(widget.conversationId);
     _scrollController.dispose();
     // CancelScope 在 ChatNotifier 中已处理生命周期：页面离开 → ref.onDispose →
     // cancelToken.cancel() → 所有 gRPC 请求丢弃 + Stream 订阅清理。
@@ -90,7 +103,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     if (ok != true) return;
     try {
-      await ref.read(contactNotifierProvider.notifier).deleteFriend(peer);
+      final chatToken = ref.read(chatNotifierProvider(widget.conversationId).notifier).cancelToken;
+      await ref.read(contactNotifierProvider.notifier).deleteFriend(peer, cancelToken: chatToken);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('已删除好友「$display」')),
@@ -111,8 +125,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final state = ref.watch(chatNotifierProvider(convId));
     final contact = ref.watch(contactNotifierProvider);
 
-    // 副作用：sendError 变化时弹 SnackBar
+    // 副作用 1:首次进入 ChatLoaded → 滚到底部。
+    // reverse=true 的 ListView 中,maxScrollExtent 位置 = 屏幕底部 = msgs[0] 处
+    // (msgs[0] 是最新消息,详见 messages_dao.watchByConversation 的排序约定)。
+    // 必须用 addPostFrameCallback:此时 ListView 尚未完成首帧布局,
+    // ScrollController.position 还未 attach,直接 jumpTo 会抛 NoSuchMethodError。
+    // 副作用 2:sendError 变化时弹 SnackBar。
     ref.listen<ChatState>(chatNotifierProvider(convId), (prev, next) {
+      if (next is ChatLoaded && !_hasInitialScrolled) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (!_scrollController.hasClients) return;
+          _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+          _hasInitialScrolled = true;
+        });
+      }
       if (next is ChatLoaded && next.sendError != null) {
         if (next.sendError != _previousError) {
           _previousError = next.sendError;

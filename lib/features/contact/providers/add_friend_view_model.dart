@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/grpc/cancel_scope.dart';
+import '../../../core/services/grpc/cancel_token.dart';
 import '../../../generated/nebula/friend/friend.pb.dart';
 import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../../../generated/nebula/user/user.pb.dart';
@@ -80,33 +81,38 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
   }
 
   Future<void> _doSearch(String keyword, int gen) async {
+    // 捕获调用瞬间的 token，贯穿搜索/批量查询全链。
+    // CancelScope 在 build 重建/页面离开时 cancel，PendingPool 移除对应 completer，
+    // 后续 await 永不 resolve，状态写入全部跳过（无需在每个 await 后重复守卫）。
+    final token = cancelToken;
+    if (token.isCancelled) return;
     state = const AddFriendPageSearching();
     try {
       final resp = await ref
           .read(contactNotifierProvider.notifier)
-          .searchUser(keyword)
+          .searchUser(keyword, cancelToken: token)
           .timeout(const Duration(seconds: 5));
-      if (_searchGen != gen) return;
+      if (_searchGen != gen || token.isCancelled) return;
       final users = resp.users.toList();
       final statuses = await _fetchStatuses(
-          users.map((u) => u.uid.toInt()).toList(), gen);
-      if (_searchGen != gen) return;
+          users.map((u) => u.uid.toInt()).toList(), gen, token);
+      if (_searchGen != gen || token.isCancelled) return;
       state = AddFriendPageResults(users: users, statuses: statuses);
     } catch (e) {
-      if (_searchGen != gen) return;
+      if (_searchGen != gen || token.isCancelled) return;
       state = AddFriendPageSearchError('$e');
     }
   }
 
   Future<Map<int, FriendRelationStatus>> _fetchStatuses(
-      List<int> uids, int gen) async {
+      List<int> uids, int gen, CancelToken token) async {
     if (uids.isEmpty) return {};
     try {
       final resp = await ref
           .read(contactNotifierProvider.notifier)
-          .batchCheckRelations(uids)
+          .batchCheckRelations(uids, cancelToken: token)
           .timeout(const Duration(seconds: 5));
-      if (_searchGen != gen) return {};
+      if (_searchGen != gen || token.isCancelled) return {};
       final statuses = <int, FriendRelationStatus>{};
       for (final item in resp.items) {
         statuses[item.uid.toInt()] = item.status;
@@ -118,6 +124,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
   }
 
   Future<void> addFriend(int toUid) async {
+    final token = cancelToken;
     final current = state;
     if (current is! AddFriendPageResults) return;
 
@@ -131,8 +138,9 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
     try {
       await ref
           .read(contactNotifierProvider.notifier)
-          .addFriend(toUid, message: '你好');
-      
+          .addFriend(toUid, message: '你好', cancelToken: token);
+      if (token.isCancelled) return;
+
       final updated = state;
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(
@@ -143,6 +151,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
         );
       }
     } catch (e) {
+      if (token.isCancelled) return;
       final updated = state;
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(
@@ -157,6 +166,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
 
   /// 接受对方的好友申请（当前用户是被申请方）。
   Future<void> acceptReceivedRequest(int uid, int requestId) async {
+    final token = cancelToken;
     final current = state;
     if (current is! AddFriendPageResults) return;
 
@@ -170,7 +180,9 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
     try {
       await ref
           .read(contactNotifierProvider.notifier)
-          .acceptRequest(requestId);
+          .acceptRequest(requestId, cancelToken: token);
+      if (token.isCancelled) return;
+
       final updated = state;
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(
@@ -181,6 +193,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
         );
       }
     } catch (e) {
+      if (token.isCancelled) return;
       final updated = state;
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(

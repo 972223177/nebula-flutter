@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show TypeConverter, Value;
 import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:uuid/uuid.dart';
 
 /// 消息状态枚举。
@@ -80,7 +81,7 @@ class MessageModel {
       content: msg.content ?? '',
       messageType: _parseMessageType(msg.messageType),
       status: status,
-      clientTs: msg.clientTs?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+      clientTs: msg.clientTs?.toInt() ?? serverClock.nowMs(),
       serverTs: msg.serverTs?.toInt(),
       receiverUid: msg.receiverUid?.toInt(),
       seq: null, // ChatMessage 不包含 seq，在 send 响应中由外层设置
@@ -172,7 +173,7 @@ class MessageModel {
       content: json['content'] as String? ?? '',
       messageType: json['messageType'] as String? ?? 'TEXT',
       status: _parseStatus(json['status'] as String?),
-      clientTs: json['clientTs'] as int? ?? DateTime.now().millisecondsSinceEpoch,
+      clientTs: json['clientTs'] as int? ?? serverClock.nowMs(),
       serverTs: json['serverTs'] as int?,
       receiverUid: json['receiverUid'] as int?,
       seq: json['seq'] as int?,

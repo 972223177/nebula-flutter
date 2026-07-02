@@ -4,12 +4,12 @@ import '../../../core/services/grpc/cancel_token.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/services/active_chat_registry.dart';
 import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service.dart';
 import 'package:nebula_flutter/features/auth/providers/token_service.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
-import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
@@ -163,12 +163,18 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     }
   }
 
-  void _onChatMessage(ChatMessage msg, String userId) {
+  Future<void> _onChatMessage(ChatMessage msg, String userId) async {
     final dao = ref.read(conversationsDaoProvider);
     final currentUserId = int.parse(userId);
     final currentState = state;
 
-    // 从当前 state 找已有会话(用于保留 unreadCount 累加)
+    // 关键判断:如果用户正在 chat 页面浏览该会话,新到达的消息
+    // 不应累加未读数(用户已经在看)。退出 chat 页面后,push 到达
+    // 才需要累加未读。
+    final isCurrentlyViewing =
+        ActiveChatRegistry.isActive(msg.conversationId);
+
+    // 从当前 state 找已有会话(用于保留 displayName + 类型 + userId 等元数据)
     ConversationModel? existing;
     if (currentState is ConvListLoaded) {
       for (final c in currentState.conversations) {
@@ -179,62 +185,79 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
       }
     }
 
-    final updated = existing?.copyWith(
-          lastMessagePreview: msg.content,
-          lastMessageTs: msg.serverTs.toInt(),
-          lastUpdatedAt: msg.serverTs.toInt(),
-          unreadCount: existing.unreadCount + 1,
-        ) ??
-        ConversationModel(
-          conversationId: msg.conversationId,
-          userId: currentUserId,
-          type: 'single',
-          name: _resolvePeerName(msg.conversationId, currentUserId),
-          lastMessagePreview: msg.content,
-          lastMessageTs: msg.serverTs.toInt(),
-          lastUpdatedAt: msg.serverTs.toInt(),
-          unreadCount: 1,
-        );
+    // 串行 await:必须先确保会话存在(upsert 一次性创建),再
+    // incrementUnread。顺序错乱会导致"会话未创建时 incrementUnread
+    // 影响 0 行"。
+    if (existing == null) {
+      // 首次 push 到达:创建会话,unreadCount=0(后续 increment 在此基础上累加)
+      // 先查好友表拿名字(push payload 不带昵称,见 _resolvePeerName 注释)。
+      // 查不到时 name 留 null,由 ConversationModel.displayName 回退到 conversationId;
+      // 后续用户加好友时由 ContactNotifier 触发会话元数据更新。
+      final peerName =
+          await _resolvePeerName(msg.conversationId, currentUserId);
+      final newModel = ConversationModel(
+        conversationId: msg.conversationId,
+        userId: currentUserId,
+        type: 'single',
+        name: peerName,
+        lastMessagePreview: msg.content,
+        lastMessageTs: msg.serverTs.toInt(),
+        lastUpdatedAt: msg.serverTs.toInt(),
+        unreadCount: 0,
+      );
+      await dao.upsert(newModel);
+    } else {
+      // 后续 push:只更新元数据,**不**覆盖 unreadCount(由 incrementUnread 维护)
+      final updated = existing.copyWith(
+        lastMessagePreview: msg.content,
+        lastMessageTs: msg.serverTs.toInt(),
+        lastUpdatedAt: msg.serverTs.toInt(),
+      );
+      await dao.upsert(updated, preserveUnreadCount: true);
+    }
 
-    dao.upsert(updated);
+    // 未读累加:仅在"非活跃 chat"时执行,避免 read-modify-write 竞态。
+    // 聊天页内的 push 消息只更新消息列表(messages 表),不增加未读;
+    // 用户已经在看,不需要"未读"提示。
+    if (!isCurrentlyViewing) {
+      await dao.incrementUnread(msg.conversationId);
+    }
   }
 
   /// 从 ContactNotifier 的已加载好友列表中查找 peer 的显示名。
   ///
   /// 对单聊会话 [conversationId] 格式为 "private:uid1:uid2"（兼容 "uid1_uid2"），
-  /// 提取非当前用户的 uid 并从好友列表中匹配名称。
-  /// 未找到时返回 `null`，由 [ConversationModel.displayName] 回退到 conversationId。
-  String? _resolvePeerName(String conversationId, int currentUserId) {
-    final contact = ref.read(contactNotifierProvider);
-    if (contact is! ContactLoaded) return null;
-
+  /// 提取非当前用户的 uid 并从 friends 表查显示名。
+  ///
+  /// 注意:[ChatMessage] push payload **只带 senderUid,不带昵称**,所以 push
+  /// 创建新会话时必须从 db 查"对方名字"。改用 [FriendsDao.findByUid] 而
+  /// 不是 `ref.read(contactNotifierProvider)` 拿内存,避免跨 Notifier 读业务
+  /// 数据(违反 SSOT)。
+  /// 未找到时返回 `null`(可能不是好友),由 [ConversationModel.displayName]
+  /// 回退到 conversationId。
+  Future<String?> _resolvePeerName(
+      String conversationId, int currentUserId) async {
     final peerUid = ConversationIdUtils.extractPeerUid(
       conversationId,
       currentUserId,
     );
     if (peerUid == null) return null;
 
-    for (final friend in contact.friends) {
-      if (friend.uid == peerUid) {
-        return friend.display;
-      }
-    }
-    return null;
+    final friendsDao = ref.read(friendsDaoProvider);
+    final friend = await friendsDao.findByUid(currentUserId.toString(), peerUid);
+    return friend?.display;
   }
 
   void _onReadReceipt(dynamic payload, String userId) {
     final convId = payload.conversationId as String?;
     if (convId == null) return;
-    final currentState = state;
-    if (currentState is! ConvListLoaded) return;
 
-    for (final c in currentState.conversations) {
-      if (c.conversationId == convId && c.unreadCount > 0) {
-        final dao = ref.read(conversationsDaoProvider);
-        dao.upsert(c.copyWith(unreadCount: 0));
-        break;
-      }
-    }
+    // 用原子 resetUnread 替代"读 state + copyWith(unreadCount: 0) + upsert",
+    // 避免读 state 才能决定 unreadCount,以及 read-modify-write 竞态。
+    // 即使会话当前 unreadCount=0,执行 resetUnread 也是 no-op(原子 UPDATE
+    // 影响 0 行),不会出错。
+    final dao = ref.read(conversationsDaoProvider);
+    dao.resetUnread(convId);
   }
 
   /// 删除会话（仅删除会话记录，不删好友/不退群）。
@@ -270,6 +293,15 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
         ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
     _fetchFromServer(userId, isBackground: true);
   }
+
+  /// **测试专用入口**:绕过 push dispatcher 直接调 [_onChatMessage]。
+  ///
+  /// 真实路径是 `pushEventDispatcher → onChatMessage.listen → _onChatMessage`。
+  /// 测试无法伪造 push(grpcCodecProvider.fake 没真实 isolate),
+  /// 直接暴露此方法模拟 push 效果。
+  /// 命名为 `debug*` 前缀提示非业务调用,生产代码**禁止**使用。
+  Future<void> debugOnChatMessage(ChatMessage msg) =>
+      _onChatMessage(msg, ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0');
 
   void onCompensationComplete(CompensateState state) {
     final userId =

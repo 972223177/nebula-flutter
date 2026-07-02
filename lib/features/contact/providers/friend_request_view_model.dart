@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/grpc/cancel_scope.dart';
+import '../../../core/services/server_clock.dart';
 import '../../../features/auth/providers/auth_provider.dart';
 import '../data/models/friend_model.dart';
 import '../data/repositories/friend_repository_provider.dart';
@@ -78,7 +79,7 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> with Cancel
             fromAvatar: r.fromAvatar,
             message: r.message,
             status: 'PENDING',
-            createdAt: DateTime.now().millisecondsSinceEpoch,
+            createdAt: serverClock.nowMs(),
           )).toList();
       state = FriendRequestPageReady(
         requests: requests,
@@ -97,7 +98,10 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> with Cancel
   Future<void> accept(int requestId) async {
     _addAccepting(requestId);
     try {
-      await ref.read(contactNotifierProvider.notifier).acceptRequest(requestId);
+      await ref.read(contactNotifierProvider.notifier).acceptRequest(requestId, cancelToken: cancelToken);
+      if (cancelToken.isCancelled) return;
+      // 成功后清错误：防止上一次失败残留
+      _errorMessage = null;
       _removeFromLocal(requestId);
     } catch (e) {
       _patchReady(errorMessage: '接受好友申请失败: $e');
@@ -109,7 +113,10 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> with Cancel
   Future<void> reject(int requestId) async {
     _addRejecting(requestId);
     try {
-      await ref.read(contactNotifierProvider.notifier).rejectRequest(requestId);
+      await ref.read(contactNotifierProvider.notifier).rejectRequest(requestId, cancelToken: cancelToken);
+      if (cancelToken.isCancelled) return;
+      // 成功后清错误：防止上一次失败残留
+      _errorMessage = null;
       _removeFromLocal(requestId);
     } catch (e) {
       _patchReady(errorMessage: '拒绝好友申请失败: $e');

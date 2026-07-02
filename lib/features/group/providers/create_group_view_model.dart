@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/grpc/cancel_scope.dart';
 import '../../../core/services/local/database_provider.dart';
+import '../../../core/services/server_clock.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../conversation/data/models/conversation_model.dart';
 import '../providers/group_notifier.dart';
@@ -57,10 +58,12 @@ class CreateGroupPageNotifier extends Notifier<CreateGroupPageState> with Cancel
   /// 同时把新群组 upsert 到 Drift（type='group'），
   /// 触发 [userGroupsProvider] 的 watchGroups Stream 自动推送新群到"我的群组"列表。
   Future<String?> create(String name, List<int> memberUids) async {
+    final token = cancelToken;
     state = const CreateGroupPageCreating();
     final resp = await ref
         .read(groupNotifierProvider.notifier)
-        .createGroup(name, memberUids);
+        .createGroup(name, memberUids, cancelToken: token);
+    if (token.isCancelled) return null;
     if (resp == null) {
       // createGroup 内部已设 GroupError，由 ref.listen 转发
       return null;
@@ -76,7 +79,7 @@ class CreateGroupPageNotifier extends Notifier<CreateGroupPageState> with Cancel
       userId: userId,
       type: 'group',
       name: resp.name.isNotEmpty ? resp.name : null,
-      lastUpdatedAt: DateTime.now().millisecondsSinceEpoch,
+      lastUpdatedAt: serverClock.nowMs(),
     ));
 
     state = CreateGroupPageSuccess(resp.conversationId);

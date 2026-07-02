@@ -17,8 +17,14 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
 
   /// 订阅指定会话的消息列表
   ///
-  /// 排序:seq DESC → serverTs DESC → clientTs DESC
-  /// 命中 idx_msg_conv_seq 索引
+  /// 排序:`sortKey DESC` → `localId ASC`
+  ///   - `sortKey` = `COALESCE(server_ts, client_ts)`(业务真实时间,贴齐
+  ///     [MessageModel.sortKey])
+  ///   - 避开 nullable 的 `seq` 作为主排序键:乐观消息 `seq=NULL`,若用 `seq DESC`
+  ///     会被排到 SQL 结果集末尾,服务端回写 seq 后再 upsert 会"跳位"。
+  ///   - 改用 `sortKey`(业务时间)+ `localId ASC` 兜底稳定排序,保证乐观消息
+  ///     始终在最新位置,seq 回写后位置不变。
+  /// 命中 `idx_msg_conv_seq` (conversationId, seq) 索引的 conversationId 前缀。
   Stream<List<MessageModel>> watchByConversation(
     String conversationId, {
     required String userId,
@@ -26,9 +32,19 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     final query = select(messages)
       ..where((m) => m.conversationId.equals(conversationId))
       ..orderBy([
-        (m) => OrderingTerm.desc(m.seq),
-        (m) => OrderingTerm.desc(m.serverTs),
-        (m) => OrderingTerm.desc(m.clientTs),
+        // 业务时间倒序(serverTs 优先,缺失时退化到 clientTs)。
+        // CustomExpression 直写 SQL,等价于 COALESCE(server_ts, client_ts) DESC。
+        // 避坑:drift 的 `coalesce` 顶层函数要求 `T extends Object`,而
+        // serverTs/clientTs 是 `IntColumn`(可空),类型不匹配;`customExpression`
+        // 是类不是函数。改用 CustomExpression 直接拼列名(SQL 标识符
+        // 都是 Drift 内部名,跨方言无差异)。
+        (m) => OrderingTerm(
+              expression: const CustomExpression<int>(
+                'COALESCE(server_ts, client_ts)',
+              ),
+              mode: OrderingMode.desc,
+            ),
+        (m) => OrderingTerm.asc(m.localId), // 同 ms 内稳定排序
       ]);
 
     return query.watch().map(

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/tables/friend_requests_table.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
 
 part 'friend_requests_dao.g.dart';
@@ -52,6 +53,22 @@ class FriendRequestsDao extends DatabaseAccessor<AppDatabase>
         .go();
   }
 
+  /// 原子更新指定 requestId 的 status。
+  ///
+  /// 用于 acceptRequest / rejectRequest 路径:服务端已变更 status,
+  /// 本地无需 read-modify-write 直接 UPDATE。SQL `UPDATE ... SET status = ?`
+  /// 原子操作,避免与 push 路径并发写时的 race condition。
+  ///
+  /// 返回受影响的行数(0 表示 requestId 不存在)。
+  Future<int> updateStatus({
+    required int requestId,
+    required String status,
+  }) {
+    return (update(friendRequests)
+          ..where((r) => r.requestId.equals(requestId)))
+        .write(FriendRequestsCompanion(status: Value(status)));
+  }
+
   // ── Drift Row ↔ Domain Model 转换 ──
 
   FriendRequestsCompanion _toCompanion(FriendRequestModel m) {
@@ -64,7 +81,7 @@ class FriendRequestsDao extends DatabaseAccessor<AppDatabase>
       status: Value(m.status),
       fromUsername: Value(m.fromUsername),
       fromAvatar: Value(m.fromAvatar),
-      createdAt: Value(m.createdAt ?? DateTime.now().millisecondsSinceEpoch),
+      createdAt: Value(m.createdAt ?? serverClock.nowMs()),
     );
   }
 

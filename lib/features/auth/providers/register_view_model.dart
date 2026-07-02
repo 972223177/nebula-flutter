@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/error/app_exceptions.dart';
 import '../../../core/services/grpc/cancel_scope.dart';
 import 'auth_provider.dart';
 
@@ -48,6 +49,10 @@ class RegisterNotifier extends Notifier<RegisterPageState> with CancelScope<Regi
       );
       state = const RegisterPageIdle();
       await ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
+    } on ServerException catch (e) {
+      state = RegisterPageError(e.message);
+    } on UnauthorizedException {
+      state = const RegisterPageError('未授权，请稍后重试');
     } catch (e) {
       state = const RegisterPageError('注册失败，请稍后重试');
     }

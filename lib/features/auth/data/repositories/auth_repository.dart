@@ -3,6 +3,7 @@ import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/core/utils/device_manager.dart';
 import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
@@ -33,12 +34,23 @@ class AuthRepository {
       deviceId: _deviceManager.getDeviceId(),
     );
 
+    final sentAt = DateTime.now().millisecondsSinceEpoch;
     final response = await _codec.sendRequest<LoginReq, LoginResp>(
       method: ApiMethods.userLogin,
       request: request,
       fromBuffer: LoginResp.fromBuffer,
       cancelToken: cancelToken,
     );
+    final receivedAt = DateTime.now().millisecondsSinceEpoch;
+
+    // 同步服务端时间(关键:用 serverNow 校准客户端时钟,见 ServerClock 注释)
+    if (response.hasServerNow()) {
+      serverClock.recordServerNow(
+        response.serverNow.toInt(),
+        sentAtClientMs: sentAt,
+        receivedAtClientMs: receivedAt,
+      );
+    }
 
     final token = response.token;
     await _tokenManager.saveToken(token);
@@ -48,7 +60,7 @@ class AuthRepository {
       await _userInfoDao.upsert(UserInfoModel(
         uid: userId,
         username: username,
-        updatedAt: DateTime.now().millisecondsSinceEpoch,
+        updatedAt: serverClock.nowMs(),
       ));
     }
     return token;
@@ -62,6 +74,7 @@ class AuthRepository {
       deviceId: _deviceManager.getDeviceId(),
     );
 
+    final sentAt = DateTime.now().millisecondsSinceEpoch;
     final response = await _codec.sendRequest<LoginReq, LoginResp>(
       method: ApiMethods.userLogin,
       request: request,
@@ -69,6 +82,16 @@ class AuthRepository {
       metadata: {ApiMethods.authorizationHeader: token},
       cancelToken: cancelToken,
     );
+    final receivedAt = DateTime.now().millisecondsSinceEpoch;
+
+    // 每次重连/重认证都刷新 offset(长时间运行时钟漂移的兜底)
+    if (response.hasServerNow()) {
+      serverClock.recordServerNow(
+        response.serverNow.toInt(),
+        sentAtClientMs: sentAt,
+        receivedAtClientMs: receivedAt,
+      );
+    }
 
     final newToken = response.token;
     if (newToken.isNotEmpty) {
@@ -110,7 +133,7 @@ class AuthRepository {
         uid: uid,
         username: username,
         displayName: nickname,
-        updatedAt: DateTime.now().millisecondsSinceEpoch,
+        updatedAt: serverClock.nowMs(),
       ));
     }
     return token;

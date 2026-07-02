@@ -6,7 +6,6 @@ import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/utils/device_manager.dart';
 import 'package:nebula_flutter/features/auth/data/repositories/auth_repository.dart';
-import 'package:nebula_flutter/generated/nebula/common/common.pbenum.dart';
 import 'package:drift/native.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,13 +14,20 @@ class _FakeEngine extends GrpcEngine {
 }
 
 class _FakeTokenManager implements TokenManager {
-  @override int? getCurrentUserId() => null;
-  @override String? getToken() => null;
-  @override bool hasToken() => false;
-  @override bool isTokenExpired() => false;
-  @override Future<void> saveToken(String t) async {}
-  @override Future<void> clearToken() async {}
-  @override Future<void> saveUserId(int uid) async {}
+  @override
+  int? getCurrentUserId() => null;
+  @override
+  String? getToken() => null;
+  @override
+  bool hasToken() => false;
+  @override
+  bool isTokenExpired() => false;
+  @override
+  Future<void> saveToken(String t) async {}
+  @override
+  Future<void> clearToken() async {}
+  @override
+  Future<void> saveUserId(int uid) async {}
 }
 
 void main() {

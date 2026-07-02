@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:uuid/uuid.dart';
 
 import '../../utils/nebula_logger.dart';
+import '../server_clock.dart';
 import 'cancel_token.dart';
 import 'grpc_error_code.dart';
 import 'grpc_response.dart';
@@ -40,7 +41,9 @@ class PendingPool {
   String register(Completer<GrpcResponse> completer, {CancelToken? cancelToken}) {
     final id = _uuid.v4();
     _pending[id] = completer;
-    _sentAt[id] = DateTime.now();
+    // 用 serverClock.now() 替代 DateTime.now():客户端时钟错乱会让
+    // RPC 一直未超时(用户改时间往前调)或提前超时(往后调)。
+    _sentAt[id] = serverClock.now();
 
     final timeout = Timer(_requestTimeout, () {
       if (!completer.isCompleted) {
@@ -61,8 +64,17 @@ class PendingPool {
     completer.future.whenComplete(onDone);
 
     if (cancelToken != null) {
+      // whenCancel 回调必须显式捕获异常：CancelToken 触发后 onDone() 内部如抛错
+      // （例如 dispose 后的 Map 访问），未捕获会冒泡到 PendingPool 调用方，
+      // 影响整个 gRPC 通道稳定性。
       cancelToken.whenCancel.then((_) {
-        if (!completer.isCompleted) onDone();
+        try {
+          if (!completer.isCompleted) onDone();
+        } catch (e, st) {
+          _log.error('cancelToken 回调执行失败: $e', error: e, stackTrace: st);
+        }
+      }).catchError((Object e, StackTrace st) {
+        _log.error('cancelToken whenCancel 异常: $e', error: e, stackTrace: st);
       });
     }
 
@@ -131,7 +143,8 @@ class PendingPool {
     if (_pending.isEmpty) return;
     _lateTimer = Timer(_lateResponseWindow, () {
       _lateTimer = null;
-      final now = DateTime.now();
+      // 晚到窗口:用 serverClock 计算 sentAt 至今的"真实"耗时。
+      final now = serverClock.now();
       final expired = <String>[];
       _sentAt.forEach((id, sentAt) {
         if (now.difference(sentAt) >= _lateResponseWindow) expired.add(id);

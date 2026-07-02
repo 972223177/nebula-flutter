@@ -19,6 +19,17 @@ class UserInfoDao extends DatabaseAccessor<AppDatabase>
         .map((row) => row != null ? _toModel(row) : null);
   }
 
+  /// 按 uid 查询单条用户信息（测试与补偿场景用）。
+  ///
+  /// 普通业务路径应使用 [watchByUid] 订阅,本方法仅供一次性读取(如群成员
+  /// 惰性更新、push 触发的"取对方名字"等不需要持续订阅的场景)。
+  /// 返回 null 表示该 uid 不存在(可能从未同步过)。
+  Future<UserInfoModel?> findByUid(int uid) async {
+    final row = await (select(userInfos)..where((u) => u.uid.equals(uid)))
+        .getSingleOrNull();
+    return row == null ? null : _toModel(row);
+  }
+
   /// 写入或更新
   Future<void> upsert(UserInfoModel model) {
     return into(userInfos).insertOnConflictUpdate(_toCompanion(model));

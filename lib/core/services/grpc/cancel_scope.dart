@@ -24,11 +24,18 @@ mixin CancelScope<T> on Notifier<T> {
   CancelToken get cancelToken => _cancelToken!;
 
   /// mixin 接管 build()，自动完成 token 创建/销毁。
+  ///
+  /// 重建语义：build() 因 ref.watch 依赖变化而重建时，入口先 cancel 旧 token
+  /// （避免旧异步方法继续持有已失效 token 写 state），再创建新生命周期 token。
+  /// ref.onDispose 注册的回调在 Riverpod 3.x 中由框架在下次 build 前自动清理，
+  /// 不会累积（旧版 `DisposeOnce` 模式已 revert，见 b38f317）。
   @override
   T build() {
     _cancelToken?.cancel();
-    _cancelToken = CancelToken();
-    ref.onDispose(() => _cancelToken?.cancel());
+    final newToken = CancelToken();
+    _cancelToken = newToken;
+    // 闭包捕获 newToken 而非字段：即使字段后续被替换，本回调仍 cancel 当前 build 周期对应的 token
+    ref.onDispose(() => newToken.cancel());
     return scopedBuild();
   }
 

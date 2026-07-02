@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../constants/api_methods.dart';
 import '../../error/app_exceptions.dart';
 import '../../utils/nebula_logger.dart';
+import '../server_clock.dart';
 import 'cancel_token.dart';
 import 'grpc_error_code.dart';
 import 'grpc_host_resolver.dart';
@@ -381,7 +382,9 @@ class GrpcEngine {
         _strategy.onConnected(); // wasRetrying 时清零计数
         if (wasRetrying) {
           _reconnectEventController.add(
-            ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
+            // 用 serverClock.now() 记录重连成功时间:补偿服务据此计算
+            // 离线时长(配合服务端时间锚点),客户端时间错会算错。
+            ReconnectSuccessEvent(reconnectedAt: serverClock.now()),
           );
         }
         _connectionStateController.add(true);
