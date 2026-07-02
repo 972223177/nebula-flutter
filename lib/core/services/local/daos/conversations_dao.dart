@@ -226,6 +226,43 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
+  /// 更新群组会话的展示元数据(name / avatarUrl / lastUpdatedAt)。
+  ///
+  /// 专门用于 GROUP_UPDATED push:仅更新群维度的字段,不动 unreadCount、
+  /// lastMessagePreview、lastMessageTs 等消息推送路径的元数据,避免干扰。
+  /// 若会话不存在(no row),影响 0 行(安全)。
+  Future<void> updateGroupMetadata({
+    required String conversationId,
+    String? name,
+    String? avatarUrl,
+  }) async {
+    final now = serverClock.nowMs();
+    final setParts = <String>['last_updated_at = ?1'];
+    final vars = <Variable<Object>>[Variable<int>(now)];
+
+    int idx = 2;
+    if (name != null && name.isNotEmpty) {
+      setParts.add('name = ?$idx');
+      vars.add(Variable<String>(name));
+      idx++;
+    }
+    if (avatarUrl != null && avatarUrl.isNotEmpty) {
+      setParts.add('avatar_url = ?$idx');
+      vars.add(Variable<String>(avatarUrl));
+      idx++;
+    }
+
+    vars.add(Variable<String>(conversationId));
+    final sql =
+        'UPDATE conversations SET ${setParts.join(', ')} WHERE conversation_id = ?$idx';
+
+    await customUpdate(
+      sql,
+      variables: vars,
+      updates: {conversations},
+    );
+  }
+
   // ── Drift Row ↔ Domain Model 转换 ──
 
   ConversationsCompanion _toCompanion(ConversationModel m) {

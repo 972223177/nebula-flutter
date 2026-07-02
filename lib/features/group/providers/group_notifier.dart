@@ -297,7 +297,7 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     }
   }
 
-  void _onGroupUpdated(GroupUpdatedPayload payload) {
+  Future<void> _onGroupUpdated(GroupUpdatedPayload payload) async {
     final current = state;
     if (current is GroupLoaded &&
         current.group.groupId == payload.conversationId) {
@@ -309,6 +309,14 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
         currentUserId: current.currentUserId,
       );
     }
+
+    // 同步写 conversations 表:让会话列表反映群名变更
+    final dao = ref.read(conversationsDaoProvider);
+    await dao.updateGroupMetadata(
+      conversationId: payload.conversationId,
+      name: payload.name,
+      avatarUrl: payload.avatarUrl,
+    );
   }
 
   /// MEMBER_JOINED push 携带 uids 列表(无单成员详情):
