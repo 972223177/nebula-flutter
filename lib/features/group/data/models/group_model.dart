@@ -79,19 +79,26 @@ class GroupModel {
 /// 映射服务端 GroupMember proto。
 class GroupMemberModel {
   final int uid;
+  final String groupId;
   final String username;
   final String? displayName;
   final String? avatarUrl;
   final String role; // owner / admin / member
   final int joinedAt;
 
+  /// 入库时间戳(毫秒,serverClock.nowMs())— 仅供诊断("此条数据是不是过老"),
+  /// UI 不展示。0 表示未持久化(如 RPC 拉回后未写入 db 的中间态)。
+  final int updatedAtMs;
+
   const GroupMemberModel({
     required this.uid,
+    required this.groupId,
     required this.username,
     this.displayName,
     this.avatarUrl,
     this.role = 'member',
     required this.joinedAt,
+    this.updatedAtMs = 0,
   });
 
   String get display => displayName ?? username;
@@ -99,14 +106,20 @@ class GroupMemberModel {
 
   // ── Proto → Domain ──
 
-  factory GroupMemberModel.fromProto(GroupMember m) {
+  factory GroupMemberModel.fromProto(
+    GroupMember m, {
+    required String groupId,
+    int updatedAtMs = 0,
+  }) {
     return GroupMemberModel(
       uid: m.uid.toInt(),
+      groupId: groupId,
       username: m.username,
       displayName: m.displayName.isEmpty ? null : m.displayName,
       avatarUrl: m.avatarUrl.isEmpty ? null : m.avatarUrl,
       role: m.role.isEmpty ? 'member' : m.role,
       joinedAt: m.joinedAt.toInt(),
+      updatedAtMs: updatedAtMs,
     );
   }
 
@@ -129,11 +142,13 @@ class GroupMemberModel {
     if (newDisplay == displayName && newAvatar == avatarUrl) return this;
     return GroupMemberModel(
       uid: uid,
+      groupId: groupId,
       username: username,
       displayName: newDisplay,
       avatarUrl: newAvatar,
       role: role,
       joinedAt: joinedAt,
+      updatedAtMs: updatedAtMs,
     );
   }
 }

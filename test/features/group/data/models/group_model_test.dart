@@ -55,8 +55,9 @@ void main() {
         role: 'member',
         joinedAt: Int64(1000),
       );
-      final model = GroupMemberModel.fromProto(proto);
+      final model = GroupMemberModel.fromProto(proto, groupId: 'g1');
       expect(model.uid, equals(42));
+      expect(model.groupId, equals('g1'));
       expect(model.username, equals('user1'));
       expect(model.displayName, equals('Display User'));
       expect(model.role, equals('member'));
@@ -73,8 +74,9 @@ void main() {
         role: 'owner',
         joinedAt: Int64(0),
       );
-      final model = GroupMemberModel.fromProto(proto);
+      final model = GroupMemberModel.fromProto(proto, groupId: 'g1');
       expect(model.displayName, isNull);
+      expect(model.groupId, equals('g1'));
       expect(model.display, equals('user1'));
       expect(model.isOwner, isTrue);
     });
@@ -84,6 +86,7 @@ void main() {
     GroupMemberModel mkMember(int uid, String username, String? display, String? avatar) {
       return GroupMemberModel(
         uid: uid,
+        groupId: 'g1',
         username: username,
         displayName: display,
         avatarUrl: avatar,

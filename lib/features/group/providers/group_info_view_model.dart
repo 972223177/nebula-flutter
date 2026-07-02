@@ -1,12 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/grpc/cancel_scope.dart';
+import '../../../core/services/local/database_provider.dart';
 import '../data/models/group_model.dart';
 import '../providers/group_notifier.dart';
 
 // ==========================================================================
-// 群信息页状态
+// 群信息页状态(Phase 7 群信息完整 SSOT)
 // ==========================================================================
+//
+// **数据流**:
+// - 群元数据(GroupModel): `ref.watch(groupNotifierProvider)` 全局 Notifier
+// - 成员列表: `groupMembersDaoProvider.watchByGroup(groupId)` Drift Stream
+//   → ViewModel `build()` 中 `ref.listen` + 实例字段缓存(标准 MVN 模式)
+// - 二者组合 → `GroupInfoPageReady`
 
 sealed class GroupInfoPageState {
   const GroupInfoPageState();
@@ -38,38 +47,81 @@ class GroupInfoPageReady extends GroupInfoPageState {
 }
 
 // ==========================================================================
-// GroupInfoPageNotifier — ViewModel（autoDispose）
+// GroupInfoPageNotifier — ViewModel(autoDispose)
 // ==========================================================================
 //
-// _errorMessage 用实例字段保存：build() 首次执行时不可读 state，
-// 实例字段直接读取不触发 self-read。
-// Stream 推送时 build() 重入，自动携带当前 _errorMessage。
-class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> with CancelScope<GroupInfoPageState> {
+// **SSOT 来源**:
+// - 群元数据: `ref.watch(groupNotifierProvider)`
+// - 成员列表: `ref.listen(groupMembersDaoProvider.watchByGroup(groupId))`
+//   副作用更新实例字段 `_members`,build() 读取(标准 MVN 模式,build 首次不可
+//   读自身 state;实例字段无此限制)。
+//
+// 群 ID 通过 `loadGroup(groupId)` 写入 `_currentGroupId`,build 据此订阅。
+// 首次 build 时未设置 → 状态为 Loading,等待首次 `loadGroup` 触发。
+class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
+    with CancelScope<GroupInfoPageState> {
   String? _errorMessage;
+  String? _currentGroupId;
+  List<GroupMemberModel> _members = const [];
+  StreamSubscription<List<GroupMemberModel>>? _membersSub;
 
   @override
   GroupInfoPageState scopedBuild() {
-    final group = ref.watch(groupNotifierProvider);
+    // 群元数据: 全局 Notifier SSOT
+    final groupState = ref.watch(groupNotifierProvider);
 
-    if (group is GroupLoaded) {
-      final currentUserId = group.currentUserId;
-      return GroupInfoPageReady(
-        group: group.group,
-        members: group.members,
-        currentUserId: currentUserId,
-        isOwner: group.group.ownerUid == currentUserId,
-        errorMessage: _errorMessage,
-      );
+    if (_currentGroupId == null) {
+      // 首次 build:等待 loadGroup(groupId) 触发
+      if (groupState is GroupError) return GroupInfoPageError(groupState.message);
+      return const GroupInfoPageLoading();
     }
-    if (group is GroupError) return GroupInfoPageError(group.message);
-    return const GroupInfoPageLoading();
+
+    // 成员 stream: 首次进入或 groupId 变更时重新 listen
+    final newGroupId = _currentGroupId!;
+    final currentSub = _membersSub;
+    if (currentSub == null) {
+      _membersSub = ref
+          .read(groupMembersDaoProvider)
+          .watchByGroup(newGroupId)
+          .listen((rows) {
+        _members = rows;
+        _emit();
+      });
+      // Provider dispose 时取消订阅,避免泄漏
+      ref.onDispose(() {
+        _membersSub?.cancel();
+        _membersSub = null;
+      });
+    }
+
+    if (groupState is! GroupLoaded) {
+      return const GroupInfoPageLoading();
+    }
+
+    // 群元数据已就绪(groupNotifier 已 GroupLoaded),组合 members
+    return GroupInfoPageReady(
+      group: groupState.group,
+      members: _members,
+      currentUserId: groupState.currentUserId,
+      isOwner: groupState.group.ownerUid == groupState.currentUserId,
+      errorMessage: _errorMessage,
+    );
   }
 
-  // ─── 操作方法（委派给 groupNotifierProvider.notifier）───
+  // ─── 操作方法(委派给 groupNotifierProvider.notifier)───
 
-  /// 加载群信息（进入页面时调用）。
+  /// 加载群信息(进入页面时调用)。
   Future<void> loadGroup(String groupId) async {
-    await ref.read(groupNotifierProvider.notifier).loadGroup(groupId, cancelToken: cancelToken);
+    // 重置 members 缓存(切群时)
+    if (_currentGroupId != groupId) {
+      _members = const [];
+      _membersSub?.cancel();
+      _membersSub = null;
+    }
+    _currentGroupId = groupId;
+    await ref
+        .read(groupNotifierProvider.notifier)
+        .loadGroup(groupId, cancelToken: cancelToken);
   }
 
   /// 邀请成员。
@@ -80,9 +132,10 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> with CancelScop
           .read(groupNotifierProvider.notifier)
           .inviteMember(groupId, uids, cancelToken: token);
       if (token.isCancelled) return;
-      await ref.read(groupNotifierProvider.notifier).loadGroup(groupId, cancelToken: token);
+      await ref
+          .read(groupNotifierProvider.notifier)
+          .loadGroup(groupId, cancelToken: token);
       if (token.isCancelled) return;
-      // 成功后清错误：防止上一次失败残留
       _errorMessage = null;
       _emit();
     } catch (e) {
@@ -95,9 +148,10 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> with CancelScop
   Future<void> kickMember(String groupId, int uid) async {
     final token = cancelToken;
     try {
-      await ref.read(groupNotifierProvider.notifier).kickMember(groupId, uid, cancelToken: token);
+      await ref
+          .read(groupNotifierProvider.notifier)
+          .kickMember(groupId, uid, cancelToken: token);
       if (token.isCancelled) return;
-      // 成功后清错误
       _errorMessage = null;
       _emit();
     } catch (e) {
@@ -110,9 +164,10 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> with CancelScop
   Future<void> leaveGroup(String groupId) async {
     final token = cancelToken;
     try {
-      await ref.read(groupNotifierProvider.notifier).leaveGroup(groupId, cancelToken: token);
+      await ref
+          .read(groupNotifierProvider.notifier)
+          .leaveGroup(groupId, cancelToken: token);
       if (token.isCancelled) return;
-      // 成功后清错误
       _errorMessage = null;
       _emit();
     } catch (e) {
@@ -129,7 +184,6 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> with CancelScop
           .read(groupNotifierProvider.notifier)
           .updateGroup(groupId, name: name, cancelToken: token);
       if (token.isCancelled) return;
-      // 成功后清错误
       _errorMessage = null;
       _emit();
     } catch (e) {
@@ -150,13 +204,13 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState> with CancelScop
   }
 
   void _emit() {
-    final group = ref.read(groupNotifierProvider);
-    if (group is GroupLoaded) {
+    final groupState = ref.read(groupNotifierProvider);
+    if (groupState is GroupLoaded) {
       state = GroupInfoPageReady(
-        group: group.group,
-        members: group.members,
-        currentUserId: group.currentUserId,
-        isOwner: group.group.ownerUid == group.currentUserId,
+        group: groupState.group,
+        members: _members,
+        currentUserId: groupState.currentUserId,
+        isOwner: groupState.group.ownerUid == groupState.currentUserId,
         errorMessage: _errorMessage,
       );
     }

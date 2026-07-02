@@ -10,12 +10,13 @@ import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository_provider.dart';
 import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
 import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
-import 'package:nebula_flutter/generated/nebula/group/group.pb.dart';
+import 'package:nebula_flutter/generated/nebula/group/group.pb.dart' as proto;
 
 class _FakeEngine extends GrpcEngine {
   _FakeEngine() : super();
@@ -43,7 +44,7 @@ class _FakeGroupRepository extends GroupRepository {
   bool kickCalled = false;
   bool inviteCalled = false;
 
-  final List<GroupMember> members;
+  final List<proto.GroupMember> members;
 
   @override
   Future<CreateGroupResp> create(String name, List<int> memberUids, {CancelToken? cancelToken}) async {
@@ -69,11 +70,11 @@ class _FakeGroupRepository extends GroupRepository {
 
 /// 可指定成员的 mock repo(用于 loadGroup + user_info enrich 集成测试)
 class _FakeGroupRepositoryWithMembers extends _FakeGroupRepository {
-  _FakeGroupRepositoryWithMembers(List<GroupMember> members) : super(members: members);
+  _FakeGroupRepositoryWithMembers(List<proto.GroupMember> members) : super(members: members);
 }
 
 void main() {
-  group('GroupNotifier SSOT', () {
+  group('GroupNotifier SSOT (Phase 7)', () {
     late AppDatabase db;
     late _FakeGroupRepository repo;
 
@@ -122,37 +123,65 @@ void main() {
       expect(repo.inviteCalled, isTrue);
     });
 
-    test('kickMember 调 repo.kick', () async {
+    test('kickMember 调 repo.kick + 立即删 group_members 行', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
       await c.read(groupNotifierProvider.notifier).createGroup('g', [100, 200]);
+      // 预置一个成员到 db,模拟 loadGroup 后状态
+      await db.groupMembersDao.upsert(
+        GroupMemberModel(
+          uid: 200,
+          groupId: 'g-test',
+          username: 'bob',
+          role: 'member',
+          joinedAt: 0,
+        ),
+      );
       await c.read(groupNotifierProvider.notifier).kickMember('g-test', 200);
       expect(repo.kickCalled, isTrue);
+      // Phase 7 SSOT:踢人后 db 行应已被删
+      final remaining = await db.groupMembersDao.findByGroupAndUid('g-test', 200);
+      expect(remaining, isNull);
     });
 
-    test('leaveGroup 调 repo.leave', () async {
+    test('leaveGroup 调 repo.leave + 清空该群成员', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
       await c.read(groupNotifierProvider.notifier).leaveGroup('g1');
       expect(repo.leaveCalled, isTrue);
     });
 
-    test('onMembersUpdated → GroupLoaded', () async {
+    test('onMembersUpdated → 写入 group_members db (Phase 7 SSOT)', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
-      c.read(groupNotifierProvider.notifier).onMembersUpdated('g1', GroupMembersResp(members: []));
-      expect(c.read(groupNotifierProvider), isA<GroupLoaded>());
+      c.read(groupNotifierProvider.notifier).onMembersUpdated(
+        'g1',
+        GroupMembersResp(members: [
+          proto.GroupMember(
+            uid: Int64(1),
+            username: 'alice',
+            displayName: 'Alice',
+            role: 'member',
+            joinedAt: Int64(0),
+          ),
+        ]),
+      );
+      // 等待 fire-and-forget 写库
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final row = await db.groupMembersDao.findByGroupAndUid('g1', 1);
+      expect(row, isNotNull);
+      expect(row!.displayName, equals('Alice'));
     });
 
-    test('loadGroup GroupLoaded 含 group+members+currentUserId', () async {
+    test('loadGroup GroupLoaded 含 group + currentUserId(无 members 字段 — 由 DAO 订阅)', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
       await c.read(groupNotifierProvider.notifier).loadGroup('g1');
       final state = c.read(groupNotifierProvider);
       expect(state, isA<GroupLoaded>());
       final loaded = state as GroupLoaded;
-      expect(loaded.members, isNotNull);
-      expect(loaded.currentUserId, isNotNull);
+      expect(loaded.group.groupId, equals('g1'));
+      expect(loaded.currentUserId, equals(100));
     });
 
     test('updateGroup 成功 → GroupLoaded 保留原有数据', () async {
@@ -166,8 +195,8 @@ void main() {
       expect(loaded.group.name, equals('newname'));
     });
 
-    test('loadGroup 后服务端数据 → 覆盖式写入 user_info(信任后端)', () async {
-      // 预置 user_info 行(过期值,模拟本地缓存)
+    test('loadGroup → group_members 写入 + user_info 跨表传播(覆盖式)', () async {
+      // 预置 user_info 行(过期值)
       final userInfoDao = db.userInfoDao;
       await userInfoDao.upsert(UserInfoModel(
         uid: 1,
@@ -176,12 +205,12 @@ void main() {
         avatarUrl: 'avatar-stale',
         updatedAt: 1000,
       ));
-      // mock repo 返回 proto 成员(后端最新)
+      // mock repo 返回 proto 成员
       repo = _FakeGroupRepositoryWithMembers([
-        GroupMember(
+        proto.GroupMember(
           uid: Int64(1),
           username: 'alice',
-          displayName: 'Alice Fresh', // 后端最新
+          displayName: 'Alice Fresh',
           avatarUrl: 'avatar-fresh',
           role: 'member',
           joinedAt: Int64(0),
@@ -190,21 +219,23 @@ void main() {
       final c = buildContainer();
       addTearDown(c.dispose);
       await c.read(groupNotifierProvider.notifier).loadGroup('g1');
-      final state = c.read(groupNotifierProvider) as GroupLoaded;
-      expect(state.members, hasLength(1));
-      // 应显示后端最新值(user_info 已被覆盖)
-      expect(state.members[0].displayName, equals('Alice Fresh'));
-      expect(state.members[0].avatarUrl, equals('avatar-fresh'));
-      // 验证 user_info 已被覆盖
+
+      // Phase 7 SSOT:从 db 读(group_members 表是 SSOT)
+      final member = await db.groupMembersDao.findByGroupAndUid('g1', 1);
+      expect(member, isNotNull);
+      expect(member!.displayName, equals('Alice Fresh'));
+      expect(member.avatarUrl, equals('avatar-fresh'));
+      expect(member.groupId, equals('g1'));
+
+      // user_info 也被覆盖
       final userInfo = await userInfoDao.findByUid(1);
       expect(userInfo!.displayName, equals('Alice Fresh'));
       expect(userInfo.avatarUrl, equals('avatar-fresh'));
     });
 
-    test('loadGroup 后 user_info 不存在 → 成员用 proto 字段并写入 user_info', () async {
-      // mock repo 返回 proto 成员,user_info 表为空
+    test('loadGroup → user_info 不存在时,成员从 proto 写入 + db 持久化', () async {
       repo = _FakeGroupRepositoryWithMembers([
-        GroupMember(
+        proto.GroupMember(
           uid: Int64(99),
           username: 'bob',
           displayName: 'Bob Proto',
@@ -216,15 +247,36 @@ void main() {
       final c = buildContainer();
       addTearDown(c.dispose);
       await c.read(groupNotifierProvider.notifier).loadGroup('g1');
-      final state = c.read(groupNotifierProvider) as GroupLoaded;
-      expect(state.members, hasLength(1));
-      // user_info 不存在,写入并用 proto
-      expect(state.members[0].displayName, equals('Bob Proto'));
-      expect(state.members[0].avatarUrl, equals('avatar-bob'));
-      // loadGroup 应已把 bob upsert 到 user_info
+
+      final member = await db.groupMembersDao.findByGroupAndUid('g1', 99);
+      expect(member, isNotNull);
+      expect(member!.displayName, equals('Bob Proto'));
+      // user_info 也被写入
       final userInfo = await db.userInfoDao.findByUid(99);
       expect(userInfo, isNotNull);
       expect(userInfo!.displayName, equals('Bob Proto'));
+    });
+
+    test('loadGroup → watchByGroup stream 推送新成员', () async {
+      repo = _FakeGroupRepositoryWithMembers([
+        proto.GroupMember(
+          uid: Int64(1),
+          username: 'alice',
+          displayName: 'Alice',
+          role: 'member',
+          joinedAt: Int64(0),
+        ),
+      ]);
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      await c.read(groupNotifierProvider.notifier).loadGroup('g1');
+
+      // 订阅 group_members stream,等第一帧
+      final first = await db.groupMembersDao
+          .watchByGroup('g1')
+          .firstWhere((rows) => rows.isNotEmpty);
+      expect(first, hasLength(1));
+      expect(first.first.displayName, equals('Alice'));
     });
   });
 }

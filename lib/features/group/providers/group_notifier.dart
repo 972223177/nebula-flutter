@@ -14,8 +14,23 @@ import '../data/models/group_model.dart';
 import '../data/repositories/group_repository_provider.dart';
 
 // ==========================================================================
-// State
+// State — Phase 7 群信息完整 SSOT 改造
 // ==========================================================================
+//
+// 设计决策:
+// - 群元数据(GroupModel): 仍由 `conversations` 表 SSOT 化(已存在,Phase 2 SSOT),
+//   group_notifier 持有 group 摘要(用于 push 事件触发的本地状态更新,如
+//   GROUP_UPDATED 改 name、GROUP_DISSOLVED 清空)。
+// - 群成员列表: **不再** 在 `GroupState` 中持有副本,改由 UI 通过
+//   [groupMembersDaoProvider].watchByGroup(groupId) 直接订阅 Drift stream
+//   (DAO 边界即 SSOT 边界)。
+// - 这消除了"group_notifier.members 与 group_members db 行不一致"的所有路径
+//   (push 事件/RPC 拉取/重连补偿都直接写 db,UI 自然反映)。
+//
+// 旧 `GroupState.members` 字段已删除 — UI 端应:
+// 1. `ref.watch(groupNotifierProvider)` 拿群元数据(`groupId`)
+// 2. `ref.watch(groupMembersDaoProvider).watchByGroup(groupId)` 拿成员
+// 3. 两者 sealed state 合并由 GroupInfoPageNotifier 处理
 
 sealed class GroupState {
   const GroupState();
@@ -29,14 +44,13 @@ class GroupLoading extends GroupState {
   const GroupLoading();
 }
 
+/// 群已加载(元数据已就绪,成员由 UI 侧通过 [groupMembersDaoProvider] 订阅)。
 class GroupLoaded extends GroupState {
   final GroupModel group;
-  final List<GroupMemberModel> members;
   final int currentUserId;
 
   const GroupLoaded({
     required this.group,
-    this.members = const [],
     this.currentUserId = 0,
   });
 }
@@ -47,7 +61,7 @@ class GroupError extends GroupState {
 }
 
 // ==========================================================================
-// Notifier — SSOT 写法（Phase 3）
+// Notifier — 群元数据 SSOT(成员 SSOT 由 groupMembersDaoProvider 负责)
 // ==========================================================================
 //
 // 业务方法接收外部 cancelToken：调用方(GroupInfoPageNotifier / CreateGroupPageNotifier
@@ -81,7 +95,7 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     final dispatcher = ref.read(pushEventDispatcherProvider);
     _pushSubs.add(dispatcher.onGroupCreated.listen((p) => _onGroupCreated(p, token)));
     _pushSubs.add(dispatcher.onGroupInvited.listen((p) => _onGroupInvited(p, token)));
-    _pushSubs.add(dispatcher.onGroupDissolved.listen(_onGroupDissolved));
+    _pushSubs.add(dispatcher.onGroupDissolved.listen((p) => _onGroupDissolved(p, token)));
     _pushSubs.add(dispatcher.onGroupUpdated.listen(_onGroupUpdated));
     _pushSubs.add(dispatcher.onMemberJoined.listen((p) => _onMemberJoined(p, token)));
     _pushSubs.add(dispatcher.onMemberLeft.listen(_onMemberLeft));
@@ -109,7 +123,10 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
       if (token.isCancelled) return null;
       state = GroupLoaded(
         group: GroupModel.fromCreate(resp, int.parse(_userId)),
+        currentUserId: int.parse(_userId),
       );
+      // 成员由调用方在 createGroup 完成后通过 loadGroup 单独拉取
+      // (或新群暂时没有成员详情,需等群成员入群 push 触发)
       return resp;
     } catch (e) {
       if (!token.isCancelled) state = GroupError(message: '$e');
@@ -117,6 +134,17 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     }
   }
 
+  /// 加载群信息(进入群信息页时调用)。
+  ///
+  /// **Phase 7 SSOT 流程**:
+  /// 1. RPC 拉取成员列表 → `groupMembersDao.replaceFromProto` 整组写入 db
+  /// 2. group_members 表更新 → UI 通过 watchByGroup 订阅自动 rebuild
+  /// 3. group 元数据(name/avatarUrl)走 conversations 表 SSOT 路径
+  ///
+  /// **写入策略**:
+  /// - 后端 `conversation/group_members` 直查 DB 拉取,**保证最新**
+  /// - 因此用 `replaceFromProto`(整组替换)写入 group_members 表
+  /// - 同时把每个成员的元数据 upsert 到 user_info 表(供 chat/contact 跨路径复用)
   Future<void> loadGroup(String groupId, {CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     state = const GroupLoading();
@@ -125,57 +153,43 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
       final resp = await repo.groupMembers(cancelToken: token, groupId);
       if (token.isCancelled) return;
 
+      // 整组写入 group_members(SSOT 唯一入口)
+      await ref.read(groupMembersDaoProvider).replaceFromProto(
+            groupId,
+            resp,
+            updatedAtMs: serverClock.nowMs(),
+          );
+
+      // 跨表传播:把每个成员的元数据 upsert 到 user_info 表,
+      // 后续 chat/contact 路径查"对方名字"时(走 UserInfoDao.findByUid)直接命中。
+      if (resp.members.isNotEmpty) {
+        final userInfoDao = ref.read(userInfoDaoProvider);
+        final now = serverClock.nowMs();
+        for (final m in resp.members) {
+          await userInfoDao.upsert(UserInfoModel(
+            uid: m.uid.toInt(),
+            username: m.username,
+            displayName: m.displayName.isEmpty ? null : m.displayName,
+            avatarUrl: m.avatarUrl.isEmpty ? null : m.avatarUrl,
+            updatedAt: now,
+          ));
+        }
+      }
+
+      // 群元数据(从 conversations 表取 — SSOT 化)
       final currentState = state;
       final group = currentState is GroupLoaded
-          ? currentState.group
+          ? currentState.group.copyWith(memberCount: resp.members.length)
           : GroupModel(
               groupId: groupId,
               name: await _getConversationName(groupId),
               ownerUid: int.parse(_userId),
               createdAt: 0,
+              memberCount: resp.members.length,
             );
 
-      final members =
-          resp.members.map((m) => GroupMemberModel.fromProto(m)).toList();
-
-      // 惰性更新 user_info 表:群成员列表拉回后,批量把每个成员的
-      // displayName/avatarUrl/username 写本地 db,后续 chat/contact
-      // 路径查"对方名字"时(走 [UserInfoDao.findByUid])直接命中。
-      // 触发点:进入群信息页时一次性更新,避免后续零散拉取。
-      //
-      // **写入策略(Phase 6 轻量 SSOT)**:
-      // - 后端 `conversation/group_members` 直查 DB 拉取,**保证最新**
-      // - 因此用 `upsert`(覆盖语义)写入 user_info,本地不保留过期值
-      // - 这样 user_info 表是"全平台成员元数据缓存",跨群/私聊/好友页一致
-      //   都从 user_info 拿,而 user_info 由群 pull 持续刷新
-      if (members.isNotEmpty) {
-        final userInfoDao = ref.read(userInfoDaoProvider);
-        for (final m in members) {
-          await userInfoDao.upsert(UserInfoModel(
-            uid: m.uid,
-            username: m.username,
-            displayName: m.displayName,
-            avatarUrl: m.avatarUrl,
-            updatedAt: serverClock.nowMs(),
-          ));
-        }
-      }
-
-      // Phase 6 轻量 SSOT:用 user_info 表的 displayName/avatarUrl 丰富成员。
-      // 由于 user_info 已被群 pull 写入(覆盖式),enrich 等价于"用同
-      // 一份数据再走一遍 user_info 读出"。意义在于:
-      // - 未来 user_info 由其他路径(私聊消息中提到某人等)更新时,
-      //   enrich 自动取到那个更新版的元数据,无需在此处再写逻辑
-      // - 保持"群成员走 user_info"的统一抽象,Phase 7+ 切到 group_members
-      //   表时,enrich 接口签名不变
-      final enrichedMembers = await enrichMembersWithUserInfo(
-        members,
-        (uid) => ref.read(userInfoDaoProvider).findByUid(uid),
-      );
-
       state = GroupLoaded(
-        group: group.copyWith(memberCount: enrichedMembers.length),
-        members: enrichedMembers,
+        group: group,
         currentUserId: int.parse(_userId),
       );
     } catch (e) {
@@ -197,7 +211,8 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     try {
       await ref.read(groupRepositoryProvider).kick(groupId, uid, cancelToken: token);
       if (token.isCancelled) return;
-      _removeMember(uid);
+      // Phase 7 SSOT:踢人后立即删 db 行(不等 push),Stream 推 UI 反映
+      await ref.read(groupMembersDaoProvider).deleteByGroupAndUid(groupId, uid);
     } catch (e) {
       if (!token.isCancelled) state = GroupError(message: '$e');
     }
@@ -207,6 +222,9 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     final token = cancelToken ?? this.cancelToken;
     try {
       await ref.read(groupRepositoryProvider).leave(groupId, cancelToken: token);
+      if (token.isCancelled) return;
+      // 离开群:清空本群全部成员(本用户视角)
+      await ref.read(groupMembersDaoProvider).deleteByGroup(groupId);
     } catch (e) {
       if (!token.isCancelled) state = GroupError(message: '$e');
     }
@@ -221,10 +239,9 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
           .update(groupId, name: name, avatarUrl: avatarUrl, cancelToken: token);
       if (token.isCancelled) return;
       final current = state;
-      if (current is GroupLoaded) {
+      if (current is GroupLoaded && current.group.groupId == groupId) {
         state = GroupLoaded(
           group: current.group.copyWith(name: name, avatarUrl: avatarUrl),
-          members: current.members,
           currentUserId: current.currentUserId,
         );
       }
@@ -269,9 +286,13 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     );
   }
 
-  void _onGroupDissolved(GroupDissolvedPayload payload) {
+  void _onGroupDissolved(GroupDissolvedPayload payload, CancelToken token) {
+    if (token.isCancelled) return;
     final current = state;
     if (current is GroupLoaded && current.group.groupId == payload.conversationId) {
+      // 清空该群全部成员(群解散后任何成员都不属于该群)
+      // 用 fire-and-forget,不阻塞 push 路径
+      ref.read(groupMembersDaoProvider).deleteByGroup(payload.conversationId);
       state = const GroupInitial();
     }
   }
@@ -285,66 +306,56 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
           name: payload.name.isNotEmpty ? payload.name : null,
           avatarUrl: payload.avatarUrl.isNotEmpty ? payload.avatarUrl : null,
         ),
-        members: current.members,
         currentUserId: current.currentUserId,
       );
     }
   }
 
-  /// MemberJoinedPayload 只有 uids 列表（无单成员详情），push 后重新拉取成员列表
+  /// MEMBER_JOINED push 携带 uids 列表(无单成员详情):
+  /// 1. 立即删 group_members 中该群旧行(防 stale — 实际上不一定有 stale)
+  /// 2. 重新拉取该群成员列表(走 RPC)
+  ///
+  /// 这里选择走 RPC 拉取而非"猜默认信息写 db",因为:
+  /// - push 协议只给 uids,无 displayName/avatarUrl/role
+  /// - 猜测会污染 db(SSOT 不能容忍脏数据)
+  /// - 重新拉取保证一次到位
   void _onMemberJoined(MemberJoinedPayload payload, CancelToken token) {
     if (token.isCancelled) return;
     loadGroup(payload.conversationId, cancelToken: token);
   }
 
+  /// MEMBER_LEFT / MEMBER_KICKED push:服务端已下成员关系,本地立即删 db 行
+  /// (push 自带 uid,不需要再拉 RPC)。
   void _onMemberLeft(MemberLeftPayload payload) {
-    _removeMember(payload.uid.toInt());
+    ref.read(groupMembersDaoProvider).deleteByGroupAndUid(
+          payload.conversationId,
+          payload.uid.toInt(),
+        );
   }
 
   void _onMemberKicked(MemberKickedPayload payload) {
-    _removeMember(payload.uid.toInt());
+    ref.read(groupMembersDaoProvider).deleteByGroupAndUid(
+          payload.conversationId,
+          payload.uid.toInt(),
+        );
   }
 
-  void _removeMember(int uid) {
-    final current = state;
-    if (current is GroupLoaded) {
-      state = GroupLoaded(
-        group: current.group.copyWith(memberCount: current.members.length - 1),
-        members: current.members.where((m) => m.uid != uid).toList(),
-        currentUserId: current.currentUserId,
-      );
-    }
-  }
-
-  /// ReconnectCompensationService 兼容（Phase 1）
+  /// ReconnectCompensationService 兼容(Phase 1 遗留接口)。
   ///
   /// 同步签名是为了与 ReconnectCompensationService 的 fire-and-forget
   /// 回调兼容(原 `void` 签名),改 async 会导致 ref disposed 后访问 _userId
-  /// 抛 StateError。name 在没有 cache 时用 groupId 兜底,接受"显示稍
-  /// 差一点"的妥协 —— 用户在群信息页主动 reload 时会走 [loadGroup] 重新
-  /// 查 db 拿到正确名字。
+  /// 抛 StateError。
   ///
-  /// **注意**:重连补偿路径不调用 `enrichMembersWithUserInfo`,原因:
-  /// 1. 同步签名限制(async 会导致 ref disposed 后访问 _userId 抛 StateError)
-  /// 2. 重连补偿发生在用户未打开群信息页时,UI 不消费 state 成员
-  /// 3. user_info 表已在 `loadGroup` 路径中惰性 upsert,数据最终一致
-  ///    下次用户进入群信息页 reload 时会走 [loadGroup] 完成 enrich
+  /// **Phase 7 SSOT 改造**:重连补偿触发整组刷新 — 走 groupMembersDao
+  /// .replaceFromProto 直接写 db,不再写 state 内存副本(已无该字段)。
+  /// UI 通过 Drift stream 自动 rebuild。
   void onMembersUpdated(String groupId, GroupMembersResp resp) {
-    final members =
-        resp.members.map((m) => GroupMemberModel.fromProto(m)).toList();
-    final current = state;
-    state = GroupLoaded(
-      group: current is GroupLoaded
-          ? current.group.copyWith(memberCount: members.length)
-          : GroupModel(
-              groupId: groupId,
-              name: current is GroupLoaded ? current.group.name : groupId,
-              ownerUid: 0,
-              createdAt: 0,
-            ),
-      members: members,
-      currentUserId: int.tryParse(_userId) ?? 0,
-    );
+    // fire-and-forget:不让 push 路径阻塞,失败由下一次重连再试
+    ref.read(groupMembersDaoProvider).replaceFromProto(
+          groupId,
+          resp,
+          updatedAtMs: serverClock.nowMs(),
+        );
   }
 }
 
