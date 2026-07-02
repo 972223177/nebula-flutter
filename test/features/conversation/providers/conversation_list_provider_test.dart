@@ -239,12 +239,9 @@ void main() {
     setUp(() {
       db = AppDatabase.forTesting(NativeDatabase.memory());
       repo = _FakeRepo();
-      // 每个 case 前清空注册表,防止污染
-      ActiveChatRegistry.reset();
     });
 
     tearDown(() async {
-      ActiveChatRegistry.reset();
       await db.close();
     });
 
@@ -275,7 +272,7 @@ void main() {
       await _waitForLoaded(c);
 
       // 模拟 chat 页面 mount → 注册活跃会话
-      ActiveChatRegistry.register('c1');
+      c.read(activeChatRegistryProvider.notifier).register('c1');
 
       // 模拟 5 条 push 到达(串行 await,模拟 push 真实顺序处理)
       final notifier = c.read(conversationListProvider.notifier);
@@ -300,13 +297,13 @@ void main() {
       await _waitForLoaded(c);
 
       // 1. 先在 chat 页面:push 不增未读
-      ActiveChatRegistry.register('c1');
+      c.read(activeChatRegistryProvider.notifier).register('c1');
       await c
           .read(conversationListProvider.notifier)
           .debugOnChatMessage(mkMsg('c1', serverTs: 1000));
 
       // 2. 退出 chat 页面
-      ActiveChatRegistry.unregister('c1');
+      c.read(activeChatRegistryProvider.notifier).unregister('c1');
 
       // 3. 退出后 push 到达:应增未读
       await c

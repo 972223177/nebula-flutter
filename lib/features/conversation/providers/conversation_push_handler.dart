@@ -47,7 +47,8 @@ Future<void> handleChatMessage(Ref ref, ChatMessage msg, String userId) async {
   final currentUserId = int.parse(userId);
 
   // 关键判断:用户正在 chat 页面浏览该会话时,新到达消息不累加未读。
-  final isCurrentlyViewing = ActiveChatRegistry.isActive(msg.conversationId);
+  final isCurrentlyViewing =
+      ref.read(activeChatRegistryProvider).contains(msg.conversationId);
 
   // 找已有会话(用于决定 upsert vs updateMetadata,并保留 displayName/type/userId)
   final existing = await dao.findById(msg.conversationId);

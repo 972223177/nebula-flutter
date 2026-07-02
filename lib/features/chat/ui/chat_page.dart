@@ -39,15 +39,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   @override
   void initState() {
     super.initState();
-    // 把当前会话 id 注册到全局活跃 chat 注册表。
+    // 把当前会话 id 注册到活跃 chat 注册表。
     // ConversationListNotifier 在收到 push 时通过该注册表判断
     // "该 push 是否来自用户正在浏览的会话",是则跳过未读累加。
-    ActiveChatRegistry.register(widget.conversationId);
+    ref.read(activeChatRegistryProvider.notifier).register(widget.conversationId);
   }
 
   @override
   void dispose() {
-    ActiveChatRegistry.unregister(widget.conversationId);
+    ref.read(activeChatRegistryProvider.notifier).unregister(widget.conversationId);
     _scrollController.dispose();
     // CancelScope 在 ChatNotifier 中已处理生命周期：页面离开 → ref.onDispose →
     // cancelToken.cancel() → 所有 gRPC 请求丢弃 + Stream 订阅清理。
