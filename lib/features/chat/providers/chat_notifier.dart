@@ -133,7 +133,6 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
     // push 事件 → 写库 → Stream 推 UI
     final dispatcher = ref.read(pushEventDispatcherProvider);
-    _pushSubs.add(dispatcher.onChatMessage.listen(_onIncomingMessage));
     _pushSubs.add(dispatcher.onDeliveryAck.listen(_onDeliveryAck));
     _pushSubs.add(dispatcher.onReadReceipt.listen(_onReadReceipt));
 
@@ -347,30 +346,6 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     }
   }
 
-  // ─── Push 事件处理 — 全部走 dao.upsert,Stream 推 UI ───
-
-  Future<void> _onIncomingMessage(ChatMessage msg) async {
-    if (msg.conversationId != conversationId) return;
-    final dao = ref.read(messagesDaoProvider);
-    // 重复检查:服务端推送可能与自己刚发的重复(msgId 匹配)
-    final current = state;
-    if (current is ChatLoaded) {
-      final msgId = msg.msgId.toInt();
-      if (current.messages.any((m) => m.msgId == msgId)) return;
-    }
-
-    final model =
-        MessageModel.fromProto(msg, status: MessageStatus.delivered);
-    await dao.upsert(model);
-    // 通知会话列表:push 已落地,刷新预览/时间戳。
-    // 注:这里不调 push 路径的 unreadCount 逻辑(unreadCount 仍由
-    // ConversationListNotifier._onChatMessage 决定,本处不重做)。
-    await _touchConversation(
-      preview: msg.content,
-      timestamp: model.serverTs ?? model.clientTs,
-    );
-  }
-
   Future<void> _onDeliveryAck(dynamic ack) async {
     if (ack.conversationId != conversationId) return;
     final dao = ref.read(messagesDaoProvider);
@@ -485,4 +460,5 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 }
 
 final chatNotifierProvider =
-    NotifierProvider.family<ChatNotifier, ChatState, String>(ChatNotifier.new);
+    NotifierProvider.autoDispose.family<ChatNotifier, ChatState, String>(
+        ChatNotifier.new);

@@ -134,7 +134,7 @@ void main() {
     });
 
     ProviderContainer buildContainer() {
-      return ProviderContainer(overrides: [
+      final container = ProviderContainer(overrides: [
         appDatabaseProvider.overrideWithValue(db),
         messageRepositoryProvider.overrideWithValue(repo),
         tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
@@ -143,6 +143,9 @@ void main() {
         // P0:用 fake engine 的无 isolate broadcast stream 替代真实 push 流
         grpcCodecProvider.overrideWithValue(_FakeCodec()),
       ]);
+      // autoDispose 需要至少一个 listener 保持 notifier 存活
+      container.listen(chatNotifierProvider(testConvId), (_, __) {});
+      return container;
     }
 
     test('build 初始状态 应返回 ChatLoading', () {
