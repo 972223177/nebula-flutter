@@ -92,10 +92,10 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     final dao = ref.watch(conversationsDaoProvider);
 
     // 唯一 state 写入点:Stream 回调
+    // DAO watchAll 已保证未读优先 + lastUpdatedAt DESC 输出,无需内存重排。
     _sub = dao.watchAll(userId).listen((convs) {
       if (_disposed) return;
-      final sorted = _sortConversations(convs);
-      state = ConvListLoaded(conversations: sorted);
+      state = ConvListLoaded(conversations: convs);
     });
 
     // push 事件 → 委派给 handler → 写库 → Stream 推 UI
@@ -129,17 +129,6 @@ class ConversationListNotifier extends Notifier<ConversationListState> {
     });
 
     return const ConvListLoading();
-  }
-
-  /// 排序:未读优先 → lastUpdatedAt DESC
-  List<ConversationModel> _sortConversations(List<ConversationModel> list) {
-    final sorted = [...list];
-    sorted.sort((a, b) {
-      if (a.unreadCount > 0 && b.unreadCount == 0) return -1;
-      if (a.unreadCount == 0 && b.unreadCount > 0) return 1;
-      return b.lastUpdatedAt.compareTo(a.lastUpdatedAt);
-    });
-    return sorted;
   }
 
   /// 手动刷新(供 UI 下拉刷新/刷新按钮调用)。

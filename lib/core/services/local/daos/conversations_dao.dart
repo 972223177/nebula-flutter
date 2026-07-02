@@ -16,9 +16,11 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     with _$ConversationsDaoMixin {
   ConversationsDao(super.db);
 
-  /// 订阅指定用户的会话列表(按 lastUpdatedAt DESC)
+  /// 订阅指定用户的会话列表(按 lastUpdatedAt DESC)。
   ///
-  /// 命中 idx_conv_user_updated 索引
+  /// 排序由 SQL 保证:lastUpdatedAt DESC 即"最近活跃优先",
+  /// 未读会话因新消息到达同时 bump lastUpdatedAt,天然排在前面。
+  /// 命中 idx_conv_user_updated 索引。
   Stream<List<ConversationModel>> watchAll(String userId) {
     final query = select(conversations)
       ..where((c) => c.userId.equals(userId))
