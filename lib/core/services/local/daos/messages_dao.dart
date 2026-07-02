@@ -73,6 +73,23 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     return (delete(messages)..where((m) => m.localId.equals(localId))).go();
   }
 
+  /// 查指定会话的本地最大 msgId(忽略乐观消息 msgId=NULL)。
+  ///
+  /// 用于断连补偿起点计算:从 lastSeenMsgId+1 开始 forward 拉取,避免重复拉已
+  /// 持有的消息。表为空 / 全是乐观消息(msgId=NULL)时返回 0。
+  ///
+  /// 注:这里用 `msgId` 而非 `seq`,因为 `seq` 字段只在 SendMessageResp 中
+  /// 返回(自己发出去的消息),`ChatMessage`(收到的消息)不带 seq。
+  /// `msgId` 是每条消息的全局唯一 ID,服务端可用于增量拉取的 cursor。
+  Future<int> getMaxMsgId(String conversationId) async {
+    final maxExpr = messages.msgId.max();
+    final query = selectOnly(messages)
+      ..addColumns([maxExpr])
+      ..where(messages.conversationId.equals(conversationId));
+    final row = await query.getSingleOrNull();
+    return row?.read(maxExpr) ?? 0;
+  }
+
   /// 清空某会话所有消息
   Future<int> deleteByConversation(String conversationId) {
     return (delete(messages)

@@ -13,6 +13,7 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show authStatusProvider, tokenManagerProvider;
+import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
@@ -54,6 +55,8 @@ class FakeMessageRepository implements MessageRepository {
   pullCalls = [];
   Map<String, MessageSeqResp> seqByConv = {};
   Map<String, PullMessagesResp> pullByConv = {};
+  /// 动态分页函数(可选):若设了,优先用此函数计算响应(用于模拟多轮 pull)。
+  PullMessagesResp Function(String conversationId, int cursor)? pullByConvFn;
   Object? getSeqError;
   Object? pullError;
 
@@ -88,6 +91,9 @@ class FakeMessageRepository implements MessageRepository {
       direction: direction,
     ));
     if (pullError != null) throw pullError!;
+    if (pullByConvFn != null) {
+      return Future.value(pullByConvFn!(conversationId, cursor));
+    }
     return Future.value(pullByConv[conversationId] ?? PullMessagesResp());
   }
 
@@ -263,8 +269,13 @@ void main() {
       eventController.add(
         ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
       );
-      // 等待异步流程完成（5 步串行）
+      // 等待异步流程完成（5 步串行 + 各 Notifier build microtask）
       await Future<void>.delayed(const Duration(milliseconds: 50));
+      // flush 所有 microtask,确保 container.read(chatNotifierProvider(...))
+      // 触发的 build 跑到 _syncFromServer 完成,避免 db.close 后 microtask
+      // 才执行导致 drift "QueryExecutor.ensureOpen" 报错。
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
 
       // 5 个 RPC 都应被调
       // (1) service 步 1: list 1 次
@@ -272,8 +283,14 @@ void main() {
       // 总计 2 次
       expect(conversationRepo.listCalls, hasLength(2));
       expect(messageRepo.getSeqCalls, hasLength(2));
-      // pull 4 次:service 步 2 forward×2 (conv-1/2) + chatNotifier build 初始反向×2
-      expect(messageRepo.pullCalls, hasLength(4));
+      // D 任务后 pull 只在 service 步 2 调 forward(补偿 gap),不绕道 chatNotifier
+      // → 2 次:conv-1 / conv-2 各 1 次 forward pull
+      expect(messageRepo.pullCalls, hasLength(2));
+      expect(
+        messageRepo.pullCalls.every((c) => c.direction == 'forward'),
+        isTrue,
+        reason: '补偿只走 forward',
+      );
       // friendRepo 4 次:service 步 3 (req+list) + ContactNotifier build (req+list)
       expect(friendRepo.calls.map((c) => c.method).toList(), [
         'requests',
@@ -294,6 +311,12 @@ void main() {
       expect(container.read(chatNotifierProvider('conv-2')), isA<ChatState>());
       expect(container.read(contactNotifierProvider), isA<ContactState>());
       expect(container.read(groupNotifierProvider), isA<GroupState>());
+
+      // flush 各 Notifier build() 排入的 microtask,避免 tearDown 关 db
+      // 之后 microtask 才跑导致 drift QueryExecutor.ensureOpen 报错。
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
     });
 
     test('守卫去重：第一次补偿未完成时再次触发 → 第二次事件被丢弃', () async {
@@ -415,17 +438,186 @@ void main() {
         );
         await Future<void>.delayed(const Duration(milliseconds: 50));
 
-        // 2 次:service 步 2 forward + chatNotifier build 初始 backward
-        expect(messageRepo.pullCalls, hasLength(2));
-        // service 步 2 调的是 forward(cursor=0, limit=50)——验证"有 gap 调 forward"
-        final forwardCall = messageRepo.pullCalls.firstWhere(
-          (c) => c.direction == 'forward',
-        );
+        // D 任务后:service 步 2 只调 1 次 forward pull(补偿 gap)
+        // 不再触发 chatNotifier build,所以没有 backward pull
+        expect(messageRepo.pullCalls, hasLength(1));
+        final forwardCall = messageRepo.pullCalls.first;
+        expect(forwardCall.direction, equals('forward'),
+            reason: '补偿只走 forward');
         expect(forwardCall.conversationId, equals('conv-1'));
-        expect(forwardCall.cursor, equals(0));
+        expect(forwardCall.cursor, equals(0),
+            reason: 'cursor 是本地 max(seq),表空时为 0');
         expect(forwardCall.limit, equals(50));
       },
     );
+
+    group('D 任务:多轮 pull 追平 serverSeq', () {
+      // Fake 增强:每次 pull 返回 nextCursor,模拟分页协议
+      // (实际服务端 PullMessagesResp 无 nextCursor 字段,
+      // 但 fake 可以根据 cursor 决定返回什么消息来模拟分页。)
+      // 这里我们用 hasMore + 自定义逻辑:
+      //   - 第一次 pull(cursor=0, limit=50) 返回 seq 1~30 + hasMore=true
+      //   - 第二次 pull(cursor=30, limit=50) 返回 seq 31~60 + hasMore=true
+      //   - 第三次 pull(cursor=60, limit=50) 返回 seq 61~80 + hasMore=false
+      //   共 80 条覆盖 serverSeq=80
+
+      // 注: pullReq 的 direction=forward + cursor=N 实际语义
+      // 依赖服务端实现(返回 seq > N 的 limit 条)。
+      // 我们的 fake 不做 SQL,直接用"cursor 决定返回内容"模拟。
+
+      // 构建一条 ChatMessage 需 msgId 至少 1
+      ChatMessage mkMsg(int msgId) => ChatMessage(
+            msgId: Int64(msgId),
+            conversationId: 'conv-1',
+            senderUid: Int64(100),
+            content: 'msg-$msgId',
+            serverTs: Int64(msgId * 1000),
+          );
+
+      test('多轮 pull:hasMore=true → 继续拉直到 max ≥ serverSeq', () async {
+        final convList = ConvListResp(
+          conversations: [
+            ConversationBrief(conversationId: 'conv-1', type: 'private'),
+          ],
+        );
+        conversationRepo.listResponse = convList;
+        messageRepo.seqByConv = {'conv-1': MessageSeqResp(seq: Int64(80))};
+
+        // 用 closure 模拟分页:每次 pull 看 cursor 决定返回哪些
+        messageRepo.pullByConvFn = (convId, cursor) {
+          // cursor 起点 → 返回 seq 1~30 (有 next),hasMore=true
+          // cursor=30 → 返回 seq 31~60,hasMore=true
+          // cursor=60 → 返回 seq 61~80,hasMore=false
+          if (cursor == 0) {
+            return PullMessagesResp(
+              messages: [for (var i = 1; i <= 30; i++) mkMsg(i)],
+              hasMore: true,
+            );
+          }
+          if (cursor == 30) {
+            return PullMessagesResp(
+              messages: [for (var i = 31; i <= 60; i++) mkMsg(i)],
+              hasMore: true,
+            );
+          }
+          if (cursor == 60) {
+            return PullMessagesResp(
+              messages: [for (var i = 61; i <= 80; i++) mkMsg(i)],
+              hasMore: false,
+            );
+          }
+          // 防御:不应该到这里
+          return PullMessagesResp(hasMore: false);
+        };
+        friendRepo.requestsResponse = FriendRequestsResp();
+        friendRepo.listResponse = FriendListResp();
+        conversationRepo.groupMembersByConv = {};
+
+        service.start();
+        eventController.add(
+          ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        // 3 轮: cursor 0 → 30 → 60
+        expect(messageRepo.pullCalls, hasLength(3));
+        expect(messageRepo.pullCalls[0].cursor, equals(0));
+        expect(messageRepo.pullCalls[1].cursor, equals(30));
+        expect(messageRepo.pullCalls[2].cursor, equals(60));
+
+        // 验证最终 Drift 中 conv-1 的 max(seq) = 80
+        final messagesDao = container.read(messagesDaoProvider);
+        final maxSeq = await messagesDao.getMaxMsgId('conv-1');
+        expect(maxSeq, equals(80));
+      });
+
+      test('cursor 起点=本地 max(seq):跳过已持有的', () async {
+        final convList = ConvListResp(
+          conversations: [
+            ConversationBrief(conversationId: 'conv-1', type: 'private'),
+          ],
+        );
+        conversationRepo.listResponse = convList;
+        messageRepo.seqByConv = {'conv-1': MessageSeqResp(seq: Int64(100))};
+        friendRepo.requestsResponse = FriendRequestsResp();
+        friendRepo.listResponse = FriendListResp();
+        conversationRepo.groupMembersByConv = {};
+
+        // 预先 upsert msgId=50 的消息(模拟本地已持有前 50 条)
+        final messagesDao = container.read(messagesDaoProvider);
+        await messagesDao.upsertBatch([
+          MessageModel(
+            localId: 'preexisting-50',
+            conversationId: 'conv-1',
+            senderUid: 100,
+            content: 'pre-50',
+            clientTs: 1000,
+            serverTs: 50000,
+            msgId: 50,
+          ),
+        ]);
+        expect(await messagesDao.getMaxMsgId('conv-1'), equals(50));
+
+        // 拉时 cursor 应从 50 起步
+        messageRepo.pullByConvFn = (convId, cursor) {
+          // cursor=50 → 返回 msgId 51~100
+          return PullMessagesResp(
+            messages: [for (var i = 51; i <= 100; i++) mkMsg(i)],
+            hasMore: false,
+          );
+        };
+
+        service.start();
+        eventController.add(
+          ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        // 只调 1 次,cursor=50(本地 max),不是 0
+        expect(messageRepo.pullCalls, hasLength(1));
+        expect(messageRepo.pullCalls.first.cursor, equals(50),
+            reason: 'cursor 应是本地 max(seq),不是硬编码 0');
+        // 最终 max=100
+        expect(await messagesDao.getMaxMsgId('conv-1'), equals(100));
+      });
+
+      test('max ≥ serverSeq:跳过 pull(本地已追平)', () async {
+        final convList = ConvListResp(
+          conversations: [
+            ConversationBrief(conversationId: 'conv-1', type: 'private'),
+          ],
+        );
+        conversationRepo.listResponse = convList;
+        messageRepo.seqByConv = {'conv-1': MessageSeqResp(seq: Int64(5))};
+        friendRepo.requestsResponse = FriendRequestsResp();
+        friendRepo.listResponse = FriendListResp();
+        conversationRepo.groupMembersByConv = {};
+
+        // 本地已持有 msgId=10(超过 serverSeq=5)
+        final messagesDao = container.read(messagesDaoProvider);
+        await messagesDao.upsertBatch([
+          MessageModel(
+            localId: 'pre-10',
+            conversationId: 'conv-1',
+            senderUid: 100,
+            content: 'pre',
+            clientTs: 1000,
+            serverTs: 10000,
+            msgId: 10,
+          ),
+        ]);
+
+        service.start();
+        eventController.add(
+          ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        // getSeq 调了 1 次(查 serverSeq),但 pull 不调
+        expect(messageRepo.getSeqCalls, hasLength(1));
+        expect(messageRepo.pullCalls, isEmpty);
+      });
+    });
 
     test('isGroup 判定：type=group 调 groupMembers，type=private 不调', () async {
       final convList = ConvListResp(

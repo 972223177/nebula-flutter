@@ -8,8 +8,8 @@ import '../../constants/auth_status.dart';
 
 import '../../../features/auth/providers/auth_provider.dart'
     show authStatusProvider, tokenManagerProvider;
+import '../../../features/chat/data/models/message_model.dart';
 import '../../../features/chat/data/repositories/message_repository_provider.dart';
-import '../../../features/chat/providers/chat_notifier.dart';
 import '../../../features/contact/data/repositories/friend_repository_provider.dart';
 import '../../../features/contact/providers/contact_notifier.dart';
 import '../../../features/conversation/data/repositories/conversation_repository_provider.dart';
@@ -17,6 +17,7 @@ import '../../../features/conversation/providers/conversation_list_provider.dart
 import '../../../features/group/providers/group_notifier.dart';
 import '../../../generated/nebula/conversation/conversation.pb.dart';
 import '../../utils/nebula_logger.dart';
+import '../local/database_provider.dart';
 import '../server_clock.dart';
 import 'grpc_isolate_event.dart';
 
@@ -218,36 +219,122 @@ class ReconnectCompensationService {
     }
   }
 
-  /// 补拉单会话的消息：先查 seq，比对本地 lastSeen 后按 gap 决定是否 pull。
+  /// 补拉单会话的消息：先查本地 max(seq) + 服务端 seq，按 gap 多轮 pull 追平。
   ///
-  /// 补拉策略：服务端 seq 大于本地 lastSeenSeq 时按 gap 拉取。
+  /// ## 补拉策略
   ///
-  /// 当前 lastSeenSeq 暂统一为 0（Drift 后续会持久化 per-conv seq），
-  /// 意味着断连后任何消息都会触发"拉最近 50 条"作为补偿起点。
+  /// 起点 cursor = 本地 `messages` 表的 `max(seq where conversationId=X)`。
+  /// 终点 = 服务端 `getSeq` 返回的 serverSeq。
+  ///
+  /// 多轮循环:每轮 `pull(cursor, limit=50, direction=forward)`,拿到一批后
+  /// 写库(自动更新本地 max),用新的 max 作下轮 cursor。直到 max >= serverSeq
+  /// 或 hasMore=false。
+  ///
+  /// ## 与旧实现的差异
+  ///
+  /// 旧实现硬编码 `lastSeen=0`,意味着断连期间产生的消息**只能拉到最近 50 条**,
+  /// 中间消息**永久丢失**。新实现从本地 max 起步,确保追上 serverSeq。
+  ///
+  /// ## 兜底
+  ///
+  /// `hasMore=false` 但 max < serverSeq 时记 warning 并停止(服务端协议层
+  /// 应不会出现这种情况;若出现表明 cursor 协议设计有缺陷,需查 backend)。
+  ///
+  /// 单次循环上限 [_maxPullRounds] 防失控(防止分页协议 bug 死循环)。
   Future<void> _compensateMessages(ConversationBrief conv) async {
     final convId = conv.conversationId;
     final messageRepo = _container.read(messageRepositoryProvider);
+    final messagesDao = _container.read(messagesDaoProvider);
 
+    // 查 serverSeq
     final seqResp = await messageRepo.getSeq(convId).timeout(_stepTimeout);
-    // ignore: todo
-    // TODO: 后续从 Drift 读 per-conversation lastSeenSeq 后替换此硬编码
-    final lastSeen = 0;
+    final serverSeq = seqResp.seq.toInt();
 
-    // 无 gap：seq<=lastSeen 时直接跳过；初次连接（lastSeen=0 且 seq=0）也走此路径
-    if (seqResp.seq.toInt() <= lastSeen) return;
+    // 起点:本地 max(msgId)。表空时为 0。
+    var cursor = await messagesDao.getMaxMsgId(convId);
 
-    final pullResp = await messageRepo
-        .pull(
-          convId,
-          cursor: lastSeen,
-          limit: 50,
-          direction: ApiMethods.pullForward,
-        )
-        .timeout(_stepTimeout);
-    _container
-        .read(chatNotifierProvider(convId).notifier)
-        .onMessagesPulled(pullResp);
+    // 无 gap:本地已追上
+    if (cursor >= serverSeq) {
+      _log.debug('conv=$convId 无 gap (local=$cursor, server=$serverSeq)');
+      return;
+    }
+
+    _log.info(
+      'conv=$convId 补偿消息: gap=${serverSeq - cursor}, server=$serverSeq, '
+      '本地=$cursor, 开始多轮 pull',
+    );
+
+    var round = 0;
+    while (cursor < serverSeq && round < _maxPullRounds) {
+      round++;
+      final pullResp = await messageRepo
+          .pull(
+            convId,
+            cursor: cursor,
+            limit: _pullLimit,
+            direction: ApiMethods.pullForward,
+          )
+          .timeout(_stepTimeout);
+
+      if (pullResp.messages.isEmpty) {
+        _log.warning(
+          'conv=$convId 第 $round 轮 pull 返回空,停止 (cursor=$cursor, server=$serverSeq)',
+        );
+        break;
+      }
+
+      // 直接写库(绕开 chatNotifier):SSOT 原则,补偿数据应直接入 Drift,
+      // 不触发 chatNotifier build(否则会再调 _syncFromServer 拉一次 backward,
+      // 与本次 forward 重复)。Stream 推 UI 自然反映。
+      await messagesDao.upsertBatch(
+        pullResp.messages
+            .map((m) => MessageModel.fromProto(m, status: MessageStatus.sent))
+            .toList(),
+      );
+
+      // 用最新 max(msgId) 作下一轮 cursor
+      final newMax = await messagesDao.getMaxMsgId(convId);
+      _log.debug(
+        'conv=$convId 第 $round 轮拉了 ${pullResp.messages.length} 条, '
+        'local $cursor -> $newMax (hasMore=${pullResp.hasMore})',
+      );
+
+      if (newMax <= cursor) {
+        // 写库后 max 没增长 → 服务端在 cursor 处有断点,继续拉也拉不到。
+        // 这种情况需 backend 修;此处只能停止。
+        _log.warning(
+          'conv=$convId 第 $round 轮 pull 后本地 max 未增长 '
+          '(cursor=$cursor, newMax=$newMax),可能服务端 cursor 协议有 gap,停止',
+        );
+        break;
+      }
+      cursor = newMax;
+
+      if (!pullResp.hasMore) {
+        // 服务端说没更多了,即使 cursor < serverSeq 也只能接受
+        if (cursor < serverSeq) {
+          _log.warning(
+            'conv=$convId hasMore=false 但 local=$cursor < server=$serverSeq,'
+            '可能服务端数据被截断',
+          );
+        }
+        break;
+      }
+    }
+
+    if (round >= _maxPullRounds && cursor < serverSeq) {
+      _log.warning(
+        'conv=$convId 达到 maxPullRounds=$_maxPullRounds 仍未追平 '
+        '(local=$cursor, server=$serverSeq),停止',
+      );
+    }
   }
+
+  static const int _pullLimit = 50;
+
+  /// 多轮 pull 上限,防分页协议 bug 死循环。
+  /// 50 轮 × 50 条 = 2500 条,足够覆盖典型断连场景(几小时消息量级)。
+  static const int _maxPullRounds = 50;
 
   /// 取消订阅。Riverpod Provider dispose 时由框架自动调用。
   void dispose() {
