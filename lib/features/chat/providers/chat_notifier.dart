@@ -94,6 +94,8 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   static const _uuid = Uuid();
   StreamSubscription<List<MessageModel>>? _sub;
   final List<StreamSubscription> _pushSubs = [];
+  /// state 未就绪时到达的 DELIVERY_ACK msgId，等 ChatLoaded 后回放。
+  final List<int> _pendingAcks = [];
 
   String get _userId =>
       ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
@@ -127,6 +129,8 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
             messages: msgs,
             currentUserId: int.tryParse(_userId) ?? 0,
           );
+          // state 首次变为 ChatLoaded：回放缓存的 pending acks
+          _flushPendingAcks(msgs);
         }
       },
     );
@@ -147,6 +151,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         s.cancel();
       }
       _pushSubs.clear();
+      _pendingAcks.clear();
     });
 
     // 初始拉取 + 恢复进程被杀时遗留的 sending 消息 + 清除未读 + 上报已读水位
@@ -348,14 +353,32 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
   Future<void> _onDeliveryAck(dynamic ack) async {
     if (ack.conversationId != conversationId) return;
-    final dao = ref.read(messagesDaoProvider);
     final msgId = ack.msgId.toInt();
-    // 找到对应消息(通过 msgId 匹配)
     final current = state;
-    if (current is ChatLoaded) {
-      for (final m in current.messages) {
+    if (current is! ChatLoaded) {
+      // state 尚未就绪（冷启动），缓存到 _pendingAcks 等 Stream 回放
+      _pendingAcks.add(msgId);
+      return;
+    }
+    final dao = ref.read(messagesDaoProvider);
+    for (final m in current.messages) {
+      if (m.msgId == msgId) {
+        await dao.upsert(m.copyWith(status: MessageStatus.delivered));
+        break;
+      }
+    }
+  }
+
+  /// 回放缓存的 DELIVERY_ACK（state 首次变为 ChatLoaded 时调用）。
+  void _flushPendingAcks(List<MessageModel> messages) {
+    if (_pendingAcks.isEmpty) return;
+    final dao = ref.read(messagesDaoProvider);
+    final pending = List<int>.from(_pendingAcks);
+    _pendingAcks.clear();
+    for (final msgId in pending) {
+      for (final m in messages) {
         if (m.msgId == msgId) {
-          await dao.upsert(m.copyWith(status: MessageStatus.delivered));
+          dao.upsert(m.copyWith(status: MessageStatus.delivered));
           break;
         }
       }
