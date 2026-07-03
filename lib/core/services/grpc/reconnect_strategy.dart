@@ -39,7 +39,7 @@ class ReconnectStrategy {
   // ── 常量 ──
 
   static const _maxRetriesPerHour = 10;
-  static const _fatalThreshold = 5;
+  static const _fatalThreshold = 10;
   static const _graceDuration = Duration(seconds: 5);
 
   // ════════════════════════════════════════════════════════════════

@@ -60,7 +60,8 @@ class CompensateState {
 /// 5. 收尾通知 → `ConversationListNotifier.onCompensationComplete`
 ///
 /// ## 并发去重
-/// 内部用 [_isCompensating] 布尔守卫，重连事件触发期间后续事件被丢弃。
+/// 内部用 [_compensating] Completer 守卫，重连事件触发期间后续事件被丢弃，
+/// dispose 时 complete 取消进行中的补偿。
 ///
 /// ## 错误处理
 /// 每步独立 try/catch，错误累计到 [CompensateState.errors]，
@@ -92,7 +93,8 @@ class ReconnectCompensationService {
   final Stream<ReconnectSuccessEvent> _onReconnectSuccess;
 
   /// 守卫：补偿流程进行中再次触发的事件被丢弃。
-  bool _isCompensating = false;
+  /// 使用 Completer 替代 bool，便于 dispose 时主动取消进行中的补偿。
+  Completer<void>? _compensating;
 
   /// 重连事件订阅。
   StreamSubscription<ReconnectSuccessEvent>? _sub;
@@ -112,19 +114,23 @@ class ReconnectCompensationService {
   }
 
   Future<void> _onReconnect(ReconnectSuccessEvent event) async {
-    if (_isCompensating) {
+    if (_compensating != null) {
       _log.warning('补偿流程进行中，跳过本次重连事件 (reconnectedAt=${event.reconnectedAt})');
       return;
     }
-    _isCompensating = true;
+    _compensating = Completer<void>();
     try {
       await _runCompensation(event);
     } finally {
-      _isCompensating = false;
+      _compensating?.complete();
+      _compensating = null;
     }
   }
 
   Future<void> _runCompensation(ReconnectSuccessEvent event) async {
+    // dispose() 已取消，早退避免操作已失效的 container
+    if (_compensating?.isCompleted ?? false) return;
+
     // 以 authStatusProvider 为鉴权唯一真相源，避免 token 过期但缓存 userId 残留的竞态
     final authStatus = _container.read(authStatusProvider);
     if (authStatus != AuthStatus.authenticated) {
@@ -336,10 +342,13 @@ class ReconnectCompensationService {
   /// 50 轮 × 50 条 = 2500 条,足够覆盖典型断连场景(几小时消息量级)。
   static const int _maxPullRounds = 50;
 
-  /// 取消订阅。Riverpod Provider dispose 时由框架自动调用。
+  /// 取消订阅并中止进行中的补偿流程。
+  /// Riverpod Provider dispose 时由框架自动调用。
   void dispose() {
     _sub?.cancel();
     _sub = null;
+    _compensating?.complete(); // 取消进行中的补偿（_runCompensation 检 isCompleted 早退）
+    _compensating = null;
     _log.info('断连补偿服务已释放');
   }
 }

@@ -701,7 +701,9 @@ class GrpcEngine {
     _isolateSendPort = null;
     _isolateReceivePort?.close();
     _isolateReceivePort = null;
-    _isolate?.kill(priority: Isolate.immediate);
+    // beforeNextEvent 而非 immediate：让 isolate 有机会处理刚发的 DisconnectCommand，
+    // 设置 _disposed=true 阻止残留回调继续 send 到已关闭的 ReceivePort。
+    _isolate?.kill(priority: Isolate.beforeNextEvent);
     _isolate = null;
     // Isolate 已死，pending 永不会完成 → 排空
     _pool.drain('连接已断开');
