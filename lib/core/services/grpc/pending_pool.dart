@@ -29,6 +29,9 @@ class PendingPool {
   /// 晚到响应清理定时器（重连成功后启动）。
   Timer? _lateTimer;
 
+  /// 已被 forceComplete 的 requestId 集合，用于区分钟到响应 vs 从未注册。
+  final _lateWindow = <String>{};
+
   /// 正在运行的请求数。
   int get size => _pending.length;
 
@@ -95,11 +98,17 @@ class PendingPool {
     final completer = _pending.remove(requestId);
     _sentAt.remove(requestId);
     if (completer != null && !completer.isCompleted) {
+      _lateWindow.remove(requestId); // 及时响应，移出晚到窗口
       completer.complete(response);
       return true;
     }
 
-    _log.warning('收到晚到响应: requestId=$requestId');
+    // 区分：超时 forceComplete 后晚到 vs 从未注册
+    if (_lateWindow.contains(requestId)) {
+      _log.warning('收到窗口过期后晚到响应: requestId=$requestId, code=${response.code}');
+    } else {
+      _log.warning('收到未注册的响应: requestId=$requestId');
+    }
     return false;
   }
 
@@ -127,6 +136,7 @@ class PendingPool {
     }
     _pending.clear();
     _sentAt.clear();
+    _lateWindow.clear();
     _log.info('排空 $count 个 pending 请求: $message');
     return count;
   }
@@ -149,6 +159,7 @@ class PendingPool {
       for (final id in expired) {
         final completer = _pending.remove(id);
         _sentAt.remove(id);
+        _lateWindow.add(id);
         if (completer != null && !completer.isCompleted) {
           completer.complete(
             const GrpcResponse(code: GrpcErrorCode.lateResponseExpired, message: '重连后未在窗口内收到响应'),
@@ -162,6 +173,7 @@ class PendingPool {
   void cancelLateWindow() {
     _lateTimer?.cancel();
     _lateTimer = null;
+    _lateWindow.clear();
   }
 
   /// 彻底清理（dispose）。
