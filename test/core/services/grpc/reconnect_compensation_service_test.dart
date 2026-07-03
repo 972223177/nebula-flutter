@@ -104,6 +104,7 @@ class FakeMessageRepository implements MessageRepository {
     required String clientMessageId,
     ChatContentType messageType = ChatContentType.TEXT,
     int? clientTs,
+    int? targetUid,
     CancelToken? cancelToken,
   }) async =>
       SendMessageResp();

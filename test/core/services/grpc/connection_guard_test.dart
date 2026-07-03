@@ -8,7 +8,6 @@ import 'package:nebula_flutter/core/services/grpc/app_lifecycle_notifier.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_guard_service.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/chat/providers/connection_provider.dart';
 
 void main() {
@@ -52,7 +51,7 @@ void main() {
 
       final notifier = container.read(appLifecycleNotifierProvider.notifier);
       int notifyCount = 0;
-      container.listen(appLifecycleNotifierProvider, (_, __) {
+      container.listen(appLifecycleNotifierProvider, (_, _) {
         notifyCount++;
       });
 
@@ -90,7 +89,7 @@ void main() {
       container.dispose();
     });
 
-    Future<void> _simulateForeground(WidgetTester tester) async {
+    Future<void> simulateForeground(WidgetTester tester) async {
       final notifier =
           container.read(appLifecycleNotifierProvider.notifier);
       notifier.didChangeAppLifecycleState(AppLifecycleState.paused);
@@ -101,7 +100,7 @@ void main() {
 
     /// 触发 guard 的 guard 后，在 test 结束前必须通过 emit 事件释放 pending timer。
     /// 否则 flutter_test 会检测到未完成定时器而报错。
-    Future<void> _cleanupPendingTimer(WidgetTester tester) async {
+    Future<void> cleanupPendingTimer(WidgetTester tester) async {
       // Emit fatal 让 guard 停止等待 connected，不触发 checkAuth
       fakeEngine.emitFatal(message: 'test cleanup');
       await tester.pump(const Duration(seconds: 1));
@@ -110,22 +109,22 @@ void main() {
     testWidgets('已连接时跳过重连', (tester) async {
       fakeEngine.markConnected();
 
-      await _simulateForeground(tester);
+      await simulateForeground(tester);
 
       expect(fakeEngine.forceReconnectCount, 0);
     });
 
     testWidgets('断开时触发 forceReconnect', (tester) async {
-      await _simulateForeground(tester);
+      await simulateForeground(tester);
 
       expect(fakeEngine.forceReconnectCount, 1);
 
       // 释放 pending timer
-      await _cleanupPendingTimer(tester);
+      await cleanupPendingTimer(tester);
     });
 
     testWidgets('fatal 事件后停止等待不再 checkAuth', (tester) async {
-      await _simulateForeground(tester);
+      await simulateForeground(tester);
       expect(fakeEngine.forceReconnectCount, 1);
 
       // Emit fatal — guard should stop waiting for connected
@@ -158,24 +157,24 @@ void main() {
       expect(fakeEngine.forceReconnectCount, 1);
 
       // 释放 pending timer
-      await _cleanupPendingTimer(tester);
+      await cleanupPendingTimer(tester);
     });
 
     testWidgets('已连接后间隔断连再触发', (tester) async {
       // First: connected → skip
       fakeEngine.markConnected();
-      await _simulateForeground(tester);
+      await simulateForeground(tester);
       expect(fakeEngine.forceReconnectCount, 0);
 
       // Later: disconnected
       fakeEngine.emitDisconnected();
 
       // Second foreground → should trigger
-      await _simulateForeground(tester);
+      await simulateForeground(tester);
       expect(fakeEngine.forceReconnectCount, 1);
 
       // 释放 pending timer
-      await _cleanupPendingTimer(tester);
+      await cleanupPendingTimer(tester);
     });
   });
 }

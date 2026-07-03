@@ -145,7 +145,7 @@ void main() {
         grpcCodecProvider.overrideWithValue(_FakeCodec()),
       ]);
       // autoDispose 需要至少一个 listener 保持 notifier 存活
-      container.listen(chatNotifierProvider(testConvId), (_, __) {});
+      container.listen(chatNotifierProvider(testConvId), (_, _) {});
       return container;
     }
 

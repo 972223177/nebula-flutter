@@ -17,6 +17,29 @@ import 'grpc_response.dart';
 import 'pending_pool.dart';
 import 'reconnect_strategy.dart';
 
+/// Engine 侧缓冲的连接重建期请求。
+///
+/// `_connected == false` 时 send() 不立即拒绝，而是创建 _BufferedRequest
+/// 入队等待，连接恢复后 flush 到 Isolate 侧发送。
+///
+/// 超时由 PendingPool 统一管理——flush 后请求进入 30s 超时周期。
+/// 连接断开时由 _drainSendBuffer 立即 complete 为 connectionReset。
+class _BufferedRequest {
+  final Completer<GrpcResponse> completer;
+  final String method;
+  final List<int> requestBytes;
+  final Map<String, String> metadata;
+  final CancelToken? cancelToken;
+
+  _BufferedRequest({
+    required this.completer,
+    required this.method,
+    required this.requestBytes,
+    required this.metadata,
+    this.cancelToken,
+  });
+}
+
 /// 复用 [GrpcHostResolver] 的单例引用，host 配置统一从 resolver 解析。
 
 /// gRPC 引擎单例。
@@ -54,6 +77,7 @@ class GrpcEngine {
   Isolate? _isolate;
   SendPort? _isolateSendPort;
   ReceivePort? _isolateReceivePort;
+
   /// 守卫 _startIsolate 整体流程（spawn + 等 SendPort + 发 ConnectCommand），
   /// 防止重入时多个调用抢同一个 ReceivePort。
   bool _startingIsolate = false;
@@ -63,6 +87,10 @@ class GrpcEngine {
   final _pool = PendingPool();
   final _strategy = ReconnectStrategy();
   Timer? _reconnectTimer;
+
+  /// 连接未就绪时的请求缓冲队列：_connected=false 时 send() 不立即拒绝，
+  /// 入队等待，连接恢复后 flush 到 Isolate 侧发送。
+  final _sendBuffer = <_BufferedRequest>[];
 
   // ── 订阅 ──
 
@@ -146,9 +174,9 @@ class GrpcEngine {
 
   /// 发送请求并返回 GrpcResponse。
   ///
-  /// 未连接时返回 [GrpcErrorCode.internalError] 并触发重连；
+  /// 未连接时缓冲请求并触发重连。
   /// 用户主动操作会重置退避链路。
-  /// token 自动注入每请求 metadata["authorization"]。
+  /// 仅当 metadata 已包含 `authorization` 时才刷新为最新 token。
   Future<GrpcResponse> send(
     String method,
     List<int> requestBytes, {
@@ -158,7 +186,10 @@ class GrpcEngine {
     // ── 边界校验 ──
     if (!_methodPattern.hasMatch(method)) {
       _log.warning('send() 拒绝非法 method: "$method"');
-      return const GrpcResponse(code: GrpcErrorCode.invalidRequest, message: '非法请求');
+      return const GrpcResponse(
+        code: GrpcErrorCode.invalidRequest,
+        message: '非法请求',
+      );
     }
     if (requestBytes.length > _maxRequestBytes) {
       _log.warning(
@@ -175,17 +206,47 @@ class GrpcEngine {
       'isConnected=$_connected',
     );
 
-    // ── 未连接 → 立即拒绝 + 触发重连 ──
+    // ── 未连接 → 缓冲请求 + 触发重连 ──
     if (!_connected) {
-      _log.warning('send() 连接未就绪: method=$method → 立即拒绝并触发重连');
+      _log.warning('send() 连接未就绪: method=$method → 缓冲等待');
       _cancelReconnect();
       _strategy.reset(); // 用户主动操作：完整重置退避
       _scheduleReconnect();
-      return const GrpcResponse(code: GrpcErrorCode.internalError, message: '连接未就绪，请稍后重试');
+
+      final completer = Completer<GrpcResponse>();
+
+      // 挂载取消回调：cancel 时不 complete（与 PendingPool 行为一致），
+      // 仅从 _sendBuffer 移除，让 completer 永远 pending。
+      if (cancelToken != null) {
+        cancelToken.whenCancel
+            .then((_) {
+              _sendBuffer.removeWhere((r) => r.completer == completer);
+            })
+            .catchError((Object e, StackTrace st) {
+              _log.error(
+                'send() buffer cancel 回调异常: $e',
+                error: e,
+                stackTrace: st,
+              );
+            });
+      }
+
+      _sendBuffer.add(
+        _BufferedRequest(
+          completer: completer,
+          method: method,
+          requestBytes: requestBytes,
+          metadata: metadata,
+          cancelToken: cancelToken,
+        ),
+      );
+      return completer.future;
     }
 
-    // ── 注入 token ──
-    if (_token != null && _token!.isNotEmpty) {
+    // ── 刷新 token（仅当原请求已携带 authorization 时才更新） ──
+    if (_token != null &&
+        _token!.isNotEmpty &&
+        metadata.containsKey(ApiMethods.authorizationHeader)) {
       metadata = <String, String>{
         ...metadata,
         ApiMethods.authorizationHeader: _token!,
@@ -195,13 +256,42 @@ class GrpcEngine {
     // ── Isolate 未就绪 → 立即拒绝 ──
     if (_isolateSendPort == null) {
       _log.warning('send() Isolate 未就绪: method=$method');
-      return const GrpcResponse(code: GrpcErrorCode.internalError, message: '连接已断开');
+      return const GrpcResponse(
+        code: GrpcErrorCode.internalError,
+        message: '连接已断开',
+      );
     }
 
     // ── 注册 pending + 30s 超时 ──
     final completer = Completer<GrpcResponse>();
     final requestId = _pool.register(completer, cancelToken: cancelToken);
 
+    _dispatchToIsolate(
+      requestId: requestId,
+      method: method,
+      requestBytes: requestBytes,
+      metadata: metadata,
+    );
+
+    return completer.future;
+  }
+
+  /// 向 Isolate 发送 SendRequestCommand（统一日志 + 发送入口）。
+  ///
+  /// 正常发送路径（send）和 buffer flush 路径(_flushSendBuffer)共用此方法。
+  /// 调用方必须在 _isolateSendPort 非空时调用。
+  void _dispatchToIsolate({
+    required String requestId,
+    required String method,
+    required List<int> requestBytes,
+    required Map<String, String> metadata,
+  }) {
+    assert(_isolateSendPort != null,
+        '_dispatchToIsolate 必须在 _isolateSendPort 非空时调用');
+    _log.info(
+      'dispatch: requestId=$requestId, method=$method, '
+      'bytes=${requestBytes.length}, metadata=$metadata',
+    );
     _isolateSendPort!.send(
       SendRequestCommand(
         requestId: requestId,
@@ -210,12 +300,6 @@ class GrpcEngine {
         metadata: metadata,
       ),
     );
-    _log.info(
-      'send() 已注册 pending: requestId=$requestId, method=$method, '
-      'metadata=$metadata',
-    );
-
-    return completer.future;
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -244,10 +328,14 @@ class GrpcEngine {
   Future<void> _destroyInternal() async {
     _cancelReconnect();
     _strategy.cancelGrace();
+    // _cleanupIsolate 内部统一处理 _sendBuffer + PendingPool 清理
     _isolateSendPort?.send(const DisconnectCommand());
     await _cleanupIsolate();
     _connected = false;
-    _connectionStateController.add(false);
+    // 可能已被 dispose() 后的 close() 关闭（如测试 tearDown 二次调用），需守卫
+    if (!_connectionStateController.isClosed) {
+      _connectionStateController.add(false);
+    }
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -341,11 +429,14 @@ class GrpcEngine {
   void _onIsolateEvent(dynamic event) {
     switch (event) {
       case DecodedResponseEvent e:
-        _pool.complete(e.requestId, GrpcResponse(
-          code: e.code,
-          message: e.message,
-          resultBytes: e.resultBytes.isEmpty ? null : e.resultBytes,
-        ));
+        _pool.complete(
+          e.requestId,
+          GrpcResponse(
+            code: e.code,
+            message: e.message,
+            resultBytes: e.resultBytes.isEmpty ? null : e.resultBytes,
+          ),
+        );
       case DecodedPushEvent e:
         final controller = _subscribers[e.eventType];
         if (controller != null && !controller.isClosed) {
@@ -389,6 +480,7 @@ class GrpcEngine {
         }
         _connectionStateController.add(true);
         _pool.startLateWindow(); // 旧 pending 晚到响应清理窗口
+        _flushSendBuffer();
 
       case ConnectionStateType.disconnected:
       case ConnectionStateType.error:
@@ -400,6 +492,7 @@ class GrpcEngine {
         _connectionStateController.add(false);
         // 流已死，排空 pending 避免傻等 30s
         _pool.drain('连接已断开');
+        _drainSendBuffer('连接断开');
         // 宽限期合并短时间断连
         if (!_strategy.startGrace(_scheduleReconnect)) {
           // 已进入宽限期，等待到期
@@ -409,6 +502,63 @@ class GrpcEngine {
         _log.error('收到 FATAL 事件: ${event.message}');
         _connected = false;
         _connectionStateController.add(false);
+        _drainSendBuffer('致命错误');
+    }
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 缓冲管理
+  // ════════════════════════════════════════════════════════════════
+
+  /// 冲刷引擎侧缓冲队列：连接恢复后调用。
+  ///
+  /// 将 [_sendBuffer] 中的请求通过 Isolate 侧重新发送，
+  /// 每个请求注册新 PendingPool 条目。
+  void _flushSendBuffer() {
+    if (_sendBuffer.isEmpty) return;
+    if (_isolateSendPort == null) {
+      _log.warning('_flushSendBuffer: Isolate 未就绪，排空 buffer');
+      _drainSendBuffer('Isolate 未就绪');
+      return;
+    }
+    _log.info('flushSendBuffer: 冲刷 ${_sendBuffer.length} 个缓冲请求');
+    while (_sendBuffer.isNotEmpty) {
+      final req = _sendBuffer.removeAt(0);
+      // 刷新 token（仅当原请求已携带 authorization 时才更新）
+      final metadata = <String, String>{...req.metadata};
+      if (_token != null &&
+          _token!.isNotEmpty &&
+          req.metadata.containsKey(ApiMethods.authorizationHeader)) {
+        metadata[ApiMethods.authorizationHeader] = _token!;
+      }
+
+      final requestId = _pool.register(
+        req.completer,
+        cancelToken: req.cancelToken,
+      );
+      _dispatchToIsolate(
+        requestId: requestId,
+        method: req.method,
+        requestBytes: req.requestBytes,
+        metadata: metadata,
+      );
+    }
+  }
+
+  /// 排空引擎侧缓冲队列：连接断开/销毁时调用。
+  ///
+  /// 将 [_sendBuffer] 中的请求全部 complete 为 connectionReset，
+  /// 清空 buffer。
+  void _drainSendBuffer(String message) {
+    if (_sendBuffer.isEmpty) return;
+    _log.info('drainSendBuffer: 排空 ${_sendBuffer.length} 个缓冲请求: $message');
+    while (_sendBuffer.isNotEmpty) {
+      final req = _sendBuffer.removeAt(0);
+      if (!req.completer.isCompleted) {
+        req.completer.complete(
+          GrpcResponse(code: GrpcErrorCode.connectionReset, message: message),
+        );
+      }
     }
   }
 
@@ -423,6 +573,7 @@ class GrpcEngine {
     _cancelReconnect();
     _strategy.reset();
     _pool.drain('连接已重置，请重试');
+    _drainSendBuffer('连接重置');
     _connected = false;
     _connectionStateController.add(false);
     _log.info('forceReconnect: 排空 pending，发起重连');
@@ -486,7 +637,12 @@ class GrpcEngine {
   // 清理
   // ════════════════════════════════════════════════════════════════
 
+  /// 销毁 Isolate 并清理所有关联资源。
+  ///
+  /// 统一处理：_sendBuffer drain → PendingPool drain → Isolate 销毁。
+  /// 调用方无需额外清理 buffer 或 pool。
   Future<void> _cleanupIsolate() async {
+    _drainSendBuffer('连接已断开');
     _isolateSendPort = null;
     _isolateReceivePort?.close();
     _isolateReceivePort = null;

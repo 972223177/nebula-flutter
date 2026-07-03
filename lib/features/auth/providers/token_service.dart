@@ -117,8 +117,8 @@ class TokenService extends Notifier<void> {
   /// 登录/注册成功后建立新 session。
   ///
   /// 设计要点：
-  /// - **不调用 disconnect/connect** — token 是请求级 metadata，由
-  ///   [GrpcEngine.send] 每次自动注入 `authorization` header，无需重连。
+  /// - **不调用 disconnect/connect** — token 是请求级 metadata，当原请求
+  ///   已携带 `authorization` header 时由 engine 刷新为最新 token，无需重连。
   /// - **递增 generation** — 让还在飞的 [refresh] 自检过期并丢弃结果，
   ///   从根本上消除 refresh↔establish 的 auth 状态 flip-flop。
   /// - **同步完成** — 无 `await`，无竞态窗口。

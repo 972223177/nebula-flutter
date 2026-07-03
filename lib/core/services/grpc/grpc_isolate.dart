@@ -75,10 +75,6 @@ class GrpcIsolate {
   // 四个入口，确保每次状态变更都经过单一职责路径。
   _HandshakeState _handshakeState = _HandshakeState.failed;
 
-  /// 连接进行中标志 — 防止 SendRequestCommand 在 _cleanupConnection
-  /// 期间命中正在销毁的旧流（_call=null / _requestController 已关闭）。
-  bool _connecting = false;
-
   /// 心跳控制器：封装握手探测 + 业务心跳。
   late final HeartbeatController _heartbeat = HeartbeatController(
     getRequestController: () => _requestController,
@@ -105,13 +101,18 @@ class GrpcIsolate {
     if (_disposed) return;
     switch (message) {
       case ConnectCommand c:
+        // _handshakeState != failed 说明已在 probing 或 established 态，
+        // 即有 _connect() 正在执行或已有有效连接，跳过重复的 ConnectCommand。
+        if (_handshakeState != _HandshakeState.failed) {
+          _log.info('连接请求已在进行中，忽略重复的 ConnectCommand');
+          return;
+        }
         _connect(c);
       case SendRequestCommand c:
-        // 连接重建期间旧流正在清理，拒绝发送避免命中 null 或已关闭的 controller
-        if (_connecting) {
+        if (_handshakeState != _HandshakeState.established) {
           _emit(
             ErrorEvent(
-              '连接重建中，请稍后重试',
+              '连接未就绪: $_handshakeState',
               requestId: c.requestId,
               stackTrace: StackTrace.current.toString(),
             ),
@@ -131,7 +132,6 @@ class GrpcIsolate {
   // ──────── 连接 ────────
 
   Future<void> _connect(ConnectCommand cmd) async {
-    _connecting = true;
     try {
       try {
         _log.info('连接流程开始');
@@ -186,6 +186,9 @@ class GrpcIsolate {
         _log.info(
           'createCall 返回: call=$_call, isCancelled=${_call!.isCancelled}',
         );
+
+        // _handshakeState 在 _connect 入口已设为 probing，覆盖整个重建窗口。
+        // 此处不再重复设置。
 
         // 监听 ClientChannel 的 HTTP/2 传输层状态（gRPC Dart 库内部）
         // 这能告诉我们：HTTP/2 PREFACE/SETTINGS 协商是否完成（ready）、
@@ -253,7 +256,7 @@ class GrpcIsolate {
         );
       }
     } finally {
-      _connecting = false;
+      // 无 buffer 需要清理
     }
   }
 
