@@ -194,12 +194,14 @@ class GrpcEngine {
         _log.info('connect() waitConnected: 完成');
         return;
       }
-      final msg = event.message ?? switch (event.type) {
-        ConnectionStateType.fatal => '连接不可恢复',
-        ConnectionStateType.error => '连接失败',
-        ConnectionStateType.disconnected => '连接被关闭',
-        _ => '连接异常',
-      };
+      final msg =
+          event.message ??
+          switch (event.type) {
+            ConnectionStateType.fatal => '连接不可恢复',
+            ConnectionStateType.error => '连接失败',
+            ConnectionStateType.disconnected => '连接被关闭',
+            _ => '连接异常',
+          };
       _log.warning('connect() waitConnected: ${event.type.name} — $msg');
       throw NetworkException(msg);
     }
@@ -246,6 +248,13 @@ class GrpcEngine {
 
     // ── 未连接 → 缓冲请求 + 触发重连 ──
     if (!_connected) {
+      // Isolate 未启动时缓冲只会永久挂起，直接返回错误
+      if (_isolate == null) {
+        return const GrpcResponse(
+          code: GrpcErrorCode.internalError,
+          message: '连接未初始化',
+        );
+      }
       _log.warning('send() 连接未就绪: method=$method → 缓冲等待');
       _cancelReconnect();
       _strategy.reset(); // 用户主动操作：完整重置退避
@@ -403,7 +412,8 @@ class GrpcEngine {
   Future<void> _startIsolate() async {
     // 守卫重入：connect/forceReconnect/reconnect 三条路径都可能调到这里，
     // _startingIsolate=true 时其他调用直接 return，避免多 ReceivePort 争抢 SendPort
-    if (_startingIsolate) return;
+    // _isolate 已存在时也 return，避免 fallback 等路径重复 spawn 导致旧 Isolate 泄漏
+    if (_startingIsolate || _isolate != null) return;
     _startingIsolate = true;
     try {
       _log.info(
@@ -547,6 +557,7 @@ class GrpcEngine {
         _connected = false;
         _connectionStateController.add(false);
         _drainSendBuffer('致命错误');
+        _pool.drain('致命错误');
     }
   }
 
