@@ -26,10 +26,7 @@ void main() {
   );
 
   runApp(
-    UncontrolledProviderScope(
-      container: container,
-      child: const NebulaApp(),
-    ),
+    UncontrolledProviderScope(container: container, child: const NebulaApp()),
   );
 }
 
@@ -93,9 +90,9 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
 
     final ok = await AppInit.retryWithHost(host.trim());
     if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('连接 $host 失败，请检查 IP 是否正确')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('连接 $host 失败，请检查 IP 是否正确')));
     }
     _showingDialog = false;
   }
@@ -124,61 +121,65 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
   }
 
   Widget _buildSplashPage() => Directionality(
-        textDirection: TextDirection.ltr,
-        child: Material(
-          color: _brandColor,
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: const [
-                Icon(Icons.chat_bubble_outline, color: Colors.white, size: 64),
-                SizedBox(height: 24),
-                Text('Nebula Chat',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold)),
-                SizedBox(height: 32),
-                SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
-                  ),
-                ),
-              ],
+    textDirection: TextDirection.ltr,
+    child: Material(
+      color: _brandColor,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: const [
+            Icon(Icons.chat_bubble_outline, color: Colors.white, size: 64),
+            SizedBox(height: 24),
+            Text(
+              'Nebula Chat',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+              ),
             ),
-          ),
+            SizedBox(height: 32),
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+              ),
+            ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _buildErrorPage() => Directionality(
-        textDirection: TextDirection.ltr,
-        child: Material(
-          color: _brandColor,
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.error_outline, color: Colors.white, size: 48),
-                const SizedBox(height: 16),
-                const Text('启动失败',
-                    style: TextStyle(color: Colors.white, fontSize: 18)),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () {
-                    setState(() => _error = null);
-                    Future.microtask(_bootstrap);
-                  },
-                  child: const Text('重试',
-                      style: TextStyle(color: Colors.white70)),
-                ),
-              ],
+    textDirection: TextDirection.ltr,
+    child: Material(
+      color: _brandColor,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, color: Colors.white, size: 48),
+            const SizedBox(height: 16),
+            const Text(
+              '启动失败',
+              style: TextStyle(color: Colors.white, fontSize: 18),
             ),
-          ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () {
+                setState(() => _error = null);
+                Future.microtask(_bootstrap);
+              },
+              child: const Text('重试', style: TextStyle(color: Colors.white70)),
+            ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 }
 
 /// 开发机 IP 输入对话框。
@@ -190,7 +191,7 @@ class _DevHostInputDialog extends StatefulWidget {
 }
 
 class _DevHostInputDialogState extends State<_DevHostInputDialog> {
-  final _controller = TextEditingController(text: "192.168.31.197");
+  final _controller = TextEditingController(text: "192.168.31.121");
   final _formKey = GlobalKey<FormState>();
 
   @override
@@ -208,15 +209,14 @@ class _DevHostInputDialogState extends State<_DevHostInputDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('检测到真机调试，请输入开发机局域网 IP：',
-                style: TextStyle(fontSize: 14)),
+            const Text('检测到真机调试，请输入开发机局域网 IP：', style: TextStyle(fontSize: 14)),
             const SizedBox(height: 12),
             TextFormField(
               controller: _controller,
               autofocus: true,
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
-                hintText: '例如 192.168.31.197',
+                hintText: '例如 192.168.31.121',
                 prefixIcon: Icon(Icons.computer),
                 border: OutlineInputBorder(),
               ),
