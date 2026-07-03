@@ -29,17 +29,15 @@ void main() {
       expect(pool.size, 0);
     });
 
-    test('complete 在 requestId 为空时按 FIFO 匹配', () async {
+    test('complete 在 requestId 为空时不匹配，返回 false（移除 FIFO 兜底）', () async {
       final c1 = Completer<GrpcResponse>();
-      final c2 = Completer<GrpcResponse>();
       pool.register(c1);
-      pool.register(c2);
 
       final ok = pool.complete('', const GrpcResponse(code: 200));
-      expect(ok, true);
-      // FIFO：c1 先注册 → 先匹配
-      expect((await c1.future).code, 200);
-      expect(c2.isCompleted, false);
+      expect(ok, false);
+      // c1 未完成（原 FIFO 匹配已移除，空 requestId 直接 warning 丢弃）
+      expect(c1.isCompleted, false);
+      expect(pool.size, 1);
     });
 
     test('complete 未找到 requestId 返回 false（晚到响应）', () {

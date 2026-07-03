@@ -84,25 +84,22 @@ class PendingPool {
   /// 用 requestId 匹配并完成 pending 请求。
   ///
   /// 返回 true 表示匹配成功，false 表示 requestId 未找到（晚到响应）。
-  /// 服务端可能未回传 requestId，此时按 FIFO 取最旧的 pending 进行匹配。
+  /// **服务端必须回传 requestId**，空串匹配直接 warning 丢弃——FIFO 兜底
+  /// 在乱序响应时会导致响应与请求错误绑定（C-2），已移除。
   bool complete(String requestId, GrpcResponse response) {
-    var id = requestId;
-
-    if (id.isEmpty && _pending.isNotEmpty) {
-      id = _pending.keys.first;
-      _log.info('服务端未回传 requestId → 按 FIFO 匹配: $id');
+    if (requestId.isEmpty) {
+      _log.warning('服务端未回传 requestId，丢弃响应');
+      return false;
     }
 
-    final completer = _pending.remove(id);
-    _sentAt.remove(id);
+    final completer = _pending.remove(requestId);
+    _sentAt.remove(requestId);
     if (completer != null && !completer.isCompleted) {
       completer.complete(response);
       return true;
     }
 
-    if (completer == null) {
-      _log.warning('收到晚到响应: requestId=$requestId');
-    }
+    _log.warning('收到晚到响应: requestId=$requestId');
     return false;
   }
 
