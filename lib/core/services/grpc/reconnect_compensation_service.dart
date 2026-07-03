@@ -78,6 +78,12 @@ class ReconnectCompensationService {
   /// 每个补偿步骤的硬超时（避免某步 hang 阻塞整个补偿流程）。
   static const Duration _stepTimeout = Duration(seconds: 15);
 
+  /// 步骤 2 消息补拉并发数（HTTP/2 多路复用，5 路安全）。
+  static const int _pullConcurrency = 5;
+
+  /// 步骤 2 优先补拉前 N 个最近活跃会话，其余下次重连补。
+  static const int _priorityLimit = 20;
+
   /// 注入 [ProviderContainer] 与重连事件流。
   ///
   /// [_container] 由调用方提供，便于测试时注入 mock Repository override；
@@ -161,20 +167,26 @@ class ReconnectCompensationService {
       errors[ApiMethods.conversationList] = e;
     }
 
-    // 步骤 2: 为每个会话拉消息（仅在步骤 1 成功时有列表可遍历）
+    // 步骤 2: 并发补拉优先会话的消息（HTTP/2 多路复用，5 个一批，最多 20 个会话）
     if (convListResp != null) {
-      for (final conv in convListResp.conversations) {
-        // 校验 conversationId 格式，跳过非法数据
-        if (conv.conversationId.isEmpty) {
-          _log.warning('步骤 2 跳过空 conversationId');
-          continue;
-        }
-        try {
-          await _compensateMessages(conv).timeout(_stepTimeout);
-        } catch (e) {
-          _log.error('步骤 2 conv=${conv.conversationId} 失败: $e', error: e);
-          errors['message/${conv.conversationId}'] = e;
-        }
+      final toCompensate = convListResp.conversations
+          .where((c) => c.conversationId.isNotEmpty)
+          .take(_priorityLimit)
+          .toList();
+
+      var i = 0;
+      while (i < toCompensate.length) {
+        final batch = toCompensate.skip(i).take(_pullConcurrency);
+        final futures = batch.map((conv) async {
+          try {
+            await _compensateMessages(conv).timeout(_stepTimeout);
+          } catch (e) {
+            _log.error('步骤 2 conv=${conv.conversationId} 失败: $e', error: e);
+            errors['message/${conv.conversationId}'] = e;
+          }
+        });
+        await Future.wait(futures);
+        i += _pullConcurrency;
       }
     }
 
