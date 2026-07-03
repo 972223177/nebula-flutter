@@ -124,6 +124,10 @@ class GrpcEngine {
 
   bool get isConnected => _connected;
 
+  /// 当前持有的 token（null 表示未登录）。
+  /// 供 [GrpcCodec] 读取，用于在调用 send() 前向 metadata 注入 authorization。
+  String? get currentToken => _token;
+
   // ════════════════════════════════════════════════════════════════
   // 配置
   // ════════════════════════════════════════════════════════════════
@@ -177,6 +181,7 @@ class GrpcEngine {
   /// 未连接时缓冲请求并触发重连。
   /// 用户主动操作会重置退避链路。
   /// 仅当 metadata 已包含 `authorization` 时才刷新为最新 token。
+  /// 注：authorization 由 [GrpcCodec] 在调用本方法前注入，Engine 只负责刷新。
   Future<GrpcResponse> send(
     String method,
     List<int> requestBytes, {
@@ -242,11 +247,11 @@ class GrpcEngine {
       );
       return completer.future;
     }
-
-    // ── 刷新 token（仅当原请求已携带 authorization 时才更新） ──
-    if (_token != null &&
-        _token!.isNotEmpty &&
-        metadata.containsKey(ApiMethods.authorizationHeader)) {
+    // ── 刷新 token（仅当上层已注入 authorization 时才更新为最新） ──
+    // authorization 的首次注入由 GrpcCodec 负责完成，Engine 不主动添加。
+    final hasToken =
+        metadata[ApiMethods.authorizationHeader]?.isNotEmpty == true;
+    if (_token != null && _token!.isNotEmpty && hasToken) {
       metadata = <String, String>{
         ...metadata,
         ApiMethods.authorizationHeader: _token!,
@@ -286,8 +291,10 @@ class GrpcEngine {
     required List<int> requestBytes,
     required Map<String, String> metadata,
   }) {
-    assert(_isolateSendPort != null,
-        '_dispatchToIsolate 必须在 _isolateSendPort 非空时调用');
+    assert(
+      _isolateSendPort != null,
+      '_dispatchToIsolate 必须在 _isolateSendPort 非空时调用',
+    );
     _log.info(
       'dispatch: requestId=$requestId, method=$method, '
       'bytes=${requestBytes.length}, metadata=$metadata',

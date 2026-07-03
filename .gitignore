@@ -74,3 +74,4 @@ skills-lock.json
 
 # Plan mode generated documents
 .codebuddy/plans/
+CODE_REVIEW*.md

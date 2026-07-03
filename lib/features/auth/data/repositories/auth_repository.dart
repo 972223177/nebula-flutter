@@ -39,6 +39,7 @@ class AuthRepository {
       method: ApiMethods.userLogin,
       request: request,
       fromBuffer: LoginResp.fromBuffer,
+      requiresAuth: false,
       cancelToken: cancelToken,
     );
     final receivedAt = DateTime.now().millisecondsSinceEpoch;
@@ -121,6 +122,7 @@ class AuthRepository {
       method: ApiMethods.userRegister,
       request: request,
       fromBuffer: RegisterResp.fromBuffer,
+      requiresAuth: false,
       cancelToken: cancelToken,
     );
 

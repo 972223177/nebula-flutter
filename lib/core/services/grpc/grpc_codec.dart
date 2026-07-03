@@ -1,7 +1,8 @@
 import 'dart:async';
 
-import 'package:protobuf/protobuf.dart';
+import 'package:protobuf/protobuf.dart' show GeneratedMessage;
 
+import '../../constants/api_methods.dart';
 import '../../error/app_exceptions.dart';
 import '../../error/error_mapper.dart';
 import '../../utils/nebula_logger.dart';
@@ -24,61 +25,99 @@ class GrpcCodec {
 
   GrpcCodec(this._engine);
 
+  /// 序列化 + 注入 token → engine.send → 检查 code。
+  /// 返回成功响应，供上层决定是否反序列化 resultBytes。
+  Future<GrpcResponse> _prepareAndSend({
+    required String method,
+    required GeneratedMessage request,
+    required Map<String, String> metadata,
+    required bool requiresAuth,
+    CancelToken? cancelToken,
+  }) async {
+    final requestBytes = request.writeToBuffer();
+    if (requiresAuth) {
+      final token = _engine.currentToken;
+      if (token != null && token.isNotEmpty) {
+        metadata = {
+          ...metadata,
+          ApiMethods.authorizationHeader: token,
+        };
+      }
+    }
+    final response = await _engine.send(
+      method,
+      requestBytes,
+      metadata: metadata,
+      cancelToken: cancelToken,
+    );
+    if (!response.isSuccess) {
+      _log.warning(
+        'Request failed: $method code=${response.code} msg=${response.message}',
+      );
+      throw ErrorMapper.map(
+        response.code,
+        response.message ?? '请求失败',
+      );
+    }
+    return response;
+  }
+
+  // ── 上面是公共路径，下面两个是分歧点：要不要反序列化 resultBytes ──
+
   /// 发送请求：传入 Proto Request，返回 Proto Response。
   ///
   /// [method] 为 `模块/方法` 格式，如 `user/login`。
   /// [request] 为 Proto Request 对象，将被序列化为 bytes。
   /// [fromBuffer] 为 Response 的反序列化工厂函数。
   /// [metadata] 为 gRPC 元数据，如 {"authorization": "token"}。
-  ///
-  /// 自动检查 Response.code：
-  /// - code==200：反序列化 result 并返回
-  /// - code≠200：通过 ErrorMapper 抛出对应 AppException
+  /// [requiresAuth] 是否需要登录态，默认 true。为 true 时自动从 Engine
+  ///   注入当前 token 到 metadata 的 authorization header。
+  ///   公共接口（login/register）传 false。
   Future<R> sendRequest<T extends GeneratedMessage, R extends GeneratedMessage>({
     required String method,
     required T request,
     required R Function(List<int>) fromBuffer,
     Map<String, String> metadata = const {},
+    bool requiresAuth = true,
     CancelToken? cancelToken,
   }) async {
-    final requestBytes = request.writeToBuffer();
-    final response = await _engine.send(method, requestBytes, metadata: metadata, cancelToken: cancelToken);
+    final response = await _prepareAndSend(
+      method: method,
+      request: request,
+      metadata: metadata,
+      requiresAuth: requiresAuth,
+      cancelToken: cancelToken,
+    );
 
-    // 检查 Response.code
-    if (!response.isSuccess) {
-      _log.warning('Request failed: $method code=${response.code} msg=${response.message}');
-      throw ErrorMapper.map(response.code, response.message ?? '请求失败');
-    }
-
-    // 反序列化 result bytes。服务端可能对空列表返回空 bytes，
-    // 此时用空列表反序列化得到默认值 proto（如 ConvListResp(conversations: [])）
     final result = response.resultBytes ?? <int>[];
-
     try {
       return fromBuffer(result);
     } catch (e) {
       _log.error('Failed to deserialize response for $method: $e', error: e);
-      throw ServerException('响应反序列化失败: $e', code: GrpcErrorCode.deserializeFailed);
+      throw ServerException(
+        '响应反序列化失败: $e',
+        code: GrpcErrorCode.deserializeFailed,
+      );
     }
   }
 
   /// 发送请求，仅检查 code=200，不反序列化响应体。
   ///
   /// 用于服务端无标准 Proto Response 的 RPC（如 leave/kick/update）。
-  Future<GrpcResponse> send({
+  Future<void> send({
     required String method,
     required GeneratedMessage request,
     Map<String, String> metadata = const {},
+    bool requiresAuth = true,
     CancelToken? cancelToken,
   }) async {
-    final requestBytes = request.writeToBuffer();
-    final response = await _engine.send(method, requestBytes, metadata: metadata, cancelToken: cancelToken);
-
-    if (!response.isSuccess) {
-      _log.warning('Request failed: $method code=${response.code} msg=${response.message}');
-      throw ErrorMapper.map(response.code, response.message ?? '请求失败');
-    }
-    return response;
+    await _prepareAndSend(
+      method: method,
+      request: request,
+      metadata: metadata,
+      requiresAuth: requiresAuth,
+      cancelToken: cancelToken,
+    );
   }
 
   /// 订阅推送事件，返回强类型 Stream。
