@@ -459,10 +459,19 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       if (resp.hasConversation()) {
         final convDao = ref.read(conversationsDaoProvider);
         final userId = int.tryParse(_userId) ?? 0;
-        final conv = ConversationModel.fromProto(
+        var conv = ConversationModel.fromProto(
           resp.conversation,
           userId: userId,
         );
+
+        // 服务端可能未带 name：保留 DB 中已有的显示名，避免覆盖为 conversationId（含 uid）
+        if (conv.name == null || conv.name!.isEmpty) {
+          final existing = await convDao.findById(actualConvId);
+          if (existing != null && existing.name != null && existing.name!.isNotEmpty) {
+            conv = conv.copyWith(name: existing.name);
+          }
+        }
+
         await convDao.upsert(conv);
         _log.info('会话已创建/恢复: $actualConvId');
 
