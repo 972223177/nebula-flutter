@@ -400,9 +400,11 @@ class GrpcEngine {
   /// 若 [_host] 已存在（非空且非空串），跳过解析避免覆盖显式配置。
   void initHostByDefault() {
     if (_host != null && _host!.isNotEmpty) return;
-    final url = _defaultHostResolver.resolve();
-    final uri = Uri.parse(url);
-    configure(host: uri.host);
+    final addr = _defaultHostResolver.resolve();
+    final colon = addr.lastIndexOf(':');
+    final host = colon > 0 ? addr.substring(0, colon) : addr;
+    final port = colon > 0 ? int.tryParse(addr.substring(colon + 1)) ?? 9090 : 9090;
+    configure(host: host, port: port);
   }
 
   // ════════════════════════════════════════════════════════════════

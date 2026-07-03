@@ -38,14 +38,13 @@ class GrpcHostResolver {
     _isMobile = true;
   }
 
-  /// 解析并返回完整后端地址。
+  /// 解析并返回 host:port（不含 URI scheme）。
+  ///
+  /// gRPC ClientChannel 只用 hostname + port，不读 scheme；
+  /// scheme 前缀反而可能在未来 gRPC 版本变更时引发兼容问题。
   String resolve() {
-    if (_customHost != null) {
-      return 'http://$_customHost:$_defaultPort';
-    }
-    if (Platform.isAndroid) {
-      return 'http://10.0.2.2:$_defaultPort';
-    }
-    return 'http://localhost:$_defaultPort';
+    if (_customHost != null) return '$_customHost:$_defaultPort';
+    if (Platform.isAndroid) return '10.0.2.2:$_defaultPort';
+    return 'localhost:$_defaultPort';
   }
 }
