@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
-import '../../../core/services/active_chat_registry.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/shimmer_list.dart';
@@ -37,17 +36,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _hasInitialScrolled = false;
 
   @override
-  void initState() {
-    super.initState();
-    // 把当前会话 id 注册到活跃 chat 注册表。
-    // ConversationListNotifier 在收到 push 时通过该注册表判断
-    // "该 push 是否来自用户正在浏览的会话",是则跳过未读累加。
-    ref.read(activeChatRegistryProvider.notifier).register(widget.conversationId);
-  }
-
-  @override
   void dispose() {
-    ref.read(activeChatRegistryProvider.notifier).unregister(widget.conversationId);
     _scrollController.dispose();
     // CancelScope 在 ChatNotifier 中已处理生命周期：页面离开 → ref.onDispose →
     // cancelToken.cancel() → 所有 gRPC 请求丢弃 + Stream 订阅清理。

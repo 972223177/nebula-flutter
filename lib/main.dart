@@ -11,6 +11,7 @@ import 'core/services/local/database.dart';
 import 'core/services/local/database_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/nebula_logger.dart';
+import 'core/widgets/draggable_ip_fab.dart';
 import 'core/widgets/top_notification.dart';
 import 'router/app_router.dart';
 
@@ -45,7 +46,6 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
   static final _log = NebulaLogger('Bootstrap');
 
   Object? _error;
-  bool _showingDialog = false;
 
   @override
   void initState() {
@@ -63,8 +63,9 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
       ref.read(appLifecycleNotifierProvider);
       ref.read(connectionGuardProvider);
 
-      if (!kReleaseMode && AppInit.needsDevHostConfig) {
-        await _showDevHostDialog();
+      // 非 Release 模式：连接失败时引导用户点击悬浮按钮修改 IP
+      if (!kReleaseMode && !AppInit.isGrpcReady) {
+        TopNotification.showError('连接失败，点击边缘悬浮按钮修改服务器地址');
       }
 
       if (mounted) setState(() {});
@@ -72,28 +73,6 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
       _log.error('启动失败', error: e, stackTrace: st);
       if (mounted) setState(() => _error = e);
     }
-  }
-
-  Future<void> _showDevHostDialog() async {
-    if (_showingDialog) return;
-    _showingDialog = true;
-
-    final host = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const _DevHostInputDialog(),
-    );
-
-    if (host == null || host.trim().isEmpty) {
-      _showingDialog = false;
-      return;
-    }
-
-    final ok = await AppInit.retryWithHost(host.trim());
-    if (!ok) {
-      TopNotification.showError('连接 $host 失败，请检查 IP 是否正确');
-    }
-    _showingDialog = false;
   }
 
   @override
@@ -113,6 +92,16 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
       darkTheme: AppTheme.dark,
       themeMode: ref.watch(themeProvider),
       routerConfig: router,
+      builder: (context, child) {
+        // 非 Release 模式叠加可拖拽 IP 配置悬浮按钮
+        if (kReleaseMode) return child!;
+        return Stack(
+          children: [
+            child!,
+            const DraggableIpFab(),
+          ],
+        );
+      },
     );
   }
 
@@ -178,71 +167,3 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
   );
 }
 
-/// 开发机 IP 输入对话框。
-class _DevHostInputDialog extends StatefulWidget {
-  const _DevHostInputDialog();
-
-  @override
-  State<_DevHostInputDialog> createState() => _DevHostInputDialogState();
-}
-
-class _DevHostInputDialogState extends State<_DevHostInputDialog> {
-  final _controller = TextEditingController(text: "192.168.31.121");
-  final _formKey = GlobalKey<FormState>();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('配置开发机地址'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('检测到真机调试，请输入开发机局域网 IP：', style: TextStyle(fontSize: 14)),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _controller,
-              autofocus: true,
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                hintText: '例如 192.168.31.121',
-                prefixIcon: Icon(Icons.computer),
-                border: OutlineInputBorder(),
-              ),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? '请输入 IP 地址' : null,
-              onFieldSubmitted: (_) => _submit(),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('跳过'),
-        ),
-        FilledButton(
-          onPressed: _submit,
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(64, 40),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-          ),
-          child: const Text('连接'),
-        ),
-      ],
-    );
-  }
-
-  void _submit() {
-    if (_formKey.currentState?.validate() ?? false) {
-      Navigator.of(context).pop(_controller.text.trim());
-    }
-  }
-}

@@ -31,6 +31,18 @@ class FakeGrpcEngine implements GrpcEngine {
   void updateToken(String token) {}
 
   @override
+  String? get currentToken => null;
+
+  @override
+  String? get currentHost => null;
+
+  @override
+  int get currentPort => 9090;
+
+  @override
+  void switchHost({required String host, int port = 9090}) {}
+
+  @override
   GrpcHostResolver get defaultHostResolver => GrpcHostResolver();
 
   @override

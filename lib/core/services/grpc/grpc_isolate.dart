@@ -101,10 +101,12 @@ class GrpcIsolate {
     if (_disposed) return;
     switch (message) {
       case ConnectCommand c:
-        // _handshakeState != failed 说明已在 probing 或 established 态，
-        // 即有 _connect() 正在执行或已有有效连接，跳过重复的 ConnectCommand。
-        if (_handshakeState != _HandshakeState.failed) {
-          _log.info('连接请求已在进行中，忽略重复的 ConnectCommand');
+        // probing 态：_connect() 正在执行 HTTP/2 握手 + PING/PONG，
+        // 此时重复发起 ConnectCommand 会打断进行中的连接，跳过。
+        // failed 态：首次连接或前次连接失败后重连 → 允许。
+        // established 态：用户主动切换 IP，需重建 ClientChannel → 允许。
+        if (_handshakeState == _HandshakeState.probing) {
+          _log.info('连接正在进行中(probing)，忽略重复的 ConnectCommand');
           return;
         }
         _connect(c);

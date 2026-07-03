@@ -4,6 +4,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/services/active_chat_registry.dart';
 import 'package:nebula_flutter/core/services/conversation_touchpoint.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
@@ -154,11 +155,16 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       }
     }));
 
-    // 预先捕获 ConversationListNotifier（ref.onDispose 内不允许 ref.read）
+    // 预先捕获 notifier 引用（ref.onDispose 内不允许 ref.read）
     final convListNotifier = ref.read(conversationListProvider.notifier);
+    final registry = ref.read(activeChatRegistryProvider.notifier);
+
+    // 注册为活跃会话（延迟执行，避免 scopedBuild 期间修改其他 provider）
+    Future.microtask(() => registry.register(conversationId));
 
     ref.onDispose(() {
-      // 离开会话：委派 ConversationListNotifier（全局生命周期）上报最终已读水位。
+      // 离开会话：注销活跃会话（延迟至 microtask，ref.onDispose 内禁止修改其他 provider）
+      Future.microtask(() => registry.unregister(conversationId));
       convListNotifier.reportRead(conversationId);
       _sub?.cancel();
       for (final s in _pushSubs) {

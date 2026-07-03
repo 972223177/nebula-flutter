@@ -24,7 +24,8 @@ import 'push/push_event_router.dart';
 /// 应用启动协调器。
 ///
 /// 封装启动流程：Drift → 设备检测 → gRPC → 推送 → 鉴权。
-/// 暴露 [needsDevHostConfig] 和 [retryWithHost] 供 UI 层处理真机配置。
+/// IP 配置通过 [DraggableIpFab] → [IPConfigPage] → [GrpcEngine.switchHost] 完成，
+/// 本类不再持有 dev host 配置逻辑。
 ///
 /// 与 [AppInit] 的关系：AppInit 是静态门面，保持向后兼容；
 /// AppStartup 承担实际逻辑，可独立测试。
@@ -34,7 +35,6 @@ class AppStartup {
   final NebulaLogger _log;
 
   bool _grpcConnected = false;
-  bool _needsDevHostConfig = false;
 
   AppStartup({
     required this._container,
@@ -44,7 +44,6 @@ class AppStartup {
 
   // ── 公开状态 ──
 
-  bool get needsDevHostConfig => _needsDevHostConfig;
   bool get isGrpcConnected => _grpcConnected;
 
   // ── 主流程 ──
@@ -64,19 +63,13 @@ class AppStartup {
     await _detectDevice(resolver);
     _log.info('设备检测完成');
 
-    // 3. gRPC 连接
+    // 3. gRPC 连接（始终尝试连接，失败由 UI 层引导用户修改 IP）
     final devHost = _prefs.getString(GrpcHostResolver.spKeyDevHost);
     if (devHost != null && devHost.isNotEmpty) {
       resolver.setCustomHost(devHost);
       _log.info('已加载开发机 host: $devHost');
     }
-
-    if (!kReleaseMode && resolver.needsManualConfig) {
-      _needsDevHostConfig = true;
-      _log.info('真机未配置 IP，跳过 gRPC');
-    } else {
-      await _connectGrpc(engine);
-    }
+    await _connectGrpc(engine);
 
     // 4. 推送 + 断连补偿
     _container.read(pushEventRouterStartProvider);
@@ -92,26 +85,6 @@ class AppStartup {
     }
 
     _log.info('应用初始化完成');
-  }
-
-  // ── 重试 ──
-
-  /// 用户输入开发机 IP 后重连。
-  Future<bool> retryWithHost(String ip) async {
-    _log.info('用户输入 IP，重连: $ip');
-
-    await _prefs.setString(GrpcHostResolver.spKeyDevHost, ip);
-
-    final engine = _container.read(grpcEngineProvider);
-    engine.defaultHostResolver.setCustomHost(ip);
-    engine.initHostByDefault();
-
-    final ok = await _connectGrpc(engine);
-    if (ok) {
-      _needsDevHostConfig = false;
-      unawaited(_container.read(authNotifierProvider.notifier).checkAuth());
-    }
-    return ok;
   }
 
   // ── 内部 ──
@@ -187,9 +160,6 @@ class AppInit {
   static bool get isReady => _startup != null;
   static bool get isGrpcReady => _startup?.isGrpcConnected ?? false;
 
-  /// 是否需要弹出开发机 IP 配置对话框。
-  static bool get needsDevHostConfig => _startup?.needsDevHostConfig ?? false;
-
   /// 执行启动流程。
   static Future<void> run(ProviderContainer container) async {
     final prefs = await SharedPreferences.getInstance();
@@ -199,12 +169,6 @@ class AppInit {
 
     _startup = AppStartup(container: container, prefs: prefs, logger: _log);
     await _startup!.run();
-  }
-
-  /// 用户输入 IP 后重连。
-  static Future<bool> retryWithHost(String ip) {
-    assert(_startup != null, '请先调用 AppInit.run()');
-    return _startup!.retryWithHost(ip);
   }
 
   @visibleForTesting

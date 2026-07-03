@@ -17,4 +17,7 @@ class RoutePaths {
   static const String createGroup = '/group/create';
   static const String groupList = '/groups';
   static const String groupInfo = '/group/:groupId';
+
+  // 非 Release：IP 配置
+  static const String ipConfig = '/ip-config';
 }

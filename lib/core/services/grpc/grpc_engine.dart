@@ -128,6 +128,12 @@ class GrpcEngine {
   /// 供 [GrpcCodec] 读取，用于在调用 send() 前向 metadata 注入 authorization。
   String? get currentToken => _token;
 
+  /// 当前连接的 host（null 表示尚未连接）。
+  String? get currentHost => _host;
+
+  /// 当前连接的端口（默认 9090）。
+  int get currentPort => _port;
+
   // ════════════════════════════════════════════════════════════════
   // 配置
   // ════════════════════════════════════════════════════════════════
@@ -140,6 +146,21 @@ class GrpcEngine {
 
   /// 仅更新 token（不改变 host/port），供登录后调用。
   void updateToken(String token) => _token = token;
+
+  /// 切换到新的 host/port 并触发 channel 重建。
+  ///
+  /// 不销毁 Isolate — 复用现有 Isolate，仅通过 ConnectCommand 让
+  /// GrpcIsolate._connect() 清理旧 ClientChannel 并用新 host/port 重建。
+  /// Token 不受影响，继续复用。
+  ///
+  /// 此为 fire-and-forget 方法：不等待重连结果。
+  /// UI 层可通过 [onConnectionEvent] 监听连接状态。
+  void switchHost({required String host, int port = 9090}) {
+    _log.info('switchHost: $host:$port (旧=$_host:$_port)');
+    _host = host;
+    _port = port;
+    forceReconnect();
+  }
 
   // ════════════════════════════════════════════════════════════════
   // 连接

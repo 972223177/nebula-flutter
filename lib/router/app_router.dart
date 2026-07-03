@@ -15,6 +15,7 @@ import '../features/group/ui/group_info_page.dart';
 import '../features/group/ui/group_list_page.dart';
 import '../features/home/ui/home_page.dart';
 import '../features/profile/ui/profile_page.dart';
+import '../features/settings/ui/ip_config_page.dart';
 import '../features/settings/ui/settings_page.dart';
 import '../features/splash/ui/splash_page.dart';
 import 'auth_guard.dart';
@@ -81,6 +82,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: RoutePaths.profileSettings,
         name: 'profileSettings',
         builder: (context, state) => const SettingsPage(),
+      ),
+      // ── IP 配置（开发者工具，无 AuthGuard） ──
+      GoRoute(
+        path: RoutePaths.ipConfig,
+        name: 'ipConfig',
+        builder: (context, state) => const IPConfigPage(),
       ),
       // ── 联系人子页面 ──
       GoRoute(
