@@ -81,9 +81,6 @@ class ReconnectCompensationService {
   /// 步骤 2 消息补拉并发数（HTTP/2 多路复用，5 路安全）。
   static const int _pullConcurrency = 5;
 
-  /// 步骤 2 优先补拉前 N 个最近活跃会话，其余下次重连补。
-  static const int _priorityLimit = 20;
-
   /// 注入 [ProviderContainer] 与重连事件流。
   ///
   /// [_container] 由调用方提供，便于测试时注入 mock Repository override；
@@ -167,11 +164,10 @@ class ReconnectCompensationService {
       errors[ApiMethods.conversationList] = e;
     }
 
-    // 步骤 2: 并发补拉优先会话的消息（HTTP/2 多路复用，5 个一批，最多 20 个会话）
+    // 步骤 2: 并发补拉全量会话的消息（HTTP/2 多路复用，5 个一批）
     if (convListResp != null) {
       final toCompensate = convListResp.conversations
           .where((c) => c.conversationId.isNotEmpty)
-          .take(_priorityLimit)
           .toList();
 
       var i = 0;
