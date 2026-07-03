@@ -424,16 +424,24 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     final dao = ref.read(messagesDaoProvider);
     try {
       final repo = ref.read(messageRepositoryProvider);
-      final myUid = int.tryParse(_userId) ?? 0;
-      final peerUid = ConversationIdUtils.extractPeerUid(
-        model.conversationId, myUid,
-      );
+
+      // targetUid 仅用于服务端创建/恢复会话；已有会话不需要，省略可减少带宽
+      int? targetUid;
+      final convDao = ref.read(conversationsDaoProvider);
+      final existingConv = await convDao.findById(model.conversationId);
+      if (existingConv == null) {
+        final myUid = int.tryParse(_userId) ?? 0;
+        targetUid = ConversationIdUtils.extractPeerUid(
+          model.conversationId, myUid,
+        );
+      }
+
       final resp = await repo.send(
         conversationId: model.conversationId,
         content: model.content,
         clientMessageId: model.localId,
         clientTs: model.clientTs,
-        targetUid: peerUid,
+        targetUid: targetUid,
         cancelToken: token,
       ).timeout(const Duration(seconds: 15));
 
