@@ -46,6 +46,9 @@ class HeartbeatController {
   static const int _maxPingSeconds = 60;
   Timer? _pingTimer;
 
+  /// 本次 Timer 预期触发时间，用于补偿主 isolate 阻塞导致的延迟累积。
+  DateTime? _nextPingExpected;
+
   // ──────── 状态机回调 ────────
 
   /// 握手 PING 发出后 5s 未收 PONG 时触发。
@@ -115,10 +118,22 @@ class HeartbeatController {
     if (isDisposed()) return;
     final seconds =
         _minPingSeconds + _random.nextInt(_maxPingSeconds - _minPingSeconds + 1);
-    _pingTimer = Timer(Duration(seconds: seconds), () {
-      _sendPing();
-      _scheduleNextPing();
-    });
+    _nextPingExpected = DateTime.now().add(Duration(seconds: seconds));
+    _pingTimer = Timer(Duration(seconds: seconds), _onPingTimer);
+  }
+
+  void _onPingTimer() {
+    if (isDisposed()) return;
+    _sendPing();
+    // 补偿 drift：若回调因主 isolate 繁忙而延迟触发，缩短下一跳间隔
+    final drift = _nextPingExpected != null
+        ? DateTime.now().difference(_nextPingExpected!).inSeconds
+        : 0;
+    final seconds =
+        _minPingSeconds + _random.nextInt(_maxPingSeconds - _minPingSeconds + 1);
+    final compensated = (seconds - drift).clamp(1, seconds);
+    _nextPingExpected = DateTime.now().add(Duration(seconds: compensated));
+    _pingTimer = Timer(Duration(seconds: compensated), _onPingTimer);
   }
 
   void _sendPing() {
@@ -148,6 +163,7 @@ class HeartbeatController {
     _handshakeTimeoutTimer = null;
     _pingTimer?.cancel();
     _pingTimer = null;
+    _nextPingExpected = null;
   }
 
   // ──────── 内部 ────────

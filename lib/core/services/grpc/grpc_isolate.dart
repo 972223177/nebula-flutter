@@ -166,7 +166,7 @@ class GrpcIsolate {
               // 与应用层 PING (Direction.PING, 30~60s jitter) 形成双重心跳
               pingInterval: Duration(seconds: 30 + _random.nextInt(15)),
               timeout: const Duration(seconds: 10),
-              permitWithoutCalls: false, // 仅业务 PING 期间激活，避免空 PING 被国内运营商 RST
+              permitWithoutCalls: true,
             ),
           ),
         );
