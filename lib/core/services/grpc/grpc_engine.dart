@@ -716,8 +716,8 @@ class GrpcEngine {
     }
     _subscribers.clear();
     _pool.cancelLateWindow();
-    unawaited(_connectionStateController.close());
-    unawaited(_connectionEventController.close());
-    unawaited(_reconnectEventController.close());
+    await _connectionStateController.close();
+    await _connectionEventController.close();
+    await _reconnectEventController.close();
   }
 }
