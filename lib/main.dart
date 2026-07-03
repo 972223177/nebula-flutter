@@ -56,6 +56,7 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
   Future<void> _bootstrap() async {
     try {
       final container = ProviderScope.containerOf(context, listen: false);
+      TopNotification.init(container);
       await AppInit.run(container);
 
       // 注册生命周期观察者 + 启动前台恢复守卫
@@ -89,10 +90,8 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
     }
 
     final ok = await AppInit.retryWithHost(host.trim());
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('连接 $host 失败，请检查 IP 是否正确')));
+    if (!ok) {
+      TopNotification.showError('连接 $host 失败，请检查 IP 是否正确');
     }
     _showingDialog = false;
   }
@@ -104,9 +103,6 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
 
     // 闪屏 / DevHost 弹窗阶段
     if (!AppInit.isReady) return _buildSplashPage();
-
-    // 启动完成 → 初始化 TopNotification（需要有效 context）
-    TopNotification.init(ProviderScope.containerOf(context));
 
     // 真正的应用
     final router = ref.watch(goRouterProvider);
