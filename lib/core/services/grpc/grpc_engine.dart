@@ -158,17 +158,29 @@ class GrpcEngine {
     );
     await _startIsolate();
     if (waitConnected && !_connected) {
-      _log.info('connect() waitConnected: 等待 connected 或 fatal...');
-      final event = await onConnectionEvent.firstWhere(
-        (e) =>
-            e.type == ConnectionStateType.connected ||
-            e.type == ConnectionStateType.fatal,
-      );
-      if (event.type == ConnectionStateType.fatal) {
-        _log.warning('connect() waitConnected: 收到 fatal，连接不可恢复');
-        throw NetworkException(event.message ?? '连接失败，请检查后端服务');
+      _log.info('connect() waitConnected: 等待 connected 或致命事件...');
+      final event = await onConnectionEvent
+          .firstWhere(
+            (e) =>
+                e.type == ConnectionStateType.connected ||
+                e.type == ConnectionStateType.fatal ||
+                e.type == ConnectionStateType.error ||
+                e.type == ConnectionStateType.disconnected,
+          )
+          .timeout(const Duration(seconds: 30));
+      _log.info('connect() waitConnected: 收到事件 ${event.type.name}');
+      if (event.type == ConnectionStateType.connected) {
+        _log.info('connect() waitConnected: 完成');
+        return;
       }
-      _log.info('connect() waitConnected: 完成');
+      final msg = event.message ?? switch (event.type) {
+        ConnectionStateType.fatal => '连接不可恢复',
+        ConnectionStateType.error => '连接失败',
+        ConnectionStateType.disconnected => '连接被关闭',
+        _ => '连接异常',
+      };
+      _log.warning('connect() waitConnected: ${event.type.name} — $msg');
+      throw NetworkException(msg);
     }
   }
 
@@ -422,6 +434,10 @@ class GrpcEngine {
       _log.error('启动 GrpcIsolate 失败: $e', error: e);
       _connected = false;
       _connectionStateController.add(false);
+      // 通知等待方（如 connect(waitConnected: true)）连接失败
+      _connectionEventController.add(
+        ConnectionStateEvent(type: ConnectionStateType.error, message: '$e'),
+      );
       _scheduleReconnect();
     } finally {
       // 无论成败都复位守卫，允许下次重试；不影响已 spawn 的 isolate
