@@ -8,18 +8,10 @@ import 'daos/messages_dao.dart';
 import 'daos/user_info_dao.dart';
 import 'database.dart';
 
-/// AppDatabase Provider(必须由 main.dart 注入实例)
+/// AppDatabase Provider — 单例，ProviderContainer 内唯一引用。
 ///
-/// ```dart
-/// // main.dart 启动期
-/// final container = ProviderContainer(overrides: [
-///   appDatabaseProvider.overrideWithValue(AppDatabase()),
-/// ]);
-/// ```
-final appDatabaseProvider = Provider<AppDatabase>(
-  (ref) =>
-      throw UnimplementedError('Override appDatabaseProvider in main.dart'),
-);
+/// 不在 main.dart 中手动创建 `AppDatabase()`，避免多引用导致的 dispose 顺序问题。
+final appDatabaseProvider = Provider<AppDatabase>((ref) => AppDatabase());
 
 /// 6 个 DAO Provider — Notifier 通过 ref.watch 注入
 final conversationsDaoProvider = Provider<ConversationsDao>(

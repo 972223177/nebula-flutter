@@ -7,8 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/services/app_init.dart';
 import 'core/services/grpc/app_lifecycle_notifier.dart';
 import 'core/services/grpc/connection_guard_service.dart';
-import 'core/services/local/database.dart';
-import 'core/services/local/database_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/nebula_logger.dart';
 import 'core/widgets/draggable_ip_fab.dart';
@@ -21,10 +19,7 @@ const _brandColor = Color(0xFF4A90D9);
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  final db = AppDatabase();
-  final container = ProviderContainer(
-    overrides: [appDatabaseProvider.overrideWithValue(db)],
-  );
+  final container = ProviderContainer();
 
   runApp(
     UncontrolledProviderScope(container: container, child: const NebulaApp()),
