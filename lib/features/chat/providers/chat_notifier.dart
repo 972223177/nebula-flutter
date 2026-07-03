@@ -175,7 +175,9 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     });
 
     // 初始拉取 + 恢复进程被杀时遗留的 sending 消息 + 清除未读 + 上报已读水位
-    Future.microtask(() async {
+    // 用 Future（事件队列）而非 microtask：避免与 Drift Stream 回调
+    // 竞争同帧队列，导致 _syncFromServer 读到的 state 仍是 ChatLoading。
+    Future(() async {
       if (token.isCancelled) return;
       await _syncFromServer(token);
       if (token.isCancelled) return;
@@ -225,8 +227,8 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     await dao.upsertBatch(newMsgs);
 
     // 更新 hasMore:Stream 不会自动更新这个字段,
-    // 用 microtask 写入——Drift Stream 先推 messages，本 microtask 后补 hasMore。
-    Future.microtask(() {
+    // 用 Future（事件队列）确保 Drift Stream 回调先设 ChatLoaded，再补 hasMore。
+    Future(() {
       if (cancelToken.isCancelled) return;
       final current = state;
       if (current is ChatLoaded) {
