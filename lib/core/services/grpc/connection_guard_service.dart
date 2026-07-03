@@ -56,10 +56,11 @@ class ConnectionGuardService {
   /// 前台恢复主流程。
   ///
   /// 流程：
-  /// 1. [forceReconnect] — 立即重建 ClientChannel（绕过退避）
-  /// 2. 等待 connected — 最大 15s，收到 fatal 立即失败
-  /// 3. [checkAuth] — tokenReconnect RPC，确保 token 有效
-  /// 4. TopNotification — 终态反馈（仅通知成功或失败）
+  /// 1. 订阅 [GrpcEngine.onConnectionEvent] — 先订阅再触发重连，避免广播流竞态
+  /// 2. [forceReconnect] — 立即重建 ClientChannel（绕过退避）
+  /// 3. 等待 connected — 最大 15s，收到 fatal 立即失败
+  /// 4. [checkAuth] — tokenReconnect RPC，确保 token 有效
+  /// 5. TopNotification — 终态反馈（仅通知成功或失败）
   Future<void> _handleForeground() async {
     if (_isRecovering) {
       _log.info('前台恢复: 恢复流程已在执行中，跳过');
@@ -76,17 +77,21 @@ class ConnectionGuardService {
     _log.info('前台恢复: 连接断开，开始强制重连');
 
     try {
-      // ── Step 1: 强制重连（绕过退避、限流） ──
-      engine.forceReconnect();
-
-      // ── Step 2: 等待 connected 或 fatal（15s 超时） ──
-      final event = await engine.onConnectionEvent
+      // ── Step 1: 先订阅，再触发重连 ──
+      // broadcast stream 不缓存历史事件，若重连在订阅前完成则 connected 事件丢失。
+      final eventFuture = engine.onConnectionEvent
           .firstWhere(
             (e) =>
                 e.type == ConnectionStateType.connected ||
                 e.type == ConnectionStateType.fatal,
           )
           .timeout(const Duration(seconds: 15));
+
+      // ── Step 2: 强制重连（绕过退避、限流） ──
+      engine.forceReconnect();
+
+      // ── Step 3: 等待连接结果 ──
+      final event = await eventFuture;
 
       if (event.type == ConnectionStateType.fatal) {
         _log.error('前台恢复: 连接 fatal: ${event.message}');
@@ -96,10 +101,10 @@ class ConnectionGuardService {
 
       _log.info('前台恢复: 连接已恢复');
 
-      // ── Step 3: 重新认证 ──
+      // ── Step 4: 重新认证 ──
       await _ref.read(authNotifierProvider.notifier).checkAuth();
 
-      // ── Step 4: 检查认证状态并通知用户 ──
+      // ── Step 5: 检查认证状态并通知用户 ──
       final authStatus = _ref.read(authStatusProvider);
       if (authStatus == AuthStatus.authenticated) {
         _log.info('前台恢复: 认证成功，连接恢复完成');
