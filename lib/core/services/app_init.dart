@@ -134,6 +134,8 @@ class AppStartup {
       _log.info('非移动平台，跳过设备检测');
       return;
     }
+    resolver.markAsMobile();
+    _log.info('移动平台，开始设备检测');
 
     try {
       final plugin = DeviceInfoPlugin();

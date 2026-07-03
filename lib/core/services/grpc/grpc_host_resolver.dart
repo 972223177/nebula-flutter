@@ -9,23 +9,33 @@ class GrpcHostResolver {
 
   String? _customHost;
 
+  /// 是否为移动平台（Android/iOS）。
+  /// 由 [_detectDevice] 设置，桌面端保持 false。
+  bool _isMobile = false;
+
   /// 是否为物理设备。
   ///
   /// - `true`：真机
   /// - `false`：模拟器
-  /// - `null`：未检测
+  /// - `null`：未检测（桌面端或检测超时）
   bool? isPhysicalDevice;
 
   /// 是否需要用户手动配置开发机 IP。
   ///
-  /// 仅移动端且真机或检测失败、且未通过 SP/code 配置 IP 时返回 `true`。
-  /// 桌面端不进入设备检测，isPhysicalDevice 保持 null，本方法返回 false。
+  /// 仅移动端且真机/检测超时、且未通过 SP/code 配置 IP 时返回 `true`。
+  /// 桌面端 _isMobile=false，直接跳过。
   bool get needsManualConfig =>
-      isPhysicalDevice != false && _customHost == null;
+      _isMobile && isPhysicalDevice != false && _customHost == null;
 
   /// 设置自定义 host，覆盖平台默认值。
   void setCustomHost(String host) {
     _customHost = host;
+  }
+
+  /// 标记为移动平台，供 [_detectDevice] 在检测入口调用。
+  /// 桌面端不调用本方法，_isMobile 保持 false。
+  void markAsMobile() {
+    _isMobile = true;
   }
 
   /// 解析并返回完整后端地址。
