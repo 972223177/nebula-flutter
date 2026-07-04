@@ -3,7 +3,7 @@
          release 包必须显式声明才能发起到 localhost/远程的 socket 连接。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="nebula_flutter"
+        android:label="Nebula"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

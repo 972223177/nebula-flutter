@@ -1,6 +1,6 @@
 {
-    "name": "nebula_flutter",
-    "short_name": "nebula_flutter",
+    "name": "Nebula",
+    "short_name": "Nebula",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
