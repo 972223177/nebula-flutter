@@ -78,6 +78,9 @@ class ReconnectCompensationService {
   /// 每个补偿步骤的硬超时（避免某步 hang 阻塞整个补偿流程）。
   static const Duration _stepTimeout = Duration(seconds: 15);
 
+  /// 单轮 pull 超时（小于 _stepTimeout，避免单轮慢斩首整个会话补偿）。
+  static const Duration _pullTimeout = Duration(seconds: 8);
+
   /// 步骤 2 消息补拉并发数（HTTP/2 多路复用，5 路安全）。
   static const int _pullConcurrency = 5;
 
@@ -288,7 +291,7 @@ class ReconnectCompensationService {
             limit: _pullLimit,
             direction: ApiMethods.pullForward,
           )
-          .timeout(_stepTimeout);
+          .timeout(_pullTimeout);
 
       if (pullResp.messages.isEmpty) {
         _log.warning(
@@ -347,8 +350,8 @@ class ReconnectCompensationService {
   static const int _pullLimit = 50;
 
   /// 多轮 pull 上限,防分页协议 bug 死循环。
-  /// 50 轮 × 50 条 = 2500 条,足够覆盖典型断连场景(几小时消息量级)。
-  static const int _maxPullRounds = 50;
+  /// 20 轮 × 50 条 = 1000 条,正常断连足够；超限等用户点进会话后 ChatNotifier 独立补。
+  static const int _maxPullRounds = 20;
 
   /// 取消订阅并中止进行中的补偿流程。
   /// Riverpod Provider dispose 时由框架自动调用。
