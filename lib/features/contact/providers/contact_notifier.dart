@@ -83,6 +83,7 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     ref: ref,
     getUserId: () => _userId,
     resetSessionRead: () => _sessionRead = false,
+    log: _log,
   );
 
   String get _userId =>

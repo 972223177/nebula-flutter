@@ -13,16 +13,17 @@ class ContactPushHandler {
   final Ref _ref;
   final String Function() _getUserId;
   final void Function() _resetSessionRead;
-
-  static final _log = NebulaLogger('ContactPushHandler');
+  final NebulaLogger _log;
 
   ContactPushHandler({
     required Ref ref,
     required String Function() getUserId,
     required void Function() resetSessionRead,
+    required NebulaLogger log,
   })  : _ref = ref,
         _getUserId = getUserId,
-        _resetSessionRead = resetSessionRead;
+        _resetSessionRead = resetSessionRead,
+        _log = log;
 
   /// 处理 FRIEND_REQUEST push：新建待处理请求行。
   ///
