@@ -277,19 +277,23 @@ class LoginResp extends $pb.GeneratedMessage {
 
 /// ---- user/register ----
 /// 注册请求：创建新用户账户（D-01）
-/// 注意：不包含 device_type 字段 — 注册不创建 Session，设备类型在后续登录时提供
+/// 注册成功后自动完成登录状态（注册即登录），无需客户端二次调用 login
 class RegisterReq extends $pb.GeneratedMessage {
   factory RegisterReq({
     $core.String? username,
     $core.String? password,
     $core.String? nickname,
     $core.String? avatar,
+    $0.DeviceType? deviceType,
+    $core.String? deviceId,
   }) {
     final result = create();
     if (username != null) result.username = username;
     if (password != null) result.password = password;
     if (nickname != null) result.nickname = nickname;
     if (avatar != null) result.avatar = avatar;
+    if (deviceType != null) result.deviceType = deviceType;
+    if (deviceId != null) result.deviceId = deviceId;
     return result;
   }
 
@@ -311,6 +315,9 @@ class RegisterReq extends $pb.GeneratedMessage {
     ..aOS(2, _omitFieldNames ? '' : 'password')
     ..aOS(3, _omitFieldNames ? '' : 'nickname')
     ..aOS(4, _omitFieldNames ? '' : 'avatar')
+    ..aE<$0.DeviceType>(5, _omitFieldNames ? '' : 'deviceType',
+        enumValues: $0.DeviceType.values)
+    ..aOS(6, _omitFieldNames ? '' : 'deviceId')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -367,6 +374,24 @@ class RegisterReq extends $pb.GeneratedMessage {
   $core.bool hasAvatar() => $_has(3);
   @$pb.TagNumber(4)
   void clearAvatar() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $0.DeviceType get deviceType => $_getN(4);
+  @$pb.TagNumber(5)
+  set deviceType($0.DeviceType value) => $_setField(5, value);
+  @$pb.TagNumber(5)
+  $core.bool hasDeviceType() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearDeviceType() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.String get deviceId => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set deviceId($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasDeviceId() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearDeviceId() => $_clearField(6);
 }
 
 /// 注册响应

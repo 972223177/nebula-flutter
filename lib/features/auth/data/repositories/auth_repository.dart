@@ -128,6 +128,8 @@ class AuthRepository {
       username: username,
       password: password,
       nickname: nickname,
+      deviceType: _deviceManager.getDeviceType(),
+      deviceId: _deviceManager.getDeviceId(),
     );
 
     final response = await _codec.sendRequest<RegisterReq, RegisterResp>(

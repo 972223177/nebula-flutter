@@ -264,6 +264,17 @@ class SendMessageResp extends $pb.GeneratedMessage {
   /// 懒加载新建/恢复的会话元信息（仅懒加载场景填）。
   /// 用 optional 显式声明，使客户端能通过 hasConversation() 区分"懒加载触发了" vs "已有会话"。
   /// proto3 默认 singular message 字段无 has 字段，会让客户端无法判别。
+  ///
+  /// ## 客户端 name 字段补全（2026-07 改造说明）
+  ///
+  /// 懒加载私聊场景下 `conversation.name` 为空字符串（私聊会话表上不存 name，由对方用户信息决定）。
+  /// 客户端拿到 `resp.conversation` 后若 `name.isEmpty()`，应：
+  /// 1. 从 `resp.conversation_id` 解析出对方 UID（私聊 convId 格式：`private:<smaller>:<larger>`）
+  /// 2. 调 `user/batchGet`（BatchIdRequest{uids:[对方UID]}）→ BatchGetUserResp{users:[UserBrief]}
+  /// 3. 用 `users[0].display_name` 补全本地会话缓存的 name
+  ///
+  /// 为什么不服务端直接带 name：MessageService 不依赖 userDao（避免跨包访问 + 依赖面增加）。
+  /// 群聊懒加载走 conversation_id 路由，name 由 entity.name 提供，无需客户端补全。
   @$pb.TagNumber(5)
   $0.ConversationBrief get conversation => $_getN(4);
   @$pb.TagNumber(5)

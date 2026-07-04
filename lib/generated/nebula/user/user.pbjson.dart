@@ -136,6 +136,15 @@ const RegisterReq$json = {
     {'1': 'password', '3': 2, '4': 1, '5': 9, '10': 'password'},
     {'1': 'nickname', '3': 3, '4': 1, '5': 9, '10': 'nickname'},
     {'1': 'avatar', '3': 4, '4': 1, '5': 9, '9': 0, '10': 'avatar', '17': true},
+    {
+      '1': 'device_type',
+      '3': 5,
+      '4': 1,
+      '5': 14,
+      '6': '.com.nebula.chat.common.DeviceType',
+      '10': 'deviceType'
+    },
+    {'1': 'device_id', '3': 6, '4': 1, '5': 9, '10': 'deviceId'},
   ],
   '8': [
     {'1': '_avatar'},
@@ -146,7 +155,9 @@ const RegisterReq$json = {
 final $typed_data.Uint8List registerReqDescriptor = $convert.base64Decode(
     'CgtSZWdpc3RlclJlcRIaCgh1c2VybmFtZRgBIAEoCVIIdXNlcm5hbWUSGgoIcGFzc3dvcmQYAi'
     'ABKAlSCHBhc3N3b3JkEhoKCG5pY2tuYW1lGAMgASgJUghuaWNrbmFtZRIbCgZhdmF0YXIYBCAB'
-    'KAlIAFIGYXZhdGFyiAEBQgkKB19hdmF0YXI=');
+    'KAlIAFIGYXZhdGFyiAEBEkMKC2RldmljZV90eXBlGAUgASgOMiIuY29tLm5lYnVsYS5jaGF0Lm'
+    'NvbW1vbi5EZXZpY2VUeXBlUgpkZXZpY2VUeXBlEhsKCWRldmljZV9pZBgGIAEoCVIIZGV2aWNl'
+    'SWRCCQoHX2F2YXRhcg==');
 
 @$core.Deprecated('Use registerRespDescriptor instead')
 const RegisterResp$json = {
