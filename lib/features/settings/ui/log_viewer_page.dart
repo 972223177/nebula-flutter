@@ -25,9 +25,14 @@ class _LogViewerPageState extends State<LogViewerPage> {
   Timer? _refreshTimer;
   String? _selectedTag;
   String? _seqFilter;
+  final Set<int> _expandedIndices = {};
   final ScrollController _tagScrollController = ScrollController();
 
   /// 从消息中提取序列号 `[N]`，无匹配时返回 null。
+  /// 判断消息是否可能超出 10 行截断（按换行符启发式估算）。
+  static bool _likelyOverflow(String message) =>
+      '\n'.allMatches(message).length >= 10;
+
   static String? _extractSeq(String message) {
     if (message.isEmpty || message[0] != '[') return null;
     final close = message.indexOf(']');
@@ -56,8 +61,11 @@ class _LogViewerPageState extends State<LogViewerPage> {
     String message,
     Color color,
     Color seqColor,
-    TextTheme textTheme,
-  ) {
+    TextTheme textTheme, {
+    bool expanded = false,
+  }) {
+    final maxLines = expanded ? null : 10;
+    final overflow = expanded ? null : TextOverflow.ellipsis;
     final seq = _extractSeq(message);
     if (seq == null) {
       return Text(
@@ -66,13 +74,13 @@ class _LogViewerPageState extends State<LogViewerPage> {
           color: color,
           fontFamily: 'monospace',
         ),
-        maxLines: 10,
-        overflow: TextOverflow.ellipsis,
+        maxLines: maxLines,
+        overflow: overflow,
       );
     }
     return RichText(
-      maxLines: 10,
-      overflow: TextOverflow.ellipsis,
+      maxLines: maxLines,
+      overflow: overflow ?? TextOverflow.clip,
       text: TextSpan(
         children: [
           TextSpan(
@@ -208,6 +216,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
               setState(() {
                 _selectedTag = null;
                 _seqFilter = null;
+                _expandedIndices.clear();
               });
             },
           ),
@@ -326,11 +335,18 @@ class _LogViewerPageState extends State<LogViewerPage> {
                           '${entry.timestamp.second.toString().padLeft(2, '0')}';
 
                       final seq = _extractSeq(entry.message);
+                      final canOverflow = _likelyOverflow(entry.message);
+                      final isExpanded = _expandedIndices.contains(index);
 
                       return InkWell(
-                        onTap: seq != null
-                            ? () => setState(() => _seqFilter =
-                                _seqFilter == seq ? null : seq)
+                        onTap: canOverflow
+                            ? () => setState(() {
+                                  if (isExpanded) {
+                                    _expandedIndices.remove(index);
+                                  } else {
+                                    _expandedIndices.add(index);
+                                  }
+                                })
                             : null,
                         onLongPress: () => _copyEntry(entry),
                         child: Container(
@@ -379,7 +395,8 @@ class _LogViewerPageState extends State<LogViewerPage> {
                                       ),
                                     _buildMessageText(
                                       entry.message, levelColor,
-                                      scheme.primary, textTheme),
+                                      scheme.primary, textTheme,
+                                      expanded: isExpanded,),
 
                                     if (entry.error != null)
                                       Text(
@@ -394,6 +411,29 @@ class _LogViewerPageState extends State<LogViewerPage> {
                                   ],
                                 ),
                               ),
+                              // ── 操作图标 ──
+                              if (canOverflow || (seq != null && _seqFilter != seq))
+                                Column(
+                                  children: [
+                                    if (canOverflow)
+                                      Icon(
+                                        isExpanded
+                                            ? Icons.expand_less
+                                            : Icons.expand_more,
+                                        size: 16,
+                                        color: scheme.outline,
+                                      ),
+                                    if (canOverflow && seq != null && _seqFilter != seq)
+                                      AppSpacing.gapSm,
+                                    if (seq != null && _seqFilter != seq)
+                                      GestureDetector(
+                                        onTap: () => setState(
+                                            () => _seqFilter = seq),
+                                        child: Icon(Icons.filter_alt_outlined,
+                                            size: 14, color: scheme.primary),
+                                      ),
+                                  ],
+                                ),
                             ],
                           ),
                         ),

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:go_router/go_router.dart';
+
 import '../../router/app_router.dart';
 import 'top_notification.dart';
 
@@ -136,10 +138,41 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
     return hide * (1.0 - _animController.value);
   }
 
+  // ── 调试页面导航（singleTask 模式） ──
+  ///
+  /// - 未入栈 → push
+  /// - 已在栈顶 → 忽略
+  /// - 在栈中但非顶 → pop 回该页
+  void _navigateToDebugPage(String routeName) {
+    final router = ref.read(goRouterProvider);
+    final matches = router.routerDelegate.currentConfiguration.matches;
+
+    // 找到目标在栈中的位置（最后出现处）
+    int? targetIndex;
+    for (int i = matches.length - 1; i >= 0; i--) {
+      final route = matches[i].route;
+      if (route is GoRoute && route.name == routeName) {
+        targetIndex = i;
+        break;
+      }
+    }
+
+    if (targetIndex == null) {
+      // 未入栈 → push
+      router.pushNamed(routeName);
+    } else if (targetIndex == matches.length - 1) {
+      // 已在栈顶 → 忽略
+      return;
+    } else {
+      // 在栈中但非顶 → pop 回该页
+      for (int i = 0; i < matches.length - targetIndex - 1; i++) {
+        router.pop();
+      }
+    }
+  }
+
   // ── 弹出调试菜单 ──
   void _showDebugMenu() {
-    final router = ref.read(goRouterProvider);
-
     // 获取 FAB 在全局坐标系中的位置，作为 showMenu 的锚点
     final RenderBox? fabBox = context.findRenderObject() as RenderBox?;
     if (fabBox == null) return;
@@ -195,7 +228,7 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
       }).toList(),
     ).then((routeName) {
       if (routeName != null) {
-        router.pushNamed(routeName);
+        _navigateToDebugPage(routeName);
       }
       _resetIdleTimer();
     });
@@ -222,7 +255,6 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
     }
 
     final scheme = Theme.of(context).colorScheme;
-    final isCollapsed = _state == _FabState.collapsed;
     final opacity = switch (_state) {
       _FabState.expanded => 0.85,
       _FabState.collapsed => 0.5,
@@ -253,13 +285,14 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
 
         // ── 点击 ──
         onTap: () {
-          if (isCollapsed) {
-            // collapsed → expanded
+          // 仅完全展开（动画完毕 + expanded 态）才弹出菜单
+          if (_state == _FabState.expanded && _animController.isCompleted) {
+            _showDebugMenu();
+          } else {
+            // collapsed 或正在动画中 → 展开到 expanded
             setState(() => _state = _FabState.expanded);
             _animController.forward(from: 0);
             _resetIdleTimer();
-          } else {
-            _showDebugMenu();
           }
         },
 
