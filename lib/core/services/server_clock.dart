@@ -194,9 +194,15 @@ class ServerClock {
   /// 收益: [nowMs()] 每调用一次都会触发 getter,避免每次 O(n) 遍历。
   int get _weightedOffsetMs {
     if (_samples.isEmpty) return 0;
-    // toList 一次避免 Queue.elementAt 的 O(n²) 累积
-    final samples = _samples.toList();
+    return _computeWeightedAverage(_samples.toList(), _cachedMinRtt);
+  }
 
+  /// 指数时间衰减 + RTT 倒数加权的滑动平均计算。
+  ///
+  /// 越新的样本时间权重越高（从 0.5 起步每步折半），
+  /// 低 RTT 样本通过 `(minRtt/rtt)^n` 获得更高信任度。
+  /// [samples] 按时间升序排列（队头最旧，队尾最新）。
+  static int _computeWeightedAverage(List<_Sample> samples, int? cachedMinRtt) {
     double weightedSum = 0;
     double weightSum = 0;
     double timeWeight = 0.5; // 最新样本时间权重
@@ -204,12 +210,10 @@ class ServerClock {
       final sample = samples[i];
       double rttWeight = 1.0;
       final rtt = sample.rtt;
-      if (_cachedMinRtt != null && rtt != null && rtt > 0) {
+      if (cachedMinRtt != null && rtt != null && rtt > 0) {
         // 连续平滑衰减:(minRtt / rtt)^n,无断崖式惩罚
-        rttWeight =
-            pow(_cachedMinRtt! / rtt, _kRttWeightExponent).toDouble();
+        rttWeight = pow(cachedMinRtt / rtt, _kRttWeightExponent).toDouble();
       }
-
       final weight = timeWeight * rttWeight;
       weightedSum += sample.offset * weight;
       weightSum += weight;

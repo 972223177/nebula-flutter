@@ -87,56 +87,6 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     return row == null ? null : _toModel(row);
   }
 
-  /// 将指定会话的未读数清零。
-  Future<void> markRead(String conversationId) {
-    return (update(conversations)
-          ..where((c) => c.conversationId.equals(conversationId)))
-        .write(const ConversationsCompanion(unreadCount: Value(0)));
-  }
-
-  /// 原子自增指定会话的未读数 + 刷新 lastUpdatedAt。
-  ///
-  /// 用于 CHAT_MESSAGE push 写入场景：避免 read-modify-write 竞态
-  /// （多 push 同时到达时，多次"读 N + 1 + 写 N+1"会丢更新）。
-  /// SQL `UPDATE ... SET unread_count = unread_count + 1` 由数据库事务保证原子性。
-  ///
-  /// 若会话不存在（lastUpdatedAt 仍会被写入时戳戳但 row 数为 0），调用方应自行
-  /// 处理"会话不存在则先 upsert"——本方法仅作增量更新。
-  ///
-  /// [delta] 默认为 1，允许多消息批量累加（如重连补偿场景）。
-  Future<int> incrementUnread(
-    String conversationId, {
-    int delta = 1,
-  }) {
-    // 用 serverClock 校准时间:last_updated_at 用于会话列表排序,
-    // 客户端时间错会让"最近活跃"的会话不排在前面。
-    final now = serverClock.nowMs();
-    return customUpdate(
-      'UPDATE conversations '
-      'SET unread_count = unread_count + ?1, last_updated_at = ?2 '
-      'WHERE conversation_id = ?3',
-      variables: [
-        Variable.withInt(delta),
-        Variable.withInt(now),
-        Variable.withString(conversationId),
-      ],
-      updates: {conversations},
-    );
-  }
-
-  /// 原子重置指定会话的未读数（用于 markRead 等价物）。
-  ///
-  /// 替代 markRead 显式实现，但保留 markRead 兼容旧调用方。
-  /// SQL `UPDATE ... SET unread_count = 0` 原子操作，避免竞态。
-  Future<int> resetUnread(String conversationId) {
-    return customUpdate(
-      'UPDATE conversations SET unread_count = 0 '
-      'WHERE conversation_id = ?',
-      variables: [Variable.withString(conversationId)],
-      updates: {conversations},
-    );
-  }
-
   /// 写入或更新,但**保留**当前数据库的 unreadCount(用于服务端拉回场景)。
   ///
   /// 使用原子 `UPDATE` 跳过 `unread_count` 字段，消除 read-modify-write 竞态。
@@ -261,6 +211,41 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     await customUpdate(
       sql,
       variables: vars,
+      updates: {conversations},
+    );
+  }
+
+  // ── 未读数操作（原子 SQL，避免 read-modify-write 竞态）──
+
+  Future<void> markRead(String conversationId) {
+    return (update(conversations)
+          ..where((c) => c.conversationId.equals(conversationId)))
+        .write(const ConversationsCompanion(unreadCount: Value(0)));
+  }
+
+  Future<int> incrementUnread(
+    String conversationId, {
+    int delta = 1,
+  }) {
+    final now = serverClock.nowMs();
+    return customUpdate(
+      'UPDATE conversations '
+      'SET unread_count = unread_count + ?1, last_updated_at = ?2 '
+      'WHERE conversation_id = ?3',
+      variables: [
+        Variable.withInt(delta),
+        Variable.withInt(now),
+        Variable.withString(conversationId),
+      ],
+      updates: {conversations},
+    );
+  }
+
+  Future<int> resetUnread(String conversationId) {
+    return customUpdate(
+      'UPDATE conversations SET unread_count = 0 '
+      'WHERE conversation_id = ?',
+      variables: [Variable.withString(conversationId)],
       updates: {conversations},
     );
   }
