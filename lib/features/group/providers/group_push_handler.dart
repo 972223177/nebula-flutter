@@ -20,29 +20,27 @@ class GroupPushHandler {
   final Future<void> Function(String, {CancelToken? cancelToken}) _loadGroup;
 
   GroupPushHandler({
-    required Ref ref,
-    required String Function() getUserId,
-    required GroupState Function() getState,
-    required void Function(GroupState) setState,
-    required Future<void> Function(String, {CancelToken? cancelToken}) loadGroup,
-  })  : _ref = ref,
-        _getUserId = getUserId,
-        _getState = getState,
-        _setState = setState,
-        _loadGroup = loadGroup;
+    required this._ref,
+    required this._getUserId,
+    required this._getState,
+    required this._setState,
+    required this._loadGroup,
+  });
 
   void onGroupCreated(GroupCreatedPayload payload, CancelToken token) {
     if (token.isCancelled) return;
     final currentUserId = int.tryParse(_getUserId()) ?? 0;
-    _setState(GroupLoaded(
-      group: GroupModel(
-        groupId: payload.conversationId,
-        name: payload.name,
-        ownerUid: payload.creatorUid.toInt(),
-        createdAt: serverClock.nowMs(),
+    _setState(
+      GroupLoaded(
+        group: GroupModel(
+          groupId: payload.conversationId,
+          name: payload.name,
+          ownerUid: payload.creatorUid.toInt(),
+          createdAt: serverClock.nowMs(),
+        ),
+        currentUserId: currentUserId,
       ),
-      currentUserId: currentUserId,
-    ));
+    );
   }
 
   void onGroupInvited(GroupInvitedPayload payload, CancelToken token) {
@@ -50,15 +48,17 @@ class GroupPushHandler {
     final current = _getState();
     if (current is GroupLoaded) return; // 不覆盖正在查看的群
     final currentUserId = int.tryParse(_getUserId()) ?? 0;
-    _setState(GroupLoaded(
-      group: GroupModel(
-        groupId: payload.conversationId,
-        name: payload.name,
-        ownerUid: payload.inviterUid.toInt(),
-        createdAt: serverClock.nowMs(),
+    _setState(
+      GroupLoaded(
+        group: GroupModel(
+          groupId: payload.conversationId,
+          name: payload.name,
+          ownerUid: payload.inviterUid.toInt(),
+          createdAt: serverClock.nowMs(),
+        ),
+        currentUserId: currentUserId,
       ),
-      currentUserId: currentUserId,
-    ));
+    );
   }
 
   void onGroupDissolved(GroupDissolvedPayload payload, CancelToken token) {
@@ -66,9 +66,7 @@ class GroupPushHandler {
     final current = _getState();
     if (current is GroupLoaded &&
         current.group.groupId == payload.conversationId) {
-      _ref
-          .read(groupMembersDaoProvider)
-          .deleteByGroup(payload.conversationId);
+      _ref.read(groupMembersDaoProvider).deleteByGroup(payload.conversationId);
       _setState(const GroupInitial());
     }
   }
@@ -77,13 +75,15 @@ class GroupPushHandler {
     final current = _getState();
     if (current is GroupLoaded &&
         current.group.groupId == payload.conversationId) {
-      _setState(GroupLoaded(
-        group: current.group.copyWith(
-          name: payload.name.isNotEmpty ? payload.name : null,
-          avatarUrl: payload.avatarUrl.isNotEmpty ? payload.avatarUrl : null,
+      _setState(
+        GroupLoaded(
+          group: current.group.copyWith(
+            name: payload.name.isNotEmpty ? payload.name : null,
+            avatarUrl: payload.avatarUrl.isNotEmpty ? payload.avatarUrl : null,
+          ),
+          currentUserId: current.currentUserId,
         ),
-        currentUserId: current.currentUserId,
-      ));
+      );
     }
 
     final dao = _ref.read(conversationsDaoProvider);
@@ -100,16 +100,14 @@ class GroupPushHandler {
   }
 
   void onMemberLeft(MemberLeftPayload payload) {
-    _ref.read(groupMembersDaoProvider).deleteByGroupAndUid(
-          payload.conversationId,
-          payload.uid.toInt(),
-        );
+    _ref
+        .read(groupMembersDaoProvider)
+        .deleteByGroupAndUid(payload.conversationId, payload.uid.toInt());
   }
 
   void onMemberKicked(MemberKickedPayload payload) {
-    _ref.read(groupMembersDaoProvider).deleteByGroupAndUid(
-          payload.conversationId,
-          payload.uid.toInt(),
-        );
+    _ref
+        .read(groupMembersDaoProvider)
+        .deleteByGroupAndUid(payload.conversationId, payload.uid.toInt());
   }
 }
