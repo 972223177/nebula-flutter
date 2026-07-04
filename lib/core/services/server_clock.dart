@@ -85,14 +85,13 @@ class ServerClock {
   /// 空队列时为 0(未同步,nowMs() 退化为客户端时间)。
   int get _weightedOffsetMs {
     if (_offsetSamples.isEmpty) return 0;
-    final n = _offsetSamples.length;
+    // toList 一次避免 Queue.elementAt 的 O(n²) 累积
+    final samples = _offsetSamples.toList();
     double weightedSum = 0;
     double weightSum = 0;
     double weight = 0.5; // 最新样本权重
-    for (int i = 0; i < n; i++) {
-      // 从队尾往队头遍历(最新→最旧)
-      final sample = _offsetSamples.elementAt(n - 1 - i);
-      weightedSum += sample * weight;
+    for (int i = samples.length - 1; i >= 0; i--) {
+      weightedSum += samples[i] * weight;
       weightSum += weight;
       weight *= 0.5;
     }
