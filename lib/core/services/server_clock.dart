@@ -28,8 +28,8 @@
 /// 单次同步的 offset 受 RTT 抖动/时钟回拨影响,直接用最新值会有毛刺。
 /// 维护最近 [kMaxSamples] 个 offset 样本,每个样本记录本次 RTT:
 ///   - 最新样本时间权重 0.5,前 1 样本 0.25,前 2 样本 0.125,以此类推
-///   - 同时按 RTT 倒数加权:RTT 越小的样本越接近真实网络延迟,权重越高
-///   - RTT 超过最小 RTT 2 倍的样本会被大幅降权,避免抖动样本拉偏结果
+///   - 同时按 RTT 加权:(minRtt / rtt)^n 连续平滑衰减,低 RTT 样本更可信
+///   - 指数 n 可配置(默认 2),无断崖式惩罚,避免抖动样本拉偏结果
 ///   - 无 RTT 的样本退化为纯时间指数加权
 ///   - 抗单次异常值(异常 RTT/负 offset/超大 offset 直接丢弃,不入队列)
 ///
@@ -56,6 +56,7 @@
 library;
 
 import 'dart:collection';
+import 'dart:math';
 
 /// 滑动窗口最大样本数。
 const int kMaxSamples = 8;
@@ -69,11 +70,24 @@ const int kMaxRttMs = 60 * 1000; // 60 秒
 /// 合法 offset 绝对值上限:超过此值视为异常(本地时间错乱),样本被丢弃。
 const int kMaxOffsetAbsMs = 24 * 60 * 60 * 1000; // ±24 小时
 
+/// RTT 加权指数:使用 (minRtt / rtt)^n 连续平滑衰减。
+///
+/// 指数越大,高 RTT 样本衰减越快。2 表示二次方衰减,
+/// 无断崖式惩罚(与硬阈值不同),200ms→201ms 权重连续变化。
+const int _kRttWeightExponent = 2;
+
 /// 单个 offset 样本,附带本次同步的 RTT(可选)。
 ///
+/// 为什么需要 RTT?
+/// 单次计算的 offset = serverNow - (receivedAt + rtt/2),
+/// 其中 rtt/2 是"服务端响应在路上飞的时间"的估计值。
+/// 这个估计在理想对称网络下准确,但在抖动网络下误差大。
+/// 因此样本旁携带 RTT,让加权平均算法可以"更信任低 RTT 样本":
+/// RTT 越小 → 网络越稳定 → offset 估算越准 → 权重越高。
+///
 /// [rtt] 仅在调用方同时提供 [sentAtClientMs] 和 [receivedAtClientMs]
-/// 且 RTT 落在合法区间时才有值。RTT 越小,样本受网络抖动影响越小,
-/// 在加权平均中应获得更高权重。
+/// 且 RTT 落在合法区间 [0, kMaxRttMs) 时才有值。否则为 null,
+/// 该样本在加权时退化到纯时间加权(权重不受 RTT 影响)。
 class _Sample {
   final int offset;
   final int? rtt;
@@ -94,22 +108,94 @@ class ServerClock {
   /// 累计同步次数(含丢弃的异常样本)。
   int _syncCount = 0;
 
-  /// 当前 offset(派生属性):样本队列指数加权 + RTT 倒数加权平均。
+  /// 当前样本中的最小 RTT(由 [recordServerNow] 在增删样本时维护)。
+  ///
+  /// 设计意图:[_weightedOffsetMs] 每次被 [nowMs()] 调用时都会触发,
+  /// 若每次遍历队列找 minRtt 会产生不必要的 O(n) 开销(n≤8,但调用频率高)。
+  /// 缓存到 [recordServerNow] 一次更新、多次读取,复杂度从 O(n) 降为 O(1)。
+  ///
+  /// 失效场景:
+  /// - [reset()] 清空队列时置 null
+  /// - 离线检测触发 `_samples.clear()` 时置 null
+  /// - FIFO 淘汰到恰好是 minRtt 的样本时,重新扫描剩余样本
+  int? _cachedMinRtt;
+
+  /// 当前 offset(派生属性):样本队列指数加权 + RTT 连续二次方加权平均。
   ///
   /// 空队列时为 0(未同步,nowMs() 退化为客户端时间)。
+  ///
+  /// ---
+  /// ## 加权算法详解
+  ///
+  /// 每个样本的最终权重 = timeWeight × rttWeight,两项乘积:
+  ///
+  /// ### 1. 时间指数衰减 (timeWeight)
+  ///
+  /// 滑动窗口内样本按时间远近分配递减权重:越新的样本对 offset 影响越大。
+  /// 遍历方向:从队尾(最新)到队头(最旧),权重每步折半。
+  ///
+  /// ```
+  /// 位置:   队尾(最新) → 前1 → 前2 → 前3 → ... → 队头(最旧)
+  /// 权重:   0.5         0.25   0.125  0.0625 ...
+  /// 含义:   最新样本贡献 50%,越旧衰减越快
+  /// ```
+  ///
+  /// ### 2. RTT 倒数加权 (rttWeight)
+  ///
+  /// 理论基础:RTT 越小的样本,网络路径越稳定,rtt/2 对称假设越可靠,
+  /// 因此 offset 估算越精准,应给更高权重。
+  ///
+  /// ```
+  /// rttWeight = (minRtt / rtt)^n      // n 默认 2
+  /// ```
+  ///
+  /// - RTT == minRtt → rttWeight = 1.0 (满分,全信)
+  /// - RTT == 2×minRtt → rttWeight = (1/2)^2 = 0.25 (仅 25% 信任度)
+  /// - RTT == 5×minRtt → rttWeight = (1/5)^2 = 0.04 (几乎忽略)
+  /// - 样本无 RTT → rttWeight = 1.0 (退化为纯时间加权)
+  ///
+  /// 为什么用二次方而不是硬阈值?
+  /// 旧方案:"RTT > 2×minRtt 时 ×0.25"存在断崖——200ms 权重 0.5,
+  /// 201ms 权重 0.125。连续衰减消除了这种不稳定跳变,
+  /// 使 200→201ms 的 1ms 差异不会引起权重骤降 4 倍。
+  ///
+  /// ### 3. 最终加权平均
+  ///
+  /// ```
+  /// weightedOffset = SUM(sample.offset × timeWeight × rttWeight)
+  ///                ----------------------------------------------
+  ///                 SUM(timeWeight × rttWeight)
+  /// ```
+  ///
+  /// ### 4. 具体数值示例
+  ///
+  /// 假设窗口内有 2 个样本(最新在前):
+  ///
+  /// | 样本 | offset | RTT | timeWeight | rttWeight | 最终权重 |
+  /// |------|--------|-----|------------|-----------|----------|
+  /// | 样本2(新) | 50 | 100ms(minRtt) | 0.5 | (100/100)²=1.0 | 0.50 |
+  /// | 样本1(旧) | 550 | 500ms | 0.25 | (100/500)²=0.04 | 0.01 |
+  ///
+  /// ```
+  /// 分子 = 50×0.50 + 550×0.01 = 25 + 5.5 = 30.5
+  /// 分母 = 0.50 + 0.01 = 0.51
+  /// offset = 30.5 / 0.51 ≈ 59.8 → 60 ms
+  /// ```
+  ///
+  /// 低 RTT 样本(100ms)被信任,高 RTT 样本(500ms)几乎被忽略。
+  ///
+  /// ### 5. minRtt 缓存机制
+  ///
+  /// [_cachedMinRtt] 由 [recordServerNow] 在增删样本时维护:
+  /// - 新增样本:O(1) 比较,更新为更小值
+  /// - FIFO 淘汰最旧:若淘汰的恰好是缓存值,则重新扫描(≤8 个)
+  /// - 离线下线清空:同时置 null
+  ///
+  /// 收益: [nowMs()] 每调用一次都会触发 getter,避免每次 O(n) 遍历。
   int get _weightedOffsetMs {
     if (_samples.isEmpty) return 0;
     // toList 一次避免 Queue.elementAt 的 O(n²) 累积
     final samples = _samples.toList();
-
-    // 计算最小 RTT,作为后续 RTT 加权的基准
-    int? minRtt;
-    for (final sample in samples) {
-      final rtt = sample.rtt;
-      if (rtt != null && rtt > 0 && (minRtt == null || rtt < minRtt)) {
-        minRtt = rtt;
-      }
-    }
 
     double weightedSum = 0;
     double weightSum = 0;
@@ -118,12 +204,10 @@ class ServerClock {
       final sample = samples[i];
       double rttWeight = 1.0;
       final rtt = sample.rtt;
-      if (minRtt != null && rtt != null && rtt > 0) {
-        // RTT 越小越可信;RTT 超过最小 2 倍时大幅降权
-        rttWeight = minRtt / rtt;
-        if (rtt > minRtt * 2) {
-          rttWeight *= 0.25;
-        }
+      if (_cachedMinRtt != null && rtt != null && rtt > 0) {
+        // 连续平滑衰减:(minRtt / rtt)^n,无断崖式惩罚
+        rttWeight =
+            pow(_cachedMinRtt! / rtt, _kRttWeightExponent).toDouble();
       }
 
       final weight = timeWeight * rttWeight;
@@ -182,12 +266,37 @@ class ServerClock {
     if (_lastSyncAtClientMs > 0 &&
         nowClient - _lastSyncAtClientMs > kOfflineThresholdMs) {
       _samples.clear();
+      _cachedMinRtt = null;
     }
 
     // 加入滑动窗口
     _samples.add(_Sample(offset: rawOffset, rtt: rtt));
+
+    // 维护 minRtt 缓存:新样本的 RTT 若更小则更新
+    if (rtt != null && rtt > 0) {
+      _cachedMinRtt = _cachedMinRtt == null
+          ? rtt
+          : (_cachedMinRtt! < rtt ? _cachedMinRtt : rtt);
+    }
+
+    // FIFO 淘汰最旧样本
     if (_samples.length > kMaxSamples) {
-      _samples.removeFirst();
+      final removed = _samples.removeFirst();
+      final removedRtt = removed.rtt;
+      // 若淘汰的恰好是缓存的最小 RTT 样本,则重新扫描
+      if (removedRtt != null &&
+          removedRtt > 0 &&
+          removedRtt == _cachedMinRtt) {
+        _cachedMinRtt = null;
+        for (final sample in _samples) {
+          final r = sample.rtt;
+          if (r != null &&
+              r > 0 &&
+              (_cachedMinRtt == null || r < _cachedMinRtt!)) {
+            _cachedMinRtt = r;
+          }
+        }
+      }
     }
 
     _lastSyncAtClientMs = nowClient;
@@ -219,7 +328,7 @@ class ServerClock {
 
   /// 当前 offset(用于调试日志,正数表示客户端比服务端快)。
   ///
-  /// 滑动窗口指数加权 + RTT 倒数加权平均;空队列时为 0(未同步)。
+  /// 指数时间加权 + RTT 连续二次方加权平均;空队列时为 0(未同步)。
   int get offsetMs => _weightedOffsetMs;
 
   /// 最近一次同步的服务端时间(测试用)。
@@ -233,17 +342,8 @@ class ServerClock {
 
   /// 当前样本中的最小 RTT(无 RTT 样本时返回 null)。
   ///
-  /// 最小 RTT 是判断当前 offset 质量的重要指标:RTT 越小,offset 越可信。
-  int? get minRttMs {
-    int? minRtt;
-    for (final sample in _samples) {
-      final rtt = sample.rtt;
-      if (rtt != null && rtt > 0 && (minRtt == null || rtt < minRtt)) {
-        minRtt = rtt;
-      }
-    }
-    return minRtt;
-  }
+  /// 由 [recordServerNow] 维护缓存,O(1) 读取,无需遍历。
+  int? get minRttMs => _cachedMinRtt;
 
   /// 当前样本的平均 RTT(无 RTT 样本时返回 null)。
   int? get avgRttMs {
@@ -262,6 +362,7 @@ class ServerClock {
   /// 重置(测试用)。
   void reset() {
     _samples.clear();
+    _cachedMinRtt = null;
     _lastSyncAtClientMs = 0;
     _lastServerNow = 0;
     _syncCount = 0;

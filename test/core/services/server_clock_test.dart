@@ -133,10 +133,10 @@ void main() {
         receivedAtClientMs: 1100,
       );
 
-      // minRtt=100,样本2 权重=0.5*1.0,样本1 权重=0.25*(100/500)*0.25(>2x minRtt)
-      // 加权=(50*0.5 + 550*0.03125)/(0.5+0.03125) ≈ 62
+      // minRtt=100,样本2 权重=0.5*(100/100)^2=0.5,样本1 权重=0.25*(100/500)^2=0.01
+      // 加权=(50*0.5 + 550*0.01)/(0.5+0.01) ≈ 60
       expect(serverClock.minRttMs, equals(100));
-      expect(serverClock.offsetMs, equals(62));
+      expect(serverClock.offsetMs, equals(60));
     });
 
     test('无 RTT 样本退化为纯时间指数加权', () {
