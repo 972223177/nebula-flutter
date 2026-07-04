@@ -141,6 +141,7 @@ class AppInit {
   AppInit._();
 
   static AppStartup? _startup;
+  static bool _completed = false;
   static SharedPreferences? _prefs;
   static TokenManager? _tokenManager;
   static final _log = NebulaLogger('AppInit');
@@ -157,7 +158,8 @@ class AppInit {
     return _tokenManager!;
   }
 
-  static bool get isReady => _startup != null;
+  /// run() 是否已完整执行完毕（含 Drift + gRPC + 鉴权）。
+  static bool get isReady => _completed;
   static bool get isGrpcReady => _startup?.isGrpcConnected ?? false;
 
   /// 执行启动流程。
@@ -169,6 +171,7 @@ class AppInit {
 
     _startup = AppStartup(container: container, prefs: prefs, logger: _log);
     await _startup!.run();
+    _completed = true;
   }
 
   @visibleForTesting
