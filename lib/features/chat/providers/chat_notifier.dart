@@ -341,8 +341,8 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     try {
       final dao = ref.read(conversationsDaoProvider);
       await dao.markRead(conversationId);
-    } catch (_) {
-      // 静默失败，不清未读不影响核心功能
+    } catch (e) {
+      _log.debug('清除会话未读失败: $e');
     }
   }
 

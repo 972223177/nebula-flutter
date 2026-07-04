@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../utils/nebula_logger.dart';
+
 /// 全局 NavigatorKey，挂载在 MaterialApp.router 上，提供应用级 Overlay。
 ///
 /// TopNotification 默认使用此 key 的 overlay 插入通知，使其不随页面销毁而消失。
@@ -29,6 +31,8 @@ final globalNavigatorKeyProvider =
 class TopNotification {
   TopNotification._();
 
+  static final _log = NebulaLogger('TopNotification');
+
   /// 持有 [ProviderContainer] 以便无需 BuildContext 访问全局 navigatorKey。
   static ProviderContainer? _container;
 
@@ -43,7 +47,8 @@ class TopNotification {
     try {
       final key = _container!.read(globalNavigatorKeyProvider);
       return key.currentState?.overlay;
-    } catch (_) {
+    } catch (e) {
+      _log.debug('获取全局 Overlay 失败: $e');
       return null;
     }
   }

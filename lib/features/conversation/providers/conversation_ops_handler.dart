@@ -12,7 +12,10 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
+
+const _log = NebulaLogger('ConversationOpsHandler');
 
 /// 删除会话(仅删除记录,不删好友/不退群)。
 ///
@@ -23,8 +26,8 @@ Future<void> deleteConversation(Ref ref, String conversationId) async {
   try {
     final repo = ref.read(conversationRepositoryProvider);
     await repo.delete(conversationId);
-  } catch (_) {
-    // 远端删除失败不阻塞本地清理
+  } catch (e) {
+    _log.debug('远端删除会话失败: $e');
   }
   await dao.deleteById(conversationId);
 }

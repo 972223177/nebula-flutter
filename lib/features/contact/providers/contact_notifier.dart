@@ -293,7 +293,8 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     try {
       await _loadAll(ref.read(tokenManagerProvider).getCurrentUserId() ?? 0, token);
       return state is! ContactError;
-    } catch (_) {
+    } catch (e) {
+      _log.debug('加载联系人列表失败: $e');
       return false;
     }
   }
@@ -390,8 +391,8 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
       final convDao = ref.read(conversationsDaoProvider);
       try {
         await convRepo.delete(convId, cancelToken: token);
-      } catch (_) {
-        // remote 删除失败不阻塞本地清理
+      } catch (e) {
+        _log.debug('远端删除会话失败: $e');
       }
       if (token.isCancelled) return;
       await convDao.deleteById(convId);

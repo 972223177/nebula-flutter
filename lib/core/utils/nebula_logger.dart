@@ -284,8 +284,8 @@ class NebulaLogger {
       } else {
         await apmUploader!.uploadBatch(batch);
       }
-    } catch (_) {
-      // APM 上传失败不应影响主流程
+    } catch (e) {
+      debugPrint('[NebulaLogger] APM upload failed: $e');
     }
   }
 

@@ -525,14 +525,14 @@ class GrpcIsolate {
     _requestController = null;
     try {
       _call?.cancel();
-    } catch (_) {
-      /* call 已结束 */
+    } catch (e) {
+      _log.debug('关闭 gRPC call 时异常（可能已结束）: $e');
     }
     _call = null;
     try {
       await _channel?.shutdown();
-    } catch (_) {
-      /* channel 已关闭 */
+    } catch (e) {
+      _log.debug('关闭 gRPC channel 时异常（可能已关闭）: $e');
     }
     _channel = null;
   }

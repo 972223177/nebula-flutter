@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/grpc/cancel_scope.dart';
 import '../../../core/services/grpc/cancel_token.dart';
+import '../../../core/utils/nebula_logger.dart';
 import '../../../generated/nebula/friend/friend.pb.dart';
 import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../../../generated/nebula/user/user.pb.dart';
@@ -58,6 +59,7 @@ class AddFriendPageSearchError extends AddFriendPageState {
 // ==========================================================================
 
 class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<AddFriendPageState> {
+  static final _log = NebulaLogger('AddFriendNotifier');
   Timer? _debounce;
   int _searchGen = 0;
 
@@ -118,7 +120,8 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
         statuses[item.uid.toInt()] = item.status;
       }
       return statuses;
-    } catch (_) {
+    } catch (e) {
+      _log.debug('批量检查好友关系失败: $e');
       return {};
     }
   }

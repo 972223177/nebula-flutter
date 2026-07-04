@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/utils/nebula_logger.dart';
 import '../../../../core/widgets/app_refresh_indicator.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/nebula_dialog.dart';
@@ -28,6 +29,7 @@ class GroupInfoPage extends ConsumerStatefulWidget {
 }
 
 class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
+  static final _log = NebulaLogger('GroupInfoPage');
   bool _loaded = false;
 
   @override
@@ -59,7 +61,8 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
         await vm.loadGroup(widget.groupId);
         final s = ref.read(groupInfoViewModelProvider);
         return s is! GroupInfoPageError;
-      } catch (_) {
+      } catch (e) {
+        _log.debug('刷新群信息失败: $e');
         return false;
       }
     }

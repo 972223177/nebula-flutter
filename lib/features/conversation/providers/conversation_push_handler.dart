@@ -17,12 +17,15 @@ import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/active_chat_registry.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/utils/string_utils.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
+
+const _log = NebulaLogger('ConversationPushHandler');
 
 /// 处理一条 CHAT_MESSAGE push 事件。
 ///
@@ -131,8 +134,8 @@ Future<String?> _resolvePeerName(
       final username = resp.users.first.username;
       if (isNonEmpty(username)) return username;
     }
-  } catch (_) {
-    // 查询失败不阻塞 push handler,走 fallback
+  } catch (e) {
+    _log.debug('批量查询用户信息失败: $e');
   }
 
   // 3. 最终 fallback:格式化 uid 为可读占位
