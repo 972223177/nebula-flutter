@@ -18,17 +18,19 @@ class ChatPushHandler {
 
   ChatPushHandler({
     required this.conversationId,
-    required Ref ref,
+    required this._ref,
     List<int>? pendingAcks,
-  }) : _ref = ref,
-       pendingAcks = pendingAcks ?? [];
+  }) : pendingAcks = pendingAcks ?? [];
 
   /// 接收 DELIVERY_ACK push 事件。
   ///
   /// [isLoaded] 为 false 时缓存 msgId 到 [pendingAcks]，
   /// 等待 state 就绪后通过 [flushPendingAcks] 回放。
-  Future<void> onDeliveryAck(dynamic ack, dynamic state,
-      {bool isLoaded = true}) async {
+  Future<void> onDeliveryAck(
+    dynamic ack,
+    dynamic state, {
+    bool isLoaded = true,
+  }) async {
     if (ack.conversationId != conversationId) return;
     final msgId = ack.msgId.toInt();
     if (!isLoaded) {
@@ -64,7 +66,10 @@ class ChatPushHandler {
   }
 
   /// 接收 READ_RECEIPT push 事件。
-  Future<void> onReadReceipt(dynamic receipt, List<MessageModel> messages) async {
+  Future<void> onReadReceipt(
+    dynamic receipt,
+    List<MessageModel> messages,
+  ) async {
     if (receipt.conversationId != conversationId) return;
     if (messages.isEmpty) return;
     final dao = _ref.read(messagesDaoProvider);

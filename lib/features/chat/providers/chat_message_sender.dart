@@ -27,12 +27,10 @@ class ChatMessageSender {
 
   ChatMessageSender({
     required this.conversationId,
-    required String userId,
-    required Ref ref,
-    required NebulaLogger log,
-  }) : _userId = userId,
-       _ref = ref,
-       _log = log;
+    required this._userId,
+    required this._ref,
+    required this._log,
+  });
 
   /// 通知会话列表刷新元数据（走 ConversationTouchpoint）。
   Future<void> touchConversation({
@@ -40,7 +38,9 @@ class ChatMessageSender {
     required int timestamp,
   }) async {
     try {
-      await _ref.read(conversationTouchpointProvider).onMessageLanded(
+      await _ref
+          .read(conversationTouchpointProvider)
+          .onMessageLanded(
             conversationId: conversationId,
             preview: preview,
             timestamp: timestamp,
@@ -103,21 +103,24 @@ class ChatMessageSender {
       if (token.isCancelled) return;
 
       // 服务端可能返回实际 conversationId（懒加载场景）
-      final actualConvId =
-          resp.hasConversationId() ? resp.conversationId : model.conversationId;
+      final actualConvId = resp.hasConversationId()
+          ? resp.conversationId
+          : model.conversationId;
 
-      await dao.upsert(MessageModel(
-        localId: model.localId,
-        conversationId: actualConvId,
-        senderUid: model.senderUid,
-        content: model.content,
-        messageType: model.messageType,
-        status: MessageStatus.sent,
-        clientTs: model.clientTs,
-        serverTs: resp.serverTs.toInt(),
-        msgId: resp.msgId.toInt(),
-        seq: resp.seq.toInt(),
-      ));
+      await dao.upsert(
+        MessageModel(
+          localId: model.localId,
+          conversationId: actualConvId,
+          senderUid: model.senderUid,
+          content: model.content,
+          messageType: model.messageType,
+          status: MessageStatus.sent,
+          clientTs: model.clientTs,
+          serverTs: resp.serverTs.toInt(),
+          msgId: resp.msgId.toInt(),
+          seq: resp.seq.toInt(),
+        ),
+      );
 
       // 懒加载：服务端新建/恢复了会话
       if (resp.hasConversation()) {
@@ -166,8 +169,7 @@ class ChatMessageSender {
 
     // 未命名私聊：通过 user/batchGet 查询对方显示名
     if ((conv.name == null || conv.name!.isEmpty) && conv.type == 'single') {
-      final peerUid =
-          ConversationIdUtils.extractPeerUid(actualConvId, userId);
+      final peerUid = ConversationIdUtils.extractPeerUid(actualConvId, userId);
       if (peerUid != null) {
         try {
           final codec = _ref.read(grpcCodecProvider);

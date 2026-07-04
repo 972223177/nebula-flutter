@@ -6,7 +6,11 @@
 ///     多步骤业务逻辑,与 Notifier 主干无关
 ///
 /// 拆出后:
-///   - `handleChatMessage`: CHAT_MESSAGE 推送 → 写库 + 累加未读
+///   - `handleChatMessage`:    CHAT_MESSAGE 推送 → 写库 + 累加未读
+///   - `handleGroupCreated`:   GROUP_CREATED 推送 → 创建群组会话
+///   - `handleGroupInvited`:   GROUP_INVITED 推送 → 创建群组会话
+///   - `handleGroupDissolved`: GROUP_DISSOLVED 推送 → 删除会话
+///   - `handleFriendAccepted`: FRIEND_ACCEPTED 推送 → 创建私聊会话
 ///
 /// 不持有 state,handler 内通过 [Ref] 读 dao / repo。
 library;
@@ -17,11 +21,14 @@ import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/active_chat_registry.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/utils/string_utils.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
+import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 
@@ -140,4 +147,116 @@ Future<String?> _resolvePeerName(
 
   // 3. 最终 fallback:格式化 uid 为可读占位
   return '用户${peerUid.toString().substring(0, 4)}';
+}
+
+// ── 群组 push → 会话表 ──
+
+/// 处理 GROUP_CREATED push：创建群组会话记录。
+///
+/// 写入 conversations 表后会由 Drift Stream 自动推到会话列表 UI。
+/// unreadCount=0——创建者已知自己创建了群，不需要未读提示。
+/// 若会话已存在（首次同步已写入），跳过本次写入避免覆盖已有数据。
+Future<void> handleGroupCreated(
+  Ref ref,
+  GroupCreatedPayload payload,
+  int userId,
+) async {
+  final dao = ref.read(conversationsDaoProvider);
+  final existing = await dao.findById(payload.conversationId);
+  if (existing != null) return;
+
+  final now = serverClock.nowMs();
+  await dao.upsert(ConversationModel(
+    conversationId: payload.conversationId,
+    userId: userId,
+    type: 'group',
+    name: payload.name,
+    lastMessagePreview: '群组已创建',
+    lastMessageTs: now,
+    lastUpdatedAt: now,
+    unreadCount: 0,
+  ));
+  _log.info('GROUP_CREATED: 已创建群组会话 ${payload.conversationId}');
+}
+
+/// 处理 GROUP_INVITED push：用户被邀请入群，创建群组会话记录。
+///
+/// unreadCount=1 作为"新群通知"提示用户有新会话。
+/// 若会话已存在则跳过（例如在多个群组 push 间重复抵达）。
+Future<void> handleGroupInvited(
+  Ref ref,
+  GroupInvitedPayload payload,
+  int userId,
+) async {
+  final dao = ref.read(conversationsDaoProvider);
+  final existing = await dao.findById(payload.conversationId);
+  if (existing != null) return;
+
+  final now = serverClock.nowMs();
+  await dao.upsert(ConversationModel(
+    conversationId: payload.conversationId,
+    userId: userId,
+    type: 'group',
+    name: payload.name,
+    lastMessagePreview: '你被邀请加入群组',
+    lastMessageTs: now,
+    lastUpdatedAt: now,
+    unreadCount: 1,
+  ));
+  _log.info('GROUP_INVITED: 已创建群组会话 ${payload.conversationId}');
+}
+
+/// 处理 GROUP_DISSOLVED push：删除群组会话记录。
+///
+/// 同时清理关联的消息表数据，避免残留。
+Future<void> handleGroupDissolved(
+  Ref ref,
+  GroupDissolvedPayload payload,
+) async {
+  final dao = ref.read(conversationsDaoProvider);
+  final messagesDao = ref.read(messagesDaoProvider);
+  await dao.deleteById(payload.conversationId);
+  await messagesDao.deleteByConversation(payload.conversationId);
+  _log.info('GROUP_DISSOLVED: 已删除会话 ${payload.conversationId}');
+}
+
+/// 处理 FRIEND_ACCEPTED push：好友通过后创建私聊会话。
+///
+/// 会话创建后首条 CHAT_MESSAGE 会走正常 upsert+未读累加路径，
+/// 因此此处 unreadCount=0 作为空壳会话即可。
+/// 若会话已存在（首次同步/CHAT_MESSAGE 已先到达），跳过写入。
+Future<void> handleFriendAccepted(
+  Ref ref,
+  FriendAcceptedPayload payload,
+  int userId,
+) async {
+  final friendUid = payload.uid.toInt();
+  if (friendUid <= 0) return;
+
+  final conversationId =
+      ConversationIdUtils.buildPrivateConversationId(userId, friendUid);
+
+  final dao = ref.read(conversationsDaoProvider);
+  final existing = await dao.findById(conversationId);
+  if (existing != null) return;
+
+  // 从 friends 表取显示名
+  final friendsDao = ref.read(friendsDaoProvider);
+  final friend = await friendsDao.findByUid(userId.toString(), friendUid);
+  final displayName = friend?.display.isNotEmpty == true
+      ? friend!.display
+      : '用户${friendUid.toString().substring(0, 4)}';
+
+  final now = serverClock.nowMs();
+  await dao.upsert(ConversationModel(
+    conversationId: conversationId,
+    userId: userId,
+    type: 'single',
+    name: displayName,
+    lastMessagePreview: '你们已成为好友，开始聊天吧',
+    lastMessageTs: now,
+    lastUpdatedAt: now,
+    unreadCount: 0,
+  ));
+  _log.info('FRIEND_ACCEPTED: 已创建私聊会话 $conversationId');
 }

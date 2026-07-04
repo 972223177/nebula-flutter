@@ -31,24 +31,16 @@ class GrpcReconnectHandler {
   Timer? _reconnectTimer;
 
   GrpcReconnectHandler({
-    required NebulaLogger log,
-    required ReconnectStrategy strategy,
-    required PendingPool pool,
-    required List<BufferedRequest> sendBuffer,
-    required Isolate? isolate,
-    required SendPort? isolateSendPort,
-    required String? token,
-    required String? host,
-    required int port,
-  }) : _log = log,
-       _strategy = strategy,
-       _pool = pool,
-       _sendBuffer = sendBuffer,
-       _isolate = isolate,
-       _isolateSendPort = isolateSendPort,
-       _token = token,
-       _host = host,
-       _port = port;
+    required this._log,
+    required this._strategy,
+    required this._pool,
+    required this._sendBuffer,
+    required this._isolate,
+    required this._isolateSendPort,
+    required this._token,
+    required this._host,
+    required this._port,
+  });
 
   // ── 状态同步（Engine 在变更后调用） ──
 
@@ -115,17 +107,12 @@ class GrpcReconnectHandler {
   /// 排空引擎侧缓冲队列：连接断开/销毁时调用。
   void drainBuffer(String message) {
     if (_sendBuffer.isEmpty) return;
-    _log.info(
-      'drainSendBuffer: 排空 ${_sendBuffer.length} 个缓冲请求: $message',
-    );
+    _log.info('drainSendBuffer: 排空 ${_sendBuffer.length} 个缓冲请求: $message');
     while (_sendBuffer.isNotEmpty) {
       final req = _sendBuffer.removeAt(0);
       if (!req.completer.isCompleted) {
         req.completer.complete(
-          GrpcResponse(
-            code: GrpcErrorCode.connectionReset,
-            message: message,
-          ),
+          GrpcResponse(code: GrpcErrorCode.connectionReset, message: message),
         );
       }
     }

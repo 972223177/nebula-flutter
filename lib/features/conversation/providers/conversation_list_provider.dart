@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
 import 'package:nebula_flutter/core/services/grpc/compensate_state.dart';
-import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
@@ -89,6 +88,8 @@ class ConversationListNotifier extends Notifier<ConversationListState>
 
     final userId =
         ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
+    final currentUserId =
+        ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
     final dao = ref.watch(conversationsDaoProvider);
 
     // 唯一 state 写入点:Stream 回调
@@ -103,6 +104,28 @@ class ConversationListNotifier extends Notifier<ConversationListState>
     _pushSubs.add(
       dispatcher.onChatMessage.listen((msg) {
         handleChatMessage(ref, msg, userId);
+      }),
+    );
+    // 群组 push → 创建/删除会话
+    _pushSubs.add(
+      dispatcher.onGroupCreated.listen((payload) {
+        handleGroupCreated(ref, payload, currentUserId);
+      }),
+    );
+    _pushSubs.add(
+      dispatcher.onGroupInvited.listen((payload) {
+        handleGroupInvited(ref, payload, currentUserId);
+      }),
+    );
+    _pushSubs.add(
+      dispatcher.onGroupDissolved.listen((payload) {
+        handleGroupDissolved(ref, payload);
+      }),
+    );
+    // 好友 push → 创建私聊会话
+    _pushSubs.add(
+      dispatcher.onFriendAccepted.listen((payload) {
+        handleFriendAccepted(ref, payload, currentUserId);
       }),
     );
 

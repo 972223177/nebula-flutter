@@ -16,14 +16,11 @@ class ContactPushHandler {
   final NebulaLogger _log;
 
   ContactPushHandler({
-    required Ref ref,
-    required String Function() getUserId,
-    required void Function() resetSessionRead,
-    required NebulaLogger log,
-  })  : _ref = ref,
-        _getUserId = getUserId,
-        _resetSessionRead = resetSessionRead,
-        _log = log;
+    required this._ref,
+    required this._getUserId,
+    required this._resetSessionRead,
+    required this._log,
+  });
 
   /// 处理 FRIEND_REQUEST push：新建待处理请求行。
   ///
@@ -31,16 +28,18 @@ class ContactPushHandler {
   Future<void> onFriendRequest(dynamic payload, int toUid) async {
     _resetSessionRead();
     final reqsDao = _ref.read(friendRequestsDaoProvider);
-    await reqsDao.upsert(FriendRequestModel(
-      requestId: payload.requestId.toInt(),
-      fromUid: payload.fromUid.toInt(),
-      toUid: toUid,
-      fromUsername: payload.fromUsername,
-      fromAvatar: payload.fromAvatar,
-      message: payload.message,
-      status: 'PENDING',
-      createdAt: serverClock.nowMs(),
-    ));
+    await reqsDao.upsert(
+      FriendRequestModel(
+        requestId: payload.requestId.toInt(),
+        fromUid: payload.fromUid.toInt(),
+        toUid: toUid,
+        fromUsername: payload.fromUsername,
+        fromAvatar: payload.fromAvatar,
+        message: payload.message,
+        status: 'PENDING',
+        createdAt: serverClock.nowMs(),
+      ),
+    );
   }
 
   /// 处理 FRIEND_ACCEPTED push：仅写对方为新好友行（username/displayName 为空，
