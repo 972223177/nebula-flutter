@@ -1,14 +1,11 @@
 import 'dart:async';
 
-import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/active_chat_registry.dart';
-import 'package:nebula_flutter/core/services/conversation_touchpoint.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/features/auth/providers/token_service.dart';
@@ -17,12 +14,12 @@ import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
+import 'package:nebula_flutter/features/chat/providers/chat_message_sender.dart';
+import 'package:nebula_flutter/features/chat/providers/chat_push_handler.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
-import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
-import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 import 'package:uuid/uuid.dart';
 
 // ==========================================================================
@@ -112,6 +109,17 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   final List<StreamSubscription> _pushSubs = [];
   /// state 未就绪时到达的 DELIVERY_ACK msgId，等 ChatLoaded 后回放。
   final List<int> _pendingAcks = [];
+  late final _pushHandler = ChatPushHandler(
+    conversationId: conversationId,
+    ref: ref,
+    pendingAcks: _pendingAcks,
+  );
+  late final _sender = ChatMessageSender(
+    conversationId: conversationId,
+    userId: _userId,
+    ref: ref,
+    log: _log,
+  );
 
   String get _userId =>
       ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
@@ -163,15 +171,23 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
             currentUserId: int.tryParse(_userId) ?? 0,
           );
           // state 首次变为 ChatLoaded：回放缓存的 pending acks
-          _flushPendingAcks(msgs);
+          _pushHandler.flushPendingAcks(msgs);
         }
       },
     );
 
     // push 事件 → 写库 → Stream 推 UI
     final dispatcher = ref.read(pushEventDispatcherProvider);
-    _pushSubs.add(dispatcher.onDeliveryAck.listen(_onDeliveryAck));
-    _pushSubs.add(dispatcher.onReadReceipt.listen(_onReadReceipt));
+    _pushSubs.add(dispatcher.onDeliveryAck.listen((ack) {
+      final s = state;
+      _pushHandler.onDeliveryAck(ack, s, isLoaded: s is ChatLoaded);
+    }));
+    _pushSubs.add(dispatcher.onReadReceipt.listen((receipt) {
+      final s = state;
+      if (s is ChatLoaded) {
+        _pushHandler.onReadReceipt(receipt, s.messages);
+      }
+    }));
     _pushSubs.add(dispatcher.onGroupDissolved.listen((payload) {
       if (payload.conversationId != conversationId) return;
       final current = state;
@@ -187,6 +203,9 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         state = current.copyWith(displayTitle: _computeDisplayTitle());
       }
     });
+
+    // 绑定 push handler 的写库回调（需在 _writeMessagesToDb 可用后）
+    _pushHandler.writeMessagesToDb = _writeMessagesToDb;
 
     // 预先捕获 notifier 引用（ref.onDispose 内不允许 ref.read）
     final convListNotifier = ref.read(conversationListProvider.notifier);
@@ -306,34 +325,13 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     // 2. 通知会话列表:刷新"最后一条消息预览",避免退出 chat 页面后
     // 会话列表还显示旧的预览。这是 sendMessage 路径**唯一**触达
     // ConversationListNotifier 的入口(没有 push 事件会到达)。
-    await _touchConversation(
+    await _sender.touchConversation(
       preview: content,
       timestamp: now,
     );
     if (token.isCancelled) return;
-    // 3. 委托 _sendModel 处理发送+结果写入(与 retryMessage 共用)
+    // 3. 委托 ChatMessageSender 处理发送+结果写入(与 retryMessage 共用)
     await _sendModel(model, token);
-  }
-
-  /// 通知会话列表刷新元数据(走 [ConversationTouchpoint])。
-  ///
-  /// 调用时机:本会话有"消息落地"时 —— 自己发送(sendMessage 入口)
-  /// 或收到 push([_onIncomingMessage] 写库后)。未读计数交由
-  /// [ActiveChatRegistry] 在 ConversationListNotifier._onChatMessage
-  /// 中决定,本方法**只**更新预览/时间戳。
-  Future<void> _touchConversation({
-    required String preview,
-    required int timestamp,
-  }) async {
-    try {
-      await ref.read(conversationTouchpointProvider).onMessageLanded(
-            conversationId: conversationId,
-            preview: preview,
-            timestamp: timestamp,
-          );
-    } catch (e) {
-      _log.warning('通知会话元数据更新失败: $e');
-    }
   }
 
   /// 进入聊天页后将该会话未读数清零。
@@ -393,40 +391,6 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     }
   }
 
-  Future<void> _onDeliveryAck(dynamic ack) async {
-    if (ack.conversationId != conversationId) return;
-    final msgId = ack.msgId.toInt();
-    final current = state;
-    if (current is! ChatLoaded) {
-      // state 尚未就绪（冷启动），缓存到 _pendingAcks 等 Stream 回放
-      _pendingAcks.add(msgId);
-      return;
-    }
-    final dao = ref.read(messagesDaoProvider);
-    for (final m in current.messages) {
-      if (m.msgId == msgId) {
-        await dao.upsert(m.copyWith(status: MessageStatus.delivered));
-        break;
-      }
-    }
-  }
-
-  /// 回放缓存的 DELIVERY_ACK（state 首次变为 ChatLoaded 时调用）。
-  void _flushPendingAcks(List<MessageModel> messages) {
-    if (_pendingAcks.isEmpty) return;
-    final dao = ref.read(messagesDaoProvider);
-    final pending = List<int>.from(_pendingAcks);
-    _pendingAcks.clear();
-    for (final msgId in pending) {
-      for (final m in messages) {
-        if (m.msgId == msgId) {
-          dao.upsert(m.copyWith(status: MessageStatus.delivered));
-          break;
-        }
-      }
-    }
-  }
-
   Future<void> _recoverStuckMessages(CancelToken token) async {
     if (token.isCancelled) return;
     final dao = ref.read(messagesDaoProvider);
@@ -459,139 +423,32 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   }
 
   Future<void> _sendModel(MessageModel model, CancelToken token) async {
-    // 发送路径由调用方持有的 token 控制：sendMessage 走 scopedBuild 入口的 token，
-    // retryMessage 走 cancelToken 字段（用户主动重试，按当前作用域 token 取消）。
-    final dao = ref.read(messagesDaoProvider);
-    try {
-      final repo = ref.read(messageRepositoryProvider);
-
-      // targetUid 仅用于服务端创建/恢复会话；已有会话不需要，省略可减少带宽
-      int? targetUid;
-      final convDao = ref.read(conversationsDaoProvider);
-      final existingConv = await convDao.findById(model.conversationId);
-      if (existingConv == null) {
-        final myUid = int.tryParse(_userId) ?? 0;
-        targetUid = ConversationIdUtils.extractPeerUid(
-          model.conversationId, myUid,
-        );
-      }
-
-      final sentAt = DateTime.now().millisecondsSinceEpoch;
-      final resp = await repo.send(
-        conversationId: model.conversationId,
-        content: model.content,
-        clientMessageId: model.localId,
-        clientTs: model.clientTs,
-        targetUid: targetUid,
-        cancelToken: token,
-      ).timeout(const Duration(seconds: 15));
-      final receivedAt = DateTime.now().millisecondsSinceEpoch;
-
-      // chat/send 响应含 serverTs，借机校准时钟（不增加额外网络请求）
-      if (resp.hasServerTs()) {
-        serverClock.recordServerNow(
-          resp.serverTs.toInt(),
-          sentAtClientMs: sentAt,
-          receivedAtClientMs: receivedAt,
-        );
-      }
-
-      if (token.isCancelled) return;
-
-      // 服务端可能返回实际 conversationId（懒加载场景）
-      final actualConvId = resp.hasConversationId() ? resp.conversationId : model.conversationId;
-
-      await dao.upsert(MessageModel(
-        localId: model.localId,
-        conversationId: actualConvId,
-        senderUid: model.senderUid,
-        content: model.content,
-        messageType: model.messageType,
-        status: MessageStatus.sent,
-        clientTs: model.clientTs,
-        serverTs: resp.serverTs.toInt(),
-        msgId: resp.msgId.toInt(),
-        seq: resp.seq.toInt(),
-      ));
-
-      // 懒加载：服务端新建/恢复了会话，写入本地会话表
-      if (resp.hasConversation()) {
-        final convDao = ref.read(conversationsDaoProvider);
-        final userId = int.tryParse(_userId) ?? 0;
-        var conv = ConversationModel.fromProto(
-          resp.conversation,
-          userId: userId,
-        );
-
-        // 服务端可能未带 name：保留 DB 中已有的显示名，避免覆盖为 conversationId（含 uid）
-        if (conv.name == null || conv.name!.isEmpty) {
-          final existing = await convDao.findById(actualConvId);
-          if (existing != null && existing.name != null && existing.name!.isNotEmpty) {
-            conv = conv.copyWith(name: existing.name);
-          }
+    await _sender.sendModel(
+      model,
+      token,
+      findByClientId: (localId) async {
+        final dao = ref.read(messagesDaoProvider);
+        return dao.findByClientId(localId);
+      },
+      upsert: (m) async {
+        final dao = ref.read(messagesDaoProvider);
+        await dao.upsert(m);
+      },
+      onError: (error) {
+        final currentState = state;
+        if (currentState is ChatLoaded) {
+          state = currentState.copyWith(sendError: error);
         }
-
-        await convDao.upsert(conv);
-        _log.info('会话已创建/恢复: $actualConvId');
-
-        // 未命名私聊：通过 user/batchGet 查询对方显示名
-        if ((conv.name == null || conv.name!.isEmpty) &&
-            conv.type == 'single') {
-          final peerUid = ConversationIdUtils.extractPeerUid(actualConvId, userId);
-          if (peerUid != null) {
-            try {
-              final codec = ref.read(grpcCodecProvider);
-              final batchResp = await codec.sendRequest(
-                method: ApiMethods.userBatchGet,
-                request: BatchIdRequest(uids: [Int64(peerUid)]),
-                fromBuffer: BatchGetUserResp.fromBuffer,
-                cancelToken: token,
-              );
-              if (!token.isCancelled && batchResp.users.isNotEmpty) {
-                final peer = batchResp.users.first;
-                if (peer.displayName.isNotEmpty) {
-                  await convDao.upsert(
-                    conv.copyWith(name: peer.displayName),
-                  );
-                  _log.info('会话名称已更新: $actualConvId -> ${peer.displayName}');
-                }
-              }
-            } catch (e) {
-              _log.warning('查询用户信息失败: $e');
-            }
-          }
-        }
-      }
-    } catch (e) {
-      if (!token.isCancelled) {
-        final current = await dao.findByClientId(model.localId);
-        if (current != null) {
-          await dao.upsert(current.copyWith(status: MessageStatus.failed));
-        }
-      }
-      if (token.isCancelled) return;
-      final currentState = state;
-      if (currentState is ChatLoaded) {
-        state = currentState.copyWith(
-          sendError: e is TimeoutException ? '发送超时' : '发送失败',
-        );
-      }
-    }
-  }
-
-  Future<void> _onReadReceipt(dynamic receipt) async {
-    if (receipt.conversationId != conversationId) return;
-    final dao = ref.read(messagesDaoProvider);
-    final msgId = receipt.msgId.toInt();
-    final current = state;
-    if (current is ChatLoaded) {
-      for (final m in current.messages) {
-        if (m.msgId == msgId) {
-          await dao.upsert(m.copyWith(status: MessageStatus.read));
-          break;
-        }
-      }
-    }
+      },
+      findConvById: (convId) async {
+        final dao = ref.read(conversationsDaoProvider);
+        return dao.findById(convId);
+      },
+      upsertConv: (conv) async {
+        final dao = ref.read(conversationsDaoProvider);
+        await dao.upsert(conv);
+      },
+    );
   }
 
   // 供 ReconnectCompensationService 调用

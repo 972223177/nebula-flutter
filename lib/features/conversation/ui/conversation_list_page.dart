@@ -7,6 +7,7 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../providers/conversation_list_view_model.dart';
+import '../../../core/widgets/swipe_action_registry.dart';
 import 'conversation_tile.dart';
 
 /// 会话列表页（纯 UI）。
