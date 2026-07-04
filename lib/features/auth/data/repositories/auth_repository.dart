@@ -27,7 +27,11 @@ class AuthRepository {
   final UserInfoDao _userInfoDao;
 
   /// 密码登录
-  Future<String> login(String username, String password, {CancelToken? cancelToken}) async {
+  Future<String> login(
+    String username,
+    String password, {
+    CancelToken? cancelToken,
+  }) async {
     final request = LoginReq(
       username: username,
       password: password,
@@ -59,11 +63,13 @@ class AuthRepository {
     final userId = response.userId.toInt();
     if (userId > 0) {
       await _tokenManager.saveUserId(userId);
-      await _userInfoDao.upsert(UserInfoModel(
-        uid: userId,
-        username: username,
-        updatedAt: serverClock.nowMs(),
-      ));
+      await _userInfoDao.upsert(
+        UserInfoModel(
+          uid: userId,
+          username: username,
+          updatedAt: serverClock.nowMs(),
+        ),
+      );
     }
     // 从服务端同步完整用户资料（avatarUrl 等字段）
     await _syncProfile(token, userId);
@@ -71,7 +77,10 @@ class AuthRepository {
   }
 
   /// Token 重连
-  Future<String> tokenReconnect(String token, {CancelToken? cancelToken}) async {
+  Future<String> tokenReconnect(
+    String token, {
+    CancelToken? cancelToken,
+  }) async {
     final request = LoginReq(
       token: token,
       deviceType: _deviceManager.getDeviceType(),
@@ -134,18 +143,18 @@ class AuthRepository {
     final uid = response.uid.toInt();
     if (uid > 0) {
       await _tokenManager.saveUserId(uid);
-      await _userInfoDao.upsert(UserInfoModel(
-        uid: uid,
-        username: username,
-        displayName: nickname,
-        updatedAt: serverClock.nowMs(),
-      ));
+      await _userInfoDao.upsert(
+        UserInfoModel(
+          uid: uid,
+          username: username,
+          displayName: nickname,
+          updatedAt: serverClock.nowMs(),
+        ),
+      );
     }
-    // 通过 login 正式建立服务端会话（注册只返回 token，需 login 激活）
-    final loginToken = await tokenReconnect(token, cancelToken: cancelToken);
     // 会话建立后同步完整用户资料
-    await _syncProfile(loginToken, uid);
-    return loginToken;
+    await _syncProfile(token, uid);
+    return token;
   }
 
   /// 从服务端拉取完整用户资料并写入本地 DB。
@@ -158,13 +167,15 @@ class AuthRepository {
         metadata: {ApiMethods.authorizationHeader: token},
       );
       if (profile.uid.toInt() > 0) {
-        await _userInfoDao.upsert(UserInfoModel(
-          uid: profile.uid.toInt(),
-          username: profile.username,
-          displayName: profile.hasDisplayName() ? profile.displayName : null,
-          avatarUrl: profile.hasAvatarUrl() ? profile.avatarUrl : null,
-          updatedAt: serverClock.nowMs(),
-        ));
+        await _userInfoDao.upsert(
+          UserInfoModel(
+            uid: profile.uid.toInt(),
+            username: profile.username,
+            displayName: profile.hasDisplayName() ? profile.displayName : null,
+            avatarUrl: profile.hasAvatarUrl() ? profile.avatarUrl : null,
+            updatedAt: serverClock.nowMs(),
+          ),
+        );
       }
     } catch (_) {
       // 同步失败不阻塞流程
