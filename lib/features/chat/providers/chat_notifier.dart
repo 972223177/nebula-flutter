@@ -20,6 +20,7 @@ import 'package:nebula_flutter/features/chat/data/repositories/message_repositor
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
+import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 import 'package:uuid/uuid.dart';
@@ -30,15 +31,18 @@ import 'package:uuid/uuid.dart';
 
 sealed class ChatState {
   abstract final String conversationId;
+  abstract final String displayTitle;
 }
 
 class ChatLoading extends ChatState {
   @override final String conversationId;
-  ChatLoading({required this.conversationId});
+  @override final String displayTitle;
+  ChatLoading({required this.conversationId, required this.displayTitle});
 }
 
 class ChatLoaded extends ChatState {
   @override final String conversationId;
+  @override final String displayTitle;
   final List<MessageModel> messages;
   final bool hasMore;
   final bool isLoadingMore;
@@ -50,6 +54,7 @@ class ChatLoaded extends ChatState {
   ChatLoaded({
     required this.conversationId,
     required this.messages,
+    required this.displayTitle,
     this.hasMore = false,
     this.isLoadingMore = false,
     this.currentUserId = 0,
@@ -66,10 +71,12 @@ class ChatLoaded extends ChatState {
     String? sendError,
     String? loadMoreError,
     bool? isDissolved,
+    String? displayTitle,
   }) {
     return ChatLoaded(
       conversationId: conversationId,
       messages: messages ?? this.messages,
+      displayTitle: displayTitle ?? this.displayTitle,
       hasMore: hasMore ?? this.hasMore,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       currentUserId: currentUserId ?? this.currentUserId,
@@ -82,8 +89,9 @@ class ChatLoaded extends ChatState {
 
 class ChatError extends ChatState {
   @override final String conversationId;
+  @override final String displayTitle;
   final String message;
-  ChatError({required this.conversationId, required this.message});
+  ChatError({required this.conversationId, required this.displayTitle, required this.message});
 }
 
 // ==========================================================================
@@ -108,11 +116,27 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   String get _userId =>
       ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
 
+  /// 从 ContactNotifier 解析 peer 显示名，无好友关系则回退到 conversationId。
+  String _computeDisplayTitle() {
+    final contact = ref.read(contactNotifierProvider);
+    if (contact is! ContactLoaded) return conversationId;
+    final myUid = int.tryParse(_userId) ?? 0;
+    final peer = ConversationIdUtils.extractPeerUid(conversationId, myUid);
+    if (peer == null) return conversationId;
+    for (final f in contact.friends) {
+      if (f.uid == peer) return f.display;
+    }
+    return conversationId;
+  }
+
   @override
   ChatState scopedBuild() {
     // 闭包捕获本轮 build 的 token，避开 build 重建时字段被替换导致
     // 旧 stream/microtask 误读新 token 跳过 cancel 守卫。
     final token = cancelToken;
+
+    // 同步计算标题，所有状态立即可用，无需等待异步数据
+    final title = _computeDisplayTitle();
 
     // 清理旧订阅
     _sub?.cancel();
@@ -135,6 +159,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
           state = ChatLoaded(
             conversationId: conversationId,
             messages: msgs,
+            displayTitle: title,
             currentUserId: int.tryParse(_userId) ?? 0,
           );
           // state 首次变为 ChatLoaded：回放缓存的 pending acks
@@ -154,6 +179,14 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         state = current.copyWith(isDissolved: true);
       }
     }));
+
+    // 好友改名时同步更新 displayTitle（reactive）
+    ref.listen(contactNotifierProvider, (prev, next) {
+      final current = state;
+      if (current is ChatLoaded) {
+        state = current.copyWith(displayTitle: _computeDisplayTitle());
+      }
+    });
 
     // 预先捕获 notifier 引用（ref.onDispose 内不允许 ref.read）
     final convListNotifier = ref.read(conversationListProvider.notifier);
@@ -189,7 +222,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       convListNotifier.reportRead(conversationId);
     });
 
-    return ChatLoading(conversationId: conversationId);
+    return ChatLoading(conversationId: conversationId, displayTitle: title);
   }
 
   // ─── 初始/分页拉取 ───
@@ -211,7 +244,12 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       TokenService.route(ref);
     } catch (e) {
       if (token.isCancelled) return;
-      state = ChatError(conversationId: conversationId, message: '$e');
+      final prev = state;
+      state = ChatError(
+        conversationId: conversationId,
+        displayTitle: prev.displayTitle,
+        message: '$e',
+      );
     }
   }
 
