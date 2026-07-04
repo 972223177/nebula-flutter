@@ -41,31 +41,31 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) async {
           await m.createAll();
-          // v3 新增:FTS5 virtual table + 3 触发器
           await Fts5Setup.create(this);
         },
         onUpgrade: (m, from, to) async {
           if (from < 2) await m.createTable(userInfos);
           if (from < 3) {
-            // v3 升级:装 FTS5 + 回填已有 messages
             await Fts5Setup.create(this);
             await Fts5Setup.backfill(this);
           }
           if (from < 4) {
-            // v4 升级:新建 group_members 表(Phase 7 群信息完整 SSOT)
-            // 不需要数据回填——历史群成员会在用户进入对应群信息页时
-            // 由 group_notifier.loadGroup 触发 RPC → groupMembersDao.replaceAll
-            // 一次性灌入。
             await m.createTable(groupMembers);
             await customStatement(
               'CREATE INDEX IF NOT EXISTS idx_gm_group ON group_members(group_id)',
             );
+          }
+          if (from < 5) {
+            // v5: tokenize 改为 trigram（中文分词），重建 FTS 表 + 回填
+            await customStatement('DROP TABLE IF EXISTS messages_fts');
+            await Fts5Setup.create(this);
+            await Fts5Setup.backfill(this);
           }
         },
       );

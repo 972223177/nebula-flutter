@@ -34,7 +34,7 @@ class Fts5Setup {
         sender_uid UNINDEXED,
         content='messages',
         content_rowid='rowid',
-        tokenize='unicode61 remove_diacritics 2'
+        tokenize='trigram'
       )
     ''');
 
