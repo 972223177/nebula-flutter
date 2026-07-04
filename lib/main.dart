@@ -9,7 +9,7 @@ import 'core/services/grpc/app_lifecycle_notifier.dart';
 import 'core/services/grpc/connection_guard_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/nebula_logger.dart';
-import 'core/widgets/draggable_ip_fab.dart';
+import 'core/widgets/debug_tool_fab.dart';
 import 'core/widgets/top_notification.dart';
 import 'router/app_router.dart';
 
@@ -88,12 +88,12 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
       themeMode: ref.watch(themeProvider),
       routerConfig: router,
       builder: (context, child) {
-        // 非 Release 模式叠加可拖拽 IP 配置悬浮按钮
+        // 非 Release 模式叠加可拖拽调试工具悬浮按钮
         if (kReleaseMode) return child!;
         return Stack(
           children: [
             child!,
-            const DraggableIpFab(),
+            const DebugToolFab(),
           ],
         );
       },

@@ -5,27 +5,51 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../router/app_router.dart';
+import 'top_notification.dart';
 
-/// 边缘吸附 + 自动收起的可拖拽悬浮按钮。
+// ──────────────────────────────────────────────
+// 调试菜单入口模型（扩展时仅需追加条目）
+// ──────────────────────────────────────────────
+
+/// 调试菜单条目定义。
+///
+/// 新增调试页面入口时，在 [DebugToolFab._kDebugMenuEntries] 中追加一条即可，
+/// 无需修改菜单弹出逻辑。
+class _DebugMenuEntry {
+  final String label;
+  final IconData icon;
+  final String routeName;
+
+  const _DebugMenuEntry({
+    required this.label,
+    required this.icon,
+    required this.routeName,
+  });
+}
+
+// ──────────────────────────────────────────────
+// DebugToolFab
+// ──────────────────────────────────────────────
+
+/// 可拖拽调试工具悬浮按钮。
 ///
 /// 核心约束：
 /// - 仅允许停在屏幕最左侧或最右侧边缘，Y 轴不越界，严禁屏幕中间停留
 /// - expanded 态空闲 3s 后自动向边缘收起隐藏（仅露 8dp 宽矩形热点）
 /// - 点击热点或拖拽热点 → 展开回 expanded 态
-/// - 展开后点击 → 导航至 IPConfigPage（已在页内时不重复跳转）
+/// - 展开后点击 → 弹出调试菜单（日志 / 切换 host / ...）
 ///
 /// 仅在非 kReleaseMode 下显示。
-/// 收起态露出 8dp×40dp 矩形热点区域（vs 圆形方案仅一点），更易发现和点击。
-class DraggableIpFab extends ConsumerStatefulWidget {
-  const DraggableIpFab({super.key});
+class DebugToolFab extends ConsumerStatefulWidget {
+  const DebugToolFab({super.key});
 
   @override
-  ConsumerState<DraggableIpFab> createState() => _DraggableIpFabState();
+  ConsumerState<DebugToolFab> createState() => _DebugToolFabState();
 }
 
 enum _FabState { expanded, collapsed, dragging }
 
-class _DraggableIpFabState extends ConsumerState<DraggableIpFab>
+class _DebugToolFabState extends ConsumerState<DebugToolFab>
     with SingleTickerProviderStateMixin {
   static const _fabWidth = 48.0;
   static const _fabHeight = 40.0;
@@ -49,8 +73,19 @@ class _DraggableIpFabState extends ConsumerState<DraggableIpFab>
   // 空闲计时器
   Timer? _idleTimer;
 
-  // 导航互斥：已在 IPConfigPage 时阻止重复 push
-  bool _navigating = false;
+  // ── 静态菜单列表 ──
+  static const List<_DebugMenuEntry> _kDebugMenuEntries = [
+    _DebugMenuEntry(
+      label: '日志',
+      icon: Icons.article_outlined,
+      routeName: 'logViewer',
+    ),
+    _DebugMenuEntry(
+      label: '切换 host',
+      icon: Icons.dns,
+      routeName: 'ipConfig',
+    ),
+  ];
 
   @override
   void initState() {
@@ -94,15 +129,76 @@ class _DraggableIpFabState extends ConsumerState<DraggableIpFab>
   }
 
   // ── 展开/收起 X 偏移 ──
-  ///
-  /// value=0.0 → 完全隐藏（offset=hide），value=1.0 → 完全显示（offset=0）。
-  /// forward(0→1)：滑入展开，reverse(1→0)：滑出收起。
-  /// 拖拽时 direct set value=1.0，使 offset 归零，位置完全由手势控制。
   double get _collapseOffset {
     if (_animController.isCompleted) return 0;
     final hide =
         _onLeftEdge ? -(_fabWidth - _hotSpotWidth) : (_fabWidth - _hotSpotWidth);
     return hide * (1.0 - _animController.value);
+  }
+
+  // ── 弹出调试菜单 ──
+  void _showDebugMenu() {
+    final router = ref.read(goRouterProvider);
+
+    // 获取 FAB 在全局坐标系中的位置，作为 showMenu 的锚点
+    final RenderBox? fabBox = context.findRenderObject() as RenderBox?;
+    if (fabBox == null) return;
+    final Offset fabOffset = fabBox.localToGlobal(Offset.zero);
+    final Size fabSize = fabBox.size;
+    final Rect fabRect = fabOffset & fabSize;
+
+    // DebugToolFab 位于 MaterialApp.router 的 builder 回调中，
+    // 其 context 不在 Navigator 子树内，需通过全局 navigatorKey 获取
+    // Navigator 内的 context，否则 showMenu 会报 "does not include a Navigator"
+    final navContext = ref.read(globalNavigatorKeyProvider).currentContext;
+    if (navContext == null) return;
+
+    const menuGap = 8.0;
+
+    // 计算锚点：FAB 在左侧则菜单在右侧，FAB 在右侧则菜单在左侧
+    final Rect anchorRect;
+    if (_onLeftEdge) {
+      anchorRect = Rect.fromLTWH(
+        fabRect.right + menuGap,
+        fabRect.top,
+        1,
+        fabRect.height,
+      );
+    } else {
+      anchorRect = Rect.fromLTWH(
+        fabRect.left - menuGap - 1,
+        fabRect.top,
+        1,
+        fabRect.height,
+      );
+    }
+
+    final position = RelativeRect.fromRect(
+      anchorRect,
+      Offset.zero & _screen,
+    );
+
+    showMenu<String>(
+      context: navContext,
+      position: position,
+      items: _kDebugMenuEntries.map((entry) {
+        return PopupMenuItem<String>(
+          value: entry.routeName,
+          child: Row(
+            children: [
+              Icon(entry.icon, size: 20),
+              const SizedBox(width: 12),
+              Text(entry.label),
+            ],
+          ),
+        );
+      }).toList(),
+    ).then((routeName) {
+      if (routeName != null) {
+        router.pushNamed(routeName);
+      }
+      _resetIdleTimer();
+    });
   }
 
   @override
@@ -139,7 +235,6 @@ class _DraggableIpFabState extends ConsumerState<DraggableIpFab>
       child: GestureDetector(
         // ── 拖拽 ──
         onPanStart: (_) {
-          // 将 collapse offset 归零，让拖拽位置 = 实际视觉位置
           _animController.value = 1.0;
           setState(() => _state = _FabState.dragging);
         },
@@ -153,7 +248,6 @@ class _DraggableIpFabState extends ConsumerState<DraggableIpFab>
         },
         onPanEnd: (details) {
           _snapToEdge(_left + _fabWidth / 2);
-          // 按钮已吸附到边缘，无需滑入动画，直接保持 visible
           _animController.value = 1.0;
         },
 
@@ -165,7 +259,7 @@ class _DraggableIpFabState extends ConsumerState<DraggableIpFab>
             _animController.forward(from: 0);
             _resetIdleTimer();
           } else {
-            _navigateToIpConfig();
+            _showDebugMenu();
           }
         },
 
@@ -186,7 +280,7 @@ class _DraggableIpFabState extends ConsumerState<DraggableIpFab>
               ],
             ),
             child: Icon(
-              Icons.dns,
+              Icons.bug_report,
               size: 20,
               color: scheme.onPrimaryContainer,
             ),
@@ -194,13 +288,5 @@ class _DraggableIpFabState extends ConsumerState<DraggableIpFab>
         ),
       ),
     );
-  }
-
-  void _navigateToIpConfig() {
-    if (_navigating) return; // 已在 IPConfigPage，不重复跳转
-    _navigating = true;
-    ref.read(goRouterProvider).pushNamed('ipConfig').then((_) {
-      _navigating = false;
-    });
   }
 }

@@ -24,7 +24,7 @@ import 'push/push_event_router.dart';
 /// 应用启动协调器。
 ///
 /// 封装启动流程：Drift → 设备检测 → gRPC → 推送 → 鉴权。
-/// IP 配置通过 [DraggableIpFab] → [IPConfigPage] → [GrpcEngine.switchHost] 完成，
+/// IP 配置通过 [DebugToolFab] → [IPConfigPage] → [GrpcEngine.switchHost] 完成，
 /// 本类不再持有 dev host 配置逻辑。
 ///
 /// 与 [AppInit] 的关系：AppInit 是静态门面，保持向后兼容；

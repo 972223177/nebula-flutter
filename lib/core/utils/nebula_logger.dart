@@ -82,6 +82,50 @@ class ApmLogEntry {
 bool _supportsAnsi() => !kIsWeb;
 
 // ──────────────────────────────────────────────
+// 内存日志缓冲（供 LogViewerPage 读取）
+// ──────────────────────────────────────────────
+
+/// 内存日志条目，与 [ApmLogEntry] 解耦，避免日志查看器依赖 APM 结构。
+class LogEntry {
+  final DateTime timestamp;
+  final LogLevel level;
+  final String tag;
+  final String message;
+  final Object? error;
+  final StackTrace? stackTrace;
+
+  const LogEntry({
+    required this.timestamp,
+    required this.level,
+    required this.tag,
+    required this.message,
+    this.error,
+    this.stackTrace,
+  });
+}
+
+/// 环形日志缓冲区，存储最近 [maxSize] 条日志。
+class LogBuffer {
+  static const int maxSize = 2000;
+
+  static final List<LogEntry> _entries = [];
+
+  /// 只读访问日志列表。
+  static List<LogEntry> get entries => List.unmodifiable(_entries);
+
+  /// 添加一条日志，超过上限时移除最旧记录。
+  static void add(LogEntry entry) {
+    _entries.add(entry);
+    while (_entries.length > maxSize) {
+      _entries.removeAt(0);
+    }
+  }
+
+  /// 清空缓冲区（测试用）。
+  static void clear() => _entries.clear();
+}
+
+// ──────────────────────────────────────────────
 // NebulaLogger 核心
 // ──────────────────────────────────────────────
 
@@ -172,6 +216,16 @@ class NebulaLogger {
     if (level.value < NebulaLogger.level.value) return;
 
     final timestamp = DateTime.now();
+
+    // 写入内存缓冲（供 LogViewerPage 读取）
+    LogBuffer.add(LogEntry(
+      timestamp: timestamp,
+      level: level,
+      tag: tag,
+      message: message,
+      error: error,
+      stackTrace: stackTrace,
+    ));
 
     // 控制台输出
     if (enableConsole) {

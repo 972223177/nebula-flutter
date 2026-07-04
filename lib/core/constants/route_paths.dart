@@ -18,6 +18,7 @@ class RoutePaths {
   static const String groupList = '/groups';
   static const String groupInfo = '/group/:groupId';
 
-  // 非 Release：IP 配置
+  // 非 Release：调试工具
   static const String ipConfig = '/ip-config';
+  static const String logViewer = '/debug/logs';
 }
