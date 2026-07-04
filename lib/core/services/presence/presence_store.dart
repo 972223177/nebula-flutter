@@ -71,8 +71,12 @@ class PresenceState {
 ///                                                  UI 订阅 watch(uid)
 /// ```
 class PresenceStore {
+  static const int _maxCapacity = 5000;
+  static const int _staleThresholdMs = 24 * 60 * 60 * 1000; // 24h
+
   final Map<int, PresenceState> _states = {};
   final StreamController<PresenceState> _changes = StreamController.broadcast();
+  int _updateCount = 0;
 
   /// 同步获取 uid 当前状态(可能为 null — 从未收到 push)。
   PresenceState? get(int uid) => _states[uid];
@@ -87,7 +91,34 @@ class PresenceStore {
       lastUpdateMs: serverClock.nowMs(),
     );
     _states[uid] = state;
+
+    // 容量上限：逐出最旧条目
+    if (_states.length > _maxCapacity) _evictOldest();
+
+    // 定期清理 > 24h 未更新的 stale 条目
+    _updateCount++;
+    if (_updateCount % 100 == 0) _evictStale();
+
     _changes.add(state);
+  }
+
+  /// 逐出 lastUpdateMs 最小的条目（LRU 近似）。
+  void _evictOldest() {
+    int? oldestUid;
+    int oldestTime = double.maxFinite.toInt();
+    for (final e in _states.entries) {
+      if (e.value.lastUpdateMs < oldestTime) {
+        oldestTime = e.value.lastUpdateMs;
+        oldestUid = e.key;
+      }
+    }
+    if (oldestUid != null) _states.remove(oldestUid);
+  }
+
+  /// 清理超过 24h 未更新的条目。
+  void _evictStale() {
+    final now = serverClock.nowMs();
+    _states.removeWhere((_, s) => now - s.lastUpdateMs > _staleThresholdMs);
   }
 
   /// 订阅单个 uid 的状态变化。
