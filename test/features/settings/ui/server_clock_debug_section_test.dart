@@ -38,8 +38,8 @@ void main() {
   testWidgets('未同步时"已同步"显示"否"', (tester) async {
     await pumpSection(tester);
     expect(find.text('否'), findsOneWidget);
-    // 未同步时 "服务端锚点" 应显示 (无)
-    expect(find.text('(无)'), findsOneWidget);
+    // 未同步时 "服务端锚点"、"最小 RTT"、"平均 RTT" 均显示 (无)
+    expect(find.text('(无)'), findsNWidgets(3));
   });
 
   testWidgets('recordServerNow 后"已同步"显示"是"', (tester) async {

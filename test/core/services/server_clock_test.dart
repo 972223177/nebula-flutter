@@ -119,6 +119,35 @@ void main() {
       expect(serverClock.offsetMs, equals(167));
     });
 
+    test('低 RTT 样本比高 RTT 样本权重更高', () {
+      // 样本1:RTT 很大(500ms),offset=550
+      serverClock.recordServerNow(
+        1300,
+        sentAtClientMs: 0,
+        receivedAtClientMs: 500,
+      );
+      // 样本2:RTT 很小(100ms),offset=50
+      serverClock.recordServerNow(
+        1200,
+        sentAtClientMs: 1000,
+        receivedAtClientMs: 1100,
+      );
+
+      // minRtt=100,样本2 权重=0.5*1.0,样本1 权重=0.25*(100/500)*0.25(>2x minRtt)
+      // 加权=(50*0.5 + 550*0.03125)/(0.5+0.03125) ≈ 62
+      expect(serverClock.minRttMs, equals(100));
+      expect(serverClock.offsetMs, equals(62));
+    });
+
+    test('无 RTT 样本退化为纯时间指数加权', () {
+      // 两个无 RTT 样本,offset 100, 200
+      serverClock.recordServerNow(1100, receivedAtClientMs: 1000);
+      serverClock.recordServerNow(2200, receivedAtClientMs: 2000);
+      expect(serverClock.minRttMs, isNull);
+      expect(serverClock.avgRttMs, isNull);
+      expect(serverClock.offsetMs, equals(167));
+    });
+
     test('极端 RTT 仍计入样本(退化为无 RTT anchor)', () {
       // RTT 超限会退化为 receivedAt 锚点,但仍计算 offset 并入样本
       serverClock.recordServerNow(

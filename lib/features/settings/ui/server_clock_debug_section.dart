@@ -10,6 +10,7 @@ import '../../../core/services/server_clock.dart';
 /// 设计动机：现场排查"消息时间错乱"工单时,需要快速看到:
 /// - **isSynced** 时钟是否已同步(登录后是否正常)
 /// - **offsetMs** 客户端 vs 服务端偏差(正数=客户端快,负数=客户端慢)
+/// - **minRttMs/avgRttMs** 样本 RTT,RTT 越小 offset 越可信
 /// - **msSinceLastSync** 距离上次同步多久(> 10min 会自动重置样本队列)
 /// - **sampleCount** 滑动窗口内样本数(应有值,空 = 未同步或被清空)
 /// - **syncCount** 累计同步次数
@@ -83,6 +84,15 @@ class _ServerClockDebugSectionState extends State<ServerClockDebugSection> {
               label: 'offset',
               value: '${clock.offsetMs} ms',
               hint: '正数=客户端比服务端快',
+            ),
+            _DebugRow(
+              label: '最小 RTT',
+              value: clock.minRttMs != null ? '${clock.minRttMs} ms' : '(无)',
+              hint: 'RTT 越小 offset 越可信',
+            ),
+            _DebugRow(
+              label: '平均 RTT',
+              value: clock.avgRttMs != null ? '${clock.avgRttMs} ms' : '(无)',
             ),
             _DebugRow(
               label: '距上次同步',

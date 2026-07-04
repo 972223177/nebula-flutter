@@ -476,6 +476,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         );
       }
 
+      final sentAt = DateTime.now().millisecondsSinceEpoch;
       final resp = await repo.send(
         conversationId: model.conversationId,
         content: model.content,
@@ -484,6 +485,16 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         targetUid: targetUid,
         cancelToken: token,
       ).timeout(const Duration(seconds: 15));
+      final receivedAt = DateTime.now().millisecondsSinceEpoch;
+
+      // chat/send 响应含 serverTs，借机校准时钟（不增加额外网络请求）
+      if (resp.hasServerTs()) {
+        serverClock.recordServerNow(
+          resp.serverTs.toInt(),
+          sentAtClientMs: sentAt,
+          receivedAtClientMs: receivedAt,
+        );
+      }
 
       if (token.isCancelled) return;
 
