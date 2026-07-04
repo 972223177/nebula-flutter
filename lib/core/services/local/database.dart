@@ -86,10 +86,12 @@ class AppDatabase extends _$AppDatabase {
   /// ```
   AppDatabase.forTesting(super.executor);
 
-  /// 触发 lazy 连接 + warm-up
+  /// 触发 lazy 连接 + WAL 模式 + warm-up
   ///
-  /// 在 app_init 启动期调用一次,提前打开 DB 文件,避免首次访问卡顿
+  /// 在 app_init 启动期调用一次,提前打开 DB 文件,避免首次访问卡顿。
+  /// WAL 模式提升写入性能 + 崩溃恢复安全性（IM 高频写入场景必需）。
   Future<void> open() async {
+    await customStatement('PRAGMA journal_mode = WAL;');
     await select(conversations).get();
   }
 }
