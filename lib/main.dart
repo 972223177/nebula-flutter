@@ -100,38 +100,46 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
     );
   }
 
-  Widget _buildSplashPage() => Directionality(
-    textDirection: TextDirection.ltr,
-    child: Material(
-      color: _brandColor,
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: const [
-            Icon(Icons.chat_bubble_outline, color: Colors.white, size: 64),
-            SizedBox(height: 24),
-            Text(
-              'Nebula Chat',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
+  Widget _buildSplashPage() {
+    // 跟随系统亮度：暗色模式下用深色底，避免蓝色闪屏跳暗色主题的视觉冲突
+    final brightness = MediaQuery.platformBrightnessOf(context);
+    final isDark = brightness == Brightness.dark;
+    final bgColor = isDark ? const Color(0xFF1a1a2e) : _brandColor;
+    final fgColor = isDark ? Colors.white70 : Colors.white;
+
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Material(
+        color: bgColor,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.chat_bubble_outline, color: fgColor, size: 64),
+              const SizedBox(height: 24),
+              Text(
+                'Nebula',
+                style: TextStyle(
+                  color: fgColor,
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-            ),
-            SizedBox(height: 32),
-            SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+              const SizedBox(height: 32),
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  valueColor: AlwaysStoppedAnimation<Color>(fgColor),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _buildErrorPage() => Directionality(
     textDirection: TextDirection.ltr,
