@@ -20,10 +20,9 @@ void main() {
     LogBuffer.clear();
   });
 
-  Widget _buildPage() => MaterialApp(
-        theme: AppTheme.light,
-        home: const LogViewerPage(),
-      );
+  // ignore: no_leading_underscores_for_local_identifiers
+  Widget _buildPage() =>
+      MaterialApp(theme: AppTheme.light, home: const LogViewerPage());
 
   // ── 空状态 ──
 
@@ -35,18 +34,22 @@ void main() {
   // ── 日志列表渲染 ──
 
   testWidgets('有日志时应在列表中展示消息和 tag', (tester) async {
-    LogBuffer.add(LogEntry(
-      timestamp: DateTime(2026, 7, 4, 22, 0, 0),
-      level: LogLevel.info,
-      tag: 'GrpcEngine',
-      message: 'gRPC 已连接',
-    ));
-    LogBuffer.add(LogEntry(
-      timestamp: DateTime(2026, 7, 4, 22, 0, 1),
-      level: LogLevel.warning,
-      tag: 'ChatRepo',
-      message: '消息发送重试',
-    ));
+    LogBuffer.add(
+      LogEntry(
+        timestamp: DateTime(2026, 7, 4, 22, 0, 0),
+        level: LogLevel.info,
+        tag: 'GrpcEngine',
+        message: 'gRPC 已连接',
+      ),
+    );
+    LogBuffer.add(
+      LogEntry(
+        timestamp: DateTime(2026, 7, 4, 22, 0, 1),
+        level: LogLevel.warning,
+        tag: 'ChatRepo',
+        message: '消息发送重试',
+      ),
+    );
 
     await tester.pumpWidget(_buildPage());
 
@@ -66,24 +69,30 @@ void main() {
   // ── Tag 过滤 ──
 
   testWidgets('FilterChip 展示去重 tag 列表并可筛选', (tester) async {
-    LogBuffer.add(LogEntry(
-      timestamp: DateTime(2026, 7, 4, 22, 0, 0),
-      level: LogLevel.info,
-      tag: 'GrpcEngine',
-      message: '连接成功',
-    ));
-    LogBuffer.add(LogEntry(
-      timestamp: DateTime(2026, 7, 4, 22, 0, 1),
-      level: LogLevel.error,
-      tag: 'AuthRepo',
-      message: '认证失败',
-    ));
-    LogBuffer.add(LogEntry(
-      timestamp: DateTime(2026, 7, 4, 22, 0, 2),
-      level: LogLevel.info,
-      tag: 'GrpcEngine',
-      message: '心跳正常',
-    ));
+    LogBuffer.add(
+      LogEntry(
+        timestamp: DateTime(2026, 7, 4, 22, 0, 0),
+        level: LogLevel.info,
+        tag: 'GrpcEngine',
+        message: '连接成功',
+      ),
+    );
+    LogBuffer.add(
+      LogEntry(
+        timestamp: DateTime(2026, 7, 4, 22, 0, 1),
+        level: LogLevel.error,
+        tag: 'AuthRepo',
+        message: '认证失败',
+      ),
+    );
+    LogBuffer.add(
+      LogEntry(
+        timestamp: DateTime(2026, 7, 4, 22, 0, 2),
+        level: LogLevel.info,
+        tag: 'GrpcEngine',
+        message: '心跳正常',
+      ),
+    );
 
     await tester.pumpWidget(_buildPage());
 
@@ -102,18 +111,22 @@ void main() {
   });
 
   testWidgets('选中 tag 再点击可取消过滤恢复全部', (tester) async {
-    LogBuffer.add(LogEntry(
-      timestamp: DateTime(2026, 7, 4, 22, 0, 0),
-      level: LogLevel.info,
-      tag: 'GrpcEngine',
-      message: '连接成功',
-    ));
-    LogBuffer.add(LogEntry(
-      timestamp: DateTime(2026, 7, 4, 22, 0, 1),
-      level: LogLevel.error,
-      tag: 'AuthRepo',
-      message: '认证失败',
-    ));
+    LogBuffer.add(
+      LogEntry(
+        timestamp: DateTime(2026, 7, 4, 22, 0, 0),
+        level: LogLevel.info,
+        tag: 'GrpcEngine',
+        message: '连接成功',
+      ),
+    );
+    LogBuffer.add(
+      LogEntry(
+        timestamp: DateTime(2026, 7, 4, 22, 0, 1),
+        level: LogLevel.error,
+        tag: 'AuthRepo',
+        message: '认证失败',
+      ),
+    );
 
     await tester.pumpWidget(_buildPage());
 

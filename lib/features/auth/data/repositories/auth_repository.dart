@@ -1,3 +1,4 @@
+import 'package:fixnum/fixnum.dart' show Int64;
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
@@ -64,6 +65,8 @@ class AuthRepository {
         updatedAt: serverClock.nowMs(),
       ));
     }
+    // 从服务端同步完整用户资料（avatarUrl 等字段）
+    await _syncProfile(token, userId);
     return token;
   }
 
@@ -138,6 +141,33 @@ class AuthRepository {
         updatedAt: serverClock.nowMs(),
       ));
     }
-    return token;
+    // 通过 login 正式建立服务端会话（注册只返回 token，需 login 激活）
+    final loginToken = await tokenReconnect(token, cancelToken: cancelToken);
+    // 会话建立后同步完整用户资料
+    await _syncProfile(loginToken, uid);
+    return loginToken;
+  }
+
+  /// 从服务端拉取完整用户资料并写入本地 DB。
+  Future<void> _syncProfile(String token, int userId) async {
+    try {
+      final profile = await _codec.sendRequest<GetProfileReq, GetProfileResp>(
+        method: ApiMethods.userGetProfile,
+        request: GetProfileReq(uid: Int64(userId)),
+        fromBuffer: GetProfileResp.fromBuffer,
+        metadata: {ApiMethods.authorizationHeader: token},
+      );
+      if (profile.uid.toInt() > 0) {
+        await _userInfoDao.upsert(UserInfoModel(
+          uid: profile.uid.toInt(),
+          username: profile.username,
+          displayName: profile.hasDisplayName() ? profile.displayName : null,
+          avatarUrl: profile.hasAvatarUrl() ? profile.avatarUrl : null,
+          updatedAt: serverClock.nowMs(),
+        ));
+      }
+    } catch (_) {
+      // 同步失败不阻塞流程
+    }
   }
 }

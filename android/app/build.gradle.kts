@@ -23,6 +23,13 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        ndk {
+            //先清空自动设置的 filters,防止 flutter 插件干扰
+            abiFilters.clear()
+            //noinspection ChromeOsAbiSupport
+            abiFilters += setOf("arm64-v8a")
+        }
     }
 
     buildTypes {

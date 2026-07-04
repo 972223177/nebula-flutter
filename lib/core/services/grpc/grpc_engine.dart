@@ -149,6 +149,7 @@ class GrpcEngine {
     _log.info('switchHost: $host:$port (旧=$_host:$_port)');
     _host = host;
     _port = port;
+    _reconnectHandler.updateHost(host, port);
     forceReconnect();
   }
 

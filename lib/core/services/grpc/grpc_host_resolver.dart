@@ -43,8 +43,14 @@ class GrpcHostResolver {
   /// gRPC ClientChannel 只用 hostname + port，不读 scheme；
   /// scheme 前缀反而可能在未来 gRPC 版本变更时引发兼容问题。
   String resolve() {
-    if (_customHost != null) return '$_customHost:$_defaultPort';
-    if (Platform.isAndroid) return '10.0.2.2:$_defaultPort';
+    if (_customHost != null) {
+      // _customHost 可能已含端口（如 SP 恢复的 "192.168.1.1:9090"），不再追加
+      if (_customHost!.contains(':')) return _customHost!;
+      return '$_customHost:$_defaultPort';
+    }
+    if (Platform.isAndroid && isPhysicalDevice == false) {
+      return '10.0.2.2:$_defaultPort';
+    }
     return 'localhost:$_defaultPort';
   }
 }

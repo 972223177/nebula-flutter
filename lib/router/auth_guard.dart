@@ -21,6 +21,11 @@ class AuthGuard {
     final status = ref.watch(authStatusProvider);
     final isSplashRoute = state.matchedLocation == RoutePaths.splash;
     final isAuthRoute = state.matchedLocation.startsWith(RoutePaths.authPrefix);
+    final isDebugRoute = state.matchedLocation.startsWith(RoutePaths.debugPrefix) ||
+        state.matchedLocation == RoutePaths.ipConfig;
+
+    // 调试工具页面始终放行（无 AuthGuard）
+    if (isDebugRoute) return null;
 
     final target = _computeTarget(status, isSplashRoute, isAuthRoute);
 
