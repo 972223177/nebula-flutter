@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -167,14 +169,11 @@ class TopNotification {
         message: message,
         type: type,
         icon: icon,
+        duration: duration,
         onDismiss: () => entry.remove(),
       ),
     );
-
     overlay.insert(entry);
-    Future.delayed(duration, () {
-      if (entry.mounted) entry.remove();
-    });
   }
 }
 
@@ -189,12 +188,14 @@ class _TopBanner extends StatefulWidget {
   final _BannerType type;
   final IconData icon;
   final VoidCallback onDismiss;
+  final Duration duration;
 
   const _TopBanner({
     required this.message,
     required this.type,
     required this.icon,
     required this.onDismiss,
+    required this.duration,
   });
 
   @override
@@ -205,6 +206,7 @@ class _TopBannerState extends State<_TopBanner>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<Offset> _slide;
+  Timer? _dismissTimer;
 
   @override
   void initState() {
@@ -218,10 +220,19 @@ class _TopBannerState extends State<_TopBanner>
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
     _controller.forward();
+
+    _dismissTimer = Timer(widget.duration, _autoDismiss);
+  }
+
+  void _autoDismiss() {
+    _dismissTimer = null;
+    widget.onDismiss();
   }
 
   @override
   void dispose() {
+    _dismissTimer?.cancel();
+    _dismissTimer = null;
     _controller.dispose();
     super.dispose();
   }
@@ -266,6 +277,8 @@ class _TopBannerState extends State<_TopBanner>
         onVerticalDragEnd: (details) {
           if (details.primaryVelocity != null &&
               details.primaryVelocity! < -200) {
+            _dismissTimer?.cancel();
+            _dismissTimer = null;
             widget.onDismiss();
           }
         },
