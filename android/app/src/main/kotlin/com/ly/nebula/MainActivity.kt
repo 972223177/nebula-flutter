@@ -1,4 +1,4 @@
-package com.example.nebula_flutter
+package com.ly.nebula
 
 import io.flutter.embedding.android.FlutterActivity
 
