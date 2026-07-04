@@ -7,7 +7,6 @@ import '../../../core/services/grpc/cancel_scope.dart';
 import '../../../core/services/grpc/cancel_token.dart';
 import '../../../core/services/local/database_provider.dart';
 import '../../../core/services/push/push_event_dispatcher.dart';
-import '../../../core/services/server_clock.dart';
 import '../../../core/utils/nebula_logger.dart';
 import '../../../core/utils/pinyin_helper.dart';
 import '../../../features/auth/providers/auth_provider.dart';
@@ -17,6 +16,7 @@ import '../../../generated/nebula/friend/friend.pb.dart';
 import '../../../generated/nebula/user/user.pb.dart';
 import '../data/models/friend_model.dart';
 import '../data/repositories/friend_repository_provider.dart';
+import 'contact_push_handler.dart';
 
 // ==========================================================================
 // State
@@ -79,6 +79,11 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
   // 红点:实例字段保存 session 内的"已读"标记,build() 首次执行时
   // 重置为 false 避免循环依赖(Stream 推 state 时读取该字段)。
   bool _sessionRead = false;
+  late final _pushHandler = ContactPushHandler(
+    ref: ref,
+    getUserId: () => _userId,
+    resetSessionRead: () => _sessionRead = false,
+  );
 
   String get _userId =>
       ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
@@ -145,10 +150,10 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     // push 事件 → 写库 → Stream 推 UI
     final dispatcher = ref.read(pushEventDispatcherProvider);
     _pushSubs.add(dispatcher.onFriendRequest.listen((payload) {
-      _onFriendRequest(payload, userIdInt);
+      _pushHandler.onFriendRequest(payload, userIdInt);
     }));
     _pushSubs.add(dispatcher.onFriendAccepted.listen((payload) {
-      _onFriendAccepted(payload, userIdInt);
+      _pushHandler.onFriendAccepted(payload, userIdInt);
     }));
 
     ref.onDispose(() {
@@ -227,58 +232,6 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
         userId: userIdStr,
       );
     }
-  }
-
-  // ─── Push 事件处理 — 全部走 dao.upsert ───
-  //
-  // 旧实现:_onFriendAccepted 触发 _loadAll 全量重拉。
-  // 问题:FRIEND_ACCEPTED push 触发 + scopedBuild._loadAll 并发,last-write-wins
-  // 不确定;浪费网络资源。
-  // 新实现:仅 upsert 新好友行,Drift Stream 自动推 UI(已有数据不被覆盖)。
-
-  Future<void> _onFriendRequest(dynamic payload, int toUid) async {
-    // 新推送到达 → 重置已读标记,重新亮红点
-    _sessionRead = false;
-    final reqsDao = ref.read(friendRequestsDaoProvider);
-    await reqsDao.upsert(FriendRequestModel(
-      requestId: payload.requestId.toInt(),
-      fromUid: payload.fromUid.toInt(),
-      toUid: toUid,
-      fromUsername: payload.fromUsername,
-      fromAvatar: payload.fromAvatar,
-      message: payload.message,
-      status: 'PENDING',
-      createdAt: serverClock.nowMs(),
-    ));
-  }
-
-  Future<void> _onFriendAccepted(dynamic payload, int toUid) async {
-    // FRIEND_ACCEPTED push 只携带 uid + conversationId,无 username/displayName。
-    // 这里只把"对方是好友"的事实写入好友表(username/displayName 为空,
-    // 由下次拉取或好友信息同步补全),不触发 _loadAll 全量重拉。
-    final friendsDao = ref.read(friendsDaoProvider);
-    final uid = payload.uid?.toInt() ?? 0;
-    if (uid <= 0) {
-      _log.warning('_onFriendAccepted 收到无效 uid: $payload');
-      return;
-    }
-    // 好友行可能已存在(username/displayName 已知),不做全字段覆盖。
-    // 让 Drift Stream 自然推 UI;若该好友本地无数据,显示空用户名,
-    // 用户进入 ChatPage 时 ConversationListNotifier._resolvePeerName
-    // 会再尝试从 ContactNotifier 查找(仍为空)→ 后续 _loadAll 补全。
-    final existing = await friendsDao.findByUid(_userId, uid);
-    if (existing != null) return; // 已有好友行,无需重复 upsert
-    await friendsDao.upsert(
-      FriendModel(
-        uid: uid,
-        username: '',
-        displayName: '',
-        avatarUrl: '',
-        status: 'active',
-        createdAt: serverClock.nowMs(),
-      ),
-      userId: _userId,
-    );
   }
 
   // ─── 页面级刷新：每次进入页面 / 下拉刷新时强制拉取最新 ───
