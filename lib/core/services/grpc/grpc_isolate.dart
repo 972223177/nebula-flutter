@@ -245,9 +245,6 @@ class GrpcIsolate {
         metadata: cmd.metadata.entries,
       ),
     );
-    _log.info(
-      '发送请求: requestId=${envelope.requestId}, method=${envelope.request.method}, params=${envelope.request.params.length} bytes, metadata=${envelope.request.metadata}',
-    );
     if (ctrl.hasListener) {
       ctrl.add(envelope.writeToBuffer());
       // 每条业务请求本身就是心跳：重置 ping timer，延后下次主动 PING
@@ -299,9 +296,6 @@ class GrpcIsolate {
   /// （连接状态由 PING/PONG 探测单独控制）。
   void _handleResponse(Envelope env) {
     final resp = env.response;
-    _log.info(
-      '收到 RESPONSE: requestId="${env.requestId}", code=${resp.code}，result=${resp.result.length} bytes',
-    );
     _emit(
       DecodedResponseEvent(
         requestId: env.requestId,
@@ -316,9 +310,6 @@ class GrpcIsolate {
   void _handlePush(Envelope env) {
     if (!env.hasMessage()) return;
     final msg = env.message;
-    _log.info(
-      '收到 PUSH 事件: eventType=${msg.eventType.name} (值=${msg.eventType.value})',
-    );
     _emit(DecodedPushEvent(eventType: msg.eventType.value, data: msg.payload));
   }
 

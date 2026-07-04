@@ -24,7 +24,17 @@ class LogViewerPage extends StatefulWidget {
 class _LogViewerPageState extends State<LogViewerPage> {
   Timer? _refreshTimer;
   String? _selectedTag;
+  String? _seqFilter;
   final ScrollController _tagScrollController = ScrollController();
+
+  /// 从消息中提取序列号 `[N]`，无匹配时返回 null。
+  static String? _extractSeq(String message) {
+    if (message.isEmpty || message[0] != '[') return null;
+    final close = message.indexOf(']');
+    if (close <= 1) return null;
+    final seq = message.substring(0, close + 1);
+    return RegExp(r'^\[\d+]$').hasMatch(seq) ? seq : null;
+  }
 
   @override
   void initState() {
@@ -41,11 +51,62 @@ class _LogViewerPageState extends State<LogViewerPage> {
     super.dispose();
   }
 
+  // ── 消息富文本渲染（seq 带下划线提示可点击） ──
+  static Widget _buildMessageText(
+    String message,
+    Color color,
+    Color seqColor,
+    TextTheme textTheme,
+  ) {
+    final seq = _extractSeq(message);
+    if (seq == null) {
+      return Text(
+        message,
+        style: textTheme.bodySmall?.copyWith(
+          color: color,
+          fontFamily: 'monospace',
+        ),
+        maxLines: 10,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+    return RichText(
+      maxLines: 10,
+      overflow: TextOverflow.ellipsis,
+      text: TextSpan(
+        children: [
+          TextSpan(
+            text: seq,
+            style: textTheme.bodySmall?.copyWith(
+              color: seqColor,
+              fontFamily: 'monospace',
+              fontWeight: FontWeight.w700,
+              decoration: TextDecoration.underline,
+              decorationColor: seqColor,
+            ),
+          ),
+          TextSpan(
+            text: message.substring(seq.length),
+            style: textTheme.bodySmall?.copyWith(
+              color: color,
+              fontFamily: 'monospace',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ── 过滤后的日志列表 ──
   List<LogEntry> get _filteredEntries {
-    final all = LogBuffer.entries;
-    if (_selectedTag == null) return all;
-    return all.where((e) => e.tag == _selectedTag).toList();
+    var list = LogBuffer.entries;
+    if (_selectedTag != null) {
+      list = list.where((e) => e.tag == _selectedTag).toList();
+    }
+    if (_seqFilter != null) {
+      list = list.where((e) => e.message.startsWith('$_seqFilter ')).toList();
+    }
+    return list;
   }
 
   // ── 去重 tag 列表 ──
@@ -144,7 +205,10 @@ class _LogViewerPageState extends State<LogViewerPage> {
             tooltip: '清空全部',
             onPressed: entries.isEmpty ? null : () {
               LogBuffer.clear();
-              setState(() => _selectedTag = null);
+              setState(() {
+                _selectedTag = null;
+                _seqFilter = null;
+              });
             },
           ),
           IconButton(
@@ -202,6 +266,38 @@ class _LogViewerPageState extends State<LogViewerPage> {
           if (tags.isNotEmpty)
             Divider(height: 1, color: scheme.outlineVariant),
 
+          // ── Seq 过滤指示器 ──
+          if (_seqFilter != null)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.sm,
+              ),
+              color: scheme.primaryContainer.withValues(alpha: 0.3),
+              child: Row(
+                children: [
+                  Icon(Icons.filter_alt, size: 16, color: scheme.primary),
+                  AppSpacing.gapSm,
+                  Text(
+                    '$_seqFilter 关联日志',
+                    style: textTheme.labelMedium?.copyWith(
+                      color: scheme.primary,
+                    ),
+                  ),
+                  const Spacer(),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                    onTap: () => setState(() => _seqFilter = null),
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpacing.xs),
+                      child: Icon(Icons.close, size: 16, color: scheme.primary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
           // ── 日志列表 ──
           Expanded(
             child: entries.isEmpty
@@ -229,7 +325,13 @@ class _LogViewerPageState extends State<LogViewerPage> {
                           '${entry.timestamp.minute.toString().padLeft(2, '0')}:'
                           '${entry.timestamp.second.toString().padLeft(2, '0')}';
 
+                      final seq = _extractSeq(entry.message);
+
                       return InkWell(
+                        onTap: seq != null
+                            ? () => setState(() => _seqFilter =
+                                _seqFilter == seq ? null : seq)
+                            : null,
                         onLongPress: () => _copyEntry(entry),
                         child: Container(
                           color: bgColor,
@@ -275,15 +377,10 @@ class _LogViewerPageState extends State<LogViewerPage> {
                                           color: scheme.primary,
                                         ),
                                       ),
-                                    Text(
-                                      entry.message,
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: levelColor,
-                                        fontFamily: 'monospace',
-                                      ),
-                                      maxLines: 10,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                                    _buildMessageText(
+                                      entry.message, levelColor,
+                                      scheme.primary, textTheme),
+
                                     if (entry.error != null)
                                       Text(
                                         '${entry.error}',

@@ -231,11 +231,6 @@ class GrpcEngine {
       );
     }
 
-    _log.info(
-      'send() 入口: method=$method, bytes=${requestBytes.length}, '
-      'isConnected=$_connected',
-    );
-
     // ── 未连接 → 缓冲请求 + 触发重连 ──
     if (!_connected) {
       // Isolate 未启动时缓冲只会永久挂起，直接返回错误
@@ -326,10 +321,6 @@ class GrpcEngine {
     assert(
       _isolateSendPort != null,
       '_dispatchToIsolate 必须在 _isolateSendPort 非空时调用',
-    );
-    _log.info(
-      'dispatch: requestId=$requestId, method=$method, '
-      'bytes=${requestBytes.length}, metadata=$metadata',
     );
     _isolateSendPort!.send(
       SendRequestCommand(

@@ -23,17 +23,23 @@ class GrpcCodec {
   static final _log = NebulaLogger('GrpcCodec');
   final GrpcEngine _engine;
 
+  /// 请求序列号，用于日志中关联 request ↔ response（乱序场景可快速匹配）。
+  static int _seq = 0;
+
   GrpcCodec(this._engine);
 
   /// 序列化 + 注入 token → engine.send → 检查 code。
-  /// 返回成功响应，供上层决定是否反序列化 resultBytes。
-  Future<GrpcResponse> _prepareAndSend({
+  /// 返回 (序列号, 成功响应)，序列号用于日志关联。
+  Future<(int, GrpcResponse)> _prepareAndSend({
     required String method,
     required GeneratedMessage request,
     required Map<String, String> metadata,
     required bool requiresAuth,
     CancelToken? cancelToken,
   }) async {
+    final seq = ++_seq;
+    // 仅非 Release 模式打印 Proto 请求体（debug 级别，写入 LogBuffer 供日志页查看）
+    _log.debug('[$seq] → $method request:\n${request.toString()}');
     final requestBytes = request.writeToBuffer();
     if (requiresAuth) {
       final token = _engine.currentToken;
@@ -52,14 +58,14 @@ class GrpcCodec {
     );
     if (!response.isSuccess) {
       _log.warning(
-        'Request failed: $method code=${response.code} msg=${response.message}',
+        '[$seq] Request failed: $method code=${response.code} msg=${response.message}',
       );
       throw ErrorMapper.map(
         response.code,
         response.message ?? '请求失败',
       );
     }
-    return response;
+    return (seq, response);
   }
 
   // ── 上面是公共路径，下面两个是分歧点：要不要反序列化 resultBytes ──
@@ -81,7 +87,7 @@ class GrpcCodec {
     bool requiresAuth = true,
     CancelToken? cancelToken,
   }) async {
-    final response = await _prepareAndSend(
+    final (seq, response) = await _prepareAndSend(
       method: method,
       request: request,
       metadata: metadata,
@@ -91,7 +97,13 @@ class GrpcCodec {
 
     final result = response.resultBytes ?? <int>[];
     try {
-      return fromBuffer(result);
+      final r = fromBuffer(result);
+      // 仅非 Release 模式打印 Proto 响应体（debug 级别）
+      _log.debug(
+        '[$seq] ← $method response (code=${response.code}, msg=${response.message}):'
+        '\n${r.toString()}',
+      );
+      return r;
     } catch (e) {
       _log.error('Failed to deserialize response for $method: $e', error: e);
       throw ServerException(
@@ -111,12 +123,16 @@ class GrpcCodec {
     bool requiresAuth = true,
     CancelToken? cancelToken,
   }) async {
-    await _prepareAndSend(
+    final (seq, response) = await _prepareAndSend(
       method: method,
       request: request,
       metadata: metadata,
       requiresAuth: requiresAuth,
       cancelToken: cancelToken,
+    );
+    // 无响应体的 RPC，仅打印 code 和 msg
+    _log.debug(
+      '[$seq] ← $method response (code=${response.code}, msg=${response.message})',
     );
   }
 
@@ -132,7 +148,10 @@ class GrpcCodec {
       StreamTransformer<List<int>, T>.fromHandlers(
         handleData: (bytes, sink) {
           try {
-            sink.add(fromBuffer(bytes));
+            final event = fromBuffer(bytes);
+            // 仅非 Release 模式打印 Push 事件体（debug 级别）
+            _log.debug('← push eventType=$eventType:\n${event.toString()}');
+            sink.add(event);
           } catch (e) {
             _log.error('Failed to deserialize push event type=$eventType: $e', error: e);
             // 丢弃无法解析的推送帧，不中断整个 Stream
