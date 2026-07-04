@@ -26,6 +26,7 @@ class AuthListenable extends ChangeNotifier {
 }
 
 /// [AuthListenable] 的 Riverpod Provider。
-final authListenableProvider = Provider.autoDispose<AuthListenable>((ref) {
+/// 全局 SSOT，被 GoRouter 持续 watch，与容器同生命周期，不需要 autoDispose。
+final authListenableProvider = Provider<AuthListenable>((ref) {
   return AuthListenable(ref);
 });
