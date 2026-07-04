@@ -112,13 +112,26 @@ class PresenceStore {
         oldestUid = e.key;
       }
     }
-    if (oldestUid != null) _states.remove(oldestUid);
+    if (oldestUid != null) {
+      _states.remove(oldestUid);
+      _changes.add(PresenceState(uid: oldestUid, status: PresenceStatus.offline, lastUpdateMs: serverClock.nowMs()));
+    }
   }
 
   /// 清理超过 24h 未更新的条目。
+  /// 逐出前推送 OFFLINE 状态，避免 UI 残留在线绿点。
   void _evictStale() {
     final now = serverClock.nowMs();
-    _states.removeWhere((_, s) => now - s.lastUpdateMs > _staleThresholdMs);
+    final toEvict = <int>[];
+    for (final e in _states.entries) {
+      if (now - e.value.lastUpdateMs > _staleThresholdMs) {
+        toEvict.add(e.key);
+      }
+    }
+    for (final uid in toEvict) {
+      _states.remove(uid);
+      _changes.add(PresenceState(uid: uid, status: PresenceStatus.offline, lastUpdateMs: now));
+    }
   }
 
   /// 订阅单个 uid 的状态变化。
