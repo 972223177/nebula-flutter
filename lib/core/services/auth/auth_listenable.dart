@@ -10,8 +10,8 @@ import '../../../features/auth/providers/auth_provider.dart';
 /// 本类在 auth 状态变化时通知 GoRouter 重新评估 redirect。
 class AuthListenable extends ChangeNotifier {
   AuthListenable(this.ref) {
-    final sub =
-        ref.listen(authNotifierProvider, (_, _) => notifyListeners());
+    final sub = ref.listen(authNotifierProvider, (_, _) => notifyListeners(),
+        fireImmediately: true);
     _removeListener = sub.close;
   }
 
