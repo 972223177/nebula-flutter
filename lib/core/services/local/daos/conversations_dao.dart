@@ -87,6 +87,43 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     return row == null ? null : _toModel(row);
   }
 
+  // ── 未读数操作（原子 SQL，避免 read-modify-write 竞态）──
+
+  Future<void> markRead(String conversationId) {
+    return (update(conversations)
+          ..where((c) => c.conversationId.equals(conversationId)))
+        .write(const ConversationsCompanion(unreadCount: Value(0)));
+  }
+
+  Future<int> incrementUnread(
+    String conversationId, {
+    int delta = 1,
+  }) {
+    final now = serverClock.nowMs();
+    return customUpdate(
+      'UPDATE conversations '
+      'SET unread_count = unread_count + ?1, last_updated_at = ?2 '
+      'WHERE conversation_id = ?3',
+      variables: [
+        Variable.withInt(delta),
+        Variable.withInt(now),
+        Variable.withString(conversationId),
+      ],
+      updates: {conversations},
+    );
+  }
+
+  Future<int> resetUnread(String conversationId) {
+    return customUpdate(
+      'UPDATE conversations SET unread_count = 0 '
+      'WHERE conversation_id = ?',
+      variables: [Variable.withString(conversationId)],
+      updates: {conversations},
+    );
+  }
+
+  // ── 元数据增量更新 ──
+
   /// 写入或更新,但**保留**当前数据库的 unreadCount(用于服务端拉回场景)。
   ///
   /// 使用原子 `UPDATE` 跳过 `unread_count` 字段，消除 read-modify-write 竞态。
@@ -211,41 +248,6 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     await customUpdate(
       sql,
       variables: vars,
-      updates: {conversations},
-    );
-  }
-
-  // ── 未读数操作（原子 SQL，避免 read-modify-write 竞态）──
-
-  Future<void> markRead(String conversationId) {
-    return (update(conversations)
-          ..where((c) => c.conversationId.equals(conversationId)))
-        .write(const ConversationsCompanion(unreadCount: Value(0)));
-  }
-
-  Future<int> incrementUnread(
-    String conversationId, {
-    int delta = 1,
-  }) {
-    final now = serverClock.nowMs();
-    return customUpdate(
-      'UPDATE conversations '
-      'SET unread_count = unread_count + ?1, last_updated_at = ?2 '
-      'WHERE conversation_id = ?3',
-      variables: [
-        Variable.withInt(delta),
-        Variable.withInt(now),
-        Variable.withString(conversationId),
-      ],
-      updates: {conversations},
-    );
-  }
-
-  Future<int> resetUnread(String conversationId) {
-    return customUpdate(
-      'UPDATE conversations SET unread_count = 0 '
-      'WHERE conversation_id = ?',
-      variables: [Variable.withString(conversationId)],
       updates: {conversations},
     );
   }
