@@ -70,7 +70,8 @@ class ProfilePage extends ConsumerWidget {
     );
     if (confirmed != true || !context.mounted) return;
     await ref.read(authNotifierProvider.notifier).logout();
-    if (context.mounted) context.go(RoutePaths.splash);
+    // logout() → revoke() → authFailed() → AuthUnauthenticated
+    // → refreshListenable 通知 GoRouter → redirect 自动跳转 /auth/login
   }
 }
 

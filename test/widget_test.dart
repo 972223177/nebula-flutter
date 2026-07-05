@@ -11,14 +11,12 @@ import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/features/chat/providers/connection_provider.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
-import 'package:nebula_flutter/features/splash/ui/splash_page.dart';
 import 'package:nebula_flutter/router/app_router.dart';
 
-/// 简单 GoRouter（splash + 目标路由），由 redirect 驱动跳转。
-final GoRouter _splashRouter = GoRouter(
-  initialLocation: '/splash',
+/// 简单 GoRouter（conversations 起始），由 redirect 驱动跳转。
+final GoRouter _testRouter = GoRouter(
+  initialLocation: '/conversations',
   routes: [
-    GoRoute(path: '/splash', builder: (_, _) => const SplashPage()),
     GoRoute(
       path: '/auth/login',
       builder: (_, _) =>
@@ -33,7 +31,7 @@ final GoRouter _splashRouter = GoRouter(
 );
 
 void main() {
-  testWidgets('Splash 页为纯静态 UI，渲染 loading 指示器',
+  testWidgets('GoRouter 从 /conversations 起始，redirect 驱动认证跳转',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -41,7 +39,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          goRouterProvider.overrideWithValue(_splashRouter),
+          goRouterProvider.overrideWithValue(_testRouter),
           authStatusProvider.overrideWithValue(AuthStatus.unknown),
           sharedPreferencesProvider.overrideWithValue(prefs),
           tokenManagerProvider.overrideWithValue(TokenManager(prefs)),
@@ -62,8 +60,7 @@ void main() {
 
     await tester.pump();
 
-    // 验证是纯静态 UI，无任何业务逻辑
-    expect(find.text('Nebula Chat'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    // unknown → 停留 conversations（loading 态）
+    expect(find.text('Conversations'), findsOneWidget);
   });
 }

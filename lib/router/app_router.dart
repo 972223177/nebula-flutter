@@ -18,7 +18,6 @@ import '../features/profile/ui/profile_page.dart';
 import '../features/settings/ui/ip_config_page.dart';
 import '../features/settings/ui/log_viewer_page.dart';
 import '../features/settings/ui/settings_page.dart';
-import '../features/splash/ui/splash_page.dart';
 import 'auth_guard.dart';
 
 /// GoRouter 配置。
@@ -29,15 +28,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
   final authListenable = ref.watch(authListenableProvider);
   return GoRouter(
     navigatorKey: ref.watch(globalNavigatorKeyProvider),
-    initialLocation: RoutePaths.splash,
+    initialLocation: RoutePaths.conversations,
     refreshListenable: authListenable,
     redirect: (context, state) => AuthGuard.redirect(ref, state),
     routes: [
-      GoRoute(
-        path: RoutePaths.splash,
-        name: 'splash',
-        builder: (context, state) => const SplashPage(),
-      ),
       GoRoute(
         path: RoutePaths.login,
         name: 'login',

@@ -8,9 +8,8 @@ import '../core/constants/route_paths.dart';
 /// AuthGuard 路由守卫。
 ///
 /// 启动流程由 GoRouter `redirect` + `refreshListenable` 自动驱动：
-///   AuthNotifier.build() 自动开始鉴权 → AuthInitial（unknown）
-///   → GoRouter 停留在 /splash → 鉴权完成→refreshListenable通知
-///   → redirect 重新评估 → 跳转到目标页
+///   AuthNotifier 自动鉴权 → authStatusProvider 变化
+///   → GoRouter 重新评估 redirect → 跳转到目标页。
 ///
 /// ## 防重复跳转
 /// 用户已在 auth 页面（login/register）且处于 unauthenticated 态时，
@@ -19,7 +18,6 @@ import '../core/constants/route_paths.dart';
 class AuthGuard {
   static String? redirect(Ref ref, GoRouterState state) {
     final status = ref.watch(authStatusProvider);
-    final isSplashRoute = state.matchedLocation == RoutePaths.splash;
     final isAuthRoute = state.matchedLocation.startsWith(RoutePaths.authPrefix);
     final isDebugRoute = state.matchedLocation.startsWith(RoutePaths.debugPrefix) ||
         state.matchedLocation == RoutePaths.ipConfig;
@@ -27,35 +25,26 @@ class AuthGuard {
     // 调试工具页面始终放行（无 AuthGuard）
     if (isDebugRoute) return null;
 
-    final target = _computeTarget(status, isSplashRoute, isAuthRoute);
+    final target = _computeTarget(status, isAuthRoute);
 
     // 目标路由等于当前路由时显式置 null，阻止 GoRouter 执行导航造成页面闪重建
     if (target != null && target == state.matchedLocation) return null;
     return target;
   }
 
-  static String? _computeTarget(
-      AuthStatus status, bool isSplash, bool isAuth) {
-    // ── 用户已在 auth 页面且未认证 → 原地不动 ──
-    // 包含 /auth/login 和 /auth/register，防止 refreshListenable
-    // 触发重复 redirect 导致页面闪重建。
-    if (isAuth && status == AuthStatus.unauthenticated) return null;
-
-    if (isSplash) {
-      if (status == AuthStatus.unknown) return null;
-      if (status == AuthStatus.authenticated) return RoutePaths.conversations;
-      return RoutePaths.login;
-    }
-
-    // 鉴权未完成（splash 之外不应出现，但兜底）
+  static String? _computeTarget(AuthStatus status, bool isAuth) {
+    // ── 鉴权未完成 → 不拦截（初始位置 /conversations 展示 loading 态）──
     if (status == AuthStatus.unknown) return null;
 
-    // 未认证 → 非 auth 页面 → 跳转登录
+    // ── 用户已在 auth 页面且未认证 → 原地不动 ──
+    if (isAuth && status == AuthStatus.unauthenticated) return null;
+
+    // ── 未认证 → 非 auth 页面 → 跳转登录 ──
     if (status == AuthStatus.unauthenticated && !isAuth) {
       return RoutePaths.login;
     }
 
-    // 已认证但仍在 auth 页面 → 跳转主页
+    // ── 已认证但仍在 auth 页面 → 跳转主页 ──
     if (status == AuthStatus.authenticated && isAuth) {
       return RoutePaths.conversations;
     }

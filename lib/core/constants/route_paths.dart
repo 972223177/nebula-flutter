@@ -4,7 +4,6 @@
 class RoutePaths {
   RoutePaths._();
 
-  static const String splash = '/splash';
   static const String authPrefix = '/auth';
   static const String login = '/auth/login';
   static const String register = '/auth/register';

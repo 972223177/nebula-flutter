@@ -9,15 +9,6 @@ import 'package:nebula_flutter/core/constants/auth_status.dart';
 ///   → GoRouter 重新评估 redirect → 跳转到目标页。
 String? redirectDecision(AuthStatus status, String location) {
   final isAuthRoute = location.startsWith('/auth');
-  final isSplashRoute = location == '/splash';
-  final isLoginRoute = location == '/auth/login';
-
-  // splash：鉴权完成前停留，完成后根据结果跳转
-  if (isSplashRoute) {
-    if (status == AuthStatus.unknown) return null;
-    if (status == AuthStatus.authenticated) return '/conversations';
-    return '/auth/login';
-  }
 
   // 鉴权未完成：不拦截
   if (status == AuthStatus.unknown) return null;
@@ -28,8 +19,7 @@ String? redirectDecision(AuthStatus status, String location) {
   }
 
   // 已登录在认证页 → 主页
-  if (status == AuthStatus.authenticated &&
-      (isLoginRoute || location == '/auth/register')) {
+  if (status == AuthStatus.authenticated && isAuthRoute) {
     return '/conversations';
   }
 
@@ -38,25 +28,6 @@ String? redirectDecision(AuthStatus status, String location) {
 
 void main() {
   group('AuthGuard redirect 决策逻辑', () {
-    // ── splash 路由（由 refreshListenable 驱动） ──
-    test('splash + unknown → 停留（鉴权中）', () {
-      expect(redirectDecision(AuthStatus.unknown, '/splash'), isNull);
-    });
-
-    test('splash + authenticated → 跳主页', () {
-      expect(
-        redirectDecision(AuthStatus.authenticated, '/splash'),
-        equals('/conversations'),
-      );
-    });
-
-    test('splash + unauthenticated → 跳登录', () {
-      expect(
-        redirectDecision(AuthStatus.unauthenticated, '/splash'),
-        equals('/auth/login'),
-      );
-    });
-
     // ── 鉴权未完成 ──
     test('unknown 在其他路由不拦截', () {
       expect(redirectDecision(AuthStatus.unknown, '/conversations'), isNull);

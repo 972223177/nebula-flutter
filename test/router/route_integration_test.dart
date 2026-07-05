@@ -9,18 +9,12 @@ import 'package:nebula_flutter/features/chat/ui/chat_page.dart';
 import 'package:nebula_flutter/features/contact/ui/add_friend_page.dart';
 import 'package:nebula_flutter/features/contact/ui/friend_request_page.dart';
 import 'package:nebula_flutter/features/conversation/ui/conversation_list_page.dart';
-import 'package:nebula_flutter/features/splash/ui/splash_page.dart';
 
 /// 构建测试用 GoRouter — 2 tab + 顶层联系人路由。
 GoRouter buildTestRouter() {
   return GoRouter(
-    initialLocation: RoutePaths.splash,
+    initialLocation: RoutePaths.conversations,
     routes: [
-      GoRoute(
-        path: RoutePaths.splash,
-        name: 'splash',
-        builder: (_, _) => const SplashPage(),
-      ),
       GoRoute(
         path: RoutePaths.login,
         name: 'login',
@@ -103,7 +97,6 @@ class _TestHomePage extends StatelessWidget {
 void main() {
   group('RouteIntegration - 路由页面映射', () {
     test('RoutePaths 常量', () {
-      expect(RoutePaths.splash, equals('/splash'));
       expect(RoutePaths.login, equals('/auth/login'));
       expect(RoutePaths.register, equals('/auth/register'));
       expect(RoutePaths.conversations, equals('/conversations'));
@@ -113,14 +106,6 @@ void main() {
       expect(RoutePaths.contactsAdd, equals('/contacts/add'));
       expect(RoutePaths.createGroup, equals('/group/create'));
       expect(RoutePaths.groupInfo, equals('/group/:groupId'));
-    });
-
-    test('路由表包含 splash → SplashPage', () {
-      final router = buildTestRouter();
-      final route = router.configuration.routes
-          .cast<GoRoute>()
-          .firstWhere((r) => r.path == RoutePaths.splash);
-      expect(route.name, equals('splash'));
     });
 
     test('StatefulShellRoute 包含 2 个 branch', () {
@@ -245,13 +230,8 @@ void main() {
   group('RouteIntegration - 重定向与边界情况', () {
     testWidgets('快速连续路由切换不崩溃', (tester) async {
       final router = GoRouter(
-        initialLocation: '/splash',
+        initialLocation: '/auth/login',
         routes: [
-          GoRoute(
-            path: '/splash',
-            builder: (_, _) => const Scaffold(
-                body: Center(child: Text('Splash'))),
-          ),
           GoRoute(
             path: '/auth/login',
             builder: (_, _) => const Scaffold(
@@ -266,12 +246,11 @@ void main() {
       );
 
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-      router.go('/auth/login');
       router.go('/conversations');
       router.go('/auth/login');
-      router.go('/splash');
+      router.go('/conversations');
       await tester.pumpAndSettle();
-      expect(find.text('Splash'), findsOneWidget);
+      expect(find.text('Conversations'), findsOneWidget);
     });
   });
 }
