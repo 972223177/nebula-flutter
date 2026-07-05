@@ -76,13 +76,12 @@ class AppStartup {
     _container.read(reconnectCompensationStartProvider);
     _log.info('推送 & 断连补偿已注册');
 
-    // 5. 鉴权
-    if (_grpcConnected) {
-      Future.microtask(
-        () => _container.read(authNotifierProvider.notifier).checkAuth(),
-      );
-      _log.info('鉴权已调度');
-    }
+    // 5. 鉴权（无论 gRPC 是否已连接均尝试；
+    //    无 token 直接 → AuthUnauthenticated，有 token 则 refresh 会在失败时兜底）
+    Future.microtask(
+      () => _container.read(authNotifierProvider.notifier).checkAuth(),
+    );
+    _log.info('鉴权已调度');
 
     _log.info('应用初始化完成');
   }
