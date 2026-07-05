@@ -15,6 +15,21 @@ import 'dart:convert' as $convert;
 import 'dart:core' as $core;
 import 'dart:typed_data' as $typed_data;
 
+@$core.Deprecated('Use friendApprovalModeDescriptor instead')
+const FriendApprovalMode$json = {
+  '1': 'FriendApprovalMode',
+  '2': [
+    {'1': 'WAIT_APPROVAL', '2': 0},
+    {'1': 'AUTO_ACCEPT', '2': 1},
+    {'1': 'AUTO_REJECT', '2': 2},
+  ],
+};
+
+/// Descriptor for `FriendApprovalMode`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List friendApprovalModeDescriptor = $convert.base64Decode(
+    'ChJGcmllbmRBcHByb3ZhbE1vZGUSEQoNV0FJVF9BUFBST1ZBTBAAEg8KC0FVVE9fQUNDRVBUEA'
+    'ESDwoLQVVUT19SRUpFQ1QQAg==');
+
 @$core.Deprecated('Use loginReqDescriptor instead')
 const LoginReq$json = {
   '1': 'LoginReq',
@@ -306,13 +321,28 @@ const SetPrivacyReq$json = {
       '5': 8,
       '10': 'hideOnlineStatus'
     },
+    {
+      '1': 'friend_approval',
+      '3': 2,
+      '4': 1,
+      '5': 14,
+      '6': '.com.nebula.chat.user.FriendApprovalMode',
+      '9': 0,
+      '10': 'friendApproval',
+      '17': true
+    },
+  ],
+  '8': [
+    {'1': '_friend_approval'},
   ],
 };
 
 /// Descriptor for `SetPrivacyReq`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List setPrivacyReqDescriptor = $convert.base64Decode(
     'Cg1TZXRQcml2YWN5UmVxEiwKEmhpZGVfb25saW5lX3N0YXR1cxgBIAEoCFIQaGlkZU9ubGluZV'
-    'N0YXR1cw==');
+    'N0YXR1cxJWCg9mcmllbmRfYXBwcm92YWwYAiABKA4yKC5jb20ubmVidWxhLmNoYXQudXNlci5G'
+    'cmllbmRBcHByb3ZhbE1vZGVIAFIOZnJpZW5kQXBwcm92YWyIAQFCEgoQX2ZyaWVuZF9hcHByb3'
+    'ZhbA==');
 
 @$core.Deprecated('Use getPrivacyReqDescriptor instead')
 const GetPrivacyReq$json = {
@@ -334,13 +364,22 @@ const GetPrivacyResp$json = {
       '5': 8,
       '10': 'hideOnlineStatus'
     },
+    {
+      '1': 'friend_approval',
+      '3': 2,
+      '4': 1,
+      '5': 14,
+      '6': '.com.nebula.chat.user.FriendApprovalMode',
+      '10': 'friendApproval'
+    },
   ],
 };
 
 /// Descriptor for `GetPrivacyResp`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List getPrivacyRespDescriptor = $convert.base64Decode(
     'Cg5HZXRQcml2YWN5UmVzcBIsChJoaWRlX29ubGluZV9zdGF0dXMYASABKAhSEGhpZGVPbmxpbm'
-    'VTdGF0dXM=');
+    'VTdGF0dXMSUQoPZnJpZW5kX2FwcHJvdmFsGAIgASgOMiguY29tLm5lYnVsYS5jaGF0LnVzZXIu'
+    'RnJpZW5kQXBwcm92YWxNb2RlUg5mcmllbmRBcHByb3ZhbA==');
 
 @$core.Deprecated('Use userBriefDescriptor instead')
 const UserBrief$json = {

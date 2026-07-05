@@ -16,8 +16,11 @@ import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
 import '../common/common.pbenum.dart' as $0;
+import 'user.pbenum.dart';
 
 export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
+
+export 'user.pbenum.dart';
 
 /// ---- user/login ----
 /// 登录请求：支持用户名+密码登录或 token 登录
@@ -962,9 +965,11 @@ class BatchGetStatusResp extends $pb.GeneratedMessage {
 class SetPrivacyReq extends $pb.GeneratedMessage {
   factory SetPrivacyReq({
     $core.bool? hideOnlineStatus,
+    FriendApprovalMode? friendApproval,
   }) {
     final result = create();
     if (hideOnlineStatus != null) result.hideOnlineStatus = hideOnlineStatus;
+    if (friendApproval != null) result.friendApproval = friendApproval;
     return result;
   }
 
@@ -983,6 +988,8 @@ class SetPrivacyReq extends $pb.GeneratedMessage {
           _omitMessageNames ? '' : 'com.nebula.chat.user'),
       createEmptyInstance: create)
     ..aOB(1, _omitFieldNames ? '' : 'hideOnlineStatus')
+    ..aE<FriendApprovalMode>(2, _omitFieldNames ? '' : 'friendApproval',
+        enumValues: FriendApprovalMode.values)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1012,6 +1019,15 @@ class SetPrivacyReq extends $pb.GeneratedMessage {
   $core.bool hasHideOnlineStatus() => $_has(0);
   @$pb.TagNumber(1)
   void clearHideOnlineStatus() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  FriendApprovalMode get friendApproval => $_getN(1);
+  @$pb.TagNumber(2)
+  set friendApproval(FriendApprovalMode value) => $_setField(2, value);
+  @$pb.TagNumber(2)
+  $core.bool hasFriendApproval() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearFriendApproval() => $_clearField(2);
 }
 
 /// ---- user/getPrivacy ----
@@ -1059,9 +1075,11 @@ class GetPrivacyReq extends $pb.GeneratedMessage {
 class GetPrivacyResp extends $pb.GeneratedMessage {
   factory GetPrivacyResp({
     $core.bool? hideOnlineStatus,
+    FriendApprovalMode? friendApproval,
   }) {
     final result = create();
     if (hideOnlineStatus != null) result.hideOnlineStatus = hideOnlineStatus;
+    if (friendApproval != null) result.friendApproval = friendApproval;
     return result;
   }
 
@@ -1080,6 +1098,8 @@ class GetPrivacyResp extends $pb.GeneratedMessage {
           _omitMessageNames ? '' : 'com.nebula.chat.user'),
       createEmptyInstance: create)
     ..aOB(1, _omitFieldNames ? '' : 'hideOnlineStatus')
+    ..aE<FriendApprovalMode>(2, _omitFieldNames ? '' : 'friendApproval',
+        enumValues: FriendApprovalMode.values)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1109,6 +1129,15 @@ class GetPrivacyResp extends $pb.GeneratedMessage {
   $core.bool hasHideOnlineStatus() => $_has(0);
   @$pb.TagNumber(1)
   void clearHideOnlineStatus() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  FriendApprovalMode get friendApproval => $_getN(1);
+  @$pb.TagNumber(2)
+  set friendApproval(FriendApprovalMode value) => $_setField(2, value);
+  @$pb.TagNumber(2)
+  $core.bool hasFriendApproval() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearFriendApproval() => $_clearField(2);
 }
 
 /// 用户简要信息（多接口复用）

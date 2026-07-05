@@ -57,6 +57,7 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
   static const _fabHeight = 40.0;
   static const _cornerRadius = 12.0;
   static const _hotSpotWidth = 8.0;
+  static const _touchPad = 6.0;
   static const _idleDuration = Duration(seconds: 3);
 
   late AnimationController _animController;
@@ -120,11 +121,13 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
     _animController.reverse();
   }
 
-  // ── 吸附到边缘 ──
+  // ── 吸附到边缘（_touchPad 使视觉对齐屏幕边缘）──
   void _snapToEdge(double dragEndX) {
     final snapLeft = dragEndX < _screen.width / 2;
     _onLeftEdge = snapLeft;
-    _left = snapLeft ? 0 : _screen.width - _fabWidth;
+    _left = snapLeft
+        ? -_touchPad
+        : _screen.width - _fabWidth - _touchPad;
     _top = _top.clamp(0.0, _screen.height - _fabHeight);
     setState(() => _state = _FabState.expanded);
     _resetIdleTimer();
@@ -246,7 +249,7 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
         if (mounted && _screen != size) {
           setState(() {
             _screen = size;
-            _left = 0; // 初始左侧
+            _left = -_touchPad; // 初始左侧（_touchPad 使视觉对齐屏幕边缘）
             _top = size.height * 0.3;
           });
         }
@@ -273,7 +276,7 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
         onPanUpdate: (details) {
           setState(() {
             _left = (_left + details.delta.dx)
-                .clamp(0.0, _screen.width - _fabWidth);
+                .clamp(-_touchPad, _screen.width - _fabWidth - _touchPad);
             _top = (_top + details.delta.dy)
                 .clamp(0.0, _screen.height - _fabHeight);
           });
@@ -298,24 +301,30 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
 
         child: Opacity(
           opacity: opacity,
-          child: Container(
-            width: _fabWidth,
-            height: _fabHeight,
-            decoration: BoxDecoration(
-              color: scheme.primaryContainer,
-              borderRadius: BorderRadius.circular(_cornerRadius),
-              boxShadow: [
-                BoxShadow(
-                  color: scheme.shadow.withValues(alpha: 0.3),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
+          child: SizedBox(
+            width: _fabWidth + _touchPad * 2,
+            height: _fabHeight + _touchPad * 2,
+            child: Center(
+              child: Container(
+                width: _fabWidth,
+                height: _fabHeight,
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(_cornerRadius),
+                  boxShadow: [
+                    BoxShadow(
+                      color: scheme.shadow.withValues(alpha: 0.3),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            child: Icon(
-              Icons.bug_report,
-              size: 20,
-              color: scheme.onPrimaryContainer,
+                child: Icon(
+                  Icons.bug_report,
+                  size: 20,
+                  color: scheme.onPrimaryContainer,
+                ),
+              ),
             ),
           ),
         ),

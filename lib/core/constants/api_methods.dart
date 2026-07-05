@@ -35,6 +35,10 @@ class ApiMethods {
   // ── chat ──
   static const String chatSend = 'chat/send';
 
+  // ── privacy ──
+  static const String userSetPrivacy = 'user/setPrivacy';
+  static const String userGetPrivacy = 'user/getPrivacy';
+
   // ── friend ──
   static const String friendRequests = 'friend/requests';
   static const String friendList = 'friend/list';
