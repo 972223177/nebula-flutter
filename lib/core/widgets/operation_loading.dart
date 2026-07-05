@@ -1,0 +1,109 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+
+/// 全局异步操作状态。
+class OperationState {
+  final bool isActive;
+  final String? message;
+  const OperationState({this.isActive = false, this.message});
+}
+
+/// 管理全局异步操作的 loading 状态。
+///
+/// 由 [Ref.withLoading()] helper 驱动；[LoadingBarrier] 在 MaterialApp.router
+/// builder 中 watch 此 provider，自动渲染 M3 半透明 loading 遮罩。
+class OperationNotifier extends Notifier<OperationState> {
+  @override
+  OperationState build() => const OperationState();
+
+  void start(String? message) =>
+      state = OperationState(isActive: true, message: message);
+
+  void stop() => state = const OperationState();
+}
+
+final operationNotifierProvider =
+    NotifierProvider<OperationNotifier, OperationState>(OperationNotifier.new);
+
+/// Ref 扩展: 在 Notifier 中用 `ref.withLoading(() => gRPC(), '提示')` 包裹异步操作。
+extension RefOperationExtension on Ref {
+  Future<T> withLoading<T>(Future<T> Function() fn, String? message) async {
+    final op = read(operationNotifierProvider.notifier);
+    op.start(message);
+    try {
+      return await fn();
+    } finally {
+      op.stop();
+    }
+  }
+}
+
+/// M3 loading 遮罩。
+///
+/// 始终渲染（0 透明度时不占布局空间），通过 [AnimatedOpacity] 控制进出场动画；
+/// [IgnorePointer.ignoring] 仅在激活时拦截触摸，非激活时透传。
+class LoadingBarrier extends ConsumerWidget {
+  const LoadingBarrier({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final op = ref.watch(operationNotifierProvider);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Positioned.fill(
+      child: AnimatedOpacity(
+        opacity: op.isActive ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 250),
+        child: IgnorePointer(
+          ignoring: !op.isActive,
+          child: ColoredBox(
+            // M3 scrim: 32% opacity
+            color: scheme.scrim.withValues(alpha: 0.32),
+            child: Center(
+              child: Card(
+                elevation: 3,
+                surfaceTintColor: scheme.surfaceTint,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.xl,
+                    AppSpacing.xl,
+                    AppSpacing.xl,
+                    AppSpacing.lg,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 3,
+                          color: scheme.primary,
+                        ),
+                      ),
+                      if (op.message != null) ...[
+                        const SizedBox(height: AppSpacing.lg),
+                        Text(
+                          op.message!,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

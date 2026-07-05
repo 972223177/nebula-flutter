@@ -70,7 +70,7 @@ class MessageRepository {
   /// - 仅对**自己发出的消息**产生回执：对端发的消息由对端触发 read。
   /// - [lastReadMsgId] 取**当前会话可见窗口中本端未读最大 msgId**（不是最新一条），
   ///   避免一次 read 把后续未读消息也"顺手"标为已读。
-  /// - 后端无响应体（仅 ACK 200），故返回 `void`。
+  /// - 后端无响应体（仅 ACK 200），用 [GrpcCodec.send] 不反序列化。
   Future<void> read({
     required String conversationId,
     required int lastReadMsgId,
@@ -80,14 +80,11 @@ class MessageRepository {
       conversationId: conversationId,
       lastReadMsgId: Int64(lastReadMsgId),
     );
-    return _codec
-        .sendRequest<ReadReportReq, ReadReportReq>(
+    return _codec.send(
       method: ApiMethods.messageRead,
       request: request,
-      fromBuffer: ReadReportReq.fromBuffer,
       cancelToken: cancelToken,
-    )
-        .then((_) => null);
+    );
   }
 
   /// 拉取会话消息（向前/向后）。

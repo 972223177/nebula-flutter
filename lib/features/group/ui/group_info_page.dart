@@ -81,12 +81,15 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
         :final members,
         :final isOwner,
         :final currentUserId,
+        :final operatingMessage,
       ) =>
         GroupInfoContent(
           group: group,
           members: members,
           isOwner: isOwner,
           currentUserId: currentUserId,
+          isOperating: operatingMessage != null,
+          operatingMessage: operatingMessage,
           vm: vm,
           theme: theme,
           onRefresh: onRefresh,
@@ -99,6 +102,8 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
           onLeave: (name) =>
               _confirmLeave(context, name, widget.groupId, vm),
         ),
+      GroupInfoPageOperating() =>
+        const Scaffold(body: SizedBox.shrink()), // 由 Ready.operatingMessage 状态处理
     };
   }
 }
@@ -115,7 +120,7 @@ Future<void> _inviteMembers(
     delegate: UserSearchDelegate(),
   );
   if (uids != null && uids.isNotEmpty && context.mounted) {
-    await vm.inviteMember(groupId, uids.toList());
+    vm.inviteMember(groupId, uids.toList());
   }
 }
 

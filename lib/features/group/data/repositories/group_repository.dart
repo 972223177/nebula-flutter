@@ -30,15 +30,15 @@ class GroupRepository {
   }
 
   /// 邀请成员入群。
-  Future<ConvListResp> invite(String groupId, List<int> uids, {CancelToken? cancelToken}) {
-    final request = InviteMemberReq(
-      conversationId: groupId,
-      uids: uids.map((u) => Int64(u)).toList(),
-    );
-    return _codec.sendRequest<InviteMemberReq, ConvListResp>(
-      method: ApiMethods.groupInvite,
-      request: request,
-      fromBuffer: ConvListResp.fromBuffer,
+  ///
+  /// 后端无业务响应体，仅检查 code=200。
+  Future<void> invite(String groupId, List<int> uids, {CancelToken? cancelToken}) async {
+    await _sendVoid(
+      InviteMemberReq(
+        conversationId: groupId,
+        uids: uids.map((u) => Int64(u)).toList(),
+      ),
+      ApiMethods.groupInvite,
       cancelToken: cancelToken,
     );
   }

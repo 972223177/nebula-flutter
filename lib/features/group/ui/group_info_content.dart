@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/app_refresh_indicator.dart';
+import '../../../../core/widgets/operation_spinner.dart';
 import '../../../../core/widgets/refresh_button.dart';
 import '../../../../core/widgets/refreshable_list_view.dart';
 import '../data/models/group_model.dart';
@@ -16,6 +17,8 @@ class GroupInfoContent extends StatelessWidget {
   final List<GroupMemberModel> members;
   final bool isOwner;
   final int currentUserId;
+  final bool isOperating;
+  final String? operatingMessage;
   final GroupInfoPageNotifier vm;
   final ThemeData theme;
   final Future<bool> Function() onRefresh;
@@ -30,6 +33,8 @@ class GroupInfoContent extends StatelessWidget {
     required this.members,
     required this.isOwner,
     required this.currentUserId,
+    this.isOperating = false,
+    this.operatingMessage,
     required this.vm,
     required this.theme,
     required this.onRefresh,
@@ -49,8 +54,11 @@ class GroupInfoContent extends StatelessWidget {
             RefreshButton(onRefresh: onRefresh),
           if (isOwner)
             IconButton(
-              icon: const Icon(Icons.edit),
-              onPressed: () => onEditName(group.name),
+              icon: OperationSpinner(
+                isLoading: isOperating,
+                child: const Icon(Icons.edit),
+              ),
+              onPressed: isOperating ? null : () => onEditName(group.name),
             ),
         ],
       ),
@@ -110,7 +118,7 @@ class GroupInfoContent extends StatelessWidget {
                 return GroupMemberTile(
                   member: m,
                   isCurrentUser: m.uid == currentUserId,
-                  onKick: isOwner && m.uid != currentUserId
+                  onKick: isOwner && m.uid != currentUserId && !isOperating
                       ? () => onKick(m.uid, m.display)
                       : null,
                 );
@@ -125,7 +133,7 @@ class GroupInfoContent extends StatelessWidget {
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
-                      onPressed: onInviteMembers,
+                      onPressed: isOperating ? null : onInviteMembers,
                       icon: const Icon(Icons.person_add),
                       label: const Text('邀请好友'),
                     ),
@@ -134,7 +142,7 @@ class GroupInfoContent extends StatelessWidget {
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
-                      onPressed: () => onLeave(group.name),
+                      onPressed: isOperating ? null : () => onLeave(group.name),
                       icon: Icon(Icons.exit_to_app,
                           color: theme.colorScheme.error),
                       label: Text(

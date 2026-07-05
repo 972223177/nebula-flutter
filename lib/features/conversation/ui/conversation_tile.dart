@@ -232,15 +232,20 @@ class _ConversationTileState extends State<ConversationTile>
     );
   }
 
-  /// 二次确认 → 删除会话
+  /// 二次确认 → 删除会话（异步模式，dialog 内 spinner）
   Future<void> _confirmAndDelete(BuildContext context) async {
-    final ok = await NebulaDialog.destructive(
+    await NebulaDialog.confirmAsync(
       context,
       title: '删除会话',
       message: '确定删除与「${widget.conversation.displayName}」的会话吗？',
+      confirmStyle: NebulaDialogStyle.destructive,
       confirmText: '删除',
+      loadingMessage: '正在删除...',
+      onConfirm: () async {
+        widget.onDelete?.call();
+        return true;
+      },
     );
-    if (ok) widget.onDelete?.call();
   }
 
   String _formatTime(int? ts) {

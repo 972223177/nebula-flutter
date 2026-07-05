@@ -332,6 +332,8 @@ class ChatMessage extends $pb.GeneratedMessage {
 
 /// ---- message/read ----
 /// 已读报告请求：客户端上报已读到哪条消息
+/// 此接口响应不包含业务数据（无 result 字段），仅通过 Response.code 和 Response.msg 表示操作结果；
+/// 已读回执通过 PUSH 推送（ReadReceiptPayload）告知对方，不走本接口的响应
 class ReadReportReq extends $pb.GeneratedMessage {
   factory ReadReportReq({
     $core.String? conversationId,

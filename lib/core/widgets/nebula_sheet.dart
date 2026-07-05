@@ -65,6 +65,36 @@ class NebulaSheet {
     );
   }
 
+  /// 异步单选列表：选中后 sheet 不关闭，切换为 spinner，等待 [onSelect] 完成。
+  ///
+  /// [onSelect] 抛异常则显示错误 + 重试/取消按钮。
+  /// loading 态禁止下滑和点外部关闭。
+  static Future<T?> singleSelectAsync<T>(
+    BuildContext context, {
+    String? title,
+    required T initial,
+    required List<(String label, T value)> values,
+    required Future<void> Function(T selected) onSelect,
+    String loadingMessage = '正在保存...',
+  }) {
+    return showModalBottomSheet<T>(
+      context: context,
+      isDismissible: false,
+      enableDrag: false,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      showDragHandle: false,
+      builder: (ctx) => _SingleSelectAsyncSheet<T>(
+        title: title,
+        initial: initial,
+        values: values,
+        loadingMessage: loadingMessage,
+        onSelect: onSelect,
+      ),
+    );
+  }
+
   /// 菜单列表。每项带图标 + 标题 + 可选副标题。
   static Future<void> menu(
     BuildContext context, {
@@ -132,6 +162,172 @@ class NebulaMenuItem {
     this.subtitle,
     required this.onTap,
   });
+}
+
+// ─── 异步单选 Sheet ───
+
+enum _AsyncStage { init, loading, error }
+
+class _SingleSelectAsyncSheet<T> extends StatefulWidget {
+  final String? title;
+  final T initial;
+  final List<(String label, T value)> values;
+  final String loadingMessage;
+  final Future<void> Function(T selected) onSelect;
+
+  const _SingleSelectAsyncSheet({
+    this.title,
+    required this.initial,
+    required this.values,
+    required this.loadingMessage,
+    required this.onSelect,
+  });
+
+  @override
+  State<_SingleSelectAsyncSheet<T>> createState() =>
+      _SingleSelectAsyncSheetState<T>();
+}
+
+class _SingleSelectAsyncSheetState<T>
+    extends State<_SingleSelectAsyncSheet<T>> {
+  _AsyncStage _stage = _AsyncStage.init;
+  String? _errorText;
+  bool _isMounted = true;
+  T? _selectedValue;
+
+  @override
+  void dispose() {
+    _isMounted = false;
+    super.dispose();
+  }
+
+  Future<void> _handleSelect(T value) async {
+    if (!_isMounted) return;
+    setState(() {
+      _stage = _AsyncStage.loading;
+      _errorText = null;
+      _selectedValue = value;
+    });
+
+    try {
+      await widget.onSelect(value);
+      if (!_isMounted) return;
+      if (mounted) Navigator.of(context).pop(value);
+    } catch (e) {
+      if (!_isMounted) return;
+      setState(() {
+        _stage = _AsyncStage.error;
+        _errorText = e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.title != null) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+              child: Text(
+                widget.title!,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ],
+          _buildBody(theme),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody(ThemeData theme) {
+    switch (_stage) {
+      case _AsyncStage.init:
+        return RadioGroup<T>(
+          groupValue: widget.initial,
+          onChanged: (value) {
+            if (value == null) return;
+            _selectedValue = value;
+            _handleSelect(value);
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: widget.values.map((v) {
+              return RadioListTile<T>(
+                value: v.$2,
+                title: Text(v.$1),
+              );
+            }).toList(),
+          ),
+        );
+      case _AsyncStage.loading:
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                widget.loadingMessage,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+            ],
+          ),
+        );
+      case _AsyncStage.error:
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _errorText ?? '未知错误',
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () {
+                      final selected = _selectedValue;
+                      if (selected != null) {
+                        _handleSelect(selected as T);
+                      }
+                    },
+                    child: const Text('重试'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+    }
+  }
 }
 
 // ─── 内部骨架 ───

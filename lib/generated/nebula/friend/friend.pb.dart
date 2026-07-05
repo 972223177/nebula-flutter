@@ -148,6 +148,7 @@ class FriendAddResp extends $pb.GeneratedMessage {
 
 /// ---- friend/accept ----
 /// 同意好友申请
+/// 此接口响应不包含业务数据（无 result 字段），仅通过 Response.code 和 Response.msg 表示操作结果
 class FriendAcceptReq extends $pb.GeneratedMessage {
   factory FriendAcceptReq({
     $fixnum.Int64? requestId,
@@ -205,6 +206,7 @@ class FriendAcceptReq extends $pb.GeneratedMessage {
 
 /// ---- friend/reject ----
 /// 拒绝好友申请
+/// 此接口响应不包含业务数据（无 result 字段），仅通过 Response.code 和 Response.msg 表示操作结果
 class FriendRejectReq extends $pb.GeneratedMessage {
   factory FriendRejectReq({
     $fixnum.Int64? requestId,
@@ -262,6 +264,7 @@ class FriendRejectReq extends $pb.GeneratedMessage {
 
 /// ---- friend/delete ----
 /// 删除好友
+/// 此接口响应不包含业务数据（无 result 字段），仅通过 Response.code 和 Response.msg 表示操作结果
 class FriendDeleteReq extends $pb.GeneratedMessage {
   factory FriendDeleteReq({
     $fixnum.Int64? uid,

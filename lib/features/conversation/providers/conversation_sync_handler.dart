@@ -14,10 +14,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/auth/providers/token_service.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
+
+const _log = NebulaLogger('ConvSyncHandler');
 
 /// 服务端拉取会话列表并写库(初次拉取路径)。
 ///
@@ -98,8 +101,12 @@ Future<void> writeConvListResp(
   final dao = ref.read(conversationsDaoProvider);
   final currentUserId = int.parse(userId);
   for (final pb in resp.conversations) {
-    await dao.upsertPreservingUnread(
-      ConversationModel.fromProto(pb, userId: currentUserId),
-    );
+    final model = ConversationModel.fromProto(pb, userId: currentUserId);
+    if (pb.type == 'group') {
+      _log.info('从服务端同步群会话: conv=${pb.conversationId}, '
+          'protoName="${pb.name}", modelName="${model.name}", '
+          'displayName="${model.displayName}"');
+    }
+    await dao.upsertPreservingUnread(model);
   }
 }

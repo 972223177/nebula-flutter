@@ -48,29 +48,28 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final peer = ConversationIdUtils.extractPeerUid(convId, currentUserId);
     if (peer == null) return;
 
-    final ok = await NebulaDialog.destructive(
+    await NebulaDialog.confirmAsync(
       context,
       title: '删除好友',
       message: '确定要删除好友「$display」吗？',
+      confirmStyle: NebulaDialogStyle.destructive,
       confirmText: '删除',
+      loadingMessage: '正在删除...',
+      onConfirm: () async {
+        final chatToken =
+            ref.read(chatNotifierProvider(convId).notifier).cancelToken;
+        await ref
+            .read(contactNotifierProvider.notifier)
+            .deleteFriend(peer, cancelToken: chatToken);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('已删除好友「$display」')),
+          );
+        }
+        return true;
+      },
     );
-    if (ok != true) return;
-
-    try {
-      final chatToken = ref.read(chatNotifierProvider(convId).notifier).cancelToken;
-      await ref.read(contactNotifierProvider.notifier).deleteFriend(peer, cancelToken: chatToken);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已删除好友「$display」')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('删除失败: $e')),
-        );
-      }
-    }
+    // dialog 内部已处理重试/取消，此处无需额外逻辑
   }
 
   /// 标题（Notifier 同步计算，立即可用）。

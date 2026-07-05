@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../generated/nebula/friend/friend.pbenum.dart';
+import '../../../core/widgets/operation_spinner.dart';
 import '../../../core/widgets/top_notification.dart';
+import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../providers/add_friend_view_model.dart';
 
 /// 添加好友页（纯 UI）。
@@ -77,7 +78,7 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                 child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
               ),
             AddFriendPageSearchError() => const SizedBox.shrink(),
-            AddFriendPageResults(:final users, :final statuses, :final requestIds) =>
+            AddFriendPageResults(:final users, :final statuses, :final requestIds, :final addingUid) =>
               users.isEmpty
                   ? const Center(child: Text('未找到用户'))
                   : Expanded(
@@ -92,6 +93,7 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                             uid: uid,
                             status: status,
                             requestId: requestIds[uid],
+                            addingUid: addingUid,
                             theme: theme,
                             vm: vm,
                           );
@@ -110,6 +112,7 @@ class _UserTile extends StatelessWidget {
   final int uid;
   final FriendRelationStatus? status;
   final int? requestId;
+  final int? addingUid;
   final ThemeData theme;
   final AddFriendNotifier vm;
 
@@ -118,6 +121,7 @@ class _UserTile extends StatelessWidget {
     required this.uid,
     required this.status,
     required this.requestId,
+    required this.addingUid,
     required this.theme,
     required this.vm,
   });
@@ -153,21 +157,38 @@ class _UserTile extends StatelessWidget {
           child: Text('已是好友', style: TextStyle(color: theme.colorScheme.outline)),
         );
       case FriendRelationStatus.PENDING_SENT:
-        return TextButton(
-          onPressed: null,
-          child: Text('等待验证', style: TextStyle(color: theme.colorScheme.primary)),
+        return OperationSpinner(
+          isLoading: addingUid == uid,
+          size: 16,
+          child: TextButton(
+            onPressed: null,
+            child: Text('等待验证',
+                style: TextStyle(color: theme.colorScheme.primary)),
+          ),
         );
       case FriendRelationStatus.PENDING_RECEIVED:
+        final isOperating = addingUid == uid;
         return FilledButton(
-          onPressed: () => vm.acceptReceivedRequest(uid, requestId!),
+          onPressed: isOperating ? null : () => vm.acceptReceivedRequest(uid, requestId!),
           style: FilledButton.styleFrom(minimumSize: const Size(0, 32)),
-          child: const Text('接受'),
+          child: OperationSpinner(
+            isLoading: isOperating,
+            size: 16,
+            color: theme.colorScheme.onPrimary,
+            child: const Text('接受'),
+          ),
         );
       default: // NONE or REJECTED or null
+        final isOperating = addingUid == uid;
         return FilledButton(
-          onPressed: () => vm.addFriend(uid),
+          onPressed: isOperating ? null : () => vm.addFriend(uid),
           style: FilledButton.styleFrom(minimumSize: const Size(0, 32)),
-          child: const Text('添加'),
+          child: OperationSpinner(
+            isLoading: isOperating,
+            size: 16,
+            color: theme.colorScheme.onPrimary,
+            child: const Text('添加'),
+          ),
         );
     }
   }

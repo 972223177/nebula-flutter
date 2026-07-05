@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/operation_loading.dart';
 import '../../../generated/nebula/user/user.pbenum.dart';
 import 'settings_repository_provider.dart';
 
@@ -14,7 +15,10 @@ class PrivacyNotifier extends Notifier<FriendApprovalMode> {
   Future<void> load() async {
     final repo = ref.read(settingsRepositoryProvider);
     try {
-      final resp = await repo.getPrivacy();
+      final resp = await ref.withLoading(
+        () => repo.getPrivacy(),
+        null, // 后台加载，不显示 loading 文字
+      );
       if (resp.hasFriendApproval()) {
         state = resp.friendApproval;
       }

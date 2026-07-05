@@ -21,12 +21,11 @@ class SettingsRepository {
 
   /// 设置隐私配置（当前仅更新 friendApproval 字段）。
   ///
-  /// 服务端返回更新后的 [GetPrivacyResp]，此处忽略返回值。
+  /// 服务端返回空响应，用 [GrpcCodec.send] 仅校验 code=200 不反序列化。
   Future<void> setPrivacy({required FriendApprovalMode mode}) async {
-    await _codec.sendRequest<SetPrivacyReq, GetPrivacyResp>(
+    await _codec.send(
       method: ApiMethods.userSetPrivacy,
       request: SetPrivacyReq(friendApproval: mode),
-      fromBuffer: GetPrivacyResp.fromBuffer,
     );
   }
 }

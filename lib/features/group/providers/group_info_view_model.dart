@@ -36,6 +36,8 @@ class GroupInfoPageReady extends GroupInfoPageState {
   final int currentUserId;
   final bool isOwner;
   final String? errorMessage;
+  /// 非 null 时表示正在执行操作，工具栏按钮 disabled。
+  final String? operatingMessage;
 
   const GroupInfoPageReady({
     required this.group,
@@ -43,7 +45,14 @@ class GroupInfoPageReady extends GroupInfoPageState {
     required this.currentUserId,
     required this.isOwner,
     this.errorMessage,
+    this.operatingMessage,
   });
+}
+
+/// 正在执行群操作（邀请/踢出/退出/编辑）。
+class GroupInfoPageOperating extends GroupInfoPageState {
+  final String opMessage;
+  const GroupInfoPageOperating(this.opMessage);
 }
 
 // ==========================================================================
@@ -128,6 +137,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   Future<void> inviteMember(String groupId, List<int> uids) async {
     final token = cancelToken;
     try {
+      _setOperating('正在邀请...');
       await ref
           .read(groupNotifierProvider.notifier)
           .inviteMember(groupId, uids, cancelToken: token);
@@ -148,6 +158,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   Future<void> kickMember(String groupId, int uid) async {
     final token = cancelToken;
     try {
+      _setOperating('正在踢出...');
       await ref
           .read(groupNotifierProvider.notifier)
           .kickMember(groupId, uid, cancelToken: token);
@@ -164,6 +175,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   Future<void> leaveGroup(String groupId) async {
     final token = cancelToken;
     try {
+      _setOperating('正在退出...');
       await ref
           .read(groupNotifierProvider.notifier)
           .leaveGroup(groupId, cancelToken: token);
@@ -180,6 +192,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   Future<void> updateGroup(String groupId, {String? name}) async {
     final token = cancelToken;
     try {
+      _setOperating('正在保存...');
       await ref
           .read(groupNotifierProvider.notifier)
           .updateGroup(groupId, name: name, cancelToken: token);
@@ -196,6 +209,19 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   void clearError() {
     _errorMessage = null;
     _emit();
+  }
+
+  void _setOperating(String message) {
+    final groupState = ref.read(groupNotifierProvider);
+    if (groupState is GroupLoaded) {
+      state = GroupInfoPageReady(
+        group: groupState.group,
+        members: _members,
+        currentUserId: groupState.currentUserId,
+        isOwner: groupState.group.ownerUid == groupState.currentUserId,
+        operatingMessage: message,
+      );
+    }
   }
 
   void _patchError(String message) {

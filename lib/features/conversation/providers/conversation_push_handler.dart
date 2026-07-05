@@ -155,7 +155,7 @@ Future<String?> _resolvePeerName(
 ///
 /// 写入 conversations 表后会由 Drift Stream 自动推到会话列表 UI。
 /// unreadCount=0——创建者已知自己创建了群，不需要未读提示。
-/// 若会话已存在（首次同步已写入），跳过本次写入避免覆盖已有数据。
+/// 若会话已存在但 name 为空（初始 sync 未带群名），用 push payload 补名。
 Future<void> handleGroupCreated(
   Ref ref,
   GroupCreatedPayload payload,
@@ -163,7 +163,14 @@ Future<void> handleGroupCreated(
 ) async {
   final dao = ref.read(conversationsDaoProvider);
   final existing = await dao.findById(payload.conversationId);
-  if (existing != null) return;
+  if (existing != null) {
+    // 补名：初始 sync 可能未带群名，push 包含群名时补齐
+    if (existing.name == null && payload.name.isNotEmpty) {
+      await dao.upsert(existing.copyWith(name: payload.name),
+          preserveUnreadCount: true);
+    }
+    return;
+  }
 
   final now = serverClock.nowMs();
   await dao.upsert(ConversationModel(
@@ -182,7 +189,7 @@ Future<void> handleGroupCreated(
 /// 处理 GROUP_INVITED push：用户被邀请入群，创建群组会话记录。
 ///
 /// unreadCount=1 作为"新群通知"提示用户有新会话。
-/// 若会话已存在则跳过（例如在多个群组 push 间重复抵达）。
+/// 若会话已存在但 name 为空（初始 sync 未带群名），用 push payload 补名。
 Future<void> handleGroupInvited(
   Ref ref,
   GroupInvitedPayload payload,
@@ -190,7 +197,14 @@ Future<void> handleGroupInvited(
 ) async {
   final dao = ref.read(conversationsDaoProvider);
   final existing = await dao.findById(payload.conversationId);
-  if (existing != null) return;
+  if (existing != null) {
+    // 补名：初始 sync 可能未带群名，push 包含群名时补齐
+    if (existing.name == null && payload.name.isNotEmpty) {
+      await dao.upsert(existing.copyWith(name: payload.name),
+          preserveUnreadCount: true);
+    }
+    return;
+  }
 
   final now = serverClock.nowMs();
   await dao.upsert(ConversationModel(

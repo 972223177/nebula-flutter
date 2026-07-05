@@ -81,7 +81,7 @@ class SettingsPage extends ConsumerWidget {
 
   Future<void> _showApprovalPicker(
       BuildContext context, WidgetRef ref, FriendApprovalMode current) async {
-    final mode = await NebulaSheet.singleSelect<FriendApprovalMode>(
+    await NebulaSheet.singleSelectAsync<FriendApprovalMode>(
       context,
       title: '好友申请',
       initial: current,
@@ -90,10 +90,10 @@ class SettingsPage extends ConsumerWidget {
         ('自动接受', FriendApprovalMode.AUTO_ACCEPT),
         ('自动拒绝', FriendApprovalMode.AUTO_REJECT),
       ],
+      onSelect: (selected) async {
+        await ref.read(privacyNotifierProvider.notifier).setMode(selected);
+      },
     );
-    if (mode != null) {
-      ref.read(privacyNotifierProvider.notifier).setMode(mode);
-    }
   }
 
 }

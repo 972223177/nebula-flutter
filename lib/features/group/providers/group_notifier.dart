@@ -45,7 +45,11 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
   Future<String> _getConversationName(String groupId) async {
     final dao = ref.read(conversationsDaoProvider);
     final conv = await dao.findById(groupId);
-    return conv?.displayName ?? groupId;
+    if (conv != null && conv.name != null && conv.name!.isNotEmpty) {
+      return conv.name!;
+    }
+    // name 缺失(初始 sync 未带群名)→ 回退为"群聊"，避免在 UI 上显示 UUID。
+    return conv != null ? '群聊' : groupId;
   }
 
   @override

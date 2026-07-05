@@ -95,6 +95,40 @@ class NebulaDialog {
     );
   }
 
+  // ── 异步确认 ──
+
+  /// 异步确认弹窗：确认后按钮区切换为 spinner，等待 [onConfirm] 完成。
+  ///
+  /// [onConfirm] 返回 `true` 则弹窗关闭并返回 `true`；
+  /// 抛异常则 actions 区显示错误 + 重试/取消按钮。
+  ///
+  /// loading 态禁止所有退出方式（barrierDismissible=false + PopScope）。
+  static Future<bool> confirmAsync(
+    BuildContext context, {
+    required String title,
+    required String message,
+    required Future<bool> Function() onConfirm,
+    String loadingMessage = '正在处理...',
+    String confirmText = '确定',
+    String cancelText = '取消',
+    NebulaDialogStyle confirmStyle = NebulaDialogStyle.primary,
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ConfirmAsyncDialog(
+        title: title,
+        message: message,
+        confirmText: confirmText,
+        cancelText: cancelText,
+        confirmStyle: confirmStyle,
+        loadingMessage: loadingMessage,
+        onConfirm: onConfirm,
+      ),
+    );
+    return result ?? false;
+  }
+
   // ── 通用入口 ──
 
   /// 完全自定义弹窗。`contentSlot` 控制 content 区域内容，
@@ -203,6 +237,183 @@ class _NebulaAlertDialog extends StatelessWidget {
               ),
             ],
     );
+  }
+}
+
+// ─── 异步确认弹窗 ───
+
+enum _AsyncStage { init, loading, error }
+
+class _ConfirmAsyncDialog extends StatefulWidget {
+  final String title;
+  final String message;
+  final String confirmText;
+  final String cancelText;
+  final NebulaDialogStyle confirmStyle;
+  final String loadingMessage;
+  final Future<bool> Function() onConfirm;
+
+  const _ConfirmAsyncDialog({
+    required this.title,
+    required this.message,
+    required this.confirmText,
+    required this.cancelText,
+    required this.confirmStyle,
+    required this.loadingMessage,
+    required this.onConfirm,
+  });
+
+  @override
+  State<_ConfirmAsyncDialog> createState() => _ConfirmAsyncDialogState();
+}
+
+class _ConfirmAsyncDialogState extends State<_ConfirmAsyncDialog> {
+  _AsyncStage _stage = _AsyncStage.init;
+  String? _errorText;
+  bool _isMounted = true;
+
+  @override
+  void dispose() {
+    _isMounted = false;
+    super.dispose();
+  }
+
+  Future<void> _startAction() async {
+    if (!_isMounted) return;
+    setState(() {
+      _stage = _AsyncStage.loading;
+      _errorText = null;
+    });
+
+    try {
+      final success = await widget.onConfirm();
+      if (!_isMounted) return;
+      if (mounted) Navigator.of(context).pop(success);
+    } catch (e) {
+      if (!_isMounted) return;
+      setState(() {
+        _stage = _AsyncStage.error;
+        _errorText = e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return PopScope(
+      canPop: _stage != _AsyncStage.loading,
+      child: AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+        ),
+        insetPadding:
+            const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+        titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+        contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
+        buttonPadding: const EdgeInsets.symmetric(horizontal: 12),
+        actionsOverflowDirection: VerticalDirection.up,
+        actionsOverflowAlignment: OverflowBarAlignment.end,
+        title: Text(widget.title),
+        content: _buildContent(theme),
+        actions: _buildActions(theme),
+      ),
+    );
+  }
+
+  Widget _buildContent(ThemeData theme) {
+    switch (_stage) {
+      case _AsyncStage.init:
+        return Text(widget.message);
+      case _AsyncStage.loading:
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: widget.confirmStyle == NebulaDialogStyle.destructive
+                    ? theme.colorScheme.error
+                    : theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(
+                widget.loadingMessage,
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+          ],
+        );
+      case _AsyncStage.error:
+        return Text(
+          _errorText ?? '未知错误',
+          style: TextStyle(color: theme.colorScheme.error),
+        );
+    }
+  }
+
+  List<Widget> _buildActions(ThemeData theme) {
+    switch (_stage) {
+      case _AsyncStage.init:
+        return [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(64, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(widget.cancelText),
+          ),
+          FilledButton(
+            onPressed: _startAction,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(64, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              backgroundColor:
+                  widget.confirmStyle == NebulaDialogStyle.destructive
+                      ? theme.colorScheme.error
+                      : null,
+              foregroundColor:
+                  widget.confirmStyle == NebulaDialogStyle.destructive
+                      ? theme.colorScheme.onError
+                      : null,
+            ),
+            child: Text(widget.confirmText),
+          ),
+        ];
+      case _AsyncStage.loading:
+        // 空 actions — loading 态无按钮
+        return const [SizedBox.shrink()];
+      case _AsyncStage.error:
+        return [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(64, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(widget.cancelText),
+          ),
+          FilledButton(
+            onPressed: _startAction,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(64, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('重试'),
+          ),
+        ];
+    }
   }
 }
 

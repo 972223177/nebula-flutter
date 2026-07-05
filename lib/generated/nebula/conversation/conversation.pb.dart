@@ -285,6 +285,7 @@ class CreateGroupResp extends $pb.GeneratedMessage {
 
 /// ---- conversation/invite_member ----
 /// 邀请成员加入群聊
+/// 此接口响应不包含业务数据（无 result 字段），仅通过 Response.code 和 Response.msg 表示操作结果
 class InviteMemberReq extends $pb.GeneratedMessage {
   factory InviteMemberReq({
     $core.String? conversationId,
@@ -348,6 +349,7 @@ class InviteMemberReq extends $pb.GeneratedMessage {
 
 /// ---- conversation/leave_group ----
 /// 主动退出群聊
+/// 此接口响应不包含业务数据（无 result 字段），仅通过 Response.code 和 Response.msg 表示操作结果
 class LeaveGroupReq extends $pb.GeneratedMessage {
   factory LeaveGroupReq({
     $core.String? conversationId,
@@ -405,6 +407,7 @@ class LeaveGroupReq extends $pb.GeneratedMessage {
 
 /// ---- conversation/kick_member ----
 /// 踢出群成员
+/// 此接口响应不包含业务数据（无 result 字段），仅通过 Response.code 和 Response.msg 表示操作结果
 class KickMemberReq extends $pb.GeneratedMessage {
   factory KickMemberReq({
     $core.String? conversationId,
@@ -474,6 +477,7 @@ class KickMemberReq extends $pb.GeneratedMessage {
 
 /// ---- conversation/edit_group_info ----
 /// 编辑群资料（名称/头像）
+/// 此接口响应不包含业务数据（无 result 字段），仅通过 Response.code 和 Response.msg 表示操作结果
 class EditGroupReq extends $pb.GeneratedMessage {
   factory EditGroupReq({
     $core.String? conversationId,
@@ -1453,6 +1457,7 @@ class GroupListResp extends $pb.GeneratedMessage {
 
 /// ---- conversation/delete ----
 /// 从会话列表删除会话（软删除当前用户的 member 记录）
+/// 此接口响应不包含业务数据（无 result 字段），仅通过 Response.code 和 Response.msg 表示操作结果
 class DeleteConversationReq extends $pb.GeneratedMessage {
   factory DeleteConversationReq({
     $core.String? conversationId,

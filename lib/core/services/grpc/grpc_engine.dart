@@ -38,8 +38,8 @@ class GrpcEngine {
   /// 单次请求最大字节数（5 MB），防止恶意或异常大请求撑爆内存。
   static const int _maxRequestBytes = 5 * 1024 * 1024;
 
-  /// method 名称格式校验：仅允许 `模块/方法`，防止日志注入和路由攻击。
-  static final RegExp _methodPattern = RegExp(r'^[a-z_]+/[a-z_]+$');
+  /// method 名称格式校验：仅允许 `模块/方法`（支持 camelCase），防止日志注入和路由攻击。
+  static final RegExp _methodPattern = RegExp(r'^[a-zA-Z_]+/[a-zA-Z_]+$');
 
   // ── 配置 ──
 

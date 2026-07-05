@@ -124,8 +124,13 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   String get _userId =>
       ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
 
-  /// 从 ContactNotifier 解析 peer 显示名，无好友关系则回退到 conversationId。
+  /// 从 ContactNotifier 解析 peer 显示名（私聊）；群聊从 conversations 表取 name。
   String _computeDisplayTitle() {
+    // 群聊：conversationId 是 UUID 格式，无法 extractPeerUid
+    if (!ConversationIdUtils.isPrivate(conversationId)) {
+      return _lookupGroupName();
+    }
+    // 私聊：从好友列表查 peer 显示名
     final contact = ref.read(contactNotifierProvider);
     if (contact is! ContactLoaded) return conversationId;
     final myUid = int.tryParse(_userId) ?? 0;
@@ -135,6 +140,21 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       if (f.uid == peer) return f.display;
     }
     return conversationId;
+  }
+
+  /// 从 conversationListProvider 内存中查群名称，回退到空字符串（后续 DB 异步补）。
+  String _lookupGroupName() {
+    final convList = ref.read(conversationListProvider);
+    if (convList is ConvListLoaded) {
+      for (final conv in convList.conversations) {
+        if (conv.conversationId == conversationId &&
+            conv.displayName.isNotEmpty &&
+            conv.displayName != conversationId) {
+          return conv.displayName;
+        }
+      }
+    }
+    return '群聊';
   }
 
   @override
@@ -203,6 +223,18 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         state = current.copyWith(displayTitle: _computeDisplayTitle());
       }
     });
+    // 群聊：conversationList 加载完成后同步更新标题（ChatPage 可能比列表先渲染）
+    if (!ConversationIdUtils.isPrivate(conversationId)) {
+      ref.listen(conversationListProvider, (prev, next) {
+        final current = state;
+        if (current is ChatLoaded) {
+          final newTitle = _lookupGroupName();
+          if (newTitle != current.displayTitle) {
+            state = current.copyWith(displayTitle: newTitle);
+          }
+        }
+      });
+    }
 
     // 绑定 push handler 的写库回调（需在 _writeMessagesToDb 可用后）
     _pushHandler.writeMessagesToDb = _writeMessagesToDb;
@@ -215,9 +247,12 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     Future.microtask(() => registry.register(conversationId));
 
     ref.onDispose(() {
-      // 离开会话：注销活跃会话（延迟至 microtask，ref.onDispose 内禁止修改其他 provider）
-      Future.microtask(() => registry.unregister(conversationId));
-      convListNotifier.reportRead(conversationId);
+      // 离开会话：注销活跃会话 + 上报已读水位（延迟至 microtask，
+      // ref.onDispose 内禁止修改其他 provider 或通过 ref 访问）
+      Future.microtask(() {
+        registry.unregister(conversationId);
+        convListNotifier.reportRead(conversationId);
+      });
       _sub?.cancel();
       for (final s in _pushSubs) {
         s.cancel();

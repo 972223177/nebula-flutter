@@ -62,16 +62,20 @@ class ProfilePage extends ConsumerWidget {
   }
 
   Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
-    final confirmed = await NebulaDialog.destructive(
+    await NebulaDialog.confirmAsync(
       context,
       title: '退出登录',
       message: '确定要退出当前账号吗？',
+      confirmStyle: NebulaDialogStyle.destructive,
       confirmText: '退出',
+      loadingMessage: '正在退出...',
+      onConfirm: () async {
+        await ref.read(authNotifierProvider.notifier).logout();
+        // logout() → revoke() → authFailed() → AuthUnauthenticated
+        // → refreshListenable 通知 GoRouter → redirect 自动跳转 /auth/login
+        return true;
+      },
     );
-    if (confirmed != true || !context.mounted) return;
-    await ref.read(authNotifierProvider.notifier).logout();
-    // logout() → revoke() → authFailed() → AuthUnauthenticated
-    // → refreshListenable 通知 GoRouter → redirect 自动跳转 /auth/login
   }
 }
 

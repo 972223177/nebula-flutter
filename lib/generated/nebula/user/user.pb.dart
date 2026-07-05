@@ -962,6 +962,8 @@ class BatchGetStatusResp extends $pb.GeneratedMessage {
 
 /// ---- user/setPrivacy ----
 /// 设置隐私选项
+/// 此接口响应不包含业务数据（无 result 字段），仅通过 Response.code 和 Response.msg 表示操作结果；
+/// 隐私设置变更后会通过 PUSH 推送状态变更通知（StatusChangedPayload）
 class SetPrivacyReq extends $pb.GeneratedMessage {
   factory SetPrivacyReq({
     $core.bool? hideOnlineStatus,
