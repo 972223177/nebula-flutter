@@ -47,9 +47,6 @@ import 'push_event_dispatcher.dart';
 /// - **纯内存全局状态**:`PresenceStore` 不持有 Feature 业务数据,跨 Feature 共享
 /// - **路由表稳定**:Presence push 没有复杂业务逻辑(只更新内存),集中管理更清晰
 /// - **早期落地**:STATUS_CHANGED 是唯一一类"无 Feature 归属"的 push
-///
-/// ## Web 平台
-/// [start] 内部检查 [kIsWeb],Web 平台 gRPC 不可用,直接 return。
 class PushEventRouter {
   static final _log = NebulaLogger('PushEventRouter');
 

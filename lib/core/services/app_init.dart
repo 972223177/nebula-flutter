@@ -101,7 +101,7 @@ class AppStartup {
   }
 
   Future<void> _detectDevice(GrpcHostResolver resolver) async {
-    // 桌面端 / Web：localhost 即可，无需检测
+    // 桌面端：localhost 即可，无需检测
     if (!(Platform.isAndroid || Platform.isIOS)) {
       _log.info('非移动平台，跳过设备检测');
       return;

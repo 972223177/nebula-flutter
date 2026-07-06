@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint;
 
 // ──────────────────────────────────────────────
 // 日志级别枚举
@@ -73,13 +73,6 @@ class ApmLogEntry {
     DateTime? timestamp,
   }) : timestamp = timestamp ?? DateTime.now();
 }
-
-// ──────────────────────────────────────────────
-// ANSI 颜色常量
-// ──────────────────────────────────────────────
-
-/// Web 平台是否支持 ANSI 颜色。
-bool _supportsAnsi() => !kIsWeb;
 
 // ──────────────────────────────────────────────
 // 内存日志缓冲（供 LogViewerPage 读取）
@@ -255,7 +248,6 @@ class NebulaLogger {
     Object? error,
     StackTrace? stackTrace,
   ) {
-    final useColor = _supportsAnsi();
     final timeStr = _formatTimestamp(timestamp);
     final tagStr = '[${tag.padRight(12)}]';
 
@@ -270,47 +262,21 @@ class NebulaLogger {
     const bgRed = '\x1B[41m';
     const reset = '\x1B[0m';
 
-    final levelStr = () {
-      if (!useColor) return '[${level.label}]';
-      switch (level) {
-        case LogLevel.debug:
-          return '$grey[DEBUG]$reset';
-        case LogLevel.info:
-          return '$green[INFO ]$reset';
-        case LogLevel.warning:
-          return '$yellow[WARN ]$reset';
-        case LogLevel.error:
-          return '$red[ERROR]$reset';
-        case LogLevel.fatal:
-          return '$bgRed$white[FATAL]$reset';
-      }
-    }();
+    final (levelStr, msgColor) = switch (level) {
+      LogLevel.debug  => ('$grey[DEBUG]$reset', '$grey$message$reset'),
+      LogLevel.info   => ('$green[INFO ]$reset', message),
+      LogLevel.warning => ('$yellow[WARN ]$reset', '$yellow$message$reset'),
+      LogLevel.error  => ('$red[ERROR]$reset', '$red$message$reset'),
+      LogLevel.fatal  => ('$bgRed$white[FATAL]$reset', '$red$message$reset'),
+    };
 
-    final timeColor = useColor ? '$cyan$timeStr$reset' : timeStr;
-    final tagColor = useColor ? '$magenta$tagStr$reset' : tagStr;
-
-    // 消息内容颜色
-    final msgColor = () {
-      if (!useColor) return message;
-      switch (level) {
-        case LogLevel.debug:
-          return '$grey$message$reset';
-        case LogLevel.warning:
-          return '$yellow$message$reset';
-        case LogLevel.error:
-        case LogLevel.fatal:
-          return '$red$message$reset';
-        default:
-          return message;
-      }
-    }();
+    final timeColor = '$cyan$timeStr$reset';
+    final tagColor = '$magenta$tagStr$reset';
 
     debugPrint('$timeColor $tagColor $levelStr $msgColor');
 
-    // 打印错误和堆栈
     if (error != null) {
-      final errStr = useColor ? '$red$error$reset' : '$error';
-      debugPrint('$timeColor $tagColor [${level.label}] $errStr');
+      debugPrint('$timeColor $tagColor [${level.label}] $red$error$reset');
     }
     if (stackTrace != null && level.value >= LogLevel.error.value) {
       debugPrint(stackTrace.toString());

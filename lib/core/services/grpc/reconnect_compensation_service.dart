@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_methods.dart';
@@ -43,9 +42,6 @@ import 'grpc_isolate_event.dart';
 ///
 /// ## 步骤超时
 /// 每个步骤有独立超时保护（[_stepTimeout]），避免某步 hang 导致整个补偿卡死。
-///
-/// ## Web 平台
-/// [start] 内部检查 [kIsWeb]，Web 平台 gRPC 不可用，直接 return。
 class ReconnectCompensationService {
   static final _log = NebulaLogger('ReconnectCompensationService');
 
@@ -81,10 +77,6 @@ class ReconnectCompensationService {
 
   /// 启动订阅。建议在 [AppInit] 中、gRPC 连接建立后调用一次。
   void start() {
-    if (kIsWeb) {
-      _log.info('Web 平台跳过断连补偿服务（gRPC 不可用）');
-      return;
-    }
     if (_sub != null) {
       _log.warning('start() 已调用过，跳过重复订阅');
       return;

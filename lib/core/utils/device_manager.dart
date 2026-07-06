@@ -33,6 +33,6 @@ class DeviceManager {
     if (Platform.isMacOS) return DeviceType.DESKTOP;
     if (Platform.isLinux) return DeviceType.DESKTOP;
     if (Platform.isWindows) return DeviceType.DESKTOP;
-    return DeviceType.WEB;
+    throw UnimplementedError('Unsupported platform');
   }
 }
