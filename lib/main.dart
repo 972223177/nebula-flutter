@@ -89,12 +89,14 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
       themeMode: ref.watch(themeProvider),
       routerConfig: router,
       builder: (context, child) {
-        final stackItems = <Widget>[
-          child!,
-          const DebugToolFab(),
-          const LoadingBarrier(),
-        ];
-        return Stack(children: stackItems);
+        return Stack(
+          children: [
+            child!,
+            // 仅非 Release 模式显示调试工具悬浮按钮
+            if (!kReleaseMode) const DebugToolFab(),
+            const LoadingBarrier(),
+          ],
+        );
       },
     );
   }
