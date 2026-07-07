@@ -1,5 +1,66 @@
 package com.ly.nebula
 
+import android.app.ActivityManager
+import android.content.Context
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    companion object {
+        private const val CHANNEL = "com.nebula.flutter/platform_capability"
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        registerPlatformCapabilityChannel(flutterEngine)
+    }
+
+    /// 注册 PlatformCapabilityDetector 的 MethodChannel（在 configureFlutterEngine 内）。
+    private fun registerPlatformCapabilityChannel(flutterEngine: FlutterEngine) {
+        val channel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            CHANNEL
+        )
+        channel.setMethodCallHandler { call, result ->
+            if (call.method == "getCapabilityFacts") {
+                handleGetCapabilityFacts(result)
+            } else {
+                result.notImplemented()
+            }
+        }
+    }
+
+    /// 采集 GPU 后端（Vulkan）与内存事实，返回字典给 Dart 侧。
+    private fun handleGetCapabilityFacts(result: MethodChannel.Result) {
+        val packageManager = packageManager
+
+        // GPU：Vulkan 1.1+ 才认为有可用 GPU 后端。
+        // getSystemFeatureLevel 返回编码版本（major*1000 + minor）：
+        //   Vulkan 1.0 -> 1000, Vulkan 1.1 -> 1100（并非简单整数 1）。
+        val hasVulkan = packageManager.hasSystemFeature("android.hardware.vulkan.version")
+        val vulkanLevel = if (hasVulkan) {
+            packageManager.getSystemFeatureLevel("android.hardware.vulkan.version")
+        } else {
+            0
+        }
+        val isGpuAvailable = vulkanLevel >= 1100 // 要求 Vulkan 1.1+（M4 修正：避免 >=1 恒真）
+        val gpuBackend = if (isGpuAvailable) "vulkan" else "cpu"
+
+        // 内存：ActivityManager.MemoryInfo 取总内存与可用内存。
+        val activityManager =
+            getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memInfo = ActivityManager.MemoryInfo()
+        activityManager.getMemoryInfo(memInfo)
+
+        result.success(
+            mapOf(
+                "gpuBackend" to gpuBackend,
+                "isGpuAvailable" to isGpuAvailable,
+                "totalMemoryBytes" to memInfo.totalMem,
+                "availableMemoryBytes" to memInfo.availMem,
+                "platform" to "android"
+            )
+        )
+    }
+}
