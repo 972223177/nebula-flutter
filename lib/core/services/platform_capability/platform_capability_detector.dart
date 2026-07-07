@@ -1,0 +1,88 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../../utils/nebula_logger.dart';
+import '../llm/llm_capability.dart';
+import 'desktop/platform_capability_desktop.dart';
+import 'mobile/platform_capability_android.dart';
+import 'mobile/platform_capability_ios.dart';
+import 'platform_capability_interface.dart';
+
+/// 内存门槛（bytes）：低于此值视为不支持端侧推理（AI-SPEC D1 / Pitfall 1）。
+const int _minSupportedMemoryBytes = 4 * 1024 * 1024 * 1024; // 4GB
+
+/// 平台能力调度器：聚合各平台 [CapabilityFacts] 并诚实裁决 [LlmCapability]。
+///
+/// 结果设备级不变，首次检测后缓存（CONTEXT D-03）。Web 主动排除。
+/// 裁决严格 err toward unavailable：误报优于漏报（AI-SPEC D1）。
+class PlatformCapabilityDetector {
+  CapabilityFacts? _cachedFacts;
+
+  static final _log = NebulaLogger('PlatformCapabilityDetector');
+
+  /// 主入口：检测并裁决设备是否支持端侧 LLM 推理。
+  ///
+  /// 优先级：缓存直读 → Web 排除 → 按平台选实现 → 超时保护 → 诚实裁决。
+  /// 任何检测异常均返回 [LlmUnsupported]（不静默降级，AI-SPEC D2）。
+  Future<LlmCapability> detect() async {
+    if (_cachedFacts != null) {
+      return evaluateCapability(_cachedFacts!);
+    }
+
+    // R3：Web 平台主动排除（无 dart:isolate）。
+    if (kIsWeb) {
+      return const LlmUnsupported('Web 平台不支持本地推理');
+    }
+
+    try {
+      final impl = _selectImplementation();
+      final facts = await impl.detect().timeout(const Duration(seconds: 5));
+      _cachedFacts = facts;
+      return evaluateCapability(facts);
+    } catch (e) {
+      // 检测失败：明确原因，绝不返回 Supported。
+      _log.warning('设备能力检测失败: $e');
+      return LlmUnsupported('设备能力检测失败：$e');
+    }
+  }
+
+  /// 按平台选择采集实现。
+  PlatformCapability _selectImplementation() {
+    if (Platform.isIOS) return IosPlatformCapability();
+    if (Platform.isAndroid) return AndroidPlatformCapability();
+    return DesktopPlatformCapability();
+  }
+
+  /// 清空缓存（供 retry 调用）。
+  void invalidateCache() {
+    _cachedFacts = null;
+    _log.info('平台能力缓存已清空');
+  }
+}
+
+/// 诚实裁决（包级函数，便于单测直接调用，无需反射私有方法）。
+///
+/// 门槛（err toward unavailable）：
+/// 1. 可用内存 < 4GB → Unsupported（含具体 GB 说明）
+/// 2. 无 GPU 加速后端 → Unsupported
+/// 3. 全部满足 → Supported(gpuType, totalRamMB)
+LlmCapability evaluateCapability(CapabilityFacts facts) {
+  // 内存门槛：以可用内存保守估计（err toward unavailable）。
+  if (facts.availableMemoryBytes < _minSupportedMemoryBytes) {
+    final gb = facts.availableMemoryBytes / (1024 * 1024 * 1024);
+    return LlmUnsupported(
+      '内存不足：需至少 4GB，当前 ${gb.toStringAsFixed(1)}GB',
+    );
+  }
+
+  // 需要 Metal GPU 或 Android Vulkan 1.1+。
+  if (!facts.isGpuAvailable) {
+    return const LlmUnsupported('需要 Metal GPU 或 Android Vulkan 1.1+');
+  }
+
+  return LlmSupported(
+    facts.gpuBackend,
+    facts.totalMemoryBytes ~/ (1024 * 1024),
+  );
+}
