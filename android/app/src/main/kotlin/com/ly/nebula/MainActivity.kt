@@ -33,19 +33,24 @@ class MainActivity : FlutterActivity() {
 
     /// 采集 GPU 后端（Vulkan）与内存事实，返回字典给 Dart 侧。
     private fun handleGetCapabilityFacts(result: MethodChannel.Result) {
+        // packageManager 在 Android 框架中为可空属性，运行中极少为空。
+        // 防御性保护：为空时降级为「无 GPU 后端」，避免空指针导致整个探测失败。
         val packageManager = packageManager
-
-        // GPU：Vulkan 1.1+ 才认为有可用 GPU 后端。
-        // getSystemFeatureLevel 返回编码版本（major*1000 + minor）：
-        //   Vulkan 1.0 -> 1000, Vulkan 1.1 -> 1100（并非简单整数 1）。
-        val hasVulkan = packageManager.hasSystemFeature("android.hardware.vulkan.version")
-        val vulkanLevel = if (hasVulkan) {
-            packageManager.getSystemFeatureLevel("android.hardware.vulkan.version")
+        val (gpuBackend, isGpuAvailable) = if (packageManager != null) {
+            // GPU：Vulkan 1.1+ 才认为有可用 GPU 后端。
+            // getSystemFeatureLevel 返回编码版本（major*1000 + minor）：
+            //   Vulkan 1.0 -> 1000, Vulkan 1.1 -> 1100（并非简单整数 1）。
+            val hasVulkan = packageManager.hasSystemFeature("android.hardware.vulkan.version")
+            val vulkanLevel = if (hasVulkan) {
+                packageManager.getSystemFeatureLevel("android.hardware.vulkan.version")
+            } else {
+                0
+            }
+            val gpuAvailable = vulkanLevel >= 1100 // 要求 Vulkan 1.1+（M4 修正：避免 >=1 恒真）
+            Pair(if (gpuAvailable) "vulkan" else "cpu", gpuAvailable)
         } else {
-            0
+            Pair("cpu", false)
         }
-        val isGpuAvailable = vulkanLevel >= 1100 // 要求 Vulkan 1.1+（M4 修正：避免 >=1 恒真）
-        val gpuBackend = if (isGpuAvailable) "vulkan" else "cpu"
 
         // 内存：ActivityManager.MemoryInfo 取总内存与可用内存。
         val activityManager =

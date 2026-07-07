@@ -7,10 +7,19 @@ import '../../../features/ai/providers/model_setup_notifier.dart';
 
 /// 平台能力检测器 Provider（懒加载，首次 watch 触发检测，CONTEXT D-03）。
 ///
+/// **生命周期（Riverpod 3.x 修正）**：R3 中 Provider 默认即 autoDispose，
+/// 但 [PlatformCapabilityDetector] 内部持有 `_cachedFacts` 设备级缓存，需要跨
+/// Notifier 重建存活（避免每次 Notifier 重建都重新探测、缓存形同虚设）。
+/// 故此处显式调用 [Ref.keepAlive] 关闭 autoDispose，与 [llmEngineChannelProvider]
+/// 的 keepAlive 模式一致。
+///
 /// 签名冻结：Phase 8 ModelProvider 依赖此 Provider 获取 [PlatformCapabilityDetector]。
 final platformCapabilityDetectorProvider =
     Provider<PlatformCapabilityDetector>(
-  (ref) => PlatformCapabilityDetector(),
+  (ref) {
+    ref.keepAlive();
+    return PlatformCapabilityDetector();
+  },
 );
 
 /// 设备 LLM 能力状态 Provider（Phase 8 接口占位符）。

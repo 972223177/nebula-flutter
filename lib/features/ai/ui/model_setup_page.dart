@@ -27,7 +27,7 @@ class ModelSetupPage extends ConsumerWidget {
         ModelSetupInitial() || ModelSetupChecking() =>
           const Center(child: CircularProgressIndicator()),
         ModelSetupUnsupported(:final reason) =>
-          _UnsupportedView(reason: reason),
+          _UnsupportedView(reason: reason, onBack: onBack),
         ModelSetupSupported() => const _ModelSetupPlaceholder(),
         ModelSetupUnavailable(:final errorDetail) => _UnavailableView(
             errorDetail: errorDetail,
@@ -42,8 +42,9 @@ class ModelSetupPage extends ConsumerWidget {
 /// 设备不支持分支（UI-SPEC Page 1）。
 class _UnsupportedView extends StatelessWidget {
   final String reason;
+  final VoidCallback onBack;
 
-  const _UnsupportedView({required this.reason});
+  const _UnsupportedView({required this.reason, required this.onBack});
 
   @override
   Widget build(BuildContext context) {
@@ -88,7 +89,7 @@ class _UnsupportedView extends StatelessWidget {
                   ),
                   AppSpacing.gapXl,
                   OutlinedButton(
-                    onPressed: () {},
+                    onPressed: onBack,
                     child: const Text('返回'),
                   ),
                 ],

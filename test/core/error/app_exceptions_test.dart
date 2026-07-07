@@ -62,6 +62,8 @@ void main() {
           type = 'cache';
         case RateLimitException _:
           type = 'rate_limit';
+        case LlmRuntimeException _:
+          type = 'llm_runtime';
       }
       expect(type, equals('network'));
     });
