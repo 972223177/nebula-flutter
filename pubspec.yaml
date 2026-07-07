@@ -64,6 +64,11 @@ dependencies:
   connectivity_plus: ^7.1.1       # 网络状态监听
   device_info_plus: ^13.2.0       # 设备信息（真机/模拟器检测）
   path_provider: ^2.1.6           # 文件路径（Hive 存储路径）
+
+  # ---------- 端侧 LLM 推理引擎 (llama.cpp Dart 绑定) ----------
+  llamadart: ^0.8.12                         # 端侧 LLM 推理（iOS/macOS/Android/桌面前置）
+  llamadart_llama_cpp_flutter: ^0.0.8       # iOS/macOS Metal XCFramework 必选
+  dio: ^5.10.0                               # ModelScope 下载 fallback（Phase 8 用，本阶段仅引入）
   lpinyin: ^2.0.3
 
 dev_dependencies:
@@ -126,3 +131,12 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# Android Vulkan 后端（llamadart native-assets 配置 —— 占位假设，待安装后按包文档核实，见 07-01 Task 4 验收）
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_backends:
+        platforms:
+          android-arm64:
+            backends: [vulkan]
