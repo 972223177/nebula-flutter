@@ -16,6 +16,7 @@ class RoutePaths {
   static const String createGroup = '/group/create';
   static const String groupList = '/groups';
   static const String groupInfo = '/group/:groupId';
+  static const String modelSetup = '/model-setup';
 
   // 非 Release：调试工具
   static const String debugPrefix = '/debug';
