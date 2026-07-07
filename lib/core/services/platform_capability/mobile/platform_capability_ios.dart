@@ -1,0 +1,35 @@
+import 'package:flutter/services.dart';
+
+import '../../../utils/nebula_logger.dart';
+import '../platform_capability_interface.dart';
+
+/// iOS 平台能力采集（Dart 客户端侧）。
+///
+/// 通过 MethodChannel 调用 AppDelegate 注册的 Swift 宿主方法，
+/// 取回 GPU 后端（Metal）与内存事实。任何 [PlatformException] 均 [rethrow]，
+/// 不做静默降级（AI-SPEC D2）。
+class IosPlatformCapability implements PlatformCapability {
+  static const _channel = MethodChannel('com.nebula.flutter/platform_capability');
+
+  static final _log = NebulaLogger('PlatformCapabilityIOS');
+
+  @override
+  Future<CapabilityFacts> detect() async {
+    _log.info('iOS 平台能力检测开始');
+    try {
+      final result =
+          await _channel.invokeMethod<Map<dynamic, dynamic>>('getCapabilityFacts');
+      if (result == null) {
+        _log.warning('iOS 平台能力返回为 null');
+        throw PlatformException(
+          code: 'null_result',
+          message: 'iOS 平台能力返回为 null',
+        );
+      }
+      return CapabilityFacts.fromMap(result);
+    } on PlatformException {
+      // 不静默降级：透传给上层，由 Detector 转为 LlmUnsupported。
+      rethrow;
+    }
+  }
+}
