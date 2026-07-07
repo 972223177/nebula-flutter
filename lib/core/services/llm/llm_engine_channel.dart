@@ -45,16 +45,7 @@ class LlmEngineChannel {
     int maxTokens = 256,
     double temp = 0.4,
   }) {
-    return _engine
-        .create(
-          history,
-          params: GenerationParams(
-            maxTokens: maxTokens,
-            temp: temp,
-            topP: 0.9,
-            stopSequences: const ['<|im_end|>', '\n\n\n'],
-          ),
-        )
+    return rawStream(history, maxTokens: maxTokens, temp: temp)
         .map((c) => c.choices.first.delta.content ?? '')
         .where((s) => s.isNotEmpty)
         .timeout(
@@ -63,6 +54,26 @@ class LlmEngineChannel {
             TimeoutException('LLM 推理超时（疑似原生死锁）'),
           ),
         );
+  }
+
+  /// 调用底层 [LlamaEngine.create] 获取原始 chunk 流。
+  ///
+  /// 抽为独立（可被子类覆盖）方法，便于测试注入挂起/错误流以验证
+  /// [streamChat] 的超时与投影逻辑（不依赖真实模型加载）。
+  Stream<LlamaCompletionChunk> rawStream(
+    List<LlamaChatMessage> history, {
+    required int maxTokens,
+    required double temp,
+  }) {
+    return _engine.create(
+      history,
+      params: GenerationParams(
+        maxTokens: maxTokens,
+        temp: temp,
+        topP: 0.9,
+        stopSequences: const ['<|im_end|>', '\n\n\n'],
+      ),
+    );
   }
 
   /// 单次生成：将 [prompt] 作为单条用户消息进行 [streamChat]，聚合为完整字符串。
