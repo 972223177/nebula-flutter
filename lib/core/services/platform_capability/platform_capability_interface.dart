@@ -1,0 +1,75 @@
+import 'package:llamadart/llamadart.dart';
+
+/// 平台能力检测抽象接口。
+///
+/// 业务层（如 [PlatformCapabilityDetector]）只依赖此接口，
+/// 不感知 iOS/Android/桌面平台的实现差异。
+abstract class PlatformCapability {
+  /// 查询设备 GPU 后端与可用内存等事实。
+  Future<CapabilityFacts> detect();
+}
+
+/// 设备事实（G1/OOM 预检的原材料）。
+///
+/// 由各平台实现（移动端走 MethodChannel，桌面走纯 Dart [ProcessInfo]）采集，
+/// 结果经 [PlatformCapabilityDetector] 裁决为 [LlmCapability]。
+class CapabilityFacts {
+  /// 当前可用内存（bytes），保守估计（用于 OOM 预检门控）。
+  final int availableMemoryBytes;
+
+  /// 设备物理总内存（bytes）。
+  final int totalMemoryBytes;
+
+  /// GPU 后端（metal / vulkan / cpu / auto 等），复用 llamadart 的 [GpuBackend]。
+  final GpuBackend gpuBackend;
+
+  /// 是否存在可用 GPU 加速后端（Metal / Vulkan）。
+  final bool isGpuAvailable;
+
+  /// 平台标识：ios / android / macos / windows / linux / web。
+  final String platform;
+
+  const CapabilityFacts({
+    required this.availableMemoryBytes,
+    required this.totalMemoryBytes,
+    required this.gpuBackend,
+    required this.isGpuAvailable,
+    required this.platform,
+  });
+
+  /// 从 MethodChannel 返回的字典投影构造。
+  factory CapabilityFacts.fromMap(Map<dynamic, dynamic> map) {
+    final gpuBackendStr = map['gpuBackend'] as String? ?? 'cpu';
+    return CapabilityFacts(
+      availableMemoryBytes: map['availableMemoryBytes'] as int? ?? 0,
+      totalMemoryBytes: map['totalMemoryBytes'] as int? ?? 0,
+      gpuBackend: _gpuBackendFromString(gpuBackendStr),
+      isGpuAvailable: map['isGpuAvailable'] as bool? ?? false,
+      platform: map['platform'] as String? ?? 'unknown',
+    );
+  }
+
+  /// 将 [GpuBackend] 序列化为字符串（供 MethodChannel 回传）。
+  static String gpuBackendToString(GpuBackend backend) => switch (backend) {
+        GpuBackend.metal => 'metal',
+        GpuBackend.vulkan => 'vulkan',
+        GpuBackend.cpu => 'cpu',
+        GpuBackend.cuda => 'cuda',
+        GpuBackend.blas => 'blas',
+        GpuBackend.opencl => 'opencl',
+        GpuBackend.hip => 'hip',
+        GpuBackend.auto => 'auto',
+      };
+
+  /// 从字符串解析 [GpuBackend]（未知值回退为 [GpuBackend.cpu]）。
+  static GpuBackend _gpuBackendFromString(String value) => switch (value) {
+        'metal' => GpuBackend.metal,
+        'vulkan' => GpuBackend.vulkan,
+        'cpu' => GpuBackend.cpu,
+        'cuda' => GpuBackend.cuda,
+        'blas' => GpuBackend.blas,
+        'opencl' => GpuBackend.opencl,
+        'hip' => GpuBackend.hip,
+        _ => GpuBackend.auto,
+      };
+}
