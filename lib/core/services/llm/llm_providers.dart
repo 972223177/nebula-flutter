@@ -7,19 +7,16 @@ import '../../../features/ai/providers/model_setup_notifier.dart';
 
 /// 平台能力检测器 Provider（懒加载，首次 watch 触发检测，CONTEXT D-03）。
 ///
-/// **生命周期（Riverpod 3.x 修正）**：R3 中 Provider 默认即 autoDispose，
-/// 但 [PlatformCapabilityDetector] 内部持有 `_cachedFacts` 设备级缓存，需要跨
-/// Notifier 重建存活（避免每次 Notifier 重建都重新探测、缓存形同虚设）。
-/// 故此处显式调用 [Ref.keepAlive] 关闭 autoDispose，与 [llmEngineChannelProvider]
-/// 的 keepAlive 模式一致。
+/// **生命周期（Riverpod 3.x）**：手动声明的普通 `Provider` 默认即 keepAlive
+/// （不会自动销毁），因此 [PlatformCapabilityDetector] 内部的 `_cachedFacts`
+/// 设备级缓存天然跨 Notifier 重建存活，无需显式 [Ref.keepAlive]。
+/// （旧实现曾误以为 R3 默认 autoDispose 而调用 `ref.keepAlive()`，该调用实为
+/// no-op，已移除——避免误导后续维护者。）
 ///
 /// 签名冻结：Phase 8 ModelProvider 依赖此 Provider 获取 [PlatformCapabilityDetector]。
 final platformCapabilityDetectorProvider =
     Provider<PlatformCapabilityDetector>(
-  (ref) {
-    ref.keepAlive();
-    return PlatformCapabilityDetector();
-  },
+  (ref) => PlatformCapabilityDetector(),
 );
 
 /// 设备 LLM 能力状态 Provider（Phase 8 接口占位符）。
@@ -51,15 +48,15 @@ final llmCapabilityStatusProvider = Provider<LlmCapabilityStatus>((ref) {
 
 /// LLM 推理通道 Provider（INFRA-03）。
 ///
-/// **生命周期（Riverpod 3.x 修正）**：R3 中 Provider 默认即 autoDispose，
-/// 为避免引擎在无人 watch 时被误释放（dispose 释放原生 GPU/内存资源代价高、
-/// 重建有成本），此处显式调用 [Ref.keepAlive] 关闭 autoDispose。
-/// 同时注册 [Ref.onDispose] 在 Provider 最终销毁时释放原生资源。
+/// **生命周期（Riverpod 3.x）**：手动声明的普通 `Provider` 默认即 keepAlive
+/// （不会自动销毁），故 [LlmEngineChannel] 作为 App 级单例引擎长期存活；
+/// 旧实现中 `ref.keepAlive()` 在此为 no-op，已移除。注册 [Ref.onDispose] 确保在
+/// ProviderContainer 销毁（App 退出）或显式 `ref.invalidate` 时释放原生 GPU/内存资源，
+/// 与 [LlmEngineChannel.dispose] 的「必须显式释放」语义一致。
 ///
 /// **签名冻结**：`Provider<LlmEngineChannel>`，Phase 8 ModelProvider 依赖此签名。
 final llmEngineChannelProvider = Provider<LlmEngineChannel>((ref) {
   final channel = LlmEngineChannel();
-  ref.keepAlive();
   ref.onDispose(channel.dispose);
   return channel;
 });

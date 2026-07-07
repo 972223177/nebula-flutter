@@ -67,7 +67,7 @@ dependencies:
 
   # ---------- 端侧 LLM 推理引擎 (llama.cpp Dart 绑定) ----------
   llamadart: ^0.8.12                         # 端侧 LLM 推理（iOS/macOS/Android/桌面前置）
-  llamadart_llama_cpp_flutter: ^0.0.8       # iOS/macOS Metal XCFramework 必选
+  llamadart_llama_cpp_flutter: ^0.0.8       # 可选：iOS/macOS 使用 SwiftPM Metal XCFramework 时添加（不添加也可经 native-assets 自动接入）
   dio: ^5.10.0                               # ModelScope 下载 fallback（Phase 8 用，本阶段仅引入）
   lpinyin: ^2.0.3
 
@@ -132,7 +132,8 @@ flutter:
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
 
-# Android Vulkan 后端（llamadart native-assets 配置 —— 占位假设，待安装后按包文档核实，见 07-01 Task 4 验收）
+# llamadart native-assets 配置：仅过滤 Android/Linux/Windows 的 llama.cpp 模块，
+# 对 Apple（iOS/macOS Metal）无效（Metal 由上方 XCFramework 处理，见依赖注释）。
 hooks:
   user_defines:
     llamadart:

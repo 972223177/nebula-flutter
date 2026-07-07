@@ -67,9 +67,15 @@ class ModelSetupNotifier extends Notifier<ModelSetupState> {
   /// [LlmUnsupported] → [ModelSetupUnsupported(reason)]；
   /// [LlmSupported] → [ModelSetupSupported]；
   /// 异常 → [ModelSetupUnavailable]（不静默降级，AI-SPEC D2）。
+  /// 在途检测守卫：避免 [build] 与 [retry] 并发触发重复检测，
+  /// 以及旧检测结果覆盖新结果（WR-03）。
+  bool _checking = false;
+
   Future<void> _checkCapability() async {
-    state = const ModelSetupChecking();
+    if (_checking) return;
+    _checking = true;
     try {
+      state = const ModelSetupChecking();
       final cap =
           await ref.read(platformCapabilityDetectorProvider).detect();
       switch (cap) {
@@ -85,6 +91,8 @@ class ModelSetupNotifier extends Notifier<ModelSetupState> {
       }
     } catch (e) {
       state = ModelSetupUnavailable('$e');
+    } finally {
+      _checking = false;
     }
   }
 
@@ -111,6 +119,7 @@ class ModelSetupNotifier extends Notifier<ModelSetupState> {
 
   /// 重试检测：清空能力缓存后重跑（CONTEXT D-03 懒缓存语义 + AI-SPEC D2/D3）。
   Future<void> retry() async {
+    if (_checking) return; // 去重在途检测，避免并发竞态（WR-03）
     ref.read(platformCapabilityDetectorProvider).invalidateCache();
     await _checkCapability();
   }

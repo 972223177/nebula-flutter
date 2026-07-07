@@ -7,11 +7,15 @@ import '../platform_capability_interface.dart';
 
 /// 桌面平台能力采集（纯 Dart，无 MethodChannel）。
 ///
-/// macOS/Windows/Linux 通过 `device_info_plus` 取物理总内存；
+/// 物理总内存来源：macOS/Windows 走 `device_info_plus`，Linux 走 `/proc/meminfo`，
 /// 桌面无标准「可用内存」API，故以物理总内存作为 [CapabilityFacts.availableMemoryBytes]
-/// 的保守上界估计（既不包含进程常驻集 [ProcessInfo.currentRss]——那是进程占用而非系统可用——
-/// 也不夸大真实可用量，err toward unavailable 由 [evaluateCapability] 的 4GB 门槛统一裁决）。
+/// 的保守上界估计（非进程常驻集 [ProcessInfo.currentRss]——那是进程占用而非系统可用，
+/// 绝不能当作物理内存语义使用）。err toward unavailable 由 [evaluateCapability] 的 4GB 门槛统一裁决。
 /// GPU 后端不强制探测，标记 [GpuBackend.auto] 并认为可用（桌面 Metal/Vulkan 通常可用）。
+///
+/// 口径说明：桌面端 [CapabilityFacts.availableMemoryBytes] 取物理总内存（保守上界），
+/// 与移动端 [AndroidPlatformCapability]/[IosPlatformCapability] 使用「可用内存」
+/// （availMem / physicalMemory*0.8）口径不同；OOM 预检需结合系数理解来源。
 class DesktopPlatformCapability implements PlatformCapability {
   @override
   Future<CapabilityFacts> detect() async {
@@ -28,22 +32,61 @@ class DesktopPlatformCapability implements PlatformCapability {
     );
   }
 
-  /// 取设备物理总内存（bytes）。
-  ///
-  /// macOS 有 [MacOsDeviceInfo.memorySize]；Windows/Linux 的 device_info_plus
-  /// 不暴露内存字段，回退到 [ProcessInfo.currentRss]（进程常驻集，仅作最后兜底，
-  /// 但绝不作为 [CapabilityFacts.availableMemoryBytes] 语义使用）。
-  Future<int> _totalPhysicalMemory() async {
-    final plugin = DeviceInfoPlugin();
-    try {
-      if (Platform.isMacOS) {
-        final info = await plugin.macOsInfo;
-        return info.memorySize;
-      }
-    } on UnsupportedError {
-      // 非目标平台或不在原生环境，忽略。
+/// 取设备物理总内存（bytes）。
+///
+/// 各桌面端可靠来源：
+/// - macOS：`device_info_plus` 的 [MacOsDeviceInfo.memorySize]（bytes）；
+/// - Windows：`device_info_plus` 的 [WindowsDeviceInfo.systemMemoryInMegabytes]
+///   （MB，内部走 Win32 `GetPhysicallyInstalledSystemMemory`，即物理已安装内存）；
+/// - Linux：`/proc/meminfo` 的 `MemTotal`（纯 Dart 可读，可靠，无需原生）。
+///
+/// 三端均能拿到可靠物理内存。仅当某端 API 调用抛 [UnsupportedError] 等异常时，
+/// 才诚实交由上层 [PlatformCapabilityDetector] 降级为 [LlmUnsupported]
+/// （err toward unavailable，而非伪造进程 RSS 误导裁决）。
+Future<int> _totalPhysicalMemory() async {
+  final plugin = DeviceInfoPlugin();
+  try {
+    if (Platform.isMacOS) {
+      final info = await plugin.macOsInfo;
+      return info.memorySize;
     }
-    // Windows/Linux 无标准总内存字段，用进程常驻集兜底（保守）。
-    return ProcessInfo.currentRss;
+    if (Platform.isWindows) {
+      final info = await plugin.windowsInfo;
+      return info.systemMemoryInMegabytes * 1024 * 1024;
+    }
+  } on UnsupportedError {
+    // 非目标平台或不在原生环境，忽略后走下方 Linux / 兜底路径。
   }
+  if (Platform.isLinux) {
+    return _linuxPhysicalMemory();
+  }
+  // 未知桌面平台：无可靠物理内存来源，诚实失败。
+  throw UnsupportedError(
+    '桌面平台（${Platform.operatingSystem}）物理内存采集不可用',
+  );
+}
+
+/// 解析 Linux `/proc/meminfo` 的 `MemTotal` 行，返回物理总内存（bytes）。
+///
+/// `/proc/meminfo` 是 Linux 内核伪文件，单位为 kB，`MemTotal` 即物理内存总量；
+/// 纯 Dart `File` 读取，不依赖任何原生通道。解析失败（文件缺失/格式异常）
+/// 一律抛 [UnsupportedError]，交由上层诚实降级。
+Future<int> _linuxPhysicalMemory() async {
+  try {
+    final content = await File('/proc/meminfo').readAsString();
+    for (final line in content.split('\n')) {
+      if (line.startsWith('MemTotal:')) {
+        // 形如 "MemTotal:       16384000 kB"
+        final number = line.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+        if (number.length >= 2) {
+          final kb = int.parse(number[1]);
+          return kb * 1024;
+        }
+      }
+    }
+  } on Object {
+    // 读取或解析失败：文件缺失、格式异常、非数字等，统一诚实失败。
+  }
+  throw UnsupportedError('无法解析 /proc/meminfo 的 MemTotal');
+}
 }

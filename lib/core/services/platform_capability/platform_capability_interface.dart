@@ -11,7 +11,7 @@ abstract class PlatformCapability {
 
 /// 设备事实（G1/OOM 预检的原材料）。
 ///
-/// 由各平台实现（移动端走 MethodChannel，桌面走纯 Dart [ProcessInfo]）采集，
+/// 由各平台实现（移动端走 MethodChannel，桌面走纯 Dart `device_info_plus`）采集，
 /// 结果经 [PlatformCapabilityDetector] 裁决为 [LlmCapability]。
 class CapabilityFacts {
   /// 当前可用内存（bytes），保守估计（用于 OOM 预检门控）。

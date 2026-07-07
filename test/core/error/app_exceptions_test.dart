@@ -49,22 +49,15 @@ void main() {
     });
 
     test('所有异常类型可通过 switch 匹配', () {
-      AppException exception = const NetworkException('网络错误');
-      String type;
-      switch (exception) {
-        case NetworkException _:
-          type = 'network';
-        case UnauthorizedException _:
-          type = 'unauthorized';
-        case ServerException _:
-          type = 'server';
-        case CacheException _:
-          type = 'cache';
-        case RateLimitException _:
-          type = 'rate_limit';
-        case LlmRuntimeException _:
-          type = 'llm_runtime';
-      }
+      final AppException exception = const NetworkException('网络错误');
+      final type = switch (exception) {
+        NetworkException _ => 'network',
+        UnauthorizedException _ => 'unauthorized',
+        ServerException _ => 'server',
+        CacheException _ => 'cache',
+        RateLimitException _ => 'rate_limit',
+        LlmRuntimeException _ => 'llm_runtime',
+      };
       expect(type, equals('network'));
     });
   });

@@ -2,24 +2,19 @@ import Flutter
 import UIKit
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate {
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    GeneratedPluginRegistrant.register(with: self)
+    // 标准 Flutter iOS 模板：此时 window.rootViewController 已是 FlutterViewController，
+    // binaryMessenger 可用，与 Android configureFlutterEngine 对称注册，规避隐式引擎时序风险。
+    registerPlatformCapabilityChannel()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
-  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
-    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    registerPlatformCapabilityChannel()
-  }
-
   /// 注册 PlatformCapabilityDetector 的 MethodChannel。
-  ///
-  /// ⚠️ 注意：必须在 `didInitializeImplicitFlutterEngine` 内注册，
-  /// 此时隐式引擎已就绪，可从 `window.rootViewController` 取得 `binaryMessenger`。
-  /// 不可在 `application(_:didFinishLaunchingWithOptions:)` 中注册（引擎尚未创建，messenger 为 nil）。
   private func registerPlatformCapabilityChannel() {
     let controller = self.window?.rootViewController as! FlutterViewController
     let channel = FlutterMethodChannel(
