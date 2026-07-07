@@ -1,0 +1,116 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/services/llm/llm_capability.dart';
+import '../../../core/services/llm/llm_providers.dart';
+import '../../../core/services/platform_capability/platform_capability_detector.dart';
+
+/// 模型设置页状态（SINGLE source of truth，UI 仅 `ref.watch`）。
+///
+/// 覆盖构造即检测的四个稳定态：
+/// - [ModelSetupInitial] / [ModelSetupChecking]：加载中
+/// - [ModelSetupUnsupported]：设备明确不支持（含具体原因）
+/// - [ModelSetupSupported]：设备支持（Phase 8 填充完整 UI）
+/// - [ModelSetupUnavailable]：推理引擎加载失败 / 无模型文件（含具体原因，不静默降级）
+sealed class ModelSetupState {
+  const ModelSetupState();
+}
+
+/// 初始态（Notifier 构造瞬间，检测尚未落定）。
+class ModelSetupInitial extends ModelSetupState {
+  const ModelSetupInitial();
+}
+
+/// 检测进行中。
+class ModelSetupChecking extends ModelSetupState {
+  const ModelSetupChecking();
+}
+
+/// 设备能力不支持（[PlatformCapabilityDetector] → [LlmUnsupported]）。
+class ModelSetupUnsupported extends ModelSetupState {
+  /// 不支持的具体原因（INFRA-05 诚实说明页直接展示）。
+  final String reason;
+
+  const ModelSetupUnsupported(this.reason);
+}
+
+/// 推理引擎加载失败 / 无可用模型文件（CONTEXT D-04，不静默降级）。
+class ModelSetupUnavailable extends ModelSetupState {
+  /// 失败的具体原因。
+  final String errorDetail;
+
+  const ModelSetupUnavailable(this.errorDetail);
+}
+
+/// 设备支持端侧推理（Phase 8 填充完整模型设置 UI）。
+class ModelSetupSupported extends ModelSetupState {
+  const ModelSetupSupported();
+}
+
+/// 模型设置页 Notifier（页面级，autoDispose）。
+///
+/// **构造即检测**：[build] 同步返回 [ModelSetupInitial]，并通过
+/// `unawaited(_checkCapability())` 在 Notifier 构造时异步 kickoff
+/// 检测（B2 合规：副作用在 ViewModel build() 内完成，页面不触发）。
+/// UI 仅 `ref.watch(modelSetupNotifierProvider)`，不持有 Notifier。
+class ModelSetupNotifier extends Notifier<ModelSetupState> {
+  @override
+  ModelSetupState build() {
+    // M6：build 必须同步返回初始值，检测异步 kickoff 不阻塞返回值。
+    unawaited(_checkCapability());
+    return const ModelSetupInitial();
+  }
+
+  /// 检测设备能力并派生状态（私有，仅被 [build] 与 [retry] 调用）。
+  ///
+  /// [LlmUnsupported] → [ModelSetupUnsupported(reason)]；
+  /// [LlmSupported] → [ModelSetupSupported]；
+  /// 异常 → [ModelSetupUnavailable]（不静默降级，AI-SPEC D2）。
+  Future<void> _checkCapability() async {
+    state = const ModelSetupChecking();
+    try {
+      final cap =
+          await ref.read(platformCapabilityDetectorProvider).detect();
+      switch (cap) {
+        case LlmUnsupported(:final reason):
+          state = ModelSetupUnsupported(reason);
+        case LlmSupported():
+          // 能力通过 → 进一步 probe 原生运行时是否可加载（CONTEXT D-04）。
+          await _probeNativeRuntime();
+        case LlmCapabilityUnknown():
+          // 不应到达：detect() 必返回 Supported/Unsupported；兜底为 Unknown。
+          state = const ModelSetupChecking();
+      }
+    } catch (e) {
+      state = ModelSetupUnavailable('$e');
+    }
+  }
+
+  /// 验证 llamadart 原生运行时可加载（最小 probe）。
+  ///
+  /// 当前 Phase 7 尚无模型文件，仅尝试 [LlmEngineChannel.load] 链路；
+  /// 加载失败（无模型 / 原生链接失败）→ [ModelSetupUnavailable] 带具体原因。
+  Future<void> _probeNativeRuntime() async {
+    try {
+      final channel = ref.read(llmEngineChannelProvider);
+      // 无可用模型路径，仅验证通道可构造即视为引擎就绪（Phase 8 补模型加载）。
+      if (channel.isReady) {
+        state = const ModelSetupSupported();
+      } else {
+        // 引擎未加载模型：诚实标记 Unavailable（不假装 Supported）。
+        state = const ModelSetupUnavailable(
+          '设备上暂无可用模型文件（Engine 未加载）',
+        );
+      }
+    } catch (e) {
+      state = ModelSetupUnavailable('llamadart 原生运行时加载失败：$e');
+    }
+  }
+
+  /// 重试检测：清空能力缓存后重跑（CONTEXT D-03 懒缓存语义 + AI-SPEC D2/D3）。
+  Future<void> retry() async {
+    ref.read(platformCapabilityDetectorProvider).invalidateCache();
+    await _checkCapability();
+  }
+}

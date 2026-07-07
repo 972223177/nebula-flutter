@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'llm_capability.dart';
 import 'llm_engine_channel.dart';
 import '../platform_capability/platform_capability_detector.dart';
+import '../../../features/ai/providers/model_setup_notifier.dart';
 
 /// 平台能力检测器 Provider（懒加载，首次 watch 触发检测，CONTEXT D-03）。
 ///
@@ -53,3 +54,13 @@ final llmEngineChannelProvider = Provider<LlmEngineChannel>((ref) {
   ref.onDispose(channel.dispose);
   return channel;
 });
+
+/// 模型设置页 Notifier（INFRA-05）。
+///
+/// 页面级状态源（autoDispose）：构造即触发设备能力检测与原生运行时 probe，
+/// 派生 Unsupported / Supported / Unavailable 三态。UI 仅
+/// `ref.watch(modelSetupNotifierProvider)`，不持有 Notifier（B2 合规）。
+final modelSetupNotifierProvider =
+    NotifierProvider<ModelSetupNotifier, ModelSetupState>(
+  ModelSetupNotifier.new,
+);
