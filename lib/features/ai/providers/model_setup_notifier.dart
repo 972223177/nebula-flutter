@@ -79,8 +79,9 @@ class ModelSetupNotifier extends Notifier<ModelSetupState> {
           // 能力通过 → 进一步 probe 原生运行时是否可加载（CONTEXT D-04）。
           await _probeNativeRuntime();
         case LlmCapabilityUnknown():
-          // 不应到达：detect() 必返回 Supported/Unsupported；兜底为 Unknown。
-          state = const ModelSetupChecking();
+          // 兜底：detect() 理论必返回 Supported/Unsupported；
+          // 若返回 Unknown，诚实标记为 Unavailable（不静默，亦不无限轮询）。
+          state = const ModelSetupUnavailable('设备能力探测结果未知');
       }
     } catch (e) {
       state = ModelSetupUnavailable('$e');
