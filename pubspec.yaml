@@ -64,6 +64,7 @@ dependencies:
   connectivity_plus: ^7.1.1       # 网络状态监听
   device_info_plus: ^13.2.0       # 设备信息（真机/模拟器检测）
   path_provider: ^2.1.6           # 文件路径（Hive 存储路径）
+  crypto: ^3.0.3                   # SHA256 流式校验（模型完整性，08-02 显式声明）
 
   # ---------- 端侧 LLM 推理引擎 (llama.cpp Dart 绑定) ----------
   llamadart: ^0.8.12                         # 端侧 LLM 推理（iOS/macOS/Android/桌面前置）

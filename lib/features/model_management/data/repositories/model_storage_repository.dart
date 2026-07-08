@@ -1,0 +1,112 @@
+import 'dart:io';
+
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../../core/utils/nebula_logger.dart';
+import '../models/model_info.dart';
+
+/// 日志器（模块标识）。
+final _log = NebulaLogger('ModelStorageRepository');
+
+/// 模型加载异常（下游统一 catch 转 [AppException]）。
+class ModelLoadException implements Exception {
+  /// 构造异常。
+  const ModelLoadException(this.message);
+
+  /// 错误描述。
+  final String message;
+
+  @override
+  String toString() => 'ModelLoadException: $message';
+}
+
+/// 模型存储仓库。
+///
+/// 下载完成后的落盘与完整性守门人：SHA256 流式校验（内存安全）→ 原子重命名
+/// 为 `.gguf` → 持久化去重键。校验失败**绝不**落盘正式文件。
+class ModelStorageRepository {
+  /// [modelsDir] 模型目录（由调用方 08-05/08-06 创建，通常为
+  /// `getApplicationSupportDirectory()/models`）；[prefs] 用于去重键持久化。
+  ModelStorageRepository(this._modelsDir, [this._prefs]);
+
+  final Directory _modelsDir;
+  final SharedPreferences? _prefs;
+
+  static const String _shaKeyPrefix = 'model_sha256_';
+
+  String _shaKey(String id) => '$_shaKeyPrefix$id';
+
+  /// 校验并落盘：SHA256 流式校验 → 原子 rename → 去重键持久化。
+  ///
+  /// 返回正式落盘路径（`{id}.gguf`）。校验失败（[ModelInfo.expectedSha256] 非空
+  /// 且不匹配，或读取异常）时删除 `.part` 并抛 [ModelLoadException]，绝不重命名。
+  Future<String> verifyAndFinalize(ModelInfo model, String partPath) async {
+    final part = File(partPath);
+    if (!await part.exists()) {
+      throw const ModelLoadException('下载文件不存在，无法校验');
+    }
+
+    // 内存安全流式 SHA256（不整文件加载进内存）。
+    final digestBytes = await crypto.sha256.bind(part.openRead()).first;
+    final digest = digestBytes.toString();
+
+    if (model.expectedSha256 != null && model.expectedSha256 != digest) {
+      _log.warning('SHA256 校验失败: ${model.id} 期望 ${model.expectedSha256} 实得 $digest');
+      await part.delete();
+      throw const ModelLoadException('SHA256 校验失败（文件可能被篡改）');
+    }
+
+    final finalPath = finalPathFor(model);
+    final target = File(finalPath);
+    if (await target.exists()) {
+      // 去重命中：正式文件已存在，直接丢弃 .part。
+      await part.delete();
+    } else {
+      try {
+        await part.rename(finalPath);
+      } on FileSystemException {
+        // 跨卷 rename 失败 → copy + delete fallback，确保最终落盘。
+        _log.warning('rename 失败，回退 copy+delete: $finalPath');
+        await part.copy(finalPath);
+        await part.delete();
+      }
+    }
+
+    final prefs = _prefs;
+    if (prefs != null) await prefs.setString(_shaKey(model.id), digest);
+
+    return finalPath;
+  }
+
+  /// 去重判定：持久化 digest 非空 + 正式 `.gguf` 存在 + 大小 == [ModelInfo.sizeBytes]。
+  ///
+  /// 以实际文件为准，不盲信缓存键（防止伪造 sha256 键绕过）。
+  Future<bool> isDuplicate(ModelInfo model) async {
+    final prefs = _prefs;
+    if (prefs == null) return false;
+    final digest = prefs.getString(_shaKey(model.id));
+    if (digest == null || digest.isEmpty) return false;
+    final file = File(finalPathFor(model));
+    if (!await file.exists()) return false;
+    final size = await file.length();
+    return size == model.sizeBytes;
+  }
+
+  /// 正式落盘路径（`{id}.gguf`）。
+  String finalPathFor(ModelInfo model) => '${_modelsDir.path}/${model.id}.gguf';
+
+  /// 扫描已下载模型 id 列表（目录内 `*.gguf` 文件名去扩展名）。
+  Future<List<String>> listDownloadedModelIds() async {
+    if (!await _modelsDir.exists()) return const <String>[];
+    final entries = await _modelsDir.list().toList();
+    final ids = <String>[];
+    for (final entry in entries) {
+      if (entry is File && entry.path.endsWith('.gguf')) {
+        final name = entry.path.split('/').last;
+        ids.add(name.substring(0, name.length - '.gguf'.length));
+      }
+    }
+    return ids;
+  }
+}

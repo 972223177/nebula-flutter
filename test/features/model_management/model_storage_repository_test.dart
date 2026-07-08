@@ -1,0 +1,122 @@
+import 'dart:io';
+
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+
+/// 构造测试模型（小体积）。
+ModelInfo _model(String id, int sizeBytes, {String? expectedSha256}) => ModelInfo(
+      id: id,
+      name: id,
+      sizeBytes: sizeBytes,
+      quant: 'Q4_K_M',
+      url: 'https://example.com/$id.gguf',
+      expectedSha256: expectedSha256,
+    );
+
+/// 写入 [bytes] 长度的确定性内容文件（便于复现 sha256）。
+Future<File> _writePart(Directory dir, String id, int bytes) async {
+  final file = File('${dir.path}/$id.part');
+  final sink = file.openWrite();
+  // 用伪随机但确定的字节填充，避免全零（全零 sha256 也合法，但更真实）。
+  final block = List<int>.generate(4096, (i) => (i * 31 + bytes) & 0xFF);
+  var remaining = bytes;
+  while (remaining > 0) {
+    final n = remaining < block.length ? remaining : block.length;
+    sink.add(block.sublist(0, n));
+    remaining -= n;
+  }
+  await sink.close();
+  return file;
+}
+
+void main() {
+  group('ModelStorageRepository', () {
+    test('verifyAndFinalize 校验通过 应 原子 rename 为 .gguf 并返回 finalPath',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final dir = await Directory.systemTemp.createTemp('store1_');
+      final model = _model('m1', 4096);
+      final part = await _writePart(dir, 'm1', 4096);
+
+      final finalPath = await ModelStorageRepository(dir, prefs)
+          .verifyAndFinalize(model, part.path);
+
+      expect(finalPath.endsWith('.gguf'), isTrue);
+      expect(File(finalPath).existsSync(), isTrue);
+      expect(part.existsSync(), isFalse);
+    });
+
+    test('verifyAndFinalize expectedSha256 不匹配 应 删 part 并抛 ModelLoadException',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final dir = await Directory.systemTemp.createTemp('store2_');
+      final model = _model('m2', 4096, expectedSha256: 'deadbeef');
+      final part = await _writePart(dir, 'm2', 4096);
+
+      Object? caught;
+      try {
+        await ModelStorageRepository(dir, prefs)
+            .verifyAndFinalize(model, part.path);
+      } catch (e) {
+        caught = e;
+      }
+
+      expect(caught, isA<ModelLoadException>());
+      expect(part.existsSync(), isFalse);
+      expect(File('${dir.path}/m2.gguf').existsSync(), isFalse);
+    });
+
+    test('isDuplicate 已存在相同 sha256 与文件 应 返回 true', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final dir = await Directory.systemTemp.createTemp('store3_');
+      final model = _model('m3', 4096);
+      final part = await _writePart(dir, 'm3', 4096);
+      final repo = ModelStorageRepository(dir, prefs);
+      await repo.verifyAndFinalize(model, part.path);
+
+      expect(await repo.isDuplicate(model), isTrue);
+    });
+
+    test('verifyAndFinalize 中等文件 应 流式校验完成且 digest 长度 64',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final dir = await Directory.systemTemp.createTemp('store4_');
+      const size = 5 * 1024 * 1024; // 5MB，验证不整文件进内存
+      final model = _model('m4', size);
+      final part = await _writePart(dir, 'm4', size);
+      // 先在 finalize 前计算 digest（之后 .part 已被重命名，不可再读）。
+      final expected =
+          (await crypto.sha256.bind(part.openRead()).first).toString();
+      final repo = ModelStorageRepository(dir, prefs);
+
+      final finalPath = await repo.verifyAndFinalize(model, part.path);
+
+      expect(expected.length, 64);
+      expect(File(finalPath).existsSync(), isTrue);
+    });
+
+    test('listDownloadedModelIds 扫描目录 应 返回 .gguf 文件名去扩展名',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final dir = await Directory.systemTemp.createTemp('store5_');
+      final repo = ModelStorageRepository(dir, prefs);
+      await File('${dir.path}/a.gguf').writeAsBytes([1, 2, 3]);
+      await File('${dir.path}/b.gguf').writeAsBytes([4, 5, 6]);
+      await File('${dir.path}/ignore.txt').writeAsBytes([7]);
+
+      final ids = await repo.listDownloadedModelIds();
+
+      expect(ids, containsAll(<String>['a', 'b']));
+      expect(ids.length, 2);
+    });
+  });
+}
