@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/utils/nebula_logger.dart';
@@ -25,17 +26,48 @@ class ModelLoadException implements Exception {
 ///
 /// 下载完成后的落盘与完整性守门人：SHA256 流式校验（内存安全）→ 原子重命名
 /// 为 `.gguf` → 持久化去重键。校验失败**绝不**落盘正式文件。
+///
+/// 目录与 [SharedPreferences] 懒加载解析（构造可注入，便于测试与 Provider 接线）：
+/// 无参构造时首次使用自动解析 `getApplicationSupportDirectory()/models`。
 class ModelStorageRepository {
-  /// [modelsDir] 模型目录（由调用方 08-05/08-06 创建，通常为
-  /// `getApplicationSupportDirectory()/models`）；[prefs] 用于去重键持久化。
-  ModelStorageRepository(this._modelsDir, [this._prefs]);
+  /// [modelsDir] 模型目录（可注入，测试用）；缺省懒加载应用私有 `models/`。
+  /// [prefs] 去重键持久化（可注入，缺省懒加载 [SharedPreferences]）。
+  ModelStorageRepository([Directory? modelsDir, SharedPreferences? prefs])
+      : _modelsDir = modelsDir,
+        _prefs = prefs,
+        _resolvedDir = modelsDir;
 
-  final Directory _modelsDir;
+  final Directory? _modelsDir;
   final SharedPreferences? _prefs;
+  Directory? _resolvedDir;
+  SharedPreferences? _resolvedPrefs;
 
   static const String _shaKeyPrefix = 'model_sha256_';
 
   String _shaKey(String id) => '$_shaKeyPrefix$id';
+
+  /// 解析模型目录（懒加载，缓存）。调用方与下载层共用同一目录，保证
+  /// `.part` ↔ `.gguf` 路径一致。
+  Future<Directory> _dir() async {
+    if (_resolvedDir != null) return _resolvedDir!;
+    _resolvedDir = _modelsDir ?? await _resolveDefaultDir();
+    return _resolvedDir!;
+  }
+
+  Future<Directory> _resolveDefaultDir() async {
+    final support = await getApplicationSupportDirectory();
+    return Directory('${support.path}/models');
+  }
+
+  SharedPreferences? get _activePrefs => _resolvedPrefs ?? _prefs;
+
+  /// 预解析目录与 prefs（供调用方在首次使用前主动触发，避免长时间阻塞）。
+  Future<void> ready() async {
+    await _dir();
+    if (_prefs == null && _resolvedPrefs == null) {
+      _resolvedPrefs = await SharedPreferences.getInstance();
+    }
+  }
 
   /// 校验并落盘：SHA256 流式校验 → 原子 rename → 去重键持久化。
   ///
@@ -57,7 +89,7 @@ class ModelStorageRepository {
       throw const ModelLoadException('SHA256 校验失败（文件可能被篡改）');
     }
 
-    final finalPath = finalPathFor(model);
+    final finalPath = await finalPathFor(model);
     final target = File(finalPath);
     if (await target.exists()) {
       // 去重命中：正式文件已存在，直接丢弃 .part。
@@ -73,7 +105,7 @@ class ModelStorageRepository {
       }
     }
 
-    final prefs = _prefs;
+    final prefs = _activePrefs;
     if (prefs != null) await prefs.setString(_shaKey(model.id), digest);
 
     return finalPath;
@@ -83,23 +115,25 @@ class ModelStorageRepository {
   ///
   /// 以实际文件为准，不盲信缓存键（防止伪造 sha256 键绕过）。
   Future<bool> isDuplicate(ModelInfo model) async {
-    final prefs = _prefs;
+    final prefs = _activePrefs;
     if (prefs == null) return false;
     final digest = prefs.getString(_shaKey(model.id));
     if (digest == null || digest.isEmpty) return false;
-    final file = File(finalPathFor(model));
+    final file = File(await finalPathFor(model));
     if (!await file.exists()) return false;
     final size = await file.length();
     return size == model.sizeBytes;
   }
 
   /// 正式落盘路径（`{id}.gguf`）。
-  String finalPathFor(ModelInfo model) => '${_modelsDir.path}/${model.id}.gguf';
+  Future<String> finalPathFor(ModelInfo model) async =>
+      '${(await _dir()).path}/${model.id}.gguf';
 
   /// 扫描已下载模型 id 列表（目录内 `*.gguf` 文件名去扩展名）。
   Future<List<String>> listDownloadedModelIds() async {
-    if (!await _modelsDir.exists()) return const <String>[];
-    final entries = await _modelsDir.list().toList();
+    final dir = await _dir();
+    if (!await dir.exists()) return const <String>[];
+    final entries = await dir.list().toList();
     final ids = <String>[];
     for (final entry in entries) {
       if (entry is File && entry.path.endsWith('.gguf')) {

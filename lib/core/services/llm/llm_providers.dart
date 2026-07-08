@@ -2,8 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'llm_capability.dart';
 import 'llm_engine_channel.dart';
+import 'model_manager.dart';
 import '../platform_capability/platform_capability_detector.dart';
 import '../../../features/ai/providers/model_setup_notifier.dart';
+import '../../../features/model_management/data/repositories/model_storage_repository.dart';
 
 /// 平台能力检测器 Provider（懒加载，首次 watch 触发检测，CONTEXT D-03）。
 ///
@@ -70,3 +72,26 @@ final modelSetupNotifierProvider =
     NotifierProvider<ModelSetupNotifier, ModelSetupState>(
   ModelSetupNotifier.new,
 );
+
+/// 模型存储仓库 Provider（08-02 产出）。
+///
+/// 无参构造，目录与 [SharedPreferences] 懒加载解析
+/// （详见 [ModelStorageRepository]），Provider 生命周期与 app 同寿。
+final modelStorageRepositoryProvider = Provider<ModelStorageRepository>(
+  (ref) => ModelStorageRepository(),
+);
+
+/// 模型生命周期 Owner Provider（Phase 8 全局单例）。
+///
+/// 聚合 [LlmEngineChannel] / [PlatformCapabilityDetector] /
+/// [ModelStorageRepository]，负责加载门控、引用计数与单推理队列。
+/// keepAlive 保证 App 级长活；[Ref.onDispose] 在容器销毁时释放原生资源。
+final modelManagerProvider = Provider<ModelManager>((ref) {
+  final manager = ModelManager(
+    ref.watch(llmEngineChannelProvider),
+    ref.watch(platformCapabilityDetectorProvider),
+    ref.watch(modelStorageRepositoryProvider),
+  );
+  ref.onDispose(manager.dispose);
+  return manager;
+});
