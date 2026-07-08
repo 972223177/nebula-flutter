@@ -2,6 +2,7 @@ package com.ly.nebula
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.StatFs
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -23,10 +24,10 @@ class MainActivity : FlutterActivity() {
             CHANNEL
         )
         channel.setMethodCallHandler { call, result ->
-            if (call.method == "getCapabilityFacts") {
-                handleGetCapabilityFacts(result)
-            } else {
-                result.notImplemented()
+            when (call.method) {
+                "getCapabilityFacts" -> handleGetCapabilityFacts(result)
+                "getFreeDiskBytes" -> handleGetFreeDiskBytes(call, result)
+                else -> result.notImplemented()
             }
         }
     }
@@ -67,5 +68,21 @@ class MainActivity : FlutterActivity() {
                 "platform" to "android"
             )
         )
+    }
+
+    /// 查询 [path] 所在卷的可用磁盘字节数（下载前空间预检）。
+    private fun handleGetFreeDiskBytes(call: MethodCall, result: MethodChannel.Result) {
+        val path = call.argument<String>("path")
+        if (path == null) {
+            result.error("bad_args", "path required", null)
+            return
+        }
+        try {
+            val stat = StatFs(path)
+            val available = stat.availableBlocksLong * stat.blockSizeLong
+            result.success(available)
+        } catch (e: Exception) {
+            result.error("io_error", e.message, null)
+        }
     }
 }

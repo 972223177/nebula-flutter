@@ -59,6 +59,22 @@ class PlatformCapabilityDetector {
     _cachedFacts = null;
     _log.info('平台能力缓存已清空');
   }
+
+  /// 透传：返回原始字节级 [CapabilityFacts]（含 [CapabilityFacts.availableMemoryBytes]
+  /// / [CapabilityFacts.totalMemoryBytes] 字节精度）。
+  ///
+  /// **注意**：[detect] 返回的是已裁决的 [LlmCapability]（[LlmSupported] 仅暴露 MB 级
+  /// [LlmSupported.totalRamMB]，丢失字节精度）。内存门控与 RAM 路由需要原始字节，
+  /// 必须调本方法而非 [detect]。
+  Future<CapabilityFacts> detectFacts() async {
+    return _selectImplementation().detect();
+  }
+
+  /// 查询应用私有目录所在卷的可用磁盘字节数（下载前空间预检）。
+  ///
+  /// 不缓存——磁盘空间易变。详见 [PlatformCapability.getFreeDiskBytes]。
+  Future<int> getFreeDiskBytes(String path) =>
+      _selectImplementation().getFreeDiskBytes(path);
 }
 
 /// 诚实裁决（包级函数，便于单测直接调用，无需反射私有方法）。

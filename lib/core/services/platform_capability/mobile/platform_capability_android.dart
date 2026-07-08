@@ -32,4 +32,14 @@ class AndroidPlatformCapability implements PlatformCapability {
       rethrow;
     }
   }
+
+  @override
+  Future<int> getFreeDiskBytes(String path) async {
+    final result = await _channel.invokeMethod<int>(
+      'getFreeDiskBytes',
+      {'path': path},
+    );
+    // 原生返回 null（异常/不支持）时保守返回 0，调用方按「空间不足」兜底。
+    return result ?? 0;
+  }
 }

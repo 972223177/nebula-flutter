@@ -3,7 +3,11 @@ import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:llamadart/llamadart.dart';
 
+import '../../../utils/nebula_logger.dart';
 import '../platform_capability_interface.dart';
+
+/// 桌面平台能力采集器日志器。
+final _log = NebulaLogger('PlatformCapabilityDesktop');
 
 /// 桌面平台能力采集（纯 Dart，无 MethodChannel）。
 ///
@@ -30,6 +34,29 @@ class DesktopPlatformCapability implements PlatformCapability {
       isGpuAvailable: true,
       platform: Platform.operatingSystem, // "macos" / "windows" / "linux"
     );
+  }
+
+  @override
+  Future<int> getFreeDiskBytes(String path) async {
+    try {
+      // 桌面均支持 `df`；`-k` 输出以 1024 字节为单位的「Available」列。
+      final result = await Process.run('df', ['-k', path]);
+      if (result.exitCode != 0) {
+        _log.warning('df 查询失败 (exit=${result.exitCode}): ${result.stderr}');
+        return 0;
+      }
+      final lines = (result.stdout as String).split('\n');
+      if (lines.length < 2) return 0;
+      final cols =
+          lines[1].split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+      // df -k 列序: Filesystem | 1024-blocks | Used | Available | Capacity | Mounted
+      if (cols.length < 4) return 0;
+      final availableKb = int.tryParse(cols[3]) ?? 0;
+      return availableKb * 1024;
+    } on Object catch (e) {
+      _log.warning('getFreeDiskBytes 异常: $e');
+      return 0;
+    }
   }
 
 /// 取设备物理总内存（bytes）。

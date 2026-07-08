@@ -24,6 +24,8 @@ import UIKit
     channel.setMethodCallHandler { call, result in
       if call.method == "getCapabilityFacts" {
         self.handleGetCapabilityFacts(result: result)
+      } else if call.method == "getFreeDiskBytes" {
+        self.handleGetFreeDiskBytes(call: call, result: result)
       } else {
         result(FlutterMethodNotImplemented)
       }
@@ -48,5 +50,22 @@ import UIKit
       "availableMemoryBytes": availableMemory,
       "platform": "ios",
     ])
+  }
+
+  /// 查询 [path] 所在卷的可用磁盘字节数（下载前空间预检）。
+  private func handleGetFreeDiskBytes(call: FlutterMethodCall, result: @escaping FlutterResult) {
+    guard let args = call.arguments as? [String: Any],
+          let path = args["path"] as? String else {
+      result(FlutterError(code: "bad_args", message: "path required", details: nil))
+      return
+    }
+    let url = URL(fileURLWithPath: path)
+    do {
+      let values = try url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+      let available = values.volumeAvailableCapacityForImportantUsage ?? 0
+      result(Int64(available))
+    } catch {
+      result(FlutterError(code: "io_error", message: error.localizedDescription, details: nil))
+    }
   }
 }

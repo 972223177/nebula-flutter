@@ -7,6 +7,12 @@ import 'package:llamadart/llamadart.dart';
 abstract class PlatformCapability {
   /// 查询设备 GPU 后端与可用内存等事实。
   Future<CapabilityFacts> detect();
+
+  /// 查询 [path] 所在卷的可用磁盘字节数。
+  ///
+  /// [path] 应为应用私有目录（由 path_provider 提供，天然位于沙盒内），
+  /// 不接收任意用户输入路径。返回 0 表示查询失败（调用方应以 0 视为「空间不足」兜底）。
+  Future<int> getFreeDiskBytes(String path);
 }
 
 /// 设备事实（G1/OOM 预检的原材料）。
