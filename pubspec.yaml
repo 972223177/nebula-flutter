@@ -71,12 +71,17 @@ dependencies:
   llamadart_llama_cpp_flutter: ^0.0.8       # 可选：iOS/macOS 使用 SwiftPM Metal XCFramework 时添加（不添加也可经 native-assets 自动接入）
   dio: ^5.10.0                               # ModelScope 下载 fallback（Phase 8 用，本阶段仅引入）
   lpinyin: ^2.0.3
+  path: ^1.9.0                     # 跨平台路径处理（Windows \ 分隔符，08-07/08-02）
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   integration_test:
     sdk: flutter
+
+  # Riverpod 3.x 将 Override 类型仅暴露于此包（flutter_riverpod 未再导出），
+  # 测试代码中 overrideWith/overrideWithValue 需显式依赖以消解 lint。
+  riverpod: ^3.3.2
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

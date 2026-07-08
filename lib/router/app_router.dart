@@ -13,7 +13,7 @@ import '../features/conversation/ui/conversation_list_page.dart';
 import '../features/group/ui/create_group_page.dart';
 import '../features/group/ui/group_info_page.dart';
 import '../features/group/ui/group_list_page.dart';
-import '../features/ai/ui/model_setup_page.dart';
+import '../features/model_management/ui/model_setup_page.dart';
 import '../features/home/ui/home_page.dart';
 import '../features/profile/ui/profile_page.dart';
 import '../features/settings/ui/ip_config_page.dart';

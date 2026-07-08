@@ -1,0 +1,186 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/error/app_exceptions.dart';
+import '../../../core/services/llm/llm_providers.dart';
+import '../../../core/services/llm/model_manager.dart';
+import '../../../core/services/platform_capability/platform_capability_detector.dart';
+import '../../../core/utils/providers.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../data/repositories/model_storage_repository.dart';
+
+/// 模型管理全局状态。
+///
+/// 仅描述「是否启用 AI / 默认模型 id / 已下载模型 id 列表」配置面，
+/// 不持有推理引擎（由 [ModelManager] 负责）。
+sealed class ModelProviderState {
+  const ModelProviderState();
+}
+
+/// 初始态（未就绪 / 登出后 reset）。
+final class ModelProviderInitial extends ModelProviderState {
+  const ModelProviderInitial();
+}
+
+/// 就绪态：暴露配置面供 UI 消费。
+final class ModelProviderReady extends ModelProviderState {
+  /// 是否启用端侧 AI。
+  final bool aiEnabled;
+
+  /// 默认模型 id（null 表示尚未设定，运行时走 RAM 路由）。
+  final String? defaultModelId;
+
+  /// 已下载（落盘）模型 id 列表。
+  final List<String> downloadedIds;
+
+  const ModelProviderReady({
+    required this.aiEnabled,
+    required this.defaultModelId,
+    required this.downloadedIds,
+  });
+}
+
+/// 错误态。
+final class ModelProviderError extends ModelProviderState {
+  /// 错误描述。
+  final String detail;
+
+  const ModelProviderError(this.detail);
+}
+
+/// 模型管理 Notifier（全局生命周期）。
+///
+/// 职责：默认模型 RAM 路由（D-03）、SharedPreferences 配置持久化
+/// （ai_enabled_pref / ai_model_config）、auth 联动（登出强制 unload + reset）。
+/// 不持有推理引擎，加载/卸载委托 [ModelManager]。
+class ModelProvider extends Notifier<ModelProviderState> {
+  late final PlatformCapabilityDetector _detector;
+  late final ModelManager _manager;
+  late final ModelStorageRepository _storage;
+
+  static const String _aiEnabledKey = 'ai_enabled_pref';
+  static const String _configKey = 'ai_model_config';
+
+  bool _aiEnabled = false;
+  String? _defaultModelId;
+
+  /// 已下载 id 列表（从 state 派生，便于其他方法重建 Ready）。
+  List<String> get _currentIds => switch (state) {
+        ModelProviderReady(:final downloadedIds) => downloadedIds,
+        _ => const <String>[],
+      };
+
+  @override
+  ModelProviderState build() {
+    _detector = ref.watch(platformCapabilityDetectorProvider);
+    _manager = ref.watch(modelManagerProvider);
+    _storage = ref.watch(modelStorageRepositoryProvider);
+    final prefs = ref.watch(sharedPreferencesProvider);
+
+    _aiEnabled = prefs.getBool(_aiEnabledKey) ?? false;
+    _defaultModelId = _readConfig(prefs)?['defaultModelId'] as String?;
+
+    // auth 联动：登出强制 unload + state reset 为 initial。
+    ref.listen(authNotifierProvider, (_, next) {
+      if (next is AuthUnauthenticated) {
+        unawaited(_manager.forceUnload());
+        state = const ModelProviderInitial();
+      }
+    });
+
+    state = ModelProviderReady(
+      aiEnabled: _aiEnabled,
+      defaultModelId: _defaultModelId,
+      downloadedIds: const <String>[],
+    );
+    // 异步回填已下载列表（目录扫描为异步），首屏先空列表渲染。
+    unawaited(refreshDownloadedIds());
+    return state;
+  }
+
+  /// 重新扫描已下载模型并刷新 state。
+  Future<void> refreshDownloadedIds() async {
+    try {
+      final ids = await _storage.listDownloadedModelIds();
+      if (state case ModelProviderReady()) {
+        state = ModelProviderReady(
+          aiEnabled: _aiEnabled,
+          defaultModelId: _defaultModelId,
+          downloadedIds: ids,
+        );
+      }
+    } on AppException catch (e) {
+      state = ModelProviderError(e.message);
+    } on Object catch (e) {
+      state = ModelProviderError(e.toString());
+    }
+  }
+
+  /// 启用端侧 AI：持久化 ai_enabled_pref=true。
+  Future<void> enableAi() async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setBool(_aiEnabledKey, true);
+    _aiEnabled = true;
+    state = ModelProviderReady(
+      aiEnabled: true,
+      defaultModelId: _defaultModelId,
+      downloadedIds: _currentIds,
+    );
+  }
+
+  /// 禁用端侧 AI：持久化 false 并强制卸载当前模型。
+  Future<void> disableAi() async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setBool(_aiEnabledKey, false);
+    _aiEnabled = false;
+    await _manager.forceUnload();
+    state = ModelProviderReady(
+      aiEnabled: false,
+      defaultModelId: _defaultModelId,
+      downloadedIds: _currentIds,
+    );
+  }
+
+  /// 设定默认模型：写入 ai_model_config JSON（仅记录 id，不存绝对路径）。
+  Future<void> setDefaultModel(String id) async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    final config = <String, Object?>{
+      'defaultModelId': id,
+    };
+    await prefs.setString(_configKey, jsonEncode(config));
+    _defaultModelId = id;
+    state = ModelProviderReady(
+      aiEnabled: _aiEnabled,
+      defaultModelId: id,
+      downloadedIds: _currentIds,
+    );
+  }
+
+  /// 解析默认模型 id：已设定则用之；否则按设备 RAM 路由（D-03）。
+  ///
+  /// 统一用 [CapabilityFacts.totalMemoryBytes] 比较：
+  /// ≥8GB → MiniCPM5（默认），<6GB → Qwen3，6–8GB 保守取 MiniCPM5。
+  Future<String> getDefaultModelId() async {
+    if (_defaultModelId != null) return _defaultModelId!;
+    final facts = await _detector.detectFacts();
+    final gb = facts.totalMemoryBytes / (1024 * 1024 * 1024);
+    return gb >= 8 ? 'minicpm5' : (gb < 6 ? 'qwen3' : 'minicpm5');
+  }
+
+  Map<String, dynamic>? _readConfig(SharedPreferences prefs) {
+    final raw = prefs.getString(_configKey);
+    if (raw == null) return null;
+    try {
+      return jsonDecode(raw) as Map<String, dynamic>;
+    } on Object {
+      return null;
+    }
+  }
+}
+
+/// 模型管理 Provider（全局状态源）。
+final modelProviderProvider =
+    NotifierProvider<ModelProvider, ModelProviderState>(ModelProvider.new);

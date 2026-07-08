@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -137,8 +138,7 @@ class ModelStorageRepository {
     final ids = <String>[];
     for (final entry in entries) {
       if (entry is File && entry.path.endsWith('.gguf')) {
-        final name = entry.path.split('/').last;
-        ids.add(name.substring(0, name.length - '.gguf'.length));
+        ids.add(p.basenameWithoutExtension(entry.path));
       }
     }
     return ids;

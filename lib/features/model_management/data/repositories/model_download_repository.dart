@@ -196,6 +196,11 @@ class ModelDownloadRepository {
   final SharedPreferences? _prefs;
   final Directory? _modelsDir;
 
+  /// 在途下载表（modelId → 控制器），用于去重，防止并发 start 对同一
+  /// `.part` 重复以 append 写入导致字节错位、文件损坏。
+  final Map<String, StreamController<DownloadProgress>> _active =
+      <String, StreamController<DownloadProgress>>{};
+
   /// 重试退避的睡眠函数（可注入以加速测试）。
   final Future<void> Function(Duration) _sleep;
 
@@ -257,8 +262,17 @@ class ModelDownloadRepository {
     ModelInfo model, {
     CancelToken? cancelToken,
   }) {
+    // 在途去重：同一模型重复 start（并发/重建/重试竞态）复用既有流，
+    // 避免两条 dio 流对同一个 .part 以 append 写入导致字节错位、文件损坏。
+    final existing = _active[model.id];
+    if (existing != null && !existing.isClosed) return existing.stream;
+
     final controller = StreamController<DownloadProgress>();
-    unawaited(_runDownload(model, cancelToken, controller));
+    _active[model.id] = controller;
+    unawaited(
+      _runDownload(model, cancelToken, controller)
+          .whenComplete(() => _active.remove(model.id)),
+    );
     return controller.stream;
   }
 

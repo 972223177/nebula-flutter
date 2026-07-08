@@ -1,0 +1,358 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:llamadart/llamadart.dart';
+import 'package:riverpod/misc.dart' show Override;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
+import 'package:nebula_flutter/features/ai/providers/model_setup_notifier.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_download_notifier.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_management_providers.dart';
+import 'package:nebula_flutter/features/model_management/ui/dialogs/download_confirm_dialogs.dart';
+import 'package:nebula_flutter/features/model_management/ui/dialogs/first_auth_dialog.dart';
+import 'package:nebula_flutter/features/model_management/ui/model_setup_page.dart';
+import 'package:nebula_flutter/features/model_management/ui/widgets/model_download_card.dart';
+
+// ── Fakes ────────────────────────────────────────────────────────────────────
+
+/// 固定返回 [ModelSetupState] 的假 Notifier。
+class _FakeSetupNotifier extends ModelSetupNotifier {
+  _FakeSetupNotifier(this._state);
+  final ModelSetupState _state;
+
+  @override
+  ModelSetupState build() => _state;
+}
+
+/// 不触碰原生引擎的假推理通道。
+class _FakeChannel extends LlmEngineChannel {
+  @override
+  Future<void> load(String modelPath, {int contextSize = 2048}) async {}
+
+  @override
+  bool get isReady => false;
+
+  @override
+  Future<void> dispose() async {}
+
+  @override
+  Stream<String> streamChat(
+    List<LlamaChatMessage> history, {
+    int maxTokens = 256,
+    double temp = 0.4,
+  }) =>
+      const Stream<String>.empty();
+}
+
+/// 可注入状态/就绪/已加载 id 的假管理器。
+class _FakeManager extends ModelManager {
+  _FakeManager(ModelLoadStatus status, this._ready, this._loadedId)
+      : _statusNotifier = ValueNotifier(status),
+        super(_FakeChannel(), _FakeDetector(), _FakeStorage());
+
+  final ValueNotifier<ModelLoadStatus> _statusNotifier;
+  final bool _ready;
+  final String? _loadedId;
+
+  @override
+  ValueNotifier<ModelLoadStatus> get status => _statusNotifier;
+
+  @override
+  bool get isReady => _ready;
+
+  @override
+  String? get loadedModelId => _loadedId;
+}
+
+/// 固定返回 [CapabilityFacts] 的假检测器。
+class _FakeDetector extends PlatformCapabilityDetector {
+  _FakeDetector([CapabilityFacts? facts])
+      : _facts = facts ??
+            const CapabilityFacts(
+              availableMemoryBytes: 8 * 1024 * 1024 * 1024,
+              totalMemoryBytes: 16 * 1024 * 1024 * 1024,
+              gpuBackend: GpuBackend.auto,
+              isGpuAvailable: true,
+              platform: 'macos',
+            );
+
+  final CapabilityFacts _facts;
+
+  @override
+  Future<CapabilityFacts> detectFacts() async => _facts;
+
+  @override
+  Future<int> getFreeDiskBytes(String path) async => 100 * 1024 * 1024 * 1024;
+}
+
+/// 假存储仓库（不触碰真实目录）。
+class _FakeStorage extends ModelStorageRepository {
+  @override
+  Future<bool> isDuplicate(ModelInfo model) async => false;
+
+  @override
+  Future<List<String>> listDownloadedModelIds() async => const <String>[];
+}
+
+/// 固定状态 + 固定默认 id 的假 ModelProvider（避免 initState 异步拉取）。
+class _FakeModelProvider extends ModelProvider {
+  _FakeModelProvider(this._state, this._defaultId);
+  final ModelProviderState _state;
+  final String _defaultId;
+
+  @override
+  ModelProviderState build() => _state;
+
+  @override
+  Future<String> getDefaultModelId() async => _defaultId;
+}
+
+/// 固定状态的假扫描 Notifier。
+class _FakeScanNotifier extends ModelScanNotifier {
+  _FakeScanNotifier(this._state);
+  final ModelScanState _state;
+
+  @override
+  ModelScanState build() => _state;
+}
+
+/// 固定状态的假下载 Notifier（family 参数 = modelId）。
+class _FakeDownloadNotifier extends ModelDownloadNotifier {
+  _FakeDownloadNotifier(this._status, super.modelId);
+  final DownloadStatus _status;
+
+  @override
+  DownloadStatus build() => _status;
+}
+
+// ── 工具 ─────────────────────────────────────────────────────────────────────
+
+/// 渲染整页 [ModelSetupPage]。
+Future<void> pumpPage(WidgetTester tester, {List<Override> extra = const []}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: extra,
+      child: const MaterialApp(home: ModelSetupPage()),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// 渲染单个 Dialog。
+Future<void> pumpDialog(WidgetTester tester, Widget dialog,
+    {List<Override> extra = const []}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: extra,
+      child: MaterialApp(home: dialog),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  // 单测运行环境下 path_provider 无原生实现，注册 mock 返回临时目录。
+  TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+    const MethodChannel('plugins.flutter.io/path_provider'),
+    (call) async {
+      final dir = await Directory.systemTemp.createTemp('msp_w_');
+      return dir.path;
+    },
+  );
+
+  // 预置 ai_enabled_pref，避免 Supported 态自动弹出 FirstAuthDialog 干扰断言。
+  SharedPreferences.setMockInitialValues(const {'ai_enabled_pref': true});
+
+  group('ModelSetupPage 降级态（复用 Phase 7 渲染）', () {
+    testWidgets('Unsupported 状态 应 渲染 设备不支持说明与原因', (tester) async {
+      await pumpPage(
+        tester,
+        extra: [
+          modelSetupNotifierProvider.overrideWith(
+            () => _FakeSetupNotifier(
+              const ModelSetupUnsupported('缺少 NPU 加速单元'),
+            ),
+          ),
+        ],
+      );
+
+      expect(find.text('您的设备暂不支持 AI 功能'), findsOneWidget);
+      expect(find.textContaining('缺少 NPU 加速单元'), findsOneWidget);
+    });
+
+    testWidgets('Unavailable 状态 应 渲染 引擎不可用说明与错误详情', (tester) async {
+      await pumpPage(
+        tester,
+        extra: [
+          modelSetupNotifierProvider.overrideWith(
+            () => _FakeSetupNotifier(
+              const ModelSetupUnavailable('llamadart 原生运行时加载失败：dlopen 失败'),
+            ),
+          ),
+        ],
+      );
+
+      expect(find.text('AI 功能暂时不可用'), findsOneWidget);
+      expect(
+        find.textContaining('llamadart 原生运行时加载失败'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(FilledButton, '重试检测'), findsOneWidget);
+    });
+  });
+
+  group('ModelSetupPage Supported 三区', () {
+    testWidgets('应 渲染 下载模型/手动导入/已检测到模型 三区与两张下载卡片',
+        (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+
+      await pumpPage(
+        tester,
+        extra: [
+          modelSetupNotifierProvider
+              .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
+          modelDownloadNotifierProvider.overrideWith2(
+            (id) => _FakeDownloadNotifier(DownloadStatusIdle(), id),
+          ),
+          modelScanNotifierProvider
+              .overrideWith(() => _FakeScanNotifier(const ModelScanIdle())),
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(
+              const ModelProviderReady(
+                aiEnabled: true,
+                defaultModelId: 'minicpm5',
+                downloadedIds: [],
+              ),
+              'minicpm5',
+            ),
+          ),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+        ],
+      );
+
+      // 三区标题。
+      expect(find.text('手动导入'), findsOneWidget);
+      expect(find.text('已检测到的模型'), findsOneWidget);
+      // 两张下载卡片各渲染一个「下载模型」按钮（idle 态动作行现已可达）。
+      expect(find.widgetWithText(FilledButton, '下载模型'), findsNWidgets(2));
+
+      // 两张下载卡片（minicpm5 + qwen3）。
+      expect(find.byType(ModelDownloadCard), findsNWidgets(2));
+      expect(find.text('MiniCPM5-1B'), findsOneWidget);
+      expect(find.text('Qwen3-0.6B'), findsOneWidget);
+
+      // 检测区空态文案。
+      expect(
+        find.textContaining('尚未检测到模型'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('已检测到模型 应 在 第三区 渲染 DetectedModelCard', (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      final scanned = ScannedModel(
+        id: 'minicpm5',
+        fileName: 'MiniCPM5-1B-Q4_K_M.gguf',
+        sizeBytes: 688 * 1024 * 1024,
+        sha256: 'a' * 64,
+        quant: 'Q4_K_M',
+      );
+
+      await pumpPage(
+        tester,
+        extra: [
+          modelSetupNotifierProvider
+              .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
+          modelDownloadNotifierProvider.overrideWith2(
+            (id) => _FakeDownloadNotifier(DownloadStatusIdle(), id),
+          ),
+          modelScanNotifierProvider.overrideWith(
+            () => _FakeScanNotifier(ModelScanDone(<ScannedModel>[scanned])),
+          ),
+          modelManagerProvider.overrideWithValue(
+            _FakeManager(const ModelLoadStatusReady(), true, 'minicpm5'),
+          ),
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(
+              const ModelProviderReady(
+                aiEnabled: true,
+                defaultModelId: 'minicpm5',
+                downloadedIds: ['minicpm5'],
+              ),
+              'minicpm5',
+            ),
+          ),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+        ],
+      );
+
+      expect(find.text('MiniCPM5-1B-Q4_K_M.gguf'), findsOneWidget);
+    });
+  });
+
+  group('ModelSetupPage Dialog 文案', () {
+    testWidgets('DiskSpaceDialog 应 渲染 存储不足标题与所需/可用空间', (tester) async {
+      await pumpDialog(
+        tester,
+        const DiskSpaceDialog(neededGb: '2.0', availableGb: '1.0'),
+      );
+
+      expect(find.text('存储空间不足'), findsOneWidget);
+      expect(find.textContaining('下载模型需要 2.0 GB，当前可用 1.0 GB'),
+          findsOneWidget);
+    });
+
+    testWidgets('BackgroundPauseDialog 应 渲染 后台暂停提示', (tester) async {
+      await pumpDialog(tester, const BackgroundPauseDialog());
+
+      expect(find.text('下载已暂停'), findsOneWidget);
+      expect(find.textContaining('App 进入后台，下载已自动暂停'), findsOneWidget);
+    });
+
+    testWidgets('FirstAuthDialog 应 渲染 授权标题与双按钮', (tester) async {
+      await pumpDialog(tester, const FirstAuthDialog());
+
+      expect(find.text('启用 AI 智能回复'), findsOneWidget);
+      expect(find.textContaining('AI 在设备本地运行，不上传任何消息'),
+          findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '同意并启用'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '暂不使用'), findsOneWidget);
+    });
+
+    testWidgets('CellularConfirmDialog 应 渲染 蜂窝确认文案与模型体积', (tester) async {
+      await pumpDialog(
+        tester,
+        const CellularConfirmDialog(
+          modelName: 'MiniCPM5-1B',
+          size: '688MB',
+        ),
+      );
+
+      expect(find.text('使用蜂窝网络下载？'), findsOneWidget);
+      expect(find.textContaining('MiniCPM5-1B（688MB）'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '继续下载'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '取消'), findsOneWidget);
+    });
+
+    testWidgets('LargeFileRiskDialog 应 渲染 大文件风险提示', (tester) async {
+      await pumpDialog(tester, const LargeFileRiskDialog());
+
+      expect(find.text('大文件内存风险提示'), findsOneWidget);
+      expect(find.textContaining('大于 2GB 的模型文件在加载时会占用大量内存'),
+          findsOneWidget);
+    });
+  });
+}

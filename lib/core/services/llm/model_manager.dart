@@ -155,6 +155,9 @@ class ModelManager {
   /// 引擎是否已加载模型并就绪。
   bool get isReady => _channel.isReady;
 
+  /// 当前已加载模型的 id（未加载为 null）。
+  String? get loadedModelId => _loadedId;
+
   /// 释放资源（Provider onDispose 调用）：关闭状态器并 dispose 引擎。
   void dispose() {
     if (_loadedId != null) {

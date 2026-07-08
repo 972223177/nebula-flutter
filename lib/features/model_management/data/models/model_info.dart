@@ -26,17 +26,13 @@ class ModelInfo {
   /// 期望 SHA256（可空；Phase 8 不强制服务端哈希，留作扩展位）。
   final String? expectedSha256;
 
-  /// 是否默认路由模型（由 RAM 路由在运行时决定，此处默认 false）。
-  final bool isDefaultRoute;
-
   const ModelInfo({
     required this.id,
     required this.name,
     required this.sizeBytes,
     required this.quant,
-    required this.url,
+    required     this.url,
     this.expectedSha256,
-    this.isDefaultRoute = false,
   });
 
   /// 人类可读体积标签，如 `'688MB'`。
@@ -61,7 +57,6 @@ const List<ModelInfo> kModelScopeModels = <ModelInfo>[
     quant: 'Q4_K_M',
     url:
         'https://www.modelscope.cn/models/OpenBMB/MiniCPM5-1B-GGUF/resolve/master/MiniCPM5-1B-Q4_K_M.gguf',
-    isDefaultRoute: true,
   ),
   ModelInfo(
     id: 'qwen3',

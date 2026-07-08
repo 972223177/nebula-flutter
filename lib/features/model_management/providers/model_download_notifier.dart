@@ -1,0 +1,280 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../../../core/services/llm/llm_providers.dart';
+import '../../../core/services/platform_capability/platform_capability_detector.dart';
+import '../data/models/model_info.dart';
+import '../data/repositories/model_download_repository.dart';
+import '../data/repositories/model_storage_repository.dart';
+import 'model_provider.dart';
+
+/// 模型下载状态（密封态，UI 用 switch 穷尽处理）。
+sealed class DownloadStatus {
+  const DownloadStatus();
+}
+
+/// 空闲态（未开始 / 已取消 / 已下载完成）。
+final class DownloadStatusIdle extends DownloadStatus {
+  const DownloadStatusIdle();
+}
+
+/// 下载中：实时进度。
+final class DownloadStatusDownloading extends DownloadStatus {
+  /// 进度百分比 0.0 ~ 1.0。
+  final double percent;
+
+  /// 已接收字节。
+  final int received;
+
+  /// 总字节。
+  final int total;
+
+  /// 速度（字节/秒）。
+  final double speedBps;
+
+  /// 预估剩余秒数。
+  final int etaSec;
+
+  const DownloadStatusDownloading({
+    required this.percent,
+    required this.received,
+    required this.total,
+    required this.speedBps,
+    required this.etaSec,
+  });
+}
+
+/// 暂停态。
+final class DownloadStatusPaused extends DownloadStatus {
+  /// 已下载字节。
+  final int downloaded;
+
+  /// 总字节。
+  final int total;
+
+  const DownloadStatusPaused({required this.downloaded, required this.total});
+}
+
+/// 校验中（下载完成 → SHA256 校验）。
+final class DownloadStatusVerifying extends DownloadStatus {
+  const DownloadStatusVerifying();
+}
+
+/// 去重命中（已存在相同模型，跳过下载）。
+final class DownloadStatusSkipped extends DownloadStatus {
+  const DownloadStatusSkipped();
+}
+
+/// 错误态。
+final class DownloadStatusError extends DownloadStatus {
+  /// 错误描述。
+  final String detail;
+
+  /// 磁盘空间不足时携带所需 GB（MODEL-01，供 Dialog 展示「需要 X GB」）。
+  final double? neededGb;
+
+  /// 磁盘空间不足时携带可用 GB（MODEL-01，供 Dialog 展示「可用 Y GB」）。
+  final double? availableGb;
+
+  const DownloadStatusError(
+    this.detail, {
+    this.neededGb,
+    this.availableGb,
+  });
+}
+
+/// 取消态（保留 .part，可续传）。
+final class DownloadStatusCanceled extends DownloadStatus {
+  const DownloadStatusCanceled();
+}
+
+/// 已下载完成（落盘 + 已刷新已下载列表），终态。
+final class DownloadStatusDownloaded extends DownloadStatus {
+  const DownloadStatusDownloaded();
+}
+
+/// 模型下载仓库 Provider（无参构造，懒加载目录）。
+final modelDownloadRepositoryProvider = Provider<ModelDownloadRepository>(
+  (ref) => ModelDownloadRepository(),
+);
+
+/// 每模型下载状态机（family 参数 = modelId），驱动 ModelDownloadCard。
+///
+/// 封装 08-01 下载仓库 + 08-02 校验 + 08-03 磁盘预检，向 UI 暴露
+/// [DownloadStatus] 密封态。取消/暂停基于 [CancelToken]，下载完成后转校验
+/// 并落盘，再通知 [ModelProvider] 刷新已下载列表。
+class ModelDownloadNotifier extends Notifier<DownloadStatus> {
+  /// 构造注入 family 参数（Riverpod 3.x：家族参数经构造函数传入，而非 build 参数）。
+  ModelDownloadNotifier(this.modelId);
+
+  /// 当前下载模型 id（family 参数）。
+  final String modelId;
+
+  late final ModelDownloadRepository _repo;
+  late final ModelStorageRepository _storage;
+  late final PlatformCapabilityDetector _detector;
+  late final ModelInfo _model;
+
+  CancelToken? _currentToken;
+  bool _paused = false;
+  bool _userCanceled = false;
+  int _lastReceived = 0;
+  int _lastTotal = 0;
+
+  @override
+  DownloadStatus build() {
+    _repo = ref.watch(modelDownloadRepositoryProvider);
+    _storage = ref.watch(modelStorageRepositoryProvider);
+    _detector = ref.watch(platformCapabilityDetectorProvider);
+    _model = modelInfoById(modelId);
+    _paused = false;
+    _userCanceled = false;
+    _lastReceived = 0;
+    _lastTotal = _model.sizeBytes;
+
+    // 去重命中则直接 skipped（isDuplicate 为异步，build 同步返回 idle）。
+    unawaited(_checkDuplicate());
+    return const DownloadStatusIdle();
+  }
+
+  Future<void> _checkDuplicate() async {
+    if (await _storage.isDuplicate(_model)) {
+      state = const DownloadStatusSkipped();
+    }
+  }
+
+  /// 开始下载（或断点续传）：预检空间 → 监听进度 → 校验落盘。
+  Future<void> start() async {
+    _userCanceled = false;
+    _paused = false;
+
+    if (await _storage.isDuplicate(_model)) {
+      state = const DownloadStatusSkipped();
+      return;
+    }
+
+    // 磁盘空间预检（MODEL-02）：可用需 ≥ 所需 × 1.2（按 models 目录所在卷）。
+    final support = await getApplicationSupportDirectory();
+    final free = await _detector.getFreeDiskBytes('${support.path}/models');
+    if (!isDiskSpaceSufficient(free, _model.sizeBytes)) {
+      state = DownloadStatusError(
+        '磁盘空间不足，无法下载该模型',
+        neededGb: _model.sizeBytes / (1024 * 1024 * 1024),
+        availableGb: free / (1024 * 1024 * 1024),
+      );
+      return;
+    }
+
+    final token = CancelToken();
+    _currentToken = token;
+
+    DownloadStatus last = const DownloadStatusIdle();
+    try {
+      await for (final p in _repo.start(_model, cancelToken: token)) {
+        if (p is Downloading) {
+          _lastReceived = p.receivedBytes;
+          _lastTotal = p.totalBytes;
+        }
+        final s = _mapProgress(p);
+        last = s;
+        state = s;
+      }
+    } on Object catch (e) {
+      last = DownloadStatusError(e.toString());
+      state = last;
+    }
+
+    // 取消 / 错误已结束，无需校验。
+    if (_userCanceled) {
+      _userCanceled = false;
+      return;
+    }
+    if (last is DownloadStatusCanceled || last is DownloadStatusError) return;
+
+    // 下载完成 → SHA256 校验落盘。
+    state = const DownloadStatusVerifying();
+    try {
+      final partPath = await _repo.partPathFor(_model);
+      await _storage.verifyAndFinalize(_model, partPath);
+      ref.read(modelProviderProvider.notifier).refreshDownloadedIds();
+      state = const DownloadStatusDownloaded();
+    } on ModelLoadException {
+      state = const DownloadStatusError('SHA256 校验失败（文件可能被篡改）');
+    } on Object catch (e) {
+      state = DownloadStatusError(e.toString());
+    }
+  }
+
+  DownloadStatus _mapProgress(DownloadProgress p) => switch (p) {
+        Idle() => const DownloadStatusIdle(),
+        Downloading(
+          :final percent,
+          :final receivedBytes,
+          :final totalBytes,
+          :final speedBps,
+          :final etaSec
+        ) =>
+          DownloadStatusDownloading(
+            percent: percent,
+            received: receivedBytes,
+            total: totalBytes,
+            speedBps: speedBps,
+            etaSec: etaSec,
+          ),
+        Paused(:final downloadedBytes, :final totalBytes) =>
+          DownloadStatusPaused(
+            downloaded: downloadedBytes,
+            total: totalBytes,
+          ),
+        DownloadError(:final detail) => DownloadStatusError(detail),
+        Canceled() => _onCanceled(),
+      };
+
+  DownloadStatus _onCanceled() {
+    if (_userCanceled) return const DownloadStatusIdle();
+    if (_paused) {
+      return DownloadStatusPaused(downloaded: _lastReceived, total: _lastTotal);
+    }
+    return const DownloadStatusCanceled();
+  }
+
+  /// 暂停：取消 token，状态转 paused（保留 .part 供续传）。
+  void pause() {
+    _paused = true;
+    _currentToken?.cancel();
+    state = DownloadStatusPaused(downloaded: _lastReceived, total: _lastTotal);
+  }
+
+  /// 恢复下载（续传）。
+  Future<void> resume() async {
+    _paused = false;
+    await start();
+  }
+
+  /// 取消：取消 token + 删除 .part，复位 idle。
+  Future<void> cancel() async {
+    _userCanceled = true;
+    _paused = false;
+    _currentToken?.cancel();
+    final partPath = await _repo.partPathFor(_model);
+    final part = File(partPath);
+    if (await part.exists()) await part.delete();
+    state = const DownloadStatusIdle();
+  }
+
+  /// 重试：复位后重新开始。
+  Future<void> retry() async {
+    state = const DownloadStatusIdle();
+    await start();
+  }
+}
+
+/// 模型下载 Notifier Provider（family，参数 = modelId）。
+final modelDownloadNotifierProvider =
+    NotifierProvider.family<ModelDownloadNotifier, DownloadStatus, String>(
+  ModelDownloadNotifier.new,
+);

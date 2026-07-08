@@ -248,5 +248,21 @@ void main() {
       expect(fake.calls[0].rangeHeader, 'bytes=256-');
       expect(fake.calls[0].fileAccessMode, FileAccessMode.append);
     });
+
+    test('start 并发重复调用 应 复用既有流 仅发起一次下载', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final dir = await Directory.systemTemp.createTemp('dl6_');
+      final fake = _FakeClient()..totalBytes = 1024;
+      final repo = ModelDownloadRepository(fake, prefs, dir);
+
+      // 两次 start 并发（不 await 完成）：第二次应命中在途去重守卫。
+      final s1 = repo.start(_testModel);
+      repo.start(_testModel); // 并发重复调用，应复用既有流、不新发起下载
+
+      // 守护命中时底层仅发起一次 download（单控制器）。
+      await s1.toList();
+      expect(fake.calls.length, 1);
+    });
   });
 }
