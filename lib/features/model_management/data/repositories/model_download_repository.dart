@@ -1,0 +1,387 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../../core/utils/nebula_logger.dart';
+import '../models/model_info.dart';
+
+/// 日志器（模块标识）。
+final _log = NebulaLogger('ModelDownloadRepository');
+
+/// 下载进度密封态。
+///
+/// 业务层（[ModelDownloadNotifier] / [ModelDownloadCard]）用 `switch` 穷尽处理，
+/// 不可漏掉新态。
+sealed class DownloadProgress {
+  const DownloadProgress();
+}
+
+/// 空闲态（尚未开始）。
+final class Idle extends DownloadProgress {
+  const Idle();
+}
+
+/// 下载中态：实时暴露百分比、已收字节、总字节、速度（B/s）、ETA（秒）。
+final class Downloading extends DownloadProgress {
+  /// 进度百分比 0.0 ~ 1.0。
+  final double percent;
+
+  /// 已接收字节数（含续传起点）。
+  final int receivedBytes;
+
+  /// 文件总字节数。
+  final int totalBytes;
+
+  /// 实时下载速度（字节/秒），滑动窗口均值。
+  final double speedBps;
+
+  /// 预估剩余时间（秒）。
+  final int etaSec;
+
+  const Downloading({
+    required this.percent,
+    required this.receivedBytes,
+    required this.totalBytes,
+    required this.speedBps,
+    required this.etaSec,
+  });
+}
+
+/// 暂停态：记录已下载与总字节（供 UI 恢复提示）。
+final class Paused extends DownloadProgress {
+  /// 已下载字节数。
+  final int downloadedBytes;
+
+  /// 总字节数。
+  final int totalBytes;
+
+  const Paused(this.downloadedBytes, this.totalBytes);
+}
+
+/// 错误态（error）：暴露底层细节供 UI 展示「手动重试」。
+final class DownloadError extends DownloadProgress {
+  /// 错误描述。
+  final String detail;
+
+  const DownloadError(this.detail);
+}
+
+/// 取消态：保留 `.part` 文件，可稍后续传。
+final class Canceled extends DownloadProgress {
+  const Canceled();
+}
+
+/// 下载前磁盘空间预检（MODEL-02）。
+///
+/// 可用字节需 ≥ 所需字节 × 1.2，留出余量覆盖 TOCTOU 与写入抖动。
+/// 返回 false 时调用方应弹「需要 X GB，可用 Y GB」并禁止发起下载。
+bool isDiskSpaceSufficient(int freeBytes, int requiredBytes) =>
+    freeBytes >= requiredBytes * 1.2;
+
+/// 续传偏移持久化结构（SharedPreferences JSON）。
+class _ResumeInfo {
+  const _ResumeInfo({
+    required this.url,
+    required this.downloadedBytes,
+    required this.totalBytes,
+    required this.tempPath,
+  });
+
+  factory _ResumeInfo.fromJson(String json) {
+    final m = jsonDecode(json) as Map<String, dynamic>;
+    return _ResumeInfo(
+      url: m['url'] as String,
+      downloadedBytes: m['downloadedBytes'] as int,
+      totalBytes: m['totalBytes'] as int,
+      tempPath: m['tempPath'] as String,
+    );
+  }
+
+  final String url;
+  final int downloadedBytes;
+  final int totalBytes;
+  final String tempPath;
+
+  String toJson() => jsonEncode(<String, dynamic>{
+        'url': url,
+        'downloadedBytes': downloadedBytes,
+        'totalBytes': totalBytes,
+        'tempPath': tempPath,
+      });
+}
+
+/// 速度采样（滑动窗口均值用）。
+class _SpeedSample {
+  _SpeedSample(this.time, this.bytes);
+  final DateTime time;
+  final int bytes;
+}
+
+/// 下载客户端抽象（便于测试注入 Fake，避免直接耦合抽象类 [Dio]）。
+///
+/// 仅暴露 [ModelDownloadRepository] 需要的 `download` 能力。
+abstract class ModelDownloadClient {
+  /// 与 `dio.download` 同签名；[fileAccessMode]/[deleteOnError] 等透传。
+  Future<Response> download(
+    String urlPath,
+    dynamic savePath, {
+    ProgressCallback? onReceiveProgress,
+    Map<String, dynamic>? queryParameters,
+    CancelToken? cancelToken,
+    bool deleteOnError,
+    FileAccessMode fileAccessMode,
+    String lengthHeader,
+    Object? data,
+    Options? options,
+  });
+}
+
+/// 基于 [Dio] 的下载客户端实现。
+class DioDownloadClient implements ModelDownloadClient {
+  /// [dio] 默认 `Dio()`。
+  DioDownloadClient([Dio? dio]) : _dio = dio ?? Dio();
+
+  final Dio _dio;
+
+  @override
+  Future<Response> download(
+    String urlPath,
+    dynamic savePath, {
+    ProgressCallback? onReceiveProgress,
+    Map<String, dynamic>? queryParameters,
+    CancelToken? cancelToken,
+    bool deleteOnError = true,
+    FileAccessMode fileAccessMode = FileAccessMode.write,
+    String lengthHeader = Headers.contentLengthHeader,
+    Object? data,
+    Options? options,
+  }) =>
+      _dio.download(
+        urlPath,
+        savePath,
+        onReceiveProgress: onReceiveProgress,
+        queryParameters: queryParameters,
+        cancelToken: cancelToken,
+        deleteOnError: deleteOnError,
+        fileAccessMode: fileAccessMode,
+        lengthHeader: lengthHeader,
+        data: data,
+        options: options,
+      );
+}
+
+/// 模型下载仓库。
+///
+/// 职责单一：基于 dio 的 HTTP Range 断点续传 + 指数退避重试 + 取消保留 `.part`
+/// + 速度/ETA 计算 + 续传偏移持久化。磁盘空间预检由调用方
+/// （[ModelDownloadNotifier]）负责，本仓库不接收 freeBytes、不做空间判断。
+///
+/// 下载完成后返回 `.part` 路径，交由 [ModelStorageRepository] 做 SHA256 校验
+/// 与原子重命名（08-02）。
+class ModelDownloadRepository {
+  /// [client] 默认 [DioDownloadClient]；[prefs] 用于续传偏移持久化；[modelsDir] 可注入
+  /// （测试用），缺省懒加载 `getApplicationSupportDirectory()/models`。
+  ModelDownloadRepository(
+    [ModelDownloadClient? client,
+    this._prefs,
+    this._modelsDir,
+    this._sleep = _defaultSleep,
+  ]) : _client = client ?? DioDownloadClient();
+
+  final ModelDownloadClient _client;
+  final SharedPreferences? _prefs;
+  final Directory? _modelsDir;
+
+  /// 重试退避的睡眠函数（可注入以加速测试）。
+  final Future<void> Function(Duration) _sleep;
+
+  static Future<void> _defaultSleep(Duration d) => Future.delayed(d);
+
+  static const int _maxRetries = 3;
+  static const List<int> _backoffSeconds = <int>[1, 2, 4];
+  static const int _speedWindow = 5;
+
+  /// 解析模型目录（懒加载）。调用方与存储层共用同一目录，保证 `.part` ↔ `.gguf` 路径一致。
+  Future<Directory> _modelsDirectory() async {
+    if (_modelsDir != null) return _modelsDir;
+    final support = await getApplicationSupportDirectory();
+    return Directory('${support.path}/models');
+  }
+
+  /// 临时下载文件路径（`{dir}/{id}.part`）。
+  Future<String> partPathFor(ModelInfo model) async {
+    final dir = await _modelsDirectory();
+    return '${dir.path}/${model.id}.part';
+  }
+
+  /// 正式落盘路径（`{dir}/{id}.gguf`）。
+  Future<String> finalPathFor(ModelInfo model) async {
+    final dir = await _modelsDirectory();
+    return '${dir.path}/${model.id}.gguf';
+  }
+
+  String _resumeKey(String id) => 'model_resume_$id';
+
+  _ResumeInfo? _readResume(String id) {
+    final prefs = _prefs;
+    if (prefs == null) return null;
+    final raw = prefs.getString(_resumeKey(id));
+    if (raw == null) return null;
+    try {
+      return _ResumeInfo.fromJson(raw);
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _persistResume(String id, _ResumeInfo info) async {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    await prefs.setString(_resumeKey(id), info.toJson());
+  }
+
+  Future<void> clearResume(String id) async {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    await prefs.remove(_resumeKey(id));
+  }
+
+  /// 开始下载（或断点续传），以 [DownloadProgress] 流暴露进度。
+  ///
+  /// [cancelToken] 用于取消；取消后保留 `.part` 并写入续传偏移，可再次 [start] 续传。
+  Stream<DownloadProgress> start(
+    ModelInfo model, {
+    CancelToken? cancelToken,
+  }) {
+    final controller = StreamController<DownloadProgress>();
+    unawaited(_runDownload(model, cancelToken, controller));
+    return controller.stream;
+  }
+
+  Future<void> _runDownload(
+    ModelInfo model,
+    CancelToken? cancelToken,
+    StreamController<DownloadProgress> controller,
+  ) async {
+    try {
+      final dir = await _modelsDirectory();
+      await dir.create(recursive: true);
+      final tempPath = '${dir.path}/${model.id}.part';
+
+      // 读续传偏移：resume 存在且 .part 文件在，则从 downloadedBytes 续传。
+      final resume = _readResume(model.id);
+      int start = 0;
+      if (resume != null && File(resume.tempPath).existsSync()) {
+        start = resume.downloadedBytes;
+      }
+
+      final totalBytes = model.sizeBytes;
+      int received = start;
+
+      for (int attempt = 0; attempt <= _maxRetries; attempt++) {
+        // 全新下载（start==0）清除可能存在的脏 .part，避免 append 叠加导致损坏。
+        if (start == 0) {
+          final stale = File(tempPath);
+          if (await stale.exists()) await stale.delete();
+        }
+
+        final samples = <_SpeedSample>[];
+
+        try {
+          await _client.download(
+            model.url,
+            tempPath,
+            options: Options(headers: <String, dynamic>{'Range': 'bytes=$start-'}),
+            fileAccessMode: FileAccessMode.append,
+            deleteOnError: false,
+            cancelToken: cancelToken,
+            onReceiveProgress: (int count, int total) {
+              received = start + count;
+              final now = DateTime.now();
+              samples.add(_SpeedSample(now, received));
+              if (samples.length > _speedWindow) samples.removeAt(0);
+              double speed = 0;
+              int eta = 0;
+              if (samples.length >= 2) {
+                final dt = samples.last.time.difference(samples.first.time).inMilliseconds / 1000;
+                final db = samples.last.bytes - samples.first.bytes;
+                if (dt > 0) {
+                  speed = db / dt;
+                  final remaining = totalBytes - received;
+                  eta = speed > 0 ? (remaining / speed).ceil() : 0;
+                }
+              }
+              final percent = totalBytes > 0 ? received / totalBytes : 0.0;
+              if (!controller.isClosed) {
+                controller.add(Downloading(
+                  percent: percent,
+                  receivedBytes: received,
+                  totalBytes: totalBytes,
+                  speedBps: speed,
+                  etaSec: eta,
+                ));
+              }
+            },
+          );
+
+          // 成功：清除续传偏移，发出完成进度并关闭。
+          await clearResume(model.id);
+          if (!controller.isClosed) {
+            controller.add(Downloading(
+              percent: 1.0,
+              receivedBytes: totalBytes,
+              totalBytes: totalBytes,
+              speedBps: 0,
+              etaSec: 0,
+            ));
+          }
+          await controller.close();
+          return;
+        } on DioException catch (e) {
+          if (e.type == DioExceptionType.cancel) {
+            // 取消：保留 .part，持久化当前已收偏移，发出 Canceled。
+            await _persistResume(model.id, _ResumeInfo(
+              url: model.url,
+              downloadedBytes: received,
+              totalBytes: totalBytes,
+              tempPath: tempPath,
+            ));
+            if (!controller.isClosed) controller.add(const Canceled());
+            await controller.close();
+            return;
+          }
+          if (attempt < _maxRetries) {
+            _log.warning('下载失败，第 $attempt 次重试: ${e.message}');
+            await _sleep(Duration(seconds: _backoffSeconds[attempt]));
+            continue;
+          }
+          if (!controller.isClosed) {
+            controller.add(DownloadError(e.message ?? '下载失败'));
+          }
+          await controller.close();
+          return;
+        }
+      }
+    } on Object catch (e, stack) {
+      _log.error('下载异常', error: e, stackTrace: stack);
+      if (!controller.isClosed) {
+        controller.add(DownloadError(e.toString()));
+      }
+      await controller.close();
+    }
+  }
+
+  /// 暂停当前下载：取消 token 并触发续传偏移持久化（见 [_runDownload] 取消分支）。
+  void pause(CancelToken token) => token.cancel();
+
+  /// 恢复下载：复用续传偏移重新 [start]。
+  Stream<DownloadProgress> resume(
+    ModelInfo model, {
+    CancelToken? cancelToken,
+  }) =>
+      start(model, cancelToken: cancelToken);
+}
