@@ -4,7 +4,7 @@ import 'package:nebula_flutter/generated/nebula/sensitiveword/sensitive_word.pb.
 
 /// 敏感词词库仓库（服务端动态拉取）。
 ///
-/// 封装 `system/sensitive-word/download` 分页聚合与 `admin/sensitive-word/reload`。
+/// 封装 `system/sensitive_word_download` 分页聚合与 `admin/sensitive_word_reload`。
 /// 不涉及任何本地 AC 自动机构建（那是 [OutputFilter] 的职责）。
 ///
 /// 错误传播铁律：Repository 不写 try-catch，[GrpcCodec] 已保证 code≠200 时

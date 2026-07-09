@@ -9,7 +9,7 @@ import 'package:unorm_dart/unorm_dart.dart' as unorm;
 /// ## 词库来源（架构变更）
 ///
 /// 敏感词**不再硬编码于 assets**，改为**服务端动态拉取**
-/// （`system/sensitive-word/download`，分页聚合），并由 `SensitiveWordNotifier`
+/// （`system/sensitive_word_download`，分页聚合），并由 `SensitiveWordNotifier`
 /// 在收到 `SENSITIVE_WORD_UPDATED` 推送时热更新。本类只持有当前词库快照，
 /// 通过 [setWords] 重建 AC 自动机，**不负责任何网络请求**。未加载任何词时
 /// 退化为「不过滤」（NFKC 归一化仍执行），保证过滤服务始终可用。

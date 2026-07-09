@@ -97,7 +97,7 @@ void main() {
       expect(codec.sendRequestCount, 2);
     });
 
-    test('reload 应 调用 admin/sensitive-word/reload 并显式传播（sendRequest）', () async {
+    test('reload 应 调用 admin/sensitive_word_reload 并显式传播（sendRequest）', () async {
       final codec = _FakeGrpcCodec(const []);
       final repo = SensitiveWordRepository(codec: codec);
 

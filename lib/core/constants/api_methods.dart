@@ -50,10 +50,10 @@ class ApiMethods {
 
   // ── sensitive word（服务端动态拉取） ──
   /// 敏感词词库分页下载（需登录）。客户端启动后拉取全量词库用于本地过滤。
-  static const String sensitiveWordDownload = 'system/sensitive-word/download';
+  static const String sensitiveWordDownload = 'system/sensitive_word_download';
 
   /// 敏感词词库手动重载（管理员白名单）。强制从源重新拉取并重建，成功后推送更新通知。
-  static const String sensitiveWordReload = 'admin/sensitive-word/reload';
+  static const String sensitiveWordReload = 'admin/sensitive_word_reload';
 
   // ── metadata key ──
   static const String authorizationHeader = 'authorization';

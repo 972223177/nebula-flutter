@@ -17,7 +17,7 @@ import 'package:protobuf/protobuf.dart' as $pb;
 
 export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
 
-/// ---- admin/dead-letters 死信查询 ----
+/// ---- admin/dead_letters 死信查询 ----
 /// 死信查询请求：分页查询死信记录，可选按状态过滤
 class DeadLetterQueryReq extends $pb.GeneratedMessage {
   factory DeadLetterQueryReq({
@@ -301,7 +301,7 @@ class DeadLetterItem extends $pb.GeneratedMessage {
   void clearCreatedAt() => $_clearField(8);
 }
 
-/// ---- admin/retry-dead-letter 手动重试 ----
+/// ---- admin/retry_dead_letter 手动重试 ----
 /// 手动重试死信请求
 class RetryDeadLetterReq extends $pb.GeneratedMessage {
   factory RetryDeadLetterReq({

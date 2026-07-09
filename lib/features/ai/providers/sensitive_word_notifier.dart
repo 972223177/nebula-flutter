@@ -73,7 +73,7 @@ class SensitiveWordNotifier extends Notifier<void> {
     }
   }
 
-  /// 管理员触发词库重载（调 `admin/sensitive-word/reload`），成功后由服务端 PUSH 热更新。
+  /// 管理员触发词库重载（调 `admin/sensitive_word_reload`），成功后由服务端 PUSH 热更新。
   ///
   /// 透传异常供调用方（管理界面）捕获展示。
   Future<void> reload() => ref.read(sensitiveWordRepositoryProvider).reload();
