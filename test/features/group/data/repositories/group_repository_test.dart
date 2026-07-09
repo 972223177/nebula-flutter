@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository.dart';
 
@@ -12,7 +13,16 @@ void main() {
     late GroupRepository repo;
 
     setUp(() {
-      repo = GroupRepository(codec: GrpcCodec(_FakeEngine()));
+      repo = GroupRepository(
+        codec: GrpcCodec(
+          _FakeEngine(),
+          unauthorizedHandler: GrpcUnauthorizedHandler(
+            _FakeEngine(),
+            refresh: () async {},
+            getToken: () => null,
+          ),
+        ),
+      );
     });
 
     test('应正确构造', () {

@@ -15,7 +15,6 @@ import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
-import 'package:nebula_flutter/features/auth/providers/token_service.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
@@ -29,9 +28,9 @@ const _log = NebulaLogger('ConvSyncHandler');
 /// [onError] 失败时回调(notifier 用此设置 Error state;Reconnect 流程传 null
 /// ——失败由 service 自身的 errors map 记录,不污染 state)。
 ///
-/// **注意**:`UnauthorizedException` 时会直接调用 [TokenService.route]
-/// 跳转登录页。这是冷启动场景的正确行为(token 无效应跳登录)。手动刷新
-/// 应使用 [refreshConversations],避免刷新失败把用户踢出。
+/// **注意**:授权失效(1001/110x)已由 GrpcCodec 唯一入口统一处理——
+/// 自动刷新 token,刷新失败才登出跳转。本方法只需在 [onError] 给出友好文案,
+/// 无需自行调用登出逻辑。手动刷新见 [refreshConversations]。
 Future<bool> fetchAndWriteConversations(
   Ref ref,
   String userId, {
@@ -46,7 +45,8 @@ Future<bool> fetchAndWriteConversations(
     await writeConvListResp(ref, resp, userId);
     return true;
   } on UnauthorizedException {
-    TokenService.route(ref);
+    // 授权失效已交由 GrpcCodec 唯一入口统一处理（自动刷新 → 失败才登出），
+    // 此处仅给出友好文案。
     onError?.call('未授权，请重新登录');
     return false;
   } catch (e) {
@@ -58,8 +58,8 @@ Future<bool> fetchAndWriteConversations(
 /// 服务端拉取会话列表并写库(手动刷新 / 下拉刷新路径)。
 ///
 /// 与 [fetchAndWriteConversations] 的区别:
-///   - `UnauthorizedException` **不**跳登录页,仅通过 [onError] 回调返回错误。
-///     手动刷新时 token 意外失效不应把用户踢出当前页面。
+///   - 授权失效同样由 GrpcCodec 统一处理(自动刷新 → 失败才登出)。本方法
+///     在 [onError] 给出「会话已过期」提示,但刷新成功时用户无感知。
 ///   - 冷启动 / 未登录等场景应使用 [fetchAndWriteConversations]。
 ///
 /// [cancelToken] 可选传入外部管理的令牌。不传时内部创建独立令牌(不可被外部取消)。

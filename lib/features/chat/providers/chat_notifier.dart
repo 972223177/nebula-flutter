@@ -2,13 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
-import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/active_chat_registry.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
-import 'package:nebula_flutter/features/auth/providers/token_service.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
@@ -294,8 +292,6 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
       if (token.isCancelled) return;
       await _writeMessagesToDb(resp);
-    } on UnauthorizedException {
-      TokenService.route(ref);
     } catch (e) {
       if (token.isCancelled) return;
       final prev = state;

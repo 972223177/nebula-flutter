@@ -14,13 +14,13 @@ import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 void main() {
   group('GrpcEngine CONN-06', () {
     test('onReconnectSuccess 暴露为可订阅 Stream', () {
-      final engine = GrpcEngine();
+      final engine = GrpcEngine(getToken: () => null);
       expect(engine.onReconnectSuccess, isNotNull);
       engine.dispose();
     });
 
     test('onReconnectSuccess 是 broadcast（多个订阅者互不干扰）', () async {
-      final engine = GrpcEngine();
+      final engine = GrpcEngine(getToken: () => null);
       final sub1 = engine.onReconnectSuccess.listen((_) {});
       final sub2 = engine.onReconnectSuccess.listen((_) {});
       await Future<void>.delayed(Duration.zero);
@@ -30,7 +30,7 @@ void main() {
     });
 
     test('首次连接成功（wasRetrying=false）不触发 onReconnectSuccess', () async {
-      final engine = GrpcEngine();
+      final engine = GrpcEngine(getToken: () => null);
       final received = <ReconnectSuccessEvent>[];
       final sub = engine.onReconnectSuccess.listen(received.add);
 

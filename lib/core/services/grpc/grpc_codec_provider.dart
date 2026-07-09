@@ -1,13 +1,30 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../features/auth/providers/auth_provider.dart';
+import '../../../features/auth/providers/token_service.dart';
 import '../../../features/chat/providers/connection_provider.dart';
 import '../../utils/nebula_logger.dart';
 import 'grpc_codec.dart';
+import 'grpc_unauthorized_handler.dart';
 
 /// GrpcCodec 单例 Provider。
+///
+/// 注入 [GrpcUnauthorizedHandler]：所有业务请求遇到 1001/110x 时由拦截器统一触发
+/// [TokenService.handleTokenInvalid]（自动刷新 → 失败才登出）并重试一次，调用方零改动。
+/// 认证编排集中在拦截器内，[GrpcCodec] 保持纯编解码职责。
 final grpcCodecProvider = Provider<GrpcCodec>((ref) {
   final engine = ref.watch(grpcEngineProvider);
-  return GrpcCodec(engine);
+  // token 读取源已由 [grpcEngineProvider] 在构造 engine 时提前注入（早于 connect），
+  // 此处无需再 setTokenSource。engine 在所有使用点实时拉取，与持久化层天然一致。
+  return GrpcCodec(
+    engine,
+    unauthorizedHandler: GrpcUnauthorizedHandler(
+      engine,
+      refresh: () =>
+          ref.read(tokenServiceProvider.notifier).handleTokenInvalid(),
+      getToken: () => ref.read(tokenManagerProvider).getToken(),
+    ),
+  );
 });
 
 /// 初始化 gRPC 连接。

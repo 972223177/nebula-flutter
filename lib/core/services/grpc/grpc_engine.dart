@@ -45,7 +45,24 @@ class GrpcEngine {
 
   String? _host;
   int _port = 9090;
-  String? _token;
+
+  /// token 读取源：构造时注入（见 [grpcEngineProvider]），指向 token 持久化层
+  /// （TokenManager）。传入的是**回调**而非快照字符串，engine 在所有使用点实时拉取，
+  /// 保证 token 刷新后立即可见。
+  ///
+  /// Engine 自身**不保存 token 副本**——任何需要 token 的时刻（发送 / 建链 ConnectCommand
+  /// / 缓冲冲刷）都实时向源头拉取。这样从设计上杜绝"engine 副本 stale"的双源不一致问题：
+  /// 刷新链路往 TokenManager 写新 token 后，engine 下一次读取自然就是最新值，无需任何
+  /// 主动 push（旧的 [updateToken] 散落在 TokenService 各处，正是这类脱节的根因）。
+  final String? Function() _getToken;
+
+  /// 构造 [GrpcEngine]，注入 token 读取回调。
+  ///
+  /// [_getToken] 必须是**回调**（`() => TokenManager.getToken()`），而非具体 token 字符串，
+  /// 以保证后续刷新 token 后被实时读取到。注入发生在 [connect] 之前，
+  /// 确保首连 [ConnectCommand] 握手即携带凭证，避免依赖 [GrpcCodec] Provider
+  /// 副作用导致的"先 connect 后注入"时序错位。
+  GrpcEngine({required this._getToken});
 
   // ── 连接状态 ──
 
@@ -73,7 +90,7 @@ class GrpcEngine {
     sendBuffer: _sendBuffer,
     isolate: _isolate,
     isolateSendPort: _isolateSendPort,
-    token: _token,
+    getToken: _getToken,
     host: _host,
     port: _port,
   );
@@ -115,8 +132,9 @@ class GrpcEngine {
   bool get isConnected => _connected;
 
   /// 当前持有的 token（null 表示未登录）。
-  /// 供 [GrpcCodec] 读取，用于在调用 send() 前向 metadata 注入 authorization。
-  String? get currentToken => _token;
+  /// 实时从构造时注入的回调拉取（= TokenManager.getToken），
+  /// 供 [GrpcCodec] 在调用 send() 前向 metadata 注入 authorization。
+  String? get currentToken => _getToken();
 
   /// 当前连接的 host（null 表示尚未连接）。
   String? get currentHost => _host;
@@ -128,14 +146,10 @@ class GrpcEngine {
   // 配置
   // ════════════════════════════════════════════════════════════════
 
-  void configure({required String host, int port = 9090, String? token}) {
+  void configure({required String host, int port = 9090}) {
     _host = host;
     _port = port;
-    _token = token;
   }
-
-  /// 仅更新 token（不改变 host/port），供登录后调用。
-  void updateToken(String token) => _token = token;
 
   /// 切换到新的 host/port 并触发 channel 重建。
   ///
@@ -166,7 +180,7 @@ class GrpcEngine {
     _strategy.reset();
     _log.info(
       'connect() 启动: host=$_host, port=$_port, '
-      'token=${_token != null ? "已配置" : "未配置"}, connected=$_connected',
+      'token=${_getToken() != null ? "已配置" : "未配置"}, connected=$_connected',
     );
     await _startIsolate();
     if (waitConnected && !_connected) {
@@ -279,10 +293,11 @@ class GrpcEngine {
     // authorization 的首次注入由 GrpcCodec 负责完成，Engine 不主动添加。
     final hasToken =
         metadata[ApiMethods.authorizationHeader]?.isNotEmpty == true;
-    if (_token != null && _token!.isNotEmpty && hasToken) {
+    final token = _getToken();
+    if (token != null && token.isNotEmpty && hasToken) {
       metadata = <String, String>{
         ...metadata,
-        ApiMethods.authorizationHeader: _token!,
+        ApiMethods.authorizationHeader: token,
       };
     }
 
@@ -384,7 +399,9 @@ class GrpcEngine {
     final addr = _defaultHostResolver.resolve();
     final colon = addr.lastIndexOf(':');
     final host = colon > 0 ? addr.substring(0, colon) : addr;
-    final port = colon > 0 ? int.tryParse(addr.substring(colon + 1)) ?? 9090 : 9090;
+    final port = colon > 0
+        ? int.tryParse(addr.substring(colon + 1)) ?? 9090
+        : 9090;
     configure(host: host, port: port);
   }
 
@@ -401,7 +418,7 @@ class GrpcEngine {
     try {
       _log.info(
         '启动 GrpcIsolate: host=$_host, port=$_port, '
-        'token=${_token != null ? "已配置 (长度=${_token!.length})" : "未配置"}',
+        'token=${_getToken() != null ? "已配置 (长度=${_getToken()!.length})" : "未配置"}',
       );
 
       // 主→子通信：创建主 Isolate 侧 ReceivePort，spawn 时把 sendPort 传给子
@@ -434,7 +451,8 @@ class GrpcEngine {
       // 首次连接的 token 注入：后续 send() 会自动注入，
       // 但 ConnectCommand 自身不带 token，需要在 spawn 后立即塞一次
       final metadata = <String, String>{};
-      if (_token != null) metadata[ApiMethods.authorizationHeader] = _token!;
+      final token = _getToken();
+      if (token != null) metadata[ApiMethods.authorizationHeader] = token;
 
       _log.info(
         '发送 ConnectCommand: host=$_host, port=$_port, '
@@ -565,10 +583,11 @@ class GrpcEngine {
       final req = _sendBuffer.removeAt(0);
       // 刷新 token（仅当原请求已携带 authorization 时才更新）
       final metadata = <String, String>{...req.metadata};
-      if (_token != null &&
-          _token!.isNotEmpty &&
+      final token = _getToken();
+      if (token != null &&
+          token.isNotEmpty &&
           req.metadata.containsKey(ApiMethods.authorizationHeader)) {
-        metadata[ApiMethods.authorizationHeader] = _token!;
+        metadata[ApiMethods.authorizationHeader] = token;
       }
 
       final requestId = _pool.register(

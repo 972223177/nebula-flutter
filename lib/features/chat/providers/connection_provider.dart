@@ -3,10 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/grpc/grpc_engine.dart';
 import '../../../core/services/grpc/grpc_isolate_event.dart';
+import '../../auth/providers/auth_provider.dart';
 
 /// GrpcEngine 单例 Provider。
+//
+// token 读取源在构造时即注入（= `() => TokenManager.getToken()` 回调），
+// 早于 [GrpcEngine.connect]，确保首连 ConnectCommand 握手即携带凭证，
+// 不再依赖 [grpcCodecProvider] 的副作用时机。
 final grpcEngineProvider = Provider<GrpcEngine>((ref) {
-  final engine = GrpcEngine();
+  final engine = GrpcEngine(
+    getToken: () => ref.read(tokenManagerProvider).getToken(),
+  );
   ref.onDispose(() => engine.dispose());
   return engine;
 });

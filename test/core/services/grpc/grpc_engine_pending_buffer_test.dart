@@ -14,7 +14,7 @@ void main() {
     late GrpcEngine engine;
 
     setUp(() {
-      engine = GrpcEngine();
+      engine = GrpcEngine(getToken: () => null);
     });
 
     tearDown(() {
