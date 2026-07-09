@@ -8,25 +8,35 @@ import UIKit
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
-    // 标准 Flutter iOS 模板：此时 window.rootViewController 已是 FlutterViewController，
-    // binaryMessenger 可用，与 Android configureFlutterEngine 对称注册，规避隐式引擎时序风险。
+    // 必须先调用 super：标准 Flutter iOS 模板在 super 内完成 FlutterViewController 的挂载，
+    // 之后 window.rootViewController 才可用。否则启动期 as! 强制解包 nil 会直接让 app 崩溃。
+    let result = super.application(application, didFinishLaunchingWithOptions: launchOptions)
     registerPlatformCapabilityChannel()
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    return result
   }
 
   /// 注册 PlatformCapabilityDetector 的 MethodChannel。
+  /// 与 Android configureFlutterEngine 对称注册；使用可选绑定避免强制解包，
+  /// 若 FlutterViewController 尚未就绪则推迟到下一 run loop，确保任意时序下都不会崩溃。
   private func registerPlatformCapabilityChannel() {
-    let controller = self.window?.rootViewController as! FlutterViewController
+    guard let controller = self.window?.rootViewController as? FlutterViewController else {
+      DispatchQueue.main.async { [weak self] in
+        self?.registerPlatformCapabilityChannel()
+      }
+      return
+    }
     let channel = FlutterMethodChannel(
       name: "com.nebula.flutter/platform_capability",
       binaryMessenger: controller.binaryMessenger
     )
-    channel.setMethodCallHandler { call, result in
-      if call.method == "getCapabilityFacts" {
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { return }
+      switch call.method {
+      case "getCapabilityFacts":
         self.handleGetCapabilityFacts(result: result)
-      } else if call.method == "getFreeDiskBytes" {
+      case "getFreeDiskBytes":
         self.handleGetFreeDiskBytes(call: call, result: result)
-      } else {
+      default:
         result(FlutterMethodNotImplemented)
       }
     }
