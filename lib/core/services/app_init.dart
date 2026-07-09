@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -177,6 +178,30 @@ class AppInit {
     _startup = AppStartup(container: container, prefs: prefs, logger: _log);
     await _startup!.run();
     _completed = true;
+
+    // 调试帧耗时剖析（仅 debug）：进/出页面卡顿时，打印掉帧（>16ms）的
+    // build/layout/paint/raster 拆分，定位是 Dart 主线程还是 GPU/着色器卡。
+    if (kDebugMode) _installFrameProfiler();
+  }
+
+  /// 调试用：注册帧耗时回调，仅 [kDebugMode] 下启用。
+  ///
+  /// 打印超过 16ms（掉帧）的帧，并拆分 build/layout/paint/raster 各阶段耗时，
+  /// 用于定位「进/出页面卡顿」是 Dart 主线程（build/layout/paint）还是
+  /// GPU/着色器编译（raster）导致。
+  static void _installFrameProfiler() {
+    final binding = WidgetsBinding.instance;
+    binding.addTimingsCallback((timings) {
+      for (final t in timings) {
+        if (t.totalSpan > const Duration(milliseconds: 16)) {
+          _log.warning(
+            '[帧耗时] 总=${t.totalSpan.inMilliseconds}ms '
+            'build=${t.buildDuration.inMilliseconds} '
+            'raster=${t.rasterDuration.inMilliseconds}',
+          );
+        }
+      }
+    });
   }
 
   @visibleForTesting
