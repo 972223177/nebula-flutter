@@ -66,8 +66,17 @@ class PlatformCapabilityDetector {
   /// **注意**：[detect] 返回的是已裁决的 [LlmCapability]（[LlmSupported] 仅暴露 MB 级
   /// [LlmSupported.totalRamMB]，丢失字节精度）。内存门控与 RAM 路由需要原始字节，
   /// 必须调本方法而非 [detect]。
+  ///
+  /// **缓存同 [detect]**：设备能力是设备级静态事实，[CapabilityFacts] 应在整个 App
+  /// 生命周期内只采集一次。本方法复用 [_cachedFacts]，避免 [load] / [getDefaultModelId]
+  /// 每次调用都重跑原生检测（MethodChannel / vm_stat / device_info_plus）。
+  /// 实时可用内存不在此缓存——由刻意不缓存的 [getAvailableMemoryBytes] 提供。
   Future<CapabilityFacts> detectFacts() async {
-    return _selectImplementation().detect();
+    if (_cachedFacts != null) return _cachedFacts!;
+    final facts =
+        await _selectImplementation().detect().timeout(const Duration(seconds: 5));
+    _cachedFacts = facts;
+    return facts;
   }
 
   /// 查询应用私有目录所在卷的可用磁盘字节数（下载前空间预检）。

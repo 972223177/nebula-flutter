@@ -1,11 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/nebula_logger.dart';
 import 'llm_capability.dart';
 import 'llm_engine_channel.dart';
 import 'model_manager.dart';
 import '../platform_capability/platform_capability_detector.dart';
 import '../../../features/ai/providers/model_setup_notifier.dart';
 import '../../../features/model_management/data/repositories/model_storage_repository.dart';
+
+/// 模块级日志器，记录 LLM 引擎/Manager 的 Provider 生命周期。
+final _log = NebulaLogger('LlmProviders');
 
 /// 平台能力检测器 Provider（懒加载，首次 watch 触发检测，CONTEXT D-03）。
 ///
@@ -58,6 +62,7 @@ final llmCapabilityStatusProvider = Provider<LlmCapabilityStatus>((ref) {
 ///
 /// **签名冻结**：`Provider<LlmEngineChannel>`，Phase 8 ModelProvider 依赖此签名。
 final llmEngineChannelProvider = Provider<LlmEngineChannel>((ref) {
+  _log.info('创建 chat 推理引擎通道 (LlmEngineChannel)');
   final channel = LlmEngineChannel();
   ref.onDispose(channel.dispose);
   return channel;
@@ -69,6 +74,7 @@ final llmEngineChannelProvider = Provider<LlmEngineChannel>((ref) {
 /// [LlamaEngine]；keepAlive 保证 App 级长活，[Ref.onDispose] 释放原生资源。
 /// 签名冻结：`Provider<LlmEngineChannel>`，[modelManagerProvider] 依赖此签名。
 final embeddingEngineChannelProvider = Provider<LlmEngineChannel>((ref) {
+  _log.info('创建 embedding 推理引擎通道 (LlmEngineChannel)');
   final channel = LlmEngineChannel();
   ref.onDispose(channel.dispose);
   return channel;
@@ -98,6 +104,7 @@ final modelStorageRepositoryProvider = Provider<ModelStorageRepository>(
 /// [ModelStorageRepository]，负责加载门控、引用计数与单推理队列。
 /// keepAlive 保证 App 级长活；[Ref.onDispose] 在容器销毁时释放原生资源。
 final modelManagerProvider = Provider<ModelManager>((ref) {
+  _log.info('创建 ModelManager (全局模型生命周期 Owner)');
   final manager = ModelManager(
     ref.watch(llmEngineChannelProvider),
     ref.watch(embeddingEngineChannelProvider),

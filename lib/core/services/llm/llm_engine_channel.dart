@@ -24,8 +24,11 @@ class LlmEngineChannel {
   /// [contextSize] 控制上下文窗口（token 数，默认 2048）。
   /// 加载失败时抛出 [LlamaModelException]，由调用方（Phase 8）捕获并转为
   /// 明确的不支持状态，不在此静默吞错。
-  Future<void> load(String modelPath, {int contextSize = 2048}) =>
-      _engine.loadModel(
+  Future<void> load(String modelPath, {int contextSize = 2048}) async {
+    _log.info('加载 GGUF 模型: $modelPath (contextSize=$contextSize)');
+    final sw = Stopwatch()..start();
+    try {
+      await _engine.loadModel(
         modelPath,
         modelParams: ModelParams(
           contextSize: contextSize,
@@ -33,6 +36,12 @@ class LlmEngineChannel {
           preferredBackend: GpuBackend.auto,
         ),
       );
+      _log.info('模型加载完成 (${sw.elapsedMilliseconds}ms)');
+    } catch (e, st) {
+      _log.error('模型加载失败', error: e, stackTrace: st);
+      rethrow;
+    }
+  }
 
   /// 基于完整对话历史 [history] 进行流式推理，返回增量文本块流。
   ///
@@ -45,6 +54,7 @@ class LlmEngineChannel {
     int maxTokens = 256,
     double temp = 0.4,
   }) {
+    _log.debug('流式推理开始: history=${history.length} maxTokens=$maxTokens temp=$temp');
     return rawStream(history, maxTokens: maxTokens, temp: temp)
         .map((c) => c.choices.first.delta.content ?? '')
         .where((s) => s.isNotEmpty)

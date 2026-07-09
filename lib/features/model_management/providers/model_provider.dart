@@ -11,6 +11,7 @@ import '../../../core/services/platform_capability/platform_capability_detector.
 import '../../../core/utils/providers.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../data/repositories/model_storage_repository.dart';
+import '../../../core/utils/nebula_logger.dart';
 
 /// 模型管理全局状态。
 ///
@@ -57,6 +58,8 @@ final class ModelProviderError extends ModelProviderState {
 /// （ai_enabled_pref / ai_model_config）、auth 联动（登出强制 unload + reset）。
 /// 不持有推理引擎，加载/卸载委托 [ModelManager]。
 class ModelProvider extends Notifier<ModelProviderState> {
+  static final _log = NebulaLogger('ModelProvider');
+
   late final PlatformCapabilityDetector _detector;
   late final ModelManager _manager;
   late final ModelStorageRepository _storage;
@@ -96,6 +99,7 @@ class ModelProvider extends Notifier<ModelProviderState> {
       defaultModelId: _defaultModelId,
       downloadedIds: const <String>[],
     );
+    _log.info('ModelProvider 就绪: aiEnabled=$_aiEnabled 默认模型=$_defaultModelId');
     // 异步回填已下载列表（目录扫描为异步），首屏先空列表渲染。
     unawaited(refreshDownloadedIds());
     return state;
@@ -111,6 +115,7 @@ class ModelProvider extends Notifier<ModelProviderState> {
           defaultModelId: _defaultModelId,
           downloadedIds: ids,
         );
+        _log.debug('已下载模型列表刷新: ${ids.length} 个 ($ids)');
       }
     } on AppException catch (e) {
       state = ModelProviderError(e.message);
@@ -124,6 +129,7 @@ class ModelProvider extends Notifier<ModelProviderState> {
     final prefs = ref.read(sharedPreferencesProvider);
     await prefs.setBool(_aiEnabledKey, true);
     _aiEnabled = true;
+    _log.info('启用端侧 AI (ai_enabled=true)');
     state = ModelProviderReady(
       aiEnabled: true,
       defaultModelId: _defaultModelId,
@@ -136,6 +142,7 @@ class ModelProvider extends Notifier<ModelProviderState> {
     final prefs = ref.read(sharedPreferencesProvider);
     await prefs.setBool(_aiEnabledKey, false);
     _aiEnabled = false;
+    _log.info('禁用端侧 AI (ai_enabled=false)，强制卸载模型');
     await _manager.forceUnload();
     state = ModelProviderReady(
       aiEnabled: false,
@@ -152,6 +159,7 @@ class ModelProvider extends Notifier<ModelProviderState> {
     };
     await prefs.setString(_configKey, jsonEncode(config));
     _defaultModelId = id;
+    _log.info('设定默认模型: $id');
     state = ModelProviderReady(
       aiEnabled: _aiEnabled,
       defaultModelId: id,

@@ -1,6 +1,7 @@
 import 'package:llamadart/llamadart.dart';
 
 import '../../../core/services/llm/model_manager.dart';
+import '../../../core/utils/nebula_logger.dart';
 import 'output_filter.dart';
 
 /// 智能回复模式。
@@ -42,6 +43,8 @@ class SmartReplyCandidate {
 /// 依赖 [ModelManager.generateStream]（双槽 chat 槽，内部单推理队列）与
 /// [OutputFilter]（输出后处理）。
 class SmartReplyService {
+  static final _log = NebulaLogger('SmartReplyService');
+
   static const Duration _cacheTtl = Duration(seconds: 5);
 
   final ModelManager _manager;
@@ -76,9 +79,11 @@ class SmartReplyService {
     final cached = _cache[cacheKey];
     final now = DateTime.now().millisecondsSinceEpoch;
     if (cached != null && now - cached.$1 < _cacheTtl.inMilliseconds) {
+      _log.debug('生成命中缓存: mode=$mode input=$currentInput conv=$conversationId');
       yield cached.$2;
       return;
     }
+    _log.debug('生成开始: mode=$mode history=${history.length} input=$currentInput conv=$conversationId');
 
     final temp = mode == ReplyMode.contextReply ? 0.7 : 0.8;
     final systemPrompt = _buildSystemPrompt(mode, polishStyle);

@@ -6,10 +6,12 @@ import 'package:llamadart/llamadart.dart';
 import '../data/smart_reply_service.dart';
 import '../../chat/providers/chat_notifier.dart';
 import '../../model_management/providers/model_provider.dart';
+import '../../model_management/data/models/model_info.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import 'smart_reply_service_provider.dart';
 import 'smart_reply_state.dart';
+import '../../../core/utils/nebula_logger.dart';
 
 /// 智能回复状态源（SSOT）。
 ///
@@ -20,6 +22,8 @@ import 'smart_reply_state.dart';
 /// 错误传播铁律：Service 异常透传 → 本 Notifier [listen] onError 转
 /// [SmartReplyError]，UI 不 bypass filter（[CODEBUDDY.md] 错误传播铁律）。
 class SmartReplyNotifier extends Notifier<SmartReplyState> {
+  static final _log = NebulaLogger('SmartReply');
+
   /// 构造注入会话 id（family 形参）。
   SmartReplyNotifier(this.conversationId);
 
@@ -38,23 +42,29 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     // 订阅 chatNotifier：新消息到达触发 build 重建 → 取消旧流 + debounce 重取。
     ref.watch(chatNotifierProvider(conversationId));
     final aiState = ref.watch(modelProviderProvider);
-    final mgr = ref.watch(modelManagerProvider);
 
     final aiEnabled = aiState is ModelProviderReady && aiState.aiEnabled;
-    final mgrReady = mgr.status.value is ModelLoadStatusReady;
+    // 懒加载（方案1）：门控不再要求 chat 引擎已 ready（否则进会话永远不可用，
+    // 因为 chat 模型是在首次生成时才 load）。仅要求「AI 已启用」且
+    // 「至少一个 chat 模型已下载」；真正的引擎 load 延迟到 _ensureChatLoaded。
+    final hasChatModel = aiState is ModelProviderReady &&
+        aiState.downloadedIds.any(
+          (id) => kModelScopeModels.any((m) => m.id == id && !m.isEmbedding),
+        );
 
     ref.onDispose(() {
       _sub?.cancel();
       _debounce?.cancel();
     });
 
+    _log.debug('SmartReply 可用性: aiEnabled=$aiEnabled hasChatModel=$hasChatModel');
     if (!aiEnabled) {
       // reason null → Bar 隐藏（全局开关关）。
       return SmartReplyUnavailable(null, _mode, _polishStyle);
     }
-    if (!mgrReady) {
+    if (!hasChatModel) {
       return SmartReplyUnavailable(
-        'AI 未启用 / 模型未加载',
+        '聊天模型未下载',
         _mode,
         _polishStyle,
       );
@@ -82,7 +92,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _debounce = Timer(delay, _generate);
   }
 
-  /// 触发一次完整生成：取消旧流 → 清缓存 → Loading → 流式 → Ready/Error。
+  /// 触发一次完整生成：取消旧流 → 清缓存 → Loading → 懒加载 → 流式 → Ready/Error。
   void _generate() {
     if (_lastInput == null || _lastInput!.trim().isEmpty) {
       state = SmartReplyIdle(_mode, _polishStyle);
@@ -91,6 +101,23 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _sub?.cancel();
     _current.clear();
     state = SmartReplyLoading(_mode, _polishStyle);
+    // 懒加载（方案1）：首次生成时才把 chat 模型 load 进引擎，加载期间维持 Loading。
+    unawaited(_runGenerate());
+  }
+
+  /// 确保 chat 模型已加载后再流式生成（懒加载核心）。
+  ///
+  /// [_ensureChatLoaded] 失败（内存不足 / 文件缺失）转 [SmartReplyError]；
+  /// 加载为异步，期间页面可能已退出（provider 卸载），故 await 后判 [Ref.mounted]。
+  Future<void> _runGenerate() async {
+    try {
+      await _ensureChatLoaded();
+    } on Object catch (e) {
+      if (!ref.mounted) return;
+      state = SmartReplyError('模型加载失败：$e', _mode, _polishStyle);
+      return;
+    }
+    if (!ref.mounted) return;
     final svc = ref.read(smartReplyServiceProvider);
     _sub = svc
         .generate(
@@ -102,6 +129,8 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         )
         .listen(
       (snap) {
+        // 流事件可能在 provider 已卸载（页面退出）后入队到达，先判挂载重入安全。
+        if (!ref.mounted) return;
         _current
           ..clear()
           ..addAll(snap);
@@ -113,13 +142,16 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
                 _polishStyle,
               );
       },
-      onError: (e) =>
-          state = SmartReplyError('$e', _mode, _polishStyle),
+      onError: (e) {
+        if (!ref.mounted) return;
+        state = SmartReplyError('$e', _mode, _polishStyle);
+      },
       onDone: () {
         // _current.isEmpty 两类成因：
         //  - 生成合法返回空候选（极少见）；
         //  - 敏感词全过滤为空（09-SECURITY R-09-02）。
         // 当前统一转「AI 生成失败，点击重试」用户可见失败（非静默），仅作排错区分。
+        if (!ref.mounted) return;
         if (_current.isEmpty) {
           state = SmartReplyError(
             'AI 生成失败，点击重试',
@@ -135,6 +167,30 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         }
       },
     );
+  }
+
+  /// 懒加载 chat 模型到引擎：已就绪则短路（避免重复增加引用计数，[ModelManager]
+  /// 加载后常驻至登出 forceUnload / 退出 App），否则触发一次 [ModelManager.load]。
+  ///
+  /// 选型：优先用户默认模型（[ModelProvider.getDefaultModelId] 含 RAM 路由）；
+  /// 若默认模型未下载，回退到任一已下载的 chat 模型（门控已保证至少有一个）。
+  Future<void> _ensureChatLoaded() async {
+    final mgr = ref.read(modelManagerProvider);
+    if (mgr.isReady) return;
+    final aiState = ref.read(modelProviderProvider);
+    final downloaded = aiState is ModelProviderReady
+        ? aiState.downloadedIds
+        : const <String>[];
+    final defaultId =
+        await ref.read(modelProviderProvider.notifier).getDefaultModelId();
+    final chatId = downloaded.contains(defaultId)
+        ? defaultId
+        : downloaded.firstWhere(
+            (id) => kModelScopeModels.any((m) => m.id == id && !m.isEmbedding),
+            orElse: () => defaultId,
+          );
+    _log.info('懒加载 chat 模型: id=$chatId');
+    await mgr.load(modelInfoById(chatId), slot: ModelSlot.chat);
   }
 
   /// 由聊天历史构造推理上下文（LlamaChatMessage 列表）。
@@ -160,6 +216,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
 
   /// 切换回复模式（即时重 emit 新 mode 的 state，不等待 debounce）。
   void setMode(ReplyMode m) {
+    if (!ref.mounted) return;
     _mode = m;
     _sub?.cancel();
     _current.clear();
@@ -180,6 +237,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
 
   /// 切换润色风格（即时重 emit 新 polishStyle 的 state）。
   void setPolishStyle(PolishStyle? s) {
+    if (!ref.mounted) return;
     _polishStyle = s;
     state = switch (state) {
       SmartReplyIdle() => SmartReplyIdle(_mode, s),
@@ -200,6 +258,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// 空输入 → 直接取消回 Idle（取消链 UI-05 失焦/空输入场景）；
   /// 非空 → 安排 debounce 预取。
   void setInput(String? input) {
+    if (!ref.mounted) return;
     _lastInput = input;
     if (input == null || input.trim().isEmpty) {
       cancel();
@@ -210,6 +269,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
 
   /// 唯一取消入口（UI-05）：取消流 + 清空候选 → Idle。
   void cancel() {
+    if (!ref.mounted) return;
     _sub?.cancel();
     _debounce?.cancel();
     _current.clear();
@@ -217,7 +277,10 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   }
 
   /// 重试：重新触发一次生成。
-  void retry() => _generate();
+  void retry() {
+    if (!ref.mounted) return;
+    _generate();
+  }
 }
 
 /// 智能回复 Provider（family autoDispose，与 chatNotifier 同形态）。

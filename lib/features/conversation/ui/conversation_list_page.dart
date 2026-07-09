@@ -23,47 +23,45 @@ class ConversationListPage extends ConsumerWidget {
       duration: const Duration(milliseconds: 200),
       child: switch (state) {
         ConversationListPageLoading() => ShimmerList(
-            key: const ValueKey('loading'),
-            itemCount: 8,
-            builder: (_) => const ShimmerConversationTile(),
-          ),
+          key: const ValueKey('loading'),
+          itemCount: 8,
+          builder: (_) => const ShimmerConversationTile(),
+        ),
         ConversationListPageError(:final message) => EmptyState(
-            key: const ValueKey('error'),
-            icon: Icons.error_outline,
-            message: '加载失败: $message',
-            onRetry: vm.refresh,
+          key: const ValueKey('error'),
+          icon: Icons.error_outline,
+          message: '加载失败: $message',
+          onRetry: vm.refresh,
+        ),
+        ConversationListPageReady(:final conversations) => RefreshableListView(
+          key: const ValueKey('ready'),
+          onRefresh: vm.refresh,
+          isEmpty: conversations.isEmpty,
+          emptyBuilder: (_) => const EmptyState(
+            icon: Icons.chat_bubble_outline,
+            message: '暂无会话',
           ),
-        ConversationListPageReady(:final conversations) =>
-          RefreshableListView(
-            key: const ValueKey('ready'),
-            onRefresh: vm.refresh,
-            isEmpty: conversations.isEmpty,
-            emptyBuilder: (_) => const EmptyState(
-              icon: Icons.chat_bubble_outline,
-              message: '暂无会话',
-            ),
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (_) {
-                SwipeActionRegistry.closeAll();
-                return false;
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (_) {
+              SwipeActionRegistry.closeAll();
+              return false;
+            },
+            child: ListView.builder(
+              itemCount: conversations.length,
+              itemBuilder: (context, index) {
+                final conv = conversations[index];
+                return ConversationTile(
+                  conversation: conv,
+                  onTap: () => context.push(
+                    '${RoutePaths.conversations}/${conv.conversationId}',
+                    extra: conv.displayName,
+                  ),
+                  onDelete: () => vm.deleteConversation(conv.conversationId),
+                );
               },
-              child: ListView.builder(
-                itemCount: conversations.length,
-                itemBuilder: (context, index) {
-                  final conv = conversations[index];
-                  return ConversationTile(
-                    conversation: conv,
-                    onTap: () => context.push(
-                      '${RoutePaths.conversations}/${conv.conversationId}',
-                      extra: conv.displayName,
-                    ),
-                    onDelete: () =>
-                        vm.deleteConversation(conv.conversationId),
-                  );
-                },
-              ),
             ),
           ),
+        ),
       },
     );
   }

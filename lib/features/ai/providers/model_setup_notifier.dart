@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/llm/llm_capability.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/platform_capability/platform_capability_detector.dart';
+import '../../../core/utils/nebula_logger.dart';
 
 /// 模型设置页状态（SINGLE source of truth，UI 仅 `ref.watch`）。
 ///
@@ -55,9 +56,12 @@ class ModelSetupSupported extends ModelSetupState {
 /// 检测（B2 合规：副作用在 ViewModel build() 内完成，页面不触发）。
 /// UI 仅 `ref.watch(modelSetupNotifierProvider)`，不持有 Notifier。
 class ModelSetupNotifier extends Notifier<ModelSetupState> {
+  static final _log = NebulaLogger('ModelSetup');
+
   @override
   ModelSetupState build() {
     // M6：build 必须同步返回初始值，检测异步 kickoff 不阻塞返回值。
+    _log.info('ModelSetup Notifier 构造，启动设备能力探测');
     unawaited(_checkCapability());
     return const ModelSetupInitial();
   }
@@ -76,13 +80,19 @@ class ModelSetupNotifier extends Notifier<ModelSetupState> {
     _checking = true;
     try {
       state = const ModelSetupChecking();
+      _log.info('探测设备 LLM 能力...');
       final cap =
           await ref.read(platformCapabilityDetectorProvider).detect();
+      // 检测为异步：期间页面可能已退出（provider 卸载），先判挂载避免
+      // UnmountedRefException（与 smart_reply_provider 同款修复）。
+      if (!ref.mounted) return;
       switch (cap) {
         case LlmUnsupported(:final reason):
+          _log.info('设备不支持端侧推理: $reason');
           state = ModelSetupUnsupported(reason);
         case LlmSupported():
           // 能力通过 → 进一步 probe 原生运行时是否可加载（CONTEXT D-04）。
+          _log.info('设备支持端侧推理，进一步 probe 原生运行时');
           await _probeNativeRuntime();
         case LlmCapabilityUnknown():
           // 兜底：detect() 理论必返回 Supported/Unsupported；
@@ -105,14 +115,17 @@ class ModelSetupNotifier extends Notifier<ModelSetupState> {
       final channel = ref.read(llmEngineChannelProvider);
       // 无可用模型路径，仅验证通道可构造即视为引擎就绪（Phase 8 补模型加载）。
       if (channel.isReady) {
+        _log.info('原生运行时 probe: Supported (引擎已就绪)');
         state = const ModelSetupSupported();
       } else {
         // 引擎未加载模型：诚实标记 Unavailable（不假装 Supported）。
+        _log.info('原生运行时 probe: Unavailable (设备无可用模型文件)');
         state = const ModelSetupUnavailable(
           '设备上暂无可用模型文件（Engine 未加载）',
         );
       }
     } catch (e) {
+      _log.warning('原生运行时 probe 失败: $e');
       state = ModelSetupUnavailable('llamadart 原生运行时加载失败：$e');
     }
   }

@@ -90,6 +90,10 @@ class ModelManager {
   int? _embedLoadedSizeBytes;
   Completer<void>? _embedInflight;
 
+  /// 资源是否已释放（Provider onDispose 调用 [dispose] 后置位），
+  /// 避免 [load] 在途时 dispose 后仍写已销毁的 [ValueNotifier] 抛 FlutterError。
+  bool _disposed = false;
+
   /// 聊天槽当前加载态（供 UI 遮罩消费，向后兼容现有 UI）。
   ValueNotifier<ModelLoadStatus> get status => _chatStatus;
 
@@ -123,6 +127,7 @@ class ModelManager {
       }
     }
     status.value = const ModelLoadStatusLoading();
+    _log.info('开始加载模型: id=${model.id} slot=$slot contextSize=$contextSize');
     try {
       // 内存预检前置：先判定可用内存是否足够，避免内存不足时仍先拷贝内置资源。
       // 累加当前模型体积 + 对端槽已加载模型体积（双槽可能同时驻留），
@@ -140,6 +145,7 @@ class ModelManager {
       )) {
         final needMb = (requiredBytes * 1.3 + 200 * 1024 * 1024) / (1024 * 1024);
         final haveMb = availableBytes / (1024 * 1024);
+        _log.warning('内存预检不足: 需要 ${needMb.toStringAsFixed(0)}MB 可用 ${haveMb.toStringAsFixed(0)}MB');
         throw ModelLoadException(
           '内存不足：需要约 ${needMb.toStringAsFixed(0)}MB，可用 '
           '${haveMb.toStringAsFixed(0)}MB',
@@ -147,6 +153,7 @@ class ModelManager {
       }
       // 内置模型首启安装：从资源拷贝到本地 models/ 目录（幂等）。
       if (model.isBundled && model.assetPath != null) {
+        _log.info('安装内置模型: ${model.assetPath}');
         await _ensureBundled(model);
       }
       final path = await _storage.finalPathFor(model);
@@ -154,7 +161,10 @@ class ModelManager {
         _log.warning('模型文件不存在，拒绝加载: $path');
         throw const ModelLoadException('模型文件不存在，无法加载');
       }
+      _log.info('引擎加载模型文件: $path');
+      final sw = Stopwatch()..start();
       await channel.load(path, contextSize: contextSize);
+      _log.info('引擎加载完成 (${sw.elapsedMilliseconds}ms)');
       if (isChat) {
         _chatLoadedId = model.id;
         _chatLoadedSizeBytes = model.sizeBytes;
@@ -165,9 +175,16 @@ class ModelManager {
         _embedLoadedSizeBytes = model.sizeBytes;
         _embedRef++;
       }
+      _log.info(
+        '模型加载就绪: id=${model.id} backend=$_chatBackend '
+        'size=${(model.sizeBytes / (1024 * 1024)).toStringAsFixed(0)}MB',
+      );
+      // 在途加载期间 dispose() 已执行则跳过状态写入（避免写已销毁 ValueNotifier）。
+      if (_disposed) return;
       status.value = const ModelLoadStatusReady();
     } catch (e) {
       _log.warning('模型加载失败: $e');
+      if (_disposed) return;
       status.value = ModelLoadStatusError('$e');
       rethrow;
     }
@@ -193,6 +210,7 @@ class ModelManager {
 
   /// 减少双槽引用计数；各自归零时释放对应原生资源并复位状态。
   void unload() {
+    _log.debug('unload 调用: chatRef=$_chatRef embedRef=$_embedRef');
     if (_chatRef > 0) _chatRef--;
     if (_chatRef == 0 && _chatLoadedId != null) {
       unawaited(_channel.dispose());
@@ -212,6 +230,7 @@ class ModelManager {
 
   /// 强制卸载（auth 登出调用）：双槽引用计数归零 + dispose + 复位。
   Future<void> forceUnload() async {
+    _log.info('forceUnload: 登出强制卸载 chat+embedding 双槽');
     _chatRef = 0;
     _embedRef = 0;
     await _channel.dispose();
@@ -234,6 +253,7 @@ class ModelManager {
     int maxTokens = 256,
     double temp = 0.4,
   }) async* {
+    _log.debug('generateStream 开始: history=${history.length} maxTokens=$maxTokens');
     if (_chatInflight != null) {
       await _chatInflight!.future;
     }
@@ -250,6 +270,7 @@ class ModelManager {
     } finally {
       _chatInflight = null;
       completer.complete();
+      _log.debug('generateStream 结束');
     }
   }
 
@@ -261,6 +282,7 @@ class ModelManager {
     if (_embedLoadedId == null) {
       throw const ModelLoadException('embedding 模型未加载');
     }
+    _log.debug('embed 开始: chars=${text.length} normalize=$normalize');
     if (_embedInflight != null) {
       await _embedInflight!.future;
     }
@@ -284,6 +306,7 @@ class ModelManager {
     if (_embedLoadedId == null) {
       throw const ModelLoadException('embedding 模型未加载');
     }
+    _log.debug('embedBatch 开始: count=${texts.length} normalize=$normalize');
     if (_embedInflight != null) {
       await _embedInflight!.future;
     }
@@ -311,6 +334,7 @@ class ModelManager {
 
   /// 释放资源（Provider onDispose 调用）：关闭双槽状态器并 dispose 已加载通道。
   void dispose() {
+    _disposed = true;
     if (_chatLoadedId != null) {
       unawaited(_channel.dispose());
     }

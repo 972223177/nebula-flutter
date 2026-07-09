@@ -52,6 +52,7 @@ class OomMonitor {
   final ValueNotifier<OomStatus> status = ValueNotifier(const OomStatusSafe());
 
   Timer? _timer;
+  bool _disposed = false;
 
   /// 构造注入 detector 并立即启动 2s 轮询。
   ///
@@ -62,6 +63,7 @@ class OomMonitor {
   }
 
   void _start() {
+    _log.info('OOM 监控启动 (2s 轮询)');
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => _poll());
   }
 
@@ -69,7 +71,17 @@ class OomMonitor {
   Future<void> _poll() async {
     try {
       final bytes = await _detector.getAvailableMemoryBytes();
-      status.value = _classify(bytes);
+      // 轮询为异步：dispose() 可能在 await 期间已执行并销毁 status，
+      // 写已 dispose 的 ValueNotifier 会抛 FlutterError，故先判 _disposed。
+      if (_disposed) return;
+      final next = _classify(bytes);
+      if (next != status.value) {
+        _log.info(
+          'OOM 状态切换: ${status.value} → $next '
+          '(可用 ${(bytes / (1024 * 1024)).toStringAsFixed(0)}MB)',
+        );
+      }
+      status.value = next;
     } catch (e) {
       _log.warning('OOM 轮询失败: $e');
     }
@@ -109,6 +121,7 @@ class OomMonitor {
 
   /// 释放资源（Provider onDispose 调用）：取消 Timer + dispose 状态器，防泄漏。
   void dispose() {
+    _disposed = true;
     _timer?.cancel();
     _timer = null;
     status.dispose();

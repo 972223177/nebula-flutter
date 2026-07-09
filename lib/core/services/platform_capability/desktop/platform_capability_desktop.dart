@@ -84,10 +84,14 @@ class DesktopPlatformCapability implements PlatformCapability {
       var inactivePages = 0;
       var speculativePages = 0;
       for (final line in lines) {
-        if (line.startsWith('Page size of')) {
-          final m = RegExp(r'(\d+) bytes').firstMatch(line);
-          if (m != null) pageSize = int.parse(m.group(1)!);
-        } else if (line.startsWith('Pages free:')) {
+        // 页大小在首行标题内：`... (page size of 16384 bytes)`（大小写不定）。
+        final ps = RegExp(r'page size of (\d+) bytes', caseSensitive: false)
+            .firstMatch(line);
+        if (ps != null) {
+          pageSize = int.parse(ps.group(1)!);
+          continue;
+        }
+        if (line.startsWith('Pages free:')) {
           freePages = _parseVmStatPages(line);
         } else if (line.startsWith('Pages inactive:')) {
           inactivePages = _parseVmStatPages(line);
@@ -102,11 +106,11 @@ class DesktopPlatformCapability implements PlatformCapability {
     }
   }
 
+  /// 解析 `Pages free:  4916.` 行的页数：标签含空格（`Pages free:` 两词），
+  /// 数值恒在行末，故取行尾数字（去掉尾随的 `.`），不能按固定列索引取。
   int _parseVmStatPages(String line) {
-    final cols = line.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
-    if (cols.length >= 2) {
-      return int.tryParse(cols[1].replaceAll('.', '')) ?? 0;
-    }
+    final m = RegExp(r'(\d+)\.?\s*$').firstMatch(line);
+    if (m != null) return int.tryParse(m.group(1)!) ?? 0;
     return 0;
   }
 
@@ -127,22 +131,33 @@ class DesktopPlatformCapability implements PlatformCapability {
     return 0;
   }
 
-  /// Windows 可用内存：`wmic OS get FreePhysicalMemory`（KB）→ ×1024。
-  /// 失败兜底返回 App 级常驻集 [ProcessInfo.currentRss]（仅作 App 级 OOM 信号，
-  /// 口径不同于系统可用，注释说明）。
+  /// Windows 可用内存：`Get-CimInstance Win32_OperatingSystem` 的
+  /// `FreePhysicalMemory`（KB）→ ×1024 为 bytes。
+  ///
+  /// 优先用 PowerShell（`wmic` 已在 Windows 11 24H2 / Server 2025 移除）。
+  /// PowerShell 不可用时回退到 App 级常驻集 [ProcessInfo.currentRss]
+  /// （仅作 App 级 OOM 信号，口径不同于系统可用，注释说明）。
   Future<int> _windowsAvailableMemory() async {
     try {
-      final result = await Process.run(
-        'wmic',
-        const ['OS', 'get', 'FreePhysicalMemory', '/Value'],
-      );
+      final result = await Process.run('powershell', const [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory'
+      ]);
       if (result.exitCode == 0) {
-        final m = RegExp(r'FreePhysicalMemory=(\d+)')
-            .firstMatch(result.stdout as String);
-        if (m != null) return int.parse(m.group(1)!) * 1024;
+        final kb = int.tryParse(
+          (result.stdout as String).replaceAll(RegExp(r'\D'), ''),
+        );
+        if (kb != null && kb > 0) return kb * 1024;
+      } else {
+        _log.warning(
+          'Get-CimInstance FreePhysicalMemory 失败 '
+          '(exit=${result.exitCode}): ${result.stderr}',
+        );
       }
     } on Object catch (e) {
-      _log.warning('wmic FreePhysicalMemory 失败: $e');
+      _log.warning('PowerShell FreePhysicalMemory 失败: $e');
     }
     return ProcessInfo.currentRss;
   }
