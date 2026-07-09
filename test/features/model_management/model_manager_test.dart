@@ -41,6 +41,7 @@ class FakeLlmEngineChannel extends LlmEngineChannel {
     List<LlamaChatMessage> history, {
     int maxTokens = 256,
     double temp = 0.4,
+    double penalty = 1.1,
   }) {
     final idx = ++_streamCounter;
     events.add('start$idx');

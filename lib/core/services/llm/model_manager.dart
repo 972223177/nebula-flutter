@@ -248,10 +248,13 @@ class ModelManager {
   ///
   /// 进入时若已有在途推理则 await 其完成，否则置队列锁，待本流被消费完毕后
   /// 释放锁。delegate 到 [LlmEngineChannel.streamChat]。
+  ///
+  /// [penalty] 重复惩罚（由 [SmartReplyService] 按业务模式计算后透传）。
   Stream<String> generateStream(
     List<LlamaChatMessage> history, {
     int maxTokens = 256,
     double temp = 0.4,
+    double penalty = 1.1,
   }) async* {
     _log.debug('generateStream 开始: history=${history.length} maxTokens=$maxTokens');
     if (_chatInflight != null) {
@@ -264,6 +267,7 @@ class ModelManager {
         history,
         maxTokens: maxTokens,
         temp: temp,
+        penalty: penalty,
       )) {
         yield chunk;
       }

@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:llamadart/llamadart.dart';
 
 import '../data/smart_reply_service.dart';
+import '../providers/dynamic_context_selector_provider.dart';
 import '../../chat/providers/chat_notifier.dart';
+import '../../conversation/data/conversation_id_utils.dart';
 import '../../model_management/providers/model_provider.dart';
 import '../../model_management/data/models/model_info.dart';
 import '../../../core/services/llm/model_manager.dart';
@@ -32,6 +34,8 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
 
   StreamSubscription<List<SmartReplyCandidate>>? _sub;
   Timer? _debounce;
+  /// L-1：在途生成 30s 超时保护（见 [_runGenerate]）。
+  Timer? _timeout;
   ReplyMode _mode = ReplyMode.contextReply;
   PolishStyle? _polishStyle;
   String? _lastInput;
@@ -55,6 +59,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     ref.onDispose(() {
       _sub?.cancel();
       _debounce?.cancel();
+      _timeout?.cancel();
     });
 
     _log.debug('SmartReply 可用性: aiEnabled=$aiEnabled hasChatModel=$hasChatModel');
@@ -109,6 +114,9 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   ///
   /// [_ensureChatLoaded] 失败（内存不足 / 文件缺失）转 [SmartReplyError]；
   /// 加载为异步，期间页面可能已退出（provider 卸载），故 await 后判 [Ref.mounted]。
+  ///
+  /// L-1：启动流时挂 30s 超时保护 [Timer]，超时取消在途流并转 [SmartReplyError]；
+  /// onDone/onError 中一并 [Timer.cancel]，[ref.onDispose] 兜底。
   Future<void> _runGenerate() async {
     try {
       await _ensureChatLoaded();
@@ -119,10 +127,20 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     }
     if (!ref.mounted) return;
     final svc = ref.read(smartReplyServiceProvider);
+    // L-1：30s 超时保护（避免依赖底层引擎超时的单点）。
+    final timeout = Timer(const Duration(seconds: 30), () {
+      _sub?.cancel();
+      _timeout?.cancel();
+      _timeout = null;
+      if (ref.mounted) {
+        state = SmartReplyError('生成超时', _mode, _polishStyle);
+      }
+    });
+    _timeout = timeout;
     _sub = svc
         .generate(
           mode: _mode,
-          history: _buildHistory(),
+          history: await _buildHistory(),
           currentInput: _lastInput,
           polishStyle: _mode == ReplyMode.inputPolish ? _polishStyle : null,
           conversationId: conversationId,
@@ -143,10 +161,14 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
               );
       },
       onError: (e) {
+        _timeout?.cancel();
+        _timeout = null;
         if (!ref.mounted) return;
         state = SmartReplyError('$e', _mode, _polishStyle);
       },
       onDone: () {
+        _timeout?.cancel();
+        _timeout = null;
         // _current.isEmpty 两类成因：
         //  - 生成合法返回空候选（极少见）；
         //  - 敏感词全过滤为空（09-SECURITY R-09-02）。
@@ -195,14 +217,28 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
 
   /// 由聊天历史构造推理上下文（LlamaChatMessage 列表）。
   ///
-  /// 私聊：peer 消息映射为 user 轮，自身消息映射为 assistant 轮（使模型
-  /// 续写「我」的下一句回复建议）；剔除空内容。群聊昵称适配在后续迭代增强。
-  List<LlamaChatMessage> _buildHistory() {
+  /// H-1 修复：不再直接读 [chatNotifierProvider] 内存 `messages` 全量映射（绕过
+  /// 上下文选择），改为经 [DynamicContextSelector.selectContext] 取得 top-N 候选，
+  /// 再映射为 LlamaChatMessage。由此让时间衰减 + TF-IDF + 语义融合 + top-N 截断
+  /// （H-2）真正生效，避免全量消息喂 LLM（P-1）。
+  ///
+  /// 角色映射（L-2 保持现状，不过度工程）：自身消息 → assistant 轮（使模型续写
+  /// 「我」的下一句回复建议），他人消息 → user 轮；剔除空内容。
+  Future<List<LlamaChatMessage>> _buildHistory() async {
     final chat = ref.read(chatNotifierProvider(conversationId));
     if (chat is! ChatLoaded) return const [];
     final me = chat.currentUserId;
-    return chat.messages
-        .where((m) => m.content.isNotEmpty)
+    final isGroup = ConversationIdUtils.isPrivate(conversationId) == false;
+    final selected = await ref
+        .read(dynamicContextSelectorProvider)
+        .selectContext(
+          conversationId: conversationId,
+          userId: '$me',
+          isGroup: isGroup,
+          currentInput: _lastInput,
+        );
+    return selected
+        .where((m) => m.content.trim().isNotEmpty)
         .map(
           (m) => LlamaChatMessage.fromText(
             role: m.senderUid == me

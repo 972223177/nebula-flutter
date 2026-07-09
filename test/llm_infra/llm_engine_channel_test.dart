@@ -19,6 +19,7 @@ class _HangStreamChannel extends LlmEngineChannel {
     List<LlamaChatMessage> history, {
     required int maxTokens,
     required double temp,
+    double penalty = 1.1,
   }) {
     final controller = StreamController<LlamaCompletionChunk>();
     // 不添加任何事件、不关闭，模拟原生死锁挂起。
@@ -58,6 +59,7 @@ class _DisposeTrackingChannel {
     List<Object> history, {
     int maxTokens = 256,
     double temp = 0.4,
+    double penalty = 1.1,
   }) =>
       Stream.value('hi');
 }

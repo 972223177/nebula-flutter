@@ -195,6 +195,13 @@ class ModelDownloadNotifier extends Notifier<DownloadStatus> {
     }
     if (last is DownloadStatusCanceled || last is DownloadStatusError) return;
 
+    // 暂停态不应校验落盘（M-3）：pause() 取消 token 后若 repository 以
+    // DownloadStatusPaused 事件终结流（部分下载的 .part），则 last 既非
+    // Canceled 也非 Error，会误入校验分支导致 SHA256 失败/误判。此处短路拦截。
+    // 注：当前 ModelDownloadRepository 取消时发 Canceled（映射为 Paused），
+    // 但此为防御性兜底，不破坏正常下载完成→校验主链路。
+    if (last is DownloadStatusPaused) return;
+
     // 下载完成 → SHA256 校验落盘。
     state = const DownloadStatusVerifying();
     try {

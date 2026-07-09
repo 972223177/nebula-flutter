@@ -49,13 +49,18 @@ class LlmEngineChannel {
   /// 防止 UI 永久 spinner（AI-SPEC G3 / Pitfall 3）。
   /// [maxTokens] 限制生成长度，[temp] 控制采样温度。
   /// 投影与 R1 验证结论联动：使用 `c.choices.first.delta.content ?? ''`。
+  /// [maxTokens] 限制生成长度，[temp] 控制采样温度，[penalty] 控制重复惩罚
+  /// （llamadart 0.8.12 的 [GenerationParams] 仅提供合并 `penalty`，无独立的
+  /// `presencePenalty`；此处由调用方按业务模式计算后透传）。
+  /// 投影与 R1 验证结论联动：使用 `c.choices.first.delta.content ?? ''`。
   Stream<String> streamChat(
     List<LlamaChatMessage> history, {
     int maxTokens = 256,
     double temp = 0.4,
+    double penalty = 1.1,
   }) {
-    _log.debug('流式推理开始: history=${history.length} maxTokens=$maxTokens temp=$temp');
-    return rawStream(history, maxTokens: maxTokens, temp: temp)
+    _log.debug('流式推理开始: history=${history.length} maxTokens=$maxTokens temp=$temp penalty=$penalty');
+    return rawStream(history, maxTokens: maxTokens, temp: temp, penalty: penalty)
         .map((c) => c.choices.first.delta.content ?? '')
         .where((s) => s.isNotEmpty)
         .timeout(
@@ -70,17 +75,22 @@ class LlmEngineChannel {
   ///
   /// 抽为独立（可被子类覆盖）方法，便于测试注入挂起/错误流以验证
   /// [streamChat] 的超时与投影逻辑（不依赖真实模型加载）。
+  ///
+  /// [penalty] 由调用方按业务模式计算后透传（llamadart 0.8.12 无独立
+  /// `presencePenalty`，合并 [GenerationParams.penalty] 即 ROADMAP 的
+  /// `presence_penalty` 近似）。
   Stream<LlamaCompletionChunk> rawStream(
     List<LlamaChatMessage> history, {
     required int maxTokens,
     required double temp,
+    double penalty = 1.1,
   }) {
     return _engine.create(
       history,
       params: GenerationParams(
         maxTokens: maxTokens,
         temp: temp,
-        penalty: 1.5, // [待决议-A] llamadart 0.8.12 无 presencePenalty，用合并 penalty=1.5 近似 ROADMAP presence_penalty=1.5
+        penalty: penalty,
         topP: 0.9,
         stopSequences: const ['<|im_end|>', '\n\n\n'],
       ),

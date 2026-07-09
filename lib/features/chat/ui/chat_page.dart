@@ -46,12 +46,30 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// 于是在 initState 捕获 notifier，dispose 时直接调用其 cancel()（UI-05 取消链）。
   SmartReplyNotifier? _smartReplyNotifier;
 
+  /// 提升的输入框 controller（与 ChatInputBar 复用同一实例）。
+  ///
+  /// C-1：用户输入经此 controller 的 listener 驱动 [SmartReplyNotifier.setInput]，
+  /// 使智能回复栏在用户键入时显示（否则永远 Idle → Bar 隐藏）。
+  TextEditingController? _inputController;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _smartReplyNotifier =
         ref.read(smartReplyProvider(widget.conversationId).notifier);
+    _inputController = ref.read(chatInputControllerProvider);
+    // 注册监听：键入驱动 setInput；发送 clear() 触发空串 → setInput(null) → cancel()。
+    _inputController!.addListener(_onInputChanged);
+  }
+
+  /// controller 文本变化回调：把当前输入推给 SmartReplyNotifier（C-1 修复）。
+  void _onInputChanged() {
+    final ctrl = _inputController;
+    if (ctrl == null) return;
+    ref
+        .read(smartReplyProvider(widget.conversationId).notifier)
+        .setInput(ctrl.text);
   }
 
   @override
@@ -63,6 +81,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    // 移除输入监听并清空输入（取消 AI 流 + 避免悬挂引用，UI-05 dispose 场景）。
+    _inputController?.removeListener(_onInputChanged);
+    _inputController = null;
     // ChatPage 销毁：取消在途 AI 流（UI-05，dispose 场景）。
     // 使用 initState 缓存的 notifier 引用，避免在 dispose 中经 ref 访问已 unmount 的 widget。
     _smartReplyNotifier?.cancel();

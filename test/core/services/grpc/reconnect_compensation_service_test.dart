@@ -202,6 +202,10 @@ class FakeFriendRepository implements FriendRepository {
   @override
   Future<FriendBatchCheckRelationResp> batchCheck(List<int> uids, {CancelToken? cancelToken}) async =>
       FriendBatchCheckRelationResp();
+
+  @override
+  Future<BatchGetUserResp> userBatchGet(List<int> uids, {CancelToken? cancelToken}) async =>
+      BatchGetUserResp();
 }
 
 void main() {

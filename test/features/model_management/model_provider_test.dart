@@ -57,6 +57,7 @@ class _FakeChannel extends LlmEngineChannel {
     List<LlamaChatMessage> history, {
     int maxTokens = 256,
     double temp = 0.4,
+    double penalty = 1.1,
   }) =>
       const Stream<String>.empty();
 }
@@ -122,6 +123,26 @@ class _FakeRepo extends ModelDownloadRepository {
       speedBps: 0,
       etaSec: 0,
     );
+  }
+}
+
+/// 假下载仓库：模拟 M-3 竞态——部分下载后以 [Paused] 事件终结流
+/// （而非 Canceled/Error），用于验证 [ModelDownloadNotifier.start] 不会误入
+/// 校验落盘分支。
+class _FakePausedRepo extends ModelDownloadRepository {
+  @override
+  Stream<DownloadProgress> start(
+    ModelInfo model, {
+    CancelToken? cancelToken,
+  }) async* {
+    yield Downloading(
+      percent: 0.5,
+      receivedBytes: (model.sizeBytes / 2).round(),
+      totalBytes: model.sizeBytes,
+      speedBps: 0,
+      etaSec: 0,
+    );
+    yield Paused((model.sizeBytes / 2).round(), model.sizeBytes);
   }
 }
 
@@ -336,6 +357,31 @@ void main() {
       expect(storage.verifyCalled, isTrue);
       expect(c.read(modelDownloadNotifierProvider('minicpm5')),
           isA<DownloadStatusDownloaded>());
+    });
+
+    test('start 后仓库以 Paused 终态 不应 校验落盘（M-3 竞态拦截）', () async {
+      final prefs = await _mockPrefs(<String, Object>{});
+      final detector = _FakeDetector()
+        .._freeBytes = 100 * 1024 * 1024 * 1024; // 充足
+      final storage = _FakeStorage()..seedDownloaded(const <String>[]);
+      // 模拟 pause 取消 token 后 repository 以 Paused 事件终结流。
+      final repo = _FakePausedRepo();
+      final c = _providerContainer(
+        prefs: prefs,
+        manager: _FakeModelManager(),
+        detector: detector,
+        storage: storage,
+        repo: repo,
+      );
+
+      final notifier =
+          c.read(modelDownloadNotifierProvider('minicpm5').notifier);
+      await notifier.start();
+
+      // 不应落入校验落盘分支（verifyAndFinalize 未被调用）。
+      expect(storage.verifyCalled, isFalse);
+      expect(c.read(modelDownloadNotifierProvider('minicpm5')),
+          isA<DownloadStatusPaused>());
     });
   });
 }

@@ -29,6 +29,12 @@ class DynamicContextSelector {
   /// 私聊/群聊各取上下文条数上限（[待决议-E] 落定）。
   static const int _maxContext = 20;
 
+  /// 进入选择器前一次性读取的最近消息条数上限（P-2）。
+  ///
+  /// 超大会话若全表载入会阻塞主 isolate + 逐条 embed；限定到最近 200 条
+  /// 足以覆盖 top-20 上下文选择，且代价可控（[待决议-E] 落定取值）。
+  static const int kRecentReadLimit = 200;
+
   final ModelManager _manager;
   final MessagesDao _dao;
   final ContentExtractor _extractor;
@@ -38,36 +44,35 @@ class DynamicContextSelector {
 
   static final _log = NebulaLogger('DynamicContextSelector');
 
-  /// embedding 模型惰性加载守卫：保证 [selectContext] 首次需要语义向量时至多触发
-  /// 一次 [ModelManager.load]（slot=embedding）；并发首发改用同一 [Completer] 串行化，
-  /// 加载失败（如内存不足）仅记 warning 并降级纯 TF-IDF，不阻断主链路。
+  /// embedding 模型惰性加载守卫：保证并发首次触发 [ModelManager.load]
+  /// （slot=embedding）时串行化，不重复加载；加载完成（成功/失败）后置位，
+  /// 后续调用直接复用结果，不再重复触发 [ModelManager.load]。
   Completer<void>? _embedLoadCompleter;
-  bool _embedLoadAttempted = false;
 
   /// 语义增强是否可用（embedding 槽已加载）。供 UI 展示降级提示（D-03）。
   bool get semanticEnhancementAvailable => _manager.embeddingIsReady;
 
   /// 惰性确保 embedding 模型已加载（首次语义检索时触发，[待决议-E] 落地）。
   ///
-  /// 仅当 [ModelManager.embeddingIsReady] 为 false 时尝试；已尝试过（成功或失败）
-  /// 不再重试；并发首发改用同一 [Completer] 等待，避免重复触发 [ModelManager.load]。
-  /// 加载失败不向上抛（降级纯 TF-IDF），由调用方按 [embeddingIsReady] 决定走语义或 TF-IDF。
+  /// M-2 修复：去掉「失败即永久不再尝试」的硬门控。每次调用时若未就绪则尝试
+  /// [ModelManager.load]（受 ModelManager 引用计数 + RAM 门控保护，失败应静默降级）；
+  /// 加载失败不向上抛、不写死永久位，本次调用降级纯 TF-IDF，下次 [selectContext]
+  /// 仍会重试，避免瞬时 OOM 永久丢失语义增强能力。并发首发改用同一 [Completer]
+  /// 等待，避免重复触发。
   Future<void> _ensureEmbeddingLoaded() async {
     if (_manager.embeddingIsReady) return;
-    if (_embedLoadAttempted) return;
     if (_embedLoadCompleter != null) {
       await _embedLoadCompleter!.future;
       return;
     }
     final completer = Completer<void>();
     _embedLoadCompleter = completer;
-    _embedLoadAttempted = true;
     try {
       final model = modelInfoById('minilm_embed');
       await _manager.load(model, slot: ModelSlot.embedding);
       _log.info('embedding 模型已惰性加载，启用语义增强');
     } catch (e) {
-      _log.warning('embedding 模型加载失败，降级纯 TF-IDF: $e');
+      _log.warning('embedding 模型加载失败，本次降级纯 TF-IDF: $e');
     } finally {
       _embedLoadCompleter = null;
       completer.complete();
@@ -78,7 +83,10 @@ class DynamicContextSelector {
   ///
   /// [conversationId]/[userId] 定位会话；[isGroup] 控制群聊 @self 提及加权；
   /// [selfMentionPattern] 群聊 @提及判定正则文本；[currentInput] 为当前用户输入，
-  /// 非空时作为语义查询锚点（否则回退到末条消息内容）。
+  /// 非空时作为语义查询锚点（否则回退到最新非空消息内容）。
+  ///
+  /// P-2 修复：进入选择器前仅读取最近 [kRecentReadLimit] 条消息（sortKey DESC，
+  /// 最新在前），避免超大会话全表载入 + 逐条 embed 阻塞主 isolate。
   ///
   /// 错误传播铁律：[MessagesDao] 异常直接抛出，不捕获。
   Future<List<MessageModel>> selectContext({
@@ -88,14 +96,24 @@ class DynamicContextSelector {
     String? selfMentionPattern,
     String? currentInput,
   }) async {
-    final msgs =
-        await _dao.watchByConversation(conversationId, userId: userId).first;
+    // P-2：仅读最近 N 条候选，再进选择器（避免全表载入）。
+    final msgs = await _dao.listRecentByConversation(
+      conversationId,
+      limit: kRecentReadLimit,
+    );
     if (msgs.isEmpty) return const [];
 
     final tfidfScores = _tfidfScores(msgs);
+    // H-3 修复：watchByConversation/listRecentByConversation 返回 sortKey DESC，
+    // msgs[0] 为最新、msgs.last 为最旧。锚点须取「最新非空消息」，而非最旧。
     final query = (currentInput != null && currentInput.trim().isNotEmpty)
         ? currentInput
-        : msgs.last.content;
+        : msgs
+            .firstWhere(
+              (m) => m.content.trim().isNotEmpty,
+              orElse: () => msgs.first,
+            )
+            .content;
 
     // 首次需要语义向量时惰性加载 embedding 模型（内置 minilm_embed，免下载）。
     // 失败时降级纯 TF-IDF，不影响上下文选择主链路。

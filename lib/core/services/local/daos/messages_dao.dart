@@ -47,6 +47,24 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
         );
   }
 
+  /// 一次性读取指定会话最近的 [limit] 条消息（不订阅 Stream）。
+  ///
+  /// 用于 DynamicContextSelector 上下文选择：仅需最近若干条候选，
+  /// 避免 [watchByConversation] 一次载入全表（超大会话会全量读 + 阻塞主 isolate，
+  /// 见 P-2）。排序与 [watchByConversation] 一致（sortKey DESC + localId ASC），
+  /// 故返回的列表中 `msgs[0]` 为最新消息、`msgs.last` 为最旧。
+  Future<List<MessageModel>> listRecentByConversation(
+    String conversationId, {
+    int limit = kDefaultPageLimit,
+  }) async {
+    final rows = await (select(messages)
+          ..where((m) => m.conversationId.equals(conversationId))
+          ..orderBy([_sortBySortKeyDesc, _stableLocalIdAsc])
+          ..limit(limit))
+        .get();
+    return rows.map(_toModel).toList(growable: false);
+  }
+
   /// 订阅指定会话的"分页窗口"(向上滚动加载历史用)。
   ///
   /// **设计动机**:

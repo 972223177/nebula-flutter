@@ -30,6 +30,7 @@ class FakeModelManager extends ModelManager {
     List<LlamaChatMessage> history, {
     int maxTokens = 256,
     double temp = 0.4,
+    double penalty = 1.1,
   }) async* {
     calls++;
     yield '回复一\n\n回复二\n\n回复三';

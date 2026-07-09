@@ -39,6 +39,7 @@ class _FakeChannel extends LlmEngineChannel {
     List<LlamaChatMessage> history, {
     int maxTokens = 256,
     double temp = 0.4,
+    double penalty = 1.1,
   }) =>
       const Stream<String>.empty();
 }

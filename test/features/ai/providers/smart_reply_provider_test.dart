@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,9 +10,13 @@ import 'package:llamadart/llamadart.dart';
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
+import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
+import 'package:nebula_flutter/features/ai/data/dynamic_context_selector.dart';
 import 'package:nebula_flutter/features/ai/data/output_filter.dart';
 import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
+import 'package:nebula_flutter/features/ai/providers/dynamic_context_selector_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
@@ -56,6 +61,35 @@ class FakeModelManagerReady extends ModelManager {
 
   @override
   ValueNotifier<ModelLoadStatus> get status => _st;
+}
+
+/// 直接返回 chatNotifier 内存 [messages] 的假上下文选择器。
+///
+/// H-1 修复后 [_buildHistory] 经 [DynamicContextSelector.selectContext] 取数，
+/// 真实实现依赖 DB；单测环境无 DB，故用此 fake 直接回放 ChatNotifier 的内存消息，
+/// 保留「setInput → 生成」管线测试的意图（不引入真实 DB 依赖）。
+class FakeDynamicContextSelector extends DynamicContextSelector {
+  final Ref _ref;
+
+  FakeDynamicContextSelector(this._ref)
+      : super(
+          FakeModelManagerReady(),
+          AppDatabase(NativeDatabase.memory()).messagesDao,
+          TextOnlyContentExtractor(),
+        );
+
+  @override
+  Future<List<MessageModel>> selectContext({
+    required String conversationId,
+    required String userId,
+    required bool isGroup,
+    String? selfMentionPattern,
+    String? currentInput,
+  }) async {
+    final chat = _ref.read(chatNotifierProvider(conversationId));
+    if (chat is! ChatLoaded) return const [];
+    return chat.messages;
+  }
 }
 
 /// 可控 generate 的 Fake SmartReplyService：记录调用次数 / 历史 / 取消标志。
@@ -143,6 +177,8 @@ ProviderContainer _makeContainer(FakeSmartReplyService svc) => ProviderContainer
         modelProviderProvider.overrideWith(() => FakeModelProvider()),
         modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
         chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+        dynamicContextSelectorProvider
+            .overrideWith((ref) => FakeDynamicContextSelector(ref)),
       ],
     );
 

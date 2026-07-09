@@ -15,6 +15,11 @@ import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
+import 'package:drift/native.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
+import 'package:nebula_flutter/features/ai/data/dynamic_context_selector.dart';
+import 'package:nebula_flutter/features/ai/providers/dynamic_context_selector_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
@@ -123,12 +128,38 @@ class FakeModelProvider extends ModelProvider {
       );
 }
 
+class FakeDynamicContextSelector extends DynamicContextSelector {
+  final Ref _ref;
+
+  FakeDynamicContextSelector(this._ref)
+      : super(
+          FakeModelManagerReady(),
+          AppDatabase(NativeDatabase.memory()).messagesDao,
+          TextOnlyContentExtractor(),
+        );
+
+  @override
+  Future<List<MessageModel>> selectContext({
+    required String conversationId,
+    required String userId,
+    required bool isGroup,
+    String? selfMentionPattern,
+    String? currentInput,
+  }) async {
+    final chat = _ref.read(chatNotifierProvider(conversationId));
+    if (chat is! ChatLoaded) return const [];
+    return chat.messages;
+  }
+}
+
 ProviderContainer _makeContainer(FakeSmartReplyService svc) => ProviderContainer(
       overrides: [
         smartReplyServiceProvider.overrideWithValue(svc),
         modelProviderProvider.overrideWith(() => FakeModelProvider()),
         modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
         chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+        dynamicContextSelectorProvider
+            .overrideWith((ref) => FakeDynamicContextSelector(ref)),
       ],
     );
 
@@ -155,6 +186,7 @@ void _assertNoCacheField(String path) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('UI-06 契约：SmartReplyProvider 零 KV Cache 显式管理', () {
     _assertNoCacheField(
       'lib/features/ai/providers/smart_reply_provider.dart',
