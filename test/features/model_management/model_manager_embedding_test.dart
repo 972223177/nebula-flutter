@@ -69,6 +69,9 @@ class _FakeDetector extends PlatformCapabilityDetector {
 
   @override
   Future<CapabilityFacts> detectFacts() async => facts;
+
+  @override
+  Future<int> getAvailableMemoryBytes() async => facts.availableMemoryBytes;
 }
 
 ModelInfo _model(String id, int sizeBytes, {bool isEmbedding = false}) =>
