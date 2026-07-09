@@ -23,7 +23,7 @@ import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 // ── Fakes ─────────────────────────────────────────────────────────────────
 
 class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super();
+  _FakeEngine() : super(getToken: () => null);
 }
 
 /// Fake TokenManager(避免 AppInit 静态断言)

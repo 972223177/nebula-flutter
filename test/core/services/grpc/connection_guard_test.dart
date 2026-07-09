@@ -184,6 +184,8 @@ void main() {
 /// Overrides connection state getters and connection event stream
 /// to allow deterministic control over what the guard observes.
 class _FakeEngine extends GrpcEngine {
+  _FakeEngine() : super(getToken: () => null);
+
   int forceReconnectCount = 0;
   bool _isConnected = false;
 

@@ -7,7 +7,7 @@ import 'package:nebula_flutter/features/chat/data/repositories/message_repositor
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 
 class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super();
+  _FakeEngine() : super(getToken: () => null);
 }
 
 void main() {

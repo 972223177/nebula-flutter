@@ -26,7 +26,7 @@ const testConvId = 'conv-chat-1';
 // ── Fakes ─────────────────────────────────────────────────────────────────
 
 class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super();
+  _FakeEngine() : super(getToken: () => null);
 }
 
 class _FakeCodec extends GrpcCodec {

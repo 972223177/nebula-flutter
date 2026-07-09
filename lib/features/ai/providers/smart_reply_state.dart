@@ -17,12 +17,12 @@ sealed class SmartReplyState {
 
 /// 无输入 / 已清空 / 未触发 —— Bar 隐藏。
 final class SmartReplyIdle extends SmartReplyState {
-  const SmartReplyIdle(ReplyMode mode, [PolishStyle? s]) : super(mode, s);
+  const SmartReplyIdle(super.mode, [super.s]);
 }
 
 /// 预取 debounce 后首 token 未到 —— "AI 推理中..." + spinner。
 final class SmartReplyLoading extends SmartReplyState {
-  const SmartReplyLoading(ReplyMode mode, [PolishStyle? s]) : super(mode, s);
+  const SmartReplyLoading(super.mode, [super.s]);
 }
 
 /// token 陆续到达，流式逐字（尚未定稿，不显示 ActionChip）。
@@ -30,11 +30,8 @@ final class SmartReplyStreaming extends SmartReplyState {
   /// 当前累积候选快照。
   final List<SmartReplyCandidate> candidates;
 
-  const SmartReplyStreaming(
-    this.candidates,
-    ReplyMode mode, [
-    PolishStyle? s,
-  ]) : super(mode, s);
+  const SmartReplyStreaming(this.candidates, ReplyMode mode, [PolishStyle? s])
+    : super(mode, s);
 }
 
 /// 流结束定稿，ActionChip 列表。
@@ -42,11 +39,8 @@ final class SmartReplyReady extends SmartReplyState {
   /// 定稿候选列表。
   final List<SmartReplyCandidate> candidates;
 
-  const SmartReplyReady(
-    this.candidates,
-    ReplyMode mode, [
-    PolishStyle? s,
-  ]) : super(mode, s);
+  const SmartReplyReady(this.candidates, ReplyMode mode, [PolishStyle? s])
+    : super(mode, s);
 }
 
 /// 异常透传（超时 / 推理失败 / 敏感词全过滤为空）。
@@ -54,11 +48,8 @@ final class SmartReplyError extends SmartReplyState {
   /// 用户可见错误文案。
   final String message;
 
-  const SmartReplyError(
-    this.message,
-    ReplyMode mode, [
-    PolishStyle? s,
-  ]) : super(mode, s);
+  const SmartReplyError(this.message, ReplyMode mode, [PolishStyle? s])
+    : super(mode, s);
 }
 
 /// AI 未启用 / 设备不支持 / 模型未加载。
@@ -69,9 +60,9 @@ final class SmartReplyUnavailable extends SmartReplyState {
   /// 禁用原因（null 表示隐藏）。
   final String? reason;
 
-  const SmartReplyUnavailable(
-    [this.reason,
-    ReplyMode mode = ReplyMode.contextReply,
-    PolishStyle? s,
-  ]) : super(mode, s);
+  const SmartReplyUnavailable([
+    this.reason,
+    super.mode = ReplyMode.contextReply,
+    super.s,
+  ]);
 }

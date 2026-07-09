@@ -20,7 +20,7 @@ import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dar
 import 'package:nebula_flutter/generated/nebula/group/group.pb.dart' as proto;
 
 class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super();
+  _FakeEngine() : super(getToken: () => null);
 }
 
 class _FakeCodec extends GrpcCodec {

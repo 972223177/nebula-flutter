@@ -20,7 +20,7 @@ import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
 // ── Fakes ─────────────────────────────────────────────────────────────────
 
 class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super();
+  _FakeEngine() : super(getToken: () => null);
 }
 
 class _FakeCodec extends GrpcCodec {

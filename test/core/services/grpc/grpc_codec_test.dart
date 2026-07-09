@@ -28,9 +28,8 @@ class FakeGrpcEngine implements GrpcEngine {
   Stream<ReconnectSuccessEvent> get onReconnectSuccess =>
       const Stream.empty();
 
-  String? Function() _getToken = () => null;
   @override
-  String? get currentToken => _getToken();
+  String? get currentToken => null;
 
   @override
   String? get currentHost => null;
