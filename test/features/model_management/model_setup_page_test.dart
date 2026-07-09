@@ -186,6 +186,16 @@ void main() {
               const ModelSetupUnsupported('缺少 NPU 加速单元'),
             ),
           ),
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(
+              const ModelProviderReady(
+                aiEnabled: true,
+                defaultModelId: 'minicpm5',
+                downloadedIds: [],
+              ),
+              'minicpm5',
+            ),
+          ),
         ],
       );
 
@@ -200,6 +210,16 @@ void main() {
           modelSetupNotifierProvider.overrideWith(
             () => _FakeSetupNotifier(
               const ModelSetupUnavailable('llamadart 原生运行时加载失败：dlopen 失败'),
+            ),
+          ),
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(
+              const ModelProviderReady(
+                aiEnabled: true,
+                defaultModelId: 'minicpm5',
+                downloadedIds: [],
+              ),
+              'minicpm5',
             ),
           ),
         ],

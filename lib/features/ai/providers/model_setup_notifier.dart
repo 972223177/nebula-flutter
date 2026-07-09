@@ -108,22 +108,18 @@ class ModelSetupNotifier extends Notifier<ModelSetupState> {
 
   /// 验证 llamadart 原生运行时可加载（最小 probe）。
   ///
-  /// 当前 Phase 7 尚无模型文件，仅尝试 [LlmEngineChannel.load] 链路；
-  /// 加载失败（无模型 / 原生链接失败）→ [ModelSetupUnavailable] 带具体原因。
+  /// 仅确认原生库已正确链接（引擎对象可构造）；**不要求已加载模型**。
+  /// 无模型是 Phase 8 模型管理页的**正常初始态**——该页在 [ModelSetupSupported]
+  /// 下展示下载入口，由用户下载/导入模型；模型加载是后续 [ModelManager] 的独立
+  /// 流程，不在此门控。若原生库缺失导致引擎构造失败，则诚实标记 [ModelSetupUnavailable]。
   Future<void> _probeNativeRuntime() async {
     try {
-      final channel = ref.read(llmEngineChannelProvider);
-      // 无可用模型路径，仅验证通道可构造即视为引擎就绪（Phase 8 补模型加载）。
-      if (channel.isReady) {
-        _log.info('原生运行时 probe: Supported (引擎已就绪)');
-        state = const ModelSetupSupported();
-      } else {
-        // 引擎未加载模型：诚实标记 Unavailable（不假装 Supported）。
-        _log.info('原生运行时 probe: Unavailable (设备无可用模型文件)');
-        state = const ModelSetupUnavailable(
-          '设备上暂无可用模型文件（Engine 未加载）',
-        );
-      }
+      // 仅确认原生库已正确链接：ref.read 触发引擎构造，构造失败会被 catch 捕获；
+      // 能到达此处即引擎就绪。是否「已加载模型」不在此门控——无模型是 Phase 8
+      // 模型管理页的正常初始态，由下载 UI 负责补充。
+      ref.read(llmEngineChannelProvider);
+      _log.info('原生运行时 probe: Supported (引擎就绪，等待模型下载/加载)');
+      state = const ModelSetupSupported();
     } catch (e) {
       _log.warning('原生运行时 probe 失败: $e');
       state = ModelSetupUnavailable('llamadart 原生运行时加载失败：$e');

@@ -13,8 +13,13 @@ class IosPlatformCapability implements PlatformCapability {
 
   static final _log = NebulaLogger('PlatformCapabilityIOS');
 
+  /// [detect] 结果缓存：设备级静态事实（GPU + 物理内存），仅采集一次。
+  /// [getAvailableMemoryBytes] 复用本缓存，避免 OOM 2s 轮询反复触发全量检测。
+  CapabilityFacts? _cachedFacts;
+
   @override
   Future<CapabilityFacts> detect() async {
+    if (_cachedFacts != null) return _cachedFacts!;
     _log.info('iOS 平台能力检测开始');
     try {
       final result =
@@ -26,7 +31,9 @@ class IosPlatformCapability implements PlatformCapability {
           message: 'iOS 平台能力返回为 null',
         );
       }
-      return CapabilityFacts.fromMap(result);
+      final facts = CapabilityFacts.fromMap(result);
+      _cachedFacts = facts;
+      return facts;
     } on PlatformException {
       // 不静默降级：透传给上层，由 Detector 转为 LlmUnsupported。
       rethrow;
@@ -45,8 +52,9 @@ class IosPlatformCapability implements PlatformCapability {
 
   @override
   Future<int> getAvailableMemoryBytes() async {
-    // 移动端 detect 返回的 availableMemoryBytes 已是 availMem（可用语义，非总内存），
-    // 与桌面端区分：本方法返回真实可用内存。
-    return (await detect()).availableMemoryBytes;
+    // 移动端原生 availableMemoryBytes 为静态常量（0.8×物理内存，与运行时无关），
+    // 复用 [detect] 缓存，避免 OOM 监控每 2s 重跑 MethodChannel 全量检测并打印日志。
+    final facts = _cachedFacts ??= await detect();
+    return facts.availableMemoryBytes;
   }
 }
