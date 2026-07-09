@@ -54,8 +54,11 @@ class OomMonitor {
   Timer? _timer;
 
   /// 构造注入 detector 并立即启动 2s 轮询。
-  OomMonitor(this._detector) {
-    _start();
+  ///
+  /// [startPolling] 默认 true；测试或特殊场景可传 false 禁用周期轮询
+  ///（避免无 UI 消费时产生无主 Timer）。
+  OomMonitor(this._detector, {bool startPolling = true}) {
+    if (startPolling) _start();
   }
 
   void _start() {

@@ -7,21 +7,43 @@ import '../../../core/theme/app_spacing.dart';
 class ChatInputBar extends StatefulWidget {
   final Function(String) onSend;
 
-  const ChatInputBar({super.key, required this.onSend});
+  /// 外部注入的 [TextEditingController]（可选）。
+  ///
+  /// 非 null 时复用外部实例（如 [chatInputControllerProvider] 提升的控制器），
+  /// dispose 由注入方负责；null 时内部创建并自管生命周期。
+  final TextEditingController? controller;
+
+  const ChatInputBar({super.key, required this.onSend, this.controller});
 
   @override
   State<ChatInputBar> createState() => _ChatInputBarState();
 }
 
 class _ChatInputBarState extends State<ChatInputBar> {
-  final _controller = TextEditingController();
+  late final TextEditingController _controller;
+  bool _ownsController = false;
   bool _hasText = false;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.controller != null) {
+      _controller = widget.controller!;
+      _ownsController = false;
+    } else {
+      _controller = TextEditingController();
+      _ownsController = true;
+    }
+  }
+
+  @override
   void dispose() {
-    _controller.dispose();
+    if (_ownsController) _controller.dispose();
     super.dispose();
   }
+
+  /// 只读访问内部/外部控制器（供上层经提升 Provider 写入，替代 GlobalKey 跨层）。
+  TextEditingController get controller => _controller;
 
   void _onSend() {
     final text = _controller.text.trim();

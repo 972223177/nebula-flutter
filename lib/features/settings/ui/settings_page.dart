@@ -70,8 +70,8 @@ class SettingsPage extends ConsumerWidget {
           const Divider(height: 1),
           ListTile(
             leading: Icon(Icons.memory, color: scheme.onSurfaceVariant),
-            title: const Text('模型内存占用'),
-            subtitle: Text(_memUsageText(ref.watch(modelManagerProvider))),
+            title: const Text('模型信息'),
+            subtitle: Text(_modelInfoText(ref.watch(modelManagerProvider))),
           ),
           const Divider(height: 1),
           ListTile(
@@ -137,20 +137,30 @@ class SettingsPage extends ConsumerWidget {
     );
   }
 
-  /// 模型内存占用文案：聊天槽已加载时显示「当前占用 ≈ XMB（backend）」，
-  /// 未加载显示「未加载模型」。
-  String _memUsageText(ModelManager mgr) {
-    if (mgr.status.value is! ModelLoadStatusReady ||
-        mgr.loadedModelId == null) {
-      return '未加载模型';
+  /// 模型信息 subtitle（UI-04）：行1 = `ModelInfo.metaLine`（名称·大小·量化），
+  /// 行2 = 后端·状态。未加载返回「未加载模型」；scope 外 id（自定义导入/不同映射）
+  /// 回退显示原始 id + 后端·状态，避免误显「未加载模型」（评审回填 MEDIUM-4）。
+  String _modelInfoText(ModelManager mgr) {
+    final id = mgr.loadedModelId;
+    if (id == null) return '未加载模型';
+    final info = kModelScopeModels.where((m) => m.id == id).firstOrNull;
+    if (info == null) {
+      final backend = mgr.loadedBackend ?? '—';
+      final statusLabel = switch (mgr.status.value) {
+        ModelLoadStatusReady() => '已就绪',
+        ModelLoadStatusLoading() => '加载中',
+        ModelLoadStatusError() => '加载失败',
+      };
+      return '$id\n$backend · $statusLabel';
     }
-    final info = kModelScopeModels
-        .where((m) => m.id == mgr.loadedModelId)
-        .firstOrNull;
-    if (info == null) return '未加载模型';
-    final mb = info.sizeBytes ~/ (1024 * 1024);
-    final backend = mgr.loadedBackend ?? '端侧';
-    return '当前占用 ≈ ${mb}MB（$backend）';
+    final line1 = info.metaLine;
+    final backend = mgr.loadedBackend ?? '—';
+    final statusLabel = switch (mgr.status.value) {
+      ModelLoadStatusReady() => '已就绪',
+      ModelLoadStatusLoading() => '加载中',
+      ModelLoadStatusError() => '加载失败',
+    };
+    return '$line1\n$backend · $statusLabel';
   }
 
   /// AI 开关切换：首次开启（prefs 尚无记录）强弹 [FirstAuthDialog]（复用，不重建）；

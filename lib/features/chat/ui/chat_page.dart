@@ -7,6 +7,10 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
+import '../../ai/providers/chat_input_controller_provider.dart';
+import '../../ai/providers/smart_reply_provider.dart';
+import '../../ai/ui/oom_banner.dart';
+import '../../ai/ui/smart_reply_bar.dart';
 import '../../contact/providers/contact_notifier.dart';
 import '../../conversation/data/conversation_id_utils.dart';
 import '../data/models/message_model.dart';
@@ -29,13 +33,39 @@ class ChatPage extends ConsumerStatefulWidget {
   ConsumerState<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends ConsumerState<ChatPage> {
+class _ChatPageState extends ConsumerState<ChatPage>
+    with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
   String? _previousError;
   bool _hasInitialScrolled = false;
 
+  /// 缓存 SmartReply notifier 引用，供 dispose 安全调用。
+  ///
+  /// Riverpod 规定：State.dispose() 中直接用 `ref` 在 widget 已 unmount 时非法
+  /// （BuildContext 已 deactivate）。官方建议：将 provider 状态保存到 State 字段，
+  /// 于是在 initState 捕获 notifier，dispose 时直接调用其 cancel()（UI-05 取消链）。
+  SmartReplyNotifier? _smartReplyNotifier;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _smartReplyNotifier =
+        ref.read(smartReplyProvider(widget.conversationId).notifier);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 进后台（paused）不强制取消 AI 流，保留 Ready 候选（10-UI-SPEC 默认决策）；
+    // 恢复（resumed）亦无需额外动作。仅做观察者配对，无副作用。
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // ChatPage 销毁：取消在途 AI 流（UI-05，dispose 场景）。
+    // 使用 initState 缓存的 notifier 引用，避免在 dispose 中经 ref 访问已 unmount 的 widget。
+    _smartReplyNotifier?.cancel();
     _scrollController.dispose();
     super.dispose();
   }
@@ -125,6 +155,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final isSingle = ConversationIdUtils.extractPeerUid(convId, currentUserId) != null;
 
       return Scaffold(
+        // UI-03：键盘弹起时推挤内容上移，避免输入栏被遮挡。
+        resizeToAvoidBottomInset: true,
         appBar: AppBar(
           title: Text(_title(state)),
           actions: [
@@ -155,6 +187,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         ),
         body: Column(
           children: [
+            const OomBanner(),
             Expanded(
               child: ListView.builder(
                 controller: _scrollController,
@@ -174,14 +207,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 },
               ),
             ),
-            if (!chat.isDissolved)
+            if (!chat.isDissolved) ...[
+              SmartReplyBar(conversationId: convId),
               ChatInputBar(
                 onSend: (content) {
                   ref
                       .read(chatNotifierProvider(convId).notifier)
                       .sendMessage(content);
+                  // 用户发消息 → 取消 AI 流 + 清空候选（UI-05，发消息场景）。
+                  ref
+                      .read(smartReplyProvider(convId).notifier)
+                      .cancel();
                 },
+                controller: ref.watch(chatInputControllerProvider),
               ),
+            ],
           ],
         ),
       );
