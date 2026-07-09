@@ -71,6 +71,8 @@ dependencies:
   llamadart_llama_cpp_flutter: ^0.0.8       # 可选：iOS/macOS 使用 SwiftPM Metal XCFramework 时添加（不添加也可经 native-assets 自动接入）
   dio: ^5.10.0                               # ModelScope 下载 fallback（Phase 8 用，本阶段仅引入）
   lpinyin: ^2.0.3
+  aho_corasick: ^2.0.0             # SVC-03 AC 自动机敏感词过滤（[待决议-B] 方案 A）
+  unorm_dart: ^0.3.2               # Unicode NFKC 归一化（Dart 核心 String 无 normalize()）
   path: ^1.9.0                     # 跨平台路径处理（Windows \ 分隔符，08-07/08-02）
 
 dev_dependencies:
@@ -106,6 +108,13 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # SVC-03 OutputFilter 敏感词库（09-02）
+  # 敏感词**不再硬编码于 assets**，改为服务端动态拉取（system/sensitive-word/download），
+  # 由 SensitiveWordNotifier 在登录后拉取 + 收到 SENSITIVE_WORD_UPDATED 推送时热更新。
+  # 09-04：embedding 模型 all-MiniLM-L6-v2-Q8_0 随包内置（免下载）
+  assets:
+    - assets/models/all-MiniLM-L6-v2-Q8_0.gguf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

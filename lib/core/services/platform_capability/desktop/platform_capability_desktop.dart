@@ -59,6 +59,94 @@ class DesktopPlatformCapability implements PlatformCapability {
     }
   }
 
+  @override
+  Future<int> getAvailableMemoryBytes() async {
+    if (Platform.isMacOS) return _macosAvailableMemory();
+    if (Platform.isLinux) return _linuxAvailableMemory();
+    if (Platform.isWindows) return _windowsAvailableMemory();
+    throw UnsupportedError(
+      '桌面平台（${Platform.operatingSystem}）可用内存采集不可用',
+    );
+  }
+
+  /// macOS 真实可用内存：`vm_stat` 解析 Pages free + inactive + speculative，
+  /// 乘以页大小（默认 4096）。区别于 [detect] 使用的物理总内存。
+  Future<int> _macosAvailableMemory() async {
+    try {
+      final result = await Process.run('vm_stat', const []);
+      if (result.exitCode != 0) {
+        _log.warning('vm_stat 失败 (exit=${result.exitCode}): ${result.stderr}');
+        return 0;
+      }
+      final lines = (result.stdout as String).split('\n');
+      var pageSize = 4096;
+      var freePages = 0;
+      var inactivePages = 0;
+      var speculativePages = 0;
+      for (final line in lines) {
+        if (line.startsWith('Page size of')) {
+          final m = RegExp(r'(\d+) bytes').firstMatch(line);
+          if (m != null) pageSize = int.parse(m.group(1)!);
+        } else if (line.startsWith('Pages free:')) {
+          freePages = _parseVmStatPages(line);
+        } else if (line.startsWith('Pages inactive:')) {
+          inactivePages = _parseVmStatPages(line);
+        } else if (line.startsWith('Pages speculative:')) {
+          speculativePages = _parseVmStatPages(line);
+        }
+      }
+      return (freePages + inactivePages + speculativePages) * pageSize;
+    } on Object catch (e) {
+      _log.warning('vm_stat 异常: $e');
+      return 0;
+    }
+  }
+
+  int _parseVmStatPages(String line) {
+    final cols = line.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+    if (cols.length >= 2) {
+      return int.tryParse(cols[1].replaceAll('.', '')) ?? 0;
+    }
+    return 0;
+  }
+
+  /// Linux 真实可用内存：`/proc/meminfo` 的 `MemAvailable`（kB）→ ×1024。
+  Future<int> _linuxAvailableMemory() async {
+    try {
+      final content = await File('/proc/meminfo').readAsString();
+      for (final line in content.split('\n')) {
+        if (line.startsWith('MemAvailable:')) {
+          final cols =
+              line.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+          if (cols.length >= 2) return int.parse(cols[1]) * 1024;
+        }
+      }
+    } on Object catch (e) {
+      _log.warning('MemAvailable 解析失败: $e');
+    }
+    return 0;
+  }
+
+  /// Windows 可用内存：`wmic OS get FreePhysicalMemory`（KB）→ ×1024。
+  /// 失败兜底返回 App 级常驻集 [ProcessInfo.currentRss]（仅作 App 级 OOM 信号，
+  /// 口径不同于系统可用，注释说明）。
+  Future<int> _windowsAvailableMemory() async {
+    try {
+      final result = await Process.run(
+        'wmic',
+        const ['OS', 'get', 'FreePhysicalMemory', '/Value'],
+      );
+      if (result.exitCode == 0) {
+        final m = RegExp(r'FreePhysicalMemory=(\d+)')
+            .firstMatch(result.stdout as String);
+        if (m != null) return int.parse(m.group(1)!) * 1024;
+      }
+    } on Object catch (e) {
+      _log.warning('wmic FreePhysicalMemory 失败: $e');
+    }
+    return ProcessInfo.currentRss;
+  }
+
 /// 取设备物理总内存（bytes）。
 ///
 /// 各桌面端可靠来源：

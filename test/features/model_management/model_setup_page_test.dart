@@ -58,7 +58,7 @@ class _FakeChannel extends LlmEngineChannel {
 class _FakeManager extends ModelManager {
   _FakeManager(ModelLoadStatus status, this._ready, this._loadedId)
       : _statusNotifier = ValueNotifier(status),
-        super(_FakeChannel(), _FakeDetector(), _FakeStorage());
+        super(_FakeChannel(), _FakeChannel(), _FakeDetector(), _FakeStorage());
 
   final ValueNotifier<ModelLoadStatus> _statusNotifier;
   final bool _ready;
@@ -302,6 +302,45 @@ void main() {
       expect(find.text('MiniCPM5-1B-Q4_K_M.gguf'), findsOneWidget);
     });
   });
+
+    testWidgets('内置 Embedding 卡 应 渲染 已内置免下载状态与模型名',
+        (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+
+      await pumpPage(
+        tester,
+        extra: [
+          modelSetupNotifierProvider
+              .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
+          modelDownloadNotifierProvider.overrideWith2(
+            (id) => _FakeDownloadNotifier(DownloadStatusIdle(), id),
+          ),
+          modelScanNotifierProvider
+              .overrideWith(() => _FakeScanNotifier(const ModelScanIdle())),
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(
+              const ModelProviderReady(
+                aiEnabled: true,
+                defaultModelId: 'minicpm5',
+                downloadedIds: [],
+              ),
+              'minicpm5',
+            ),
+          ),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+        ],
+      );
+
+      // 第三张卡：随包内置的 embedding 模型。
+      expect(find.text('all-MiniLM-L6-v2'), findsOneWidget);
+      expect(find.text('已内置 · 免下载'), findsOneWidget);
+      expect(
+        find.textContaining('已随安装包内置，无需下载'),
+        findsOneWidget,
+      );
+      // 下载卡仍为两张，未因新增内置卡而改变。
+      expect(find.byType(ModelDownloadCard), findsNWidgets(2));
+    });
 
   group('ModelSetupPage Dialog 文案', () {
     testWidgets('DiskSpaceDialog 应 渲染 存储不足标题与所需/可用空间', (tester) async {

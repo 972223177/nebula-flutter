@@ -22,6 +22,9 @@ class _FakePlatformCapability implements PlatformCapability {
 
   @override
   Future<int> getFreeDiskBytes(String path) async => freeDisk;
+
+  @override
+  Future<int> getAvailableMemoryBytes() async => 0;
 }
 
 void main() {

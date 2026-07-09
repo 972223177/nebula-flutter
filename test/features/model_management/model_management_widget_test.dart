@@ -47,7 +47,7 @@ class _FakeChannel extends LlmEngineChannel {
 class _FakeManager extends ModelManager {
   _FakeManager(ModelLoadStatus status, this._ready, this._loadedId)
       : _statusNotifier = ValueNotifier(status),
-        super(_FakeChannel(), _FakeDetector(), _FakeStorage());
+        super(_FakeChannel(), _FakeChannel(), _FakeDetector(), _FakeStorage());
 
   final ValueNotifier<ModelLoadStatus> _statusNotifier;
   final bool _ready;

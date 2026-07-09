@@ -28,6 +28,7 @@ class _FakeModelManager extends ModelManager {
   _FakeModelManager()
       : super(
           _FakeChannel(),
+          _FakeChannel(),
           _FakeDetector(),
           ModelStorageRepository(),
         );

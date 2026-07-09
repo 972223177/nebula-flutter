@@ -63,6 +63,17 @@ final llmEngineChannelProvider = Provider<LlmEngineChannel>((ref) {
   return channel;
 });
 
+/// 语义向量通道 Provider（09-01 D-02）。
+///
+/// 与 [llmEngineChannelProvider] 完全同构，独立持有 embedding 槽的
+/// [LlamaEngine]；keepAlive 保证 App 级长活，[Ref.onDispose] 释放原生资源。
+/// 签名冻结：`Provider<LlmEngineChannel>`，[modelManagerProvider] 依赖此签名。
+final embeddingEngineChannelProvider = Provider<LlmEngineChannel>((ref) {
+  final channel = LlmEngineChannel();
+  ref.onDispose(channel.dispose);
+  return channel;
+});
+
 /// 模型设置页 Notifier（INFRA-05）。
 ///
 /// 页面级状态源（autoDispose）：构造即触发设备能力检测与原生运行时 probe，
@@ -89,6 +100,7 @@ final modelStorageRepositoryProvider = Provider<ModelStorageRepository>(
 final modelManagerProvider = Provider<ModelManager>((ref) {
   final manager = ModelManager(
     ref.watch(llmEngineChannelProvider),
+    ref.watch(embeddingEngineChannelProvider),
     ref.watch(platformCapabilityDetectorProvider),
     ref.watch(modelStorageRepositoryProvider),
   );

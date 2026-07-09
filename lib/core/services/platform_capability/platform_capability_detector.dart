@@ -75,6 +75,14 @@ class PlatformCapabilityDetector {
   /// 不缓存——磁盘空间易变。详见 [PlatformCapability.getFreeDiskBytes]。
   Future<int> getFreeDiskBytes(String path) =>
       _selectImplementation().getFreeDiskBytes(path);
+
+  /// 查询系统当前可用（free）物理内存字节数。
+  ///
+  /// 转发到平台实现；语义与 [detectFacts] 的 [CapabilityFacts.availableMemoryBytes]
+  /// 不同——桌面端后者为物理总内存（保守上界），本方法返回真实可用内存，
+  /// 供 OomMonitor（09-07）2s 轮询与三态判定使用。
+  Future<int> getAvailableMemoryBytes() =>
+      _selectImplementation().getAvailableMemoryBytes();
 }
 
 /// 诚实裁决（包级函数，便于单测直接调用，无需反射私有方法）。

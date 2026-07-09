@@ -1,8 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/route_paths.dart';
+import '../../../core/services/llm/llm_capability.dart';
+import '../../../core/services/llm/llm_providers.dart';
+import '../../../core/services/llm/model_manager.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/providers.dart';
 import '../../../core/widgets/nebula_sheet.dart';
+import '../../../features/model_management/data/models/model_info.dart';
+import '../../../features/model_management/providers/model_provider.dart';
+import '../../../features/model_management/ui/dialogs/first_auth_dialog.dart';
 import '../../../generated/nebula/user/user.pbenum.dart';
 import '../providers/privacy_notifier.dart';
 import 'server_clock_debug_section.dart';
@@ -15,6 +24,12 @@ class SettingsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeProvider);
     final approvalMode = ref.watch(privacyNotifierProvider);
+    final scheme = Theme.of(context).colorScheme;
+    final aiState = ref.watch(modelProviderProvider);
+    final aiEnabled =
+        aiState is ModelProviderReady ? aiState.aiEnabled : false;
+    final capStatus = ref.watch(llmCapabilityStatusProvider);
+    final aiSupported = capStatus == LlmCapabilityStatus.supported;
 
     // 进入页面时从服务端加载当前隐私配置
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -39,6 +54,32 @@ class SettingsPage extends ConsumerWidget {
             title: const Text('好友申请模式'),
             subtitle: Text(_approvalLabel(approvalMode)),
             onTap: () => _showApprovalPicker(context, ref, approvalMode),
+          ),
+          const Divider(height: 1),
+          // ── AI 智能回复 ──
+          SwitchListTile(
+            secondary: Icon(Icons.auto_awesome, color: scheme.onSurfaceVariant),
+            title: const Text('AI 智能回复'),
+            subtitle: Text(
+              aiSupported ? '在设备本地运行，不上传消息' : '当前设备不支持 AI 推理',
+            ),
+            activeThumbColor: scheme.primary,
+            value: aiEnabled,
+            onChanged: aiSupported ? (v) => _onAiToggle(context, ref, v) : null,
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: Icon(Icons.memory, color: scheme.onSurfaceVariant),
+            title: const Text('模型内存占用'),
+            subtitle: Text(_memUsageText(ref.watch(modelManagerProvider))),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: Icon(Icons.tune, color: scheme.onSurfaceVariant),
+            title: const Text('模型管理'),
+            subtitle: const Text('下载与管理 AI 模型'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push(RoutePaths.modelSetup),
           ),
           const Divider(height: 1),
           // ── ServerClock 调试(仅 debug 模式可见)──
@@ -94,6 +135,44 @@ class SettingsPage extends ConsumerWidget {
         await ref.read(privacyNotifierProvider.notifier).setMode(selected);
       },
     );
+  }
+
+  /// 模型内存占用文案：聊天槽已加载时显示「当前占用 ≈ XMB（backend）」，
+  /// 未加载显示「未加载模型」。
+  String _memUsageText(ModelManager mgr) {
+    if (mgr.status.value is! ModelLoadStatusReady ||
+        mgr.loadedModelId == null) {
+      return '未加载模型';
+    }
+    final info = kModelScopeModels
+        .where((m) => m.id == mgr.loadedModelId)
+        .firstOrNull;
+    if (info == null) return '未加载模型';
+    final mb = info.sizeBytes ~/ (1024 * 1024);
+    final backend = mgr.loadedBackend ?? '端侧';
+    return '当前占用 ≈ ${mb}MB（$backend）';
+  }
+
+  /// AI 开关切换：首次开启（prefs 尚无记录）强弹 [FirstAuthDialog]（复用，不重建）；
+  /// 非首次直接 enable/disable。
+  Future<void> _onAiToggle(
+      BuildContext context, WidgetRef ref, bool enabled) async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    if (enabled && prefs.getBool('ai_enabled_pref') == null) {
+      if (context.mounted) {
+        await showDialog(
+          context: context,
+          builder: (_) => const FirstAuthDialog(),
+        );
+      }
+      return;
+    }
+    final notifier = ref.read(modelProviderProvider.notifier);
+    if (enabled) {
+      await notifier.enableAi();
+    } else {
+      await notifier.disableAi();
+    }
   }
 
 }

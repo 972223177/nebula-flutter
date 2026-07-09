@@ -71,6 +71,9 @@ class FakeDetector extends PlatformCapabilityDetector {
 
   @override
   Future<CapabilityFacts> detectFacts() async => facts;
+
+  @override
+  Future<int> getAvailableMemoryBytes() async => facts.availableMemoryBytes;
 }
 
 ModelInfo _model(String id, int sizeBytes) => ModelInfo(
@@ -98,11 +101,11 @@ void main() {
           platform: 'macos',
         );
       final manager =
-          ModelManager(channel, detector, ModelStorageRepository(dir));
+          ModelManager(channel, FakeLlmEngineChannel(), detector, ModelStorageRepository(dir));
 
       Object? caught;
       try {
-        await manager.load(model);
+        await manager.load(model, slot: ModelSlot.chat);
       } catch (e) {
         caught = e;
       }
@@ -119,11 +122,12 @@ void main() {
       final channel = FakeLlmEngineChannel();
       final manager = ModelManager(
         channel,
+        FakeLlmEngineChannel(),
         FakeDetector(),
         ModelStorageRepository(dir),
       );
 
-      await manager.load(model);
+      await manager.load(model, slot: ModelSlot.chat);
 
       expect(channel.loadCalls, 1);
       expect(manager.status.value, isA<ModelLoadStatusReady>());
@@ -138,12 +142,13 @@ void main() {
       final channel = FakeLlmEngineChannel();
       final manager = ModelManager(
         channel,
+        FakeLlmEngineChannel(),
         FakeDetector(),
         ModelStorageRepository(dir),
       );
 
-      await manager.load(model);
-      await manager.load(model);
+      await manager.load(model, slot: ModelSlot.chat);
+      await manager.load(model, slot: ModelSlot.chat);
 
       expect(channel.loadCalls, 1);
     });
@@ -155,12 +160,13 @@ void main() {
       final channel = FakeLlmEngineChannel();
       final manager = ModelManager(
         channel,
+        FakeLlmEngineChannel(),
         FakeDetector(),
         ModelStorageRepository(dir),
       );
 
-      await manager.load(model);
-      await manager.load(model);
+      await manager.load(model, slot: ModelSlot.chat);
+      await manager.load(model, slot: ModelSlot.chat);
       manager.unload();
       manager.unload();
 
@@ -174,11 +180,12 @@ void main() {
       final channel = FakeLlmEngineChannel();
       final manager = ModelManager(
         channel,
+        FakeLlmEngineChannel(),
         FakeDetector(),
         ModelStorageRepository(dir),
       );
 
-      await manager.load(model);
+      await manager.load(model, slot: ModelSlot.chat);
       await manager.forceUnload();
 
       expect(channel.disposeCalls, 1);
@@ -193,6 +200,7 @@ void main() {
       final channel = FakeLlmEngineChannel();
       final manager = ModelManager(
         channel,
+        FakeLlmEngineChannel(),
         FakeDetector(),
         ModelStorageRepository(dir),
       );

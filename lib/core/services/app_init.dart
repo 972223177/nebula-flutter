@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../features/auth/providers/auth_provider.dart';
+import '../../features/ai/providers/sensitive_word_notifier.dart';
 import '../../features/chat/providers/connection_provider.dart';
 import '../utils/nebula_logger.dart';
 import 'auth/token_manager.dart';
@@ -75,6 +76,11 @@ class AppStartup {
     _container.read(pushEventRouterStartProvider);
     _container.read(reconnectCompensationStartProvider);
     _log.info('推送 & 断连补偿已注册');
+
+    // 5. 敏感词词库同步（SVC-03）：订阅 SENSITIVE_WORD_UPDATED 推送 + 登录后拉取。
+    //    读取即触发 Notifier.build（注册订阅 + 触发初始拉取），词库为空时 OutputFilter
+    //    退化为不过滤，保证过滤服务始终可用。
+    _container.read(sensitiveWordNotifierProvider);
 
     // 5. 鉴权（无论 gRPC 是否已连接均尝试；
     //    无 token 直接 → AuthUnauthenticated，有 token 则 refresh 会在失败时兜底）

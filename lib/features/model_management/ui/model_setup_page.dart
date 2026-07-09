@@ -9,6 +9,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/providers.dart';
 import '../../../features/ai/providers/model_setup_notifier.dart';
 import '../../../features/ai/ui/model_setup_page.dart' as ai_page;
+import '../data/models/model_info.dart';
 import '../data/repositories/model_scanner.dart';
 import 'dialogs/download_confirm_dialogs.dart';
 import 'dialogs/first_auth_dialog.dart';
@@ -33,6 +34,7 @@ class ModelSetupPage extends ConsumerStatefulWidget {
 class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
     with WidgetsBindingObserver {
   static const String _aiEnabledKey = 'ai_enabled_pref';
+  // embedding 模型（minilm_embed）随包内置，无下载流程，不纳入下载生命周期。
   static const List<String> _modelIds = <String>['minicpm5', 'qwen3'];
 
   bool _firstAuthShown = false;
@@ -196,6 +198,11 @@ class _SupportedScaffold extends ConsumerWidget {
                       modelId: 'qwen3',
                       isRecommended: recommendedId == 'qwen3',
                     ),
+                    AppSpacing.gapMd,
+                    _BundledEmbeddingCard(
+                      modelId: 'minilm_embed',
+                      isRecommended: recommendedId == 'minilm_embed',
+                    ),
                     AppSpacing.gapXxl,
                     _SectionHeading('手动导入'),
                     AppSpacing.gapMd,
@@ -206,6 +213,102 @@ class _SupportedScaffold extends ConsumerWidget {
                     _DetectedSection(scan: scan),
                   ],
                 ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 内置模型卡片（embedding 模型随包分发，免下载）。
+///
+/// 仅展示「已内置 · 免下载」状态与首次使用自动安装的说明，无下载/暂停/重试
+/// 动作（区别于 [ModelDownloadCard]）。
+class _BundledEmbeddingCard extends StatelessWidget {
+  const _BundledEmbeddingCard({
+    required this.modelId,
+    this.isRecommended = false,
+  });
+
+  final String modelId;
+  final bool isRecommended;
+
+  @override
+  Widget build(BuildContext context) {
+    final model = modelInfoById(modelId);
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Card(
+      margin: AppSpacing.cardMargin,
+      color: scheme.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.inventory_2, color: scheme.onSurfaceVariant),
+                AppSpacing.gapSm,
+                Expanded(
+                  child: Text(model.name, style: textTheme.titleMedium),
+                ),
+                if (isRecommended)
+                  Padding(
+                    padding: const EdgeInsets.only(left: AppSpacing.xs),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xs,
+                        vertical: AppSpacing.xs / 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: scheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
+                      ),
+                      child: Text(
+                        '推荐设备使用',
+                        style: textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSecondaryContainer),
+                      ),
+                    ),
+                  ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs,
+                    vertical: AppSpacing.xs / 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
+                  ),
+                  child: Text(
+                    '已内置 · 免下载',
+                    style: textTheme.bodySmall
+                        ?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ),
+              ],
+            ),
+            AppSpacing.gapMd,
+            Text(model.metaLine, style: textTheme.bodyMedium),
+            AppSpacing.gapMd,
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: scheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+              ),
+              child: Text(
+                '已随安装包内置，无需下载；首次使用端侧语义检索时自动安装'
+                '（约 ${model.sizeLabel}）。',
+                style: textTheme.bodyMedium
+                    ?.copyWith(color: scheme.onSecondaryContainer),
               ),
             ),
           ],

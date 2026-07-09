@@ -31,12 +31,19 @@ class ScannedModel {
   /// 量化方案（从文件名解析，未知为 null）。
   final String? quant;
 
+  /// 是否为语义向量（embedding）模型。
+  ///
+  /// 由白名单 [ModelScanner.isEmbeddingOf] 根据 id 标记，用于区分
+  /// chat 与 embedding 模型（09-04 D-01）。
+  final bool isEmbedding;
+
   const ScannedModel({
     required this.id,
     required this.fileName,
     required this.sizeBytes,
     required this.sha256,
     this.quant,
+    this.isEmbedding = false,
   });
 
   /// 人类可读体积标签，如 `'688MB'`。
@@ -74,6 +81,7 @@ class ModelScanner {
           sizeBytes: bytes,
           sha256: digest,
           quant: _extractQuant(name),
+          isEmbedding: isEmbeddingOf(id),
         ),
       );
     }
@@ -103,6 +111,11 @@ class ModelScanner {
     final match = RegExp(r'Q\d+(?:_[A-Z0-9]+)*').firstMatch(fileName);
     return match?.group(0);
   }
+
+  /// embedding 模型白名单判定（RESEARCH §2.7 推荐方案，不读 GGUF metadata）。
+  ///
+  /// 仅按 id 判定，避免解析 GGUF 头的开销与兼容风险。
+  bool isEmbeddingOf(String id) => id == 'minilm_embed';
 }
 
 /// 模型扫描状态（驱动手动导入区与已检测列表）。

@@ -42,4 +42,11 @@ class IosPlatformCapability implements PlatformCapability {
     // 原生返回 null（异常/不支持）时保守返回 0，调用方按「空间不足」兜底。
     return result ?? 0;
   }
+
+  @override
+  Future<int> getAvailableMemoryBytes() async {
+    // 移动端 detect 返回的 availableMemoryBytes 已是 availMem（可用语义，非总内存），
+    // 与桌面端区分：本方法返回真实可用内存。
+    return (await detect()).availableMemoryBytes;
+  }
 }

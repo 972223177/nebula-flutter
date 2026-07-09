@@ -1,8 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:nebula_flutter/core/services/llm/llm_capability.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
+import 'package:nebula_flutter/features/ai/data/oom_monitor.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 
 /// 1GB 字节常量（与实现阈值换算保持一致）。
 const int _oneGb = 1024 * 1024 * 1024;
@@ -25,6 +29,31 @@ CapabilityFacts _facts({
       platform: platform,
     );
 
+/// 可控返回可用内存的 Fake 检测器（不触碰真实平台实现，供 OomMonitor 测试）。
+class _FakeMemoryDetector extends PlatformCapabilityDetector {
+  _FakeMemoryDetector(this.available);
+  final int available;
+
+  @override
+  Future<int> getAvailableMemoryBytes() async => available;
+
+  @override
+  Future<CapabilityFacts> detectFacts() async => _facts(
+        availableMemoryBytes: available,
+        totalMemoryBytes: 16 * _oneGb,
+        isGpuAvailable: true,
+      );
+}
+
+/// 构造测试用 [ModelInfo]。
+ModelInfo _model(String id, int sizeBytes) => ModelInfo(
+      id: id,
+      name: id,
+      sizeBytes: sizeBytes,
+      quant: 'Q8_0',
+      url: 'https://example.com/$id.gguf',
+    );
+
 void main() {
   group('evaluateCapability 诚实裁决', () {
     test('RAM=3.9GB 且 GPU 可用 应 返回 Unsupported（内存不足）', () {
@@ -42,7 +71,8 @@ void main() {
       expect(unsupported.reason, contains('内存不足'));
     });
 
-    test('RAM=8GB 且 GPU 不可用 应 返回 Unsupported（Metal GPU 或 Android Vulkan）', () {
+    test('RAM=8GB 且 GPU 不可用 应 返回 Unsupported（Metal GPU 或 Android Vulkan）',
+        () {
       final facts = _facts(
         availableMemoryBytes: 8 * _oneGb,
         totalMemoryBytes: 8 * _oneGb,
@@ -87,6 +117,60 @@ void main() {
       final result = evaluateCapability(facts);
 
       expect(result, isA<LlmSupported>());
+    });
+  });
+
+  // ── 09-07 getAvailableMemoryBytes / OomMonitor ──────────────────────────────
+
+  test('Detector.getAvailableMemoryBytes 在桌面端 应 返回非负且页对齐（成功）或 0（保守兜底）',
+      () async {
+    final detector = PlatformCapabilityDetector();
+    final bytes = await detector.getAvailableMemoryBytes();
+    expect(bytes, isA<int>());
+    expect(bytes, greaterThanOrEqualTo(0));
+    // 成功时应为页大小(4096)整数倍；失败按契约返回 0（err toward unavailable）。
+    expect(bytes == 0 || bytes % 4096 == 0, isTrue);
+  }, skip: !Platform.isMacOS && !Platform.isLinux);
+
+  group('OomMonitor 三态判定与加载预检', () {
+    test('2s 轮询 应 按可用内存三态判定', () async {
+      final critical = OomMonitor(_FakeMemoryDetector(50 * 1024 * 1024));
+      final warning = OomMonitor(_FakeMemoryDetector(120 * 1024 * 1024));
+      final safe = OomMonitor(_FakeMemoryDetector(8 * 1024 * 1024 * 1024));
+      // 首轮轮询在构造后 2s 触发，等待一次周期。
+      await Future.delayed(const Duration(seconds: 2, milliseconds: 120));
+
+      expect(critical.status.value, isA<OomStatusCritical>());
+      expect(warning.status.value, isA<OomStatusWarning>());
+      expect(safe.status.value, isA<OomStatusSafe>());
+
+      critical.dispose();
+      warning.dispose();
+      safe.dispose();
+    });
+
+    test('assertCanLoad 内存充足 应 不抛', () async {
+      final monitor = OomMonitor(_FakeMemoryDetector(8 * 1024 * 1024 * 1024));
+      await monitor.assertCanLoad(
+        _model('m', 688 * 1024 * 1024),
+        embedModel: _model('e', 24 * 1024 * 1024),
+      );
+      monitor.dispose();
+    });
+
+    test('assertCanLoad 内存不足 应 抛 OomPrecheckException 含 MB 数值', () async {
+      // 所需 ≈ 688MB*1.3 + 200MB ≈ 1094MB，可用仅 100MB → 应拒绝。
+      final monitor = OomMonitor(_FakeMemoryDetector(100 * 1024 * 1024));
+      Object? caught;
+      try {
+        await monitor.assertCanLoad(_model('m', 688 * 1024 * 1024));
+      } catch (e) {
+        caught = e;
+      }
+
+      expect(caught, isA<OomPrecheckException>());
+      expect((caught as OomPrecheckException).message, contains('MB'));
+      monitor.dispose();
     });
   });
 }

@@ -70,6 +70,7 @@ class LlmEngineChannel {
       params: GenerationParams(
         maxTokens: maxTokens,
         temp: temp,
+        penalty: 1.5, // [待决议-A] llamadart 0.8.12 无 presencePenalty，用合并 penalty=1.5 近似 ROADMAP presence_penalty=1.5
         topP: 0.9,
         stopSequences: const ['<|im_end|>', '\n\n\n'],
       ),
@@ -89,6 +90,21 @@ class LlmEngineChannel {
     }
     return buf.toString();
   }
+
+  /// 文本向量化（embedding 槽委托）。
+  ///
+  /// 对齐 llamadart `LlamaEngine.embed`（`engine.dart:723`），返回 L2 归一化后的
+  /// 稠密向量。embedding 槽未加载模型时由 [ModelManager.embed] 抛
+  /// [ModelLoadException]，本通道仅做直转委托，异常透传。
+  Future<List<double>> embed(String text, {bool normalize = true}) =>
+      _engine.embed(text, normalize: normalize);
+
+  /// 批量文本向量化（embedding 槽委托）。
+  ///
+  /// 对齐 llamadart `LlamaEngine.embedBatch`（`engine.dart:740`）。
+  Future<List<List<double>>> embedBatch(List<String> texts,
+          {bool normalize = true}) =>
+      _engine.embedBatch(texts, normalize: normalize);
 
   /// 引擎是否已加载模型并就绪。
   bool get isReady => _engine.isReady;

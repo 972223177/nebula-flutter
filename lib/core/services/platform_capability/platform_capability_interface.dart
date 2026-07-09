@@ -13,6 +13,14 @@ abstract class PlatformCapability {
   /// [path] 应为应用私有目录（由 path_provider 提供，天然位于沙盒内），
   /// 不接收任意用户输入路径。返回 0 表示查询失败（调用方应以 0 视为「空间不足」兜底）。
   Future<int> getFreeDiskBytes(String path);
+
+  /// 查询系统当前可用（free）物理内存字节数。
+  ///
+  /// 与 [detect] 返回的 [CapabilityFacts.availableMemoryBytes] 语义不同：
+  /// 桌面端后者取物理总内存作保守上界，而本方法返回真实可用内存
+  /// （macOS `vm_stat` / Linux `MemAvailable` / Windows `wmic` / 移动端 availMem），
+  /// 供 OOM 运行时监控（09-07）使用。
+  Future<int> getAvailableMemoryBytes();
 }
 
 /// 设备事实（G1/OOM 预检的原材料）。
