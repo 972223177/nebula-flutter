@@ -156,10 +156,33 @@ class _StatusSection extends StatelessWidget {
               backgroundColor: scheme.surfaceContainerHighest,
             ),
             AppSpacing.gapSm,
-            Text(
-              '${_pct(percent)}　${_fmtBytes(received)}/${_fmtBytes(total)}'
-              '　${_fmtSpeed(speedBps)}　剩余 ${_fmtEta(etaSec)}',
-              style: textTheme.bodyMedium,
+            // 固定两行结构，避免速度/ETA 宽度变化引起换行导致高度抖动：
+            // 每行左右锚定，信息只在各自一侧伸缩，行数与高度恒定。
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(_pct(percent), style: textTheme.bodyMedium),
+                Text(
+                  '${_fmtBytes(received)} / ${_fmtBytes(total)}',
+                  style: textTheme.bodyMedium,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  _fmtSpeed(speedBps),
+                  style: textTheme.bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                Text(
+                  '剩余 ${_fmtEta(etaSec)}',
+                  style: textTheme.bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
             ),
           ],
         ),
@@ -285,10 +308,9 @@ class _ActionRow extends ConsumerWidget {
           onPressed: notifier.retry,
           child: const Text('重试下载'),
         ),
-      DownloadStatusDownloaded() => FilledButton.tonal(
-          onPressed: null,
-          child: const Text('已下载'),
-        ),
+      // 下载完成态由状态区「已下载完成」绿色容器表达，动作行不再渲染按钮，
+      // 避免完成提示与按钮同时出现。
+      DownloadStatusDownloaded() => const SizedBox.shrink(),
       _ => const SizedBox.shrink(),
     };
   }

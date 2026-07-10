@@ -209,7 +209,6 @@ class ModelDownloadRepository {
 
   static const int _maxRetries = 3;
   static const List<int> _backoffSeconds = <int>[1, 2, 4];
-  static const int _speedWindow = 5;
 
   /// 解析模型目录（懒加载）。调用方与存储层共用同一目录，保证 `.part` ↔ `.gguf` 路径一致。
   Future<Directory> _modelsDirectory() async {
@@ -310,14 +309,18 @@ class ModelDownloadRepository {
       final totalBytes = model.sizeBytes;
       int received = start;
 
+      // 速度/ETA 采样窗口贯穿整段下载（含重试），不在每次重试时清零，
+      // 避免断点续传或重试后首帧速度归零。
+      final samples = <_SpeedSample>[];
+      double curSpeed = 0;
+      int curEta = 0;
+
       for (int attempt = 0; attempt <= _maxRetries; attempt++) {
         // 全新下载（start==0）清除可能存在的脏 .part，避免 append 叠加导致损坏。
         if (start == 0) {
           final stale = File(tempPath);
           if (await stale.exists()) await stale.delete();
         }
-
-        final samples = <_SpeedSample>[];
 
         try {
           await _client.download(
@@ -331,16 +334,21 @@ class ModelDownloadRepository {
               received = start + count;
               final now = DateTime.now();
               samples.add(_SpeedSample(now, received));
-              if (samples.length > _speedWindow) samples.removeAt(0);
-              double speed = 0;
-              int eta = 0;
+              // 仅保留最近 ~2s 的采样，避免 dio 突发成簇回调（时间戳几乎重合）
+              // 让窗口内 dt≈0、字节几乎未变，导致速度/ETA 瞬时归零再跳回的闪烁。
+              final cutoff = now.subtract(const Duration(milliseconds: 2000));
+              while (samples.isNotEmpty && samples.first.time.isBefore(cutoff)) {
+                samples.removeAt(0);
+              }
               if (samples.length >= 2) {
-                final dt = samples.last.time.difference(samples.first.time).inMilliseconds / 1000;
+                final dt =
+                    samples.last.time.difference(samples.first.time).inMilliseconds / 1000;
                 final db = samples.last.bytes - samples.first.bytes;
-                if (dt > 0) {
-                  speed = db / dt;
+                if (dt > 0 && db > 0) {
+                  // 仅在测得有效速度时更新；否则沿用上一次有效数值，杜绝归零闪烁。
+                  curSpeed = db / dt;
                   final remaining = totalBytes - received;
-                  eta = speed > 0 ? (remaining / speed).ceil() : 0;
+                  curEta = curSpeed > 0 ? (remaining / curSpeed).ceil() : 0;
                 }
               }
               final percent = totalBytes > 0 ? received / totalBytes : 0.0;
@@ -349,8 +357,8 @@ class ModelDownloadRepository {
                   percent: percent,
                   receivedBytes: received,
                   totalBytes: totalBytes,
-                  speedBps: speed,
-                  etaSec: eta,
+                  speedBps: curSpeed,
+                  etaSec: curEta,
                 ));
               }
             },
