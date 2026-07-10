@@ -57,7 +57,12 @@ class ModelStorageRepository {
 
   Future<Directory> _resolveDefaultDir() async {
     final support = await getApplicationSupportDirectory();
-    return Directory('${support.path}/models');
+    final dir = Directory('${support.path}/models');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+      _log.info('创建模型目录: ${dir.path}');
+    }
+    return dir;
   }
 
   SharedPreferences? get _activePrefs => _resolvedPrefs ?? _prefs;

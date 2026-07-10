@@ -40,7 +40,20 @@ class DesktopPlatformCapability implements PlatformCapability {
   Future<int> getFreeDiskBytes(String path) async {
     try {
       // 桌面均支持 `df`；`-k` 输出以 1024 字节为单位的「Available」列。
-      final result = await Process.run('df', ['-k', path]);
+      // 如果路径不存在，使用父目录或根目录
+      var targetPath = path;
+      final dir = Directory(path);
+      if (!await dir.exists()) {
+        final parent = dir.parent;
+        if (await parent.exists()) {
+          targetPath = parent.path;
+        } else {
+          // 如果父目录也不存在，使用根目录
+          targetPath = Platform.isWindows ? 'C:\\' : '/';
+        }
+      }
+      
+      final result = await Process.run('df', ['-k', targetPath]);
       if (result.exitCode != 0) {
         _log.warning('df 查询失败 (exit=${result.exitCode}): ${result.stderr}');
         return 0;

@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/platform_capability/platform_capability_detector.dart';
@@ -158,14 +157,21 @@ class ModelDownloadNotifier extends Notifier<DownloadStatus> {
     }
 
     // 磁盘空间预检（MODEL-02）：可用需 ≥ 所需 × 1.2（按 models 目录所在卷）。
-    final support = await getApplicationSupportDirectory();
-    final free = await _detector.getFreeDiskBytes('${support.path}/models');
-    if (!isDiskSpaceSufficient(free, _model.sizeBytes)) {
-      state = DownloadStatusError(
-        '磁盘空间不足，无法下载该模型',
-        neededGb: _model.sizeBytes / (1024 * 1024 * 1024),
-        availableGb: free / (1024 * 1024 * 1024),
-      );
+    // 先确保目标目录存在，以获得准确的路径所在卷的磁盘空间信息；
+    // 整段纳入 try，避免目录创建/查询异常直接逃逸出 start()。
+    try {
+      final modelsDir = await _repo.ensureModelsDirectory();
+      final free = await _detector.getFreeDiskBytes(modelsDir.path);
+      if (!isDiskSpaceSufficient(free, _model.sizeBytes)) {
+        state = DownloadStatusError(
+          '磁盘空间不足，无法下载该模型',
+          neededGb: _model.sizeBytes / (1024 * 1024 * 1024),
+          availableGb: free / (1024 * 1024 * 1024),
+        );
+        return;
+      }
+    } on Object catch (e) {
+      state = DownloadStatusError('磁盘空间预检失败：$e');
       return;
     }
 

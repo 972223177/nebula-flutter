@@ -5,7 +5,9 @@ import android.content.Context
 import android.os.StatFs
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -41,13 +43,15 @@ class MainActivity : FlutterActivity() {
             // GPU：Vulkan 1.1+ 才认为有可用 GPU 后端。
             // getSystemFeatureLevel 返回编码版本（major*1000 + minor）：
             //   Vulkan 1.0 -> 1000, Vulkan 1.1 -> 1100（并非简单整数 1）。
-            val hasVulkan = packageManager.hasSystemFeature("android.hardware.vulkan.version")
+            val hasVulkan =
+                packageManager.hasSystemFeature("android.hardware.vulkan.version")
             val vulkanLevel = if (hasVulkan) {
                 packageManager.getSystemFeatureLevel("android.hardware.vulkan.version")
             } else {
                 0
             }
-            val gpuAvailable = vulkanLevel >= 1100 // 要求 Vulkan 1.1+（M4 修正：避免 >=1 恒真）
+            // 要求 Vulkan 1.1+（M4 修正：避免 >=1 恒真误判）。
+            val gpuAvailable = vulkanLevel >= 1100
             Pair(if (gpuAvailable) "vulkan" else "cpu", gpuAvailable)
         } else {
             Pair("cpu", false)
@@ -77,9 +81,27 @@ class MainActivity : FlutterActivity() {
             result.error("bad_args", "path required", null)
             return
         }
+        
         try {
-            val stat = StatFs(path)
-            val available = stat.availableBlocksLong * stat.blockSizeLong
+            // 使用路径本身或父目录查询磁盘空间（当路径不存在时）
+            val file = File(path)
+            var targetPath = path
+            
+            // 如果路径不存在，尝试使用其父目录
+            if (!file.exists()) {
+                val parent = file.parentFile
+                if (parent != null && parent.exists()) {
+                    targetPath = parent.absolutePath
+                } else {
+                    // 如果父目录也不存在，使用应用私有目录作为兜底
+                    targetPath = applicationContext.getExternalFilesDir(null)?.absolutePath
+                        ?: applicationContext.filesDir.absolutePath
+                }
+            }
+            
+            val stat = StatFs(targetPath)
+            val available =
+                stat.availableBlocksLong * stat.blockSizeLong
             result.success(available)
         } catch (e: Exception) {
             result.error("io_error", e.message, null)

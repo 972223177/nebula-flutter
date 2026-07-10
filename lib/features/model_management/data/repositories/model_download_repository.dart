@@ -195,6 +195,7 @@ class ModelDownloadRepository {
   final ModelDownloadClient _client;
   final SharedPreferences? _prefs;
   final Directory? _modelsDir;
+  Directory? _resolvedModelsDir;
 
   /// 在途下载表（modelId → 控制器），用于去重，防止并发 start 对同一
   /// `.part` 重复以 append 写入导致字节错位、文件损坏。
@@ -213,9 +214,22 @@ class ModelDownloadRepository {
   /// 解析模型目录（懒加载）。调用方与存储层共用同一目录，保证 `.part` ↔ `.gguf` 路径一致。
   Future<Directory> _modelsDirectory() async {
     if (_modelsDir != null) return _modelsDir;
+    if (_resolvedModelsDir != null) return _resolvedModelsDir!;
     final support = await getApplicationSupportDirectory();
-    return Directory('${support.path}/models');
+    final dir = Directory('${support.path}/models');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+      _log.info('创建模型目录: ${dir.path}');
+    }
+    _resolvedModelsDir = dir;
+    return dir;
   }
+
+  /// 确保模型目录存在并返回其路径。
+  ///
+  /// 供下载前磁盘空间预检使用：先创建目录，再按其所在卷查询可用空间，
+  /// 避免目录不存在时落到其他卷导致空间判断失真。内部复用 [_modelsDirectory] 缓存。
+  Future<Directory> ensureModelsDirectory() async => _modelsDirectory();
 
   /// 临时下载文件路径（`{dir}/{id}.part`）。
   Future<String> partPathFor(ModelInfo model) async {
