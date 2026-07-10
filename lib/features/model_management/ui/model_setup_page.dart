@@ -183,6 +183,7 @@ class _SupportedScaffold extends ConsumerWidget {
               ),
             Expanded(
               child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: AppSpacing.pageHorizontal,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -252,44 +253,54 @@ class _BundledEmbeddingCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(Icons.inventory_2, color: scheme.onSurfaceVariant),
                 AppSpacing.gapSm,
                 Expanded(
-                  child: Text(model.name, style: textTheme.titleMedium),
-                ),
-                if (isRecommended)
-                  Padding(
-                    padding: const EdgeInsets.only(left: AppSpacing.xs),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.xs,
-                        vertical: AppSpacing.xs / 2,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(model.name, style: textTheme.titleMedium),
+                      const SizedBox(height: AppSpacing.xs),
+                      Wrap(
+                        spacing: AppSpacing.xs,
+                        runSpacing: AppSpacing.xs,
+                        children: [
+                          if (isRecommended)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xs,
+                                vertical: AppSpacing.xs / 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: scheme.secondaryContainer,
+                                borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
+                              ),
+                              child: Text(
+                                '推荐设备使用',
+                                style: textTheme.bodySmall
+                                    ?.copyWith(color: scheme.onSecondaryContainer),
+                              ),
+                            ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.xs,
+                              vertical: AppSpacing.xs / 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
+                            ),
+                            child: Text(
+                              '已内置 · 免下载',
+                              style: textTheme.bodySmall
+                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
                       ),
-                      decoration: BoxDecoration(
-                        color: scheme.secondaryContainer,
-                        borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
-                      ),
-                      child: Text(
-                        '推荐设备使用',
-                        style: textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSecondaryContainer),
-                      ),
-                    ),
-                  ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.xs,
-                    vertical: AppSpacing.xs / 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
-                  ),
-                  child: Text(
-                    '已内置 · 免下载',
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: scheme.onSurfaceVariant),
+                    ],
                   ),
                 ),
               ],

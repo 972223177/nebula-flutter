@@ -152,7 +152,7 @@ class _ModeSwitch extends ConsumerWidget {
             ],
           ),
         ],
-        if (!embeddingReady) ...[
+        if (!embeddingReady && state is! SmartReplyError) ...[
           AppSpacing.gapXs,
           Text(
             '语义增强未启用：未下载 Embedding 模型',
@@ -316,7 +316,7 @@ class _AiTagRow extends StatelessWidget {
   }
 }
 
-/// 错误行（图标 + 文案 + 重试按钮）。
+/// 错误行（图标 + 文案 + 重试按钮），使用 Material 3 errorContainer 容器样式。
 class _ErrorRow extends ConsumerWidget {
   final String message;
   final String conversationId;
@@ -327,25 +327,41 @@ class _ErrorRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        Icon(Icons.error_outline, size: 20, color: scheme.error),
-        AppSpacing.gapSm,
-        Expanded(
-          child: Text(
-            message,
-            style: textTheme.bodyMedium?.copyWith(
-              color: scheme.onSurfaceVariant,
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline, size: 20, color: scheme.error),
+          AppSpacing.gapSm,
+          Expanded(
+            child: Text(
+              message,
+              style: textTheme.bodyMedium?.copyWith(
+                color: scheme.onErrorContainer,
+              ),
             ),
           ),
-        ),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: scheme.error),
-          onPressed: () =>
-              ref.read(smartReplyProvider(conversationId).notifier).retry(),
-          child: const Text('重试'),
-        ),
-      ],
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: scheme.error,
+              padding: EdgeInsets.zero,
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: () =>
+                ref.read(smartReplyProvider(conversationId).notifier).retry(),
+            child: const Text('重试'),
+          ),
+        ],
+      ),
     );
   }
 }

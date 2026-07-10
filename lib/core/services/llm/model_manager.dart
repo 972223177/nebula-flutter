@@ -204,7 +204,11 @@ class ModelManager {
     // 避免按 sizeBytes 比对（声明值可能与真实文件字节数存在偏差）导致每次启动重拷。
     if (await file.exists()) return;
     final data = await rootBundle.load(model.assetPath!);
-    await file.writeAsBytes(data.buffer.asUint8List());
+    // ByteData.buffer 可能共享底层 ByteBuffer，必须按 offsetInBytes/lengthInBytes
+    // 截取，否则可能写出多余字节或损坏 GGUF 文件。
+    await file.writeAsBytes(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
     _log.info('内置模型已安装: $finalPath');
   }
 

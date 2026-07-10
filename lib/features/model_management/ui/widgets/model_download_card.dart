@@ -39,14 +39,27 @@ class ModelDownloadCard extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(Icons.inventory_2, color: scheme.onSurfaceVariant),
                 AppSpacing.gapSm,
                 Expanded(
-                  child: Text(model.name, style: textTheme.titleMedium),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(model.name, style: textTheme.titleMedium),
+                      const SizedBox(height: AppSpacing.xs),
+                      Wrap(
+                        spacing: AppSpacing.xs,
+                        runSpacing: AppSpacing.xs,
+                        children: [
+                          if (isRecommended) _RecommendedChip(),
+                          _SourceBadge(),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                if (isRecommended) _RecommendedChip(),
-                _SourceBadge(),
               ],
             ),
             AppSpacing.gapMd,

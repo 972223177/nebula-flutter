@@ -9,6 +9,7 @@ import '../../chat/providers/chat_notifier.dart';
 import '../../conversation/data/conversation_id_utils.dart';
 import '../../model_management/providers/model_provider.dart';
 import '../../model_management/data/models/model_info.dart';
+import '../../model_management/data/repositories/model_storage_repository.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import 'smart_reply_service_provider.dart';
@@ -97,7 +98,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _debounce = Timer(delay, _generate);
   }
 
-  /// 触发一次完整生成：取消旧流 → 清缓存 → Loading → 懒加载 → 流式 → Ready/Error。
+  /// 触发一次完整生成：取消旧流 → 清缓存 → Loading → 懒加载 → 流式 → Ready/Error/Unavailable。
   void _generate() {
     if (_lastInput == null || _lastInput!.trim().isEmpty) {
       state = SmartReplyIdle(_mode, _polishStyle);
@@ -117,9 +118,25 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   ///
   /// L-1：启动流时挂 30s 超时保护 [Timer]，超时取消在途流并转 [SmartReplyError]；
   /// onDone/onError 中一并 [Timer.cancel]，[ref.onDispose] 兜底。
+  ///
+  /// 模型文件缺失时特别处理为 [SmartReplyUnavailable]，避免在聊天页展示带模式切换的
+  /// 错误态（UI-05 / AIGC 合规：无可用模型时应静默降级，不呈现无效交互）。
   Future<void> _runGenerate() async {
     try {
       await _ensureChatLoaded();
+    } on ModelLoadException catch (e) {
+      if (!ref.mounted) return;
+      // 文件缺失 → 不可用态（隐藏模式切换、polish 风格等无效交互）。
+      if (e.message.contains('不存在') || e.message.contains('无法加载')) {
+        state = SmartReplyUnavailable(
+          '模型文件缺失，请前往模型设置下载',
+          _mode,
+          _polishStyle,
+        );
+      } else {
+        state = SmartReplyError('模型加载失败：$e', _mode, _polishStyle);
+      }
+      return;
     } on Object catch (e) {
       if (!ref.mounted) return;
       state = SmartReplyError('模型加载失败：$e', _mode, _polishStyle);
