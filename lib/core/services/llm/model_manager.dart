@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:llamadart/llamadart.dart';
 
-import '../../../core/utils/nebula_logger.dart';
+import '../../../core/utils/ai_smart_reply_log.dart';
 import '../platform_capability/platform_capability_detector.dart';
 import '../platform_capability/platform_capability_interface.dart';
 import '../../../features/model_management/data/models/model_info.dart';
@@ -61,7 +61,12 @@ final class ModelLoadStatusError extends ModelLoadStatus {
 /// - 引用计数：load 幂等（同 id 不重复 load，仅 ++），计数归零才 dispose。
 /// - 双槽（D-02）：chat / embedding 各自独立计数、状态器与通道。
 class ModelManager {
-  static final _log = NebulaLogger('ModelManager');
+  static final _log = AiSmartReplyLog('ModelManager');
+
+  /// 调试开关：置 [true] 后 [generateStream] 会在推理前打印模型实际接收的
+  /// 渲染后 prompt（套用 GGUF chat template）。用于确诊弱模型吐乱码到底是
+  /// 「grammar 把模型带崩」还是「chat template 没套对」。默认关闭，零开销。
+  static const bool kDumpRenderedPrompt = false;
 
   /// 构造注入四个抽象依赖（均可 Fake）：
   /// [channel] 聊天推理通道、[embedChannel] 语义向量通道、
@@ -175,10 +180,18 @@ class ModelManager {
         _embedLoadedSizeBytes = model.sizeBytes;
         _embedRef++;
       }
-      _log.info(
-        '模型加载就绪: id=${model.id} backend=$_chatBackend '
-        'size=${(model.sizeBytes / (1024 * 1024)).toStringAsFixed(0)}MB',
-      );
+      if (isChat) {
+        _log.info(
+          '聊天模型加载就绪: id=${model.id} backend=$_chatBackend '
+          'size=${(model.sizeBytes / (1024 * 1024)).toStringAsFixed(0)}MB',
+        );
+      } else {
+        // embedding 槽就绪：明确打印启动成功，便于确认语义增强已生效。
+        _log.info(
+          'Embedding 模型启动成功，语义增强已启用: id=${model.id} '
+          'size=${(model.sizeBytes / (1024 * 1024)).toStringAsFixed(0)}MB',
+        );
+      }
       // 在途加载期间 dispose() 已执行则跳过状态写入（避免写已销毁 ValueNotifier）。
       if (_disposed) return;
       status.value = const ModelLoadStatusReady();
@@ -248,19 +261,51 @@ class ModelManager {
     _embedStatus.value = const ModelLoadStatusLoading();
   }
 
+  /// 仅卸载 chat 槽（模型切换用）：引用计数归零 + dispose chat 通道 + 复位 chat 状态。
+  ///
+  /// 与 [forceUnload] 不同，[embedding] 槽保持常驻不受影响。供
+  /// [ModelProvider.setDefaultModel] 在用户切换默认模型后调用，使下次生成按新默认
+  /// 重新加载（[SmartReplyNotifier._ensureChatLoaded] 见到 chat 槽未就绪才触发 load）。
+  Future<void> unloadChat() async {
+    _chatRef = 0;
+    if (_chatLoadedId != null) {
+      await _channel.dispose();
+    }
+    _chatLoadedId = null;
+    _chatBackend = null;
+    _chatLoadedSizeBytes = null;
+    _chatInflight = null;
+    _chatStatus.value = const ModelLoadStatusLoading();
+    _log.info('chat 槽已卸载（等待按新默认模型重载）');
+  }
+
   /// 流式推理（chat 槽），内部串行化（单推理队列，R-2 缓解）。
   ///
   /// 进入时若已有在途推理则 await 其完成，否则置队列锁，待本流被消费完毕后
   /// 释放锁。delegate 到 [LlmEngineChannel.streamChat]。
   ///
   /// [penalty] 重复惩罚（由 [SmartReplyService] 按业务模式计算后透传）。
+  /// [enableThinking] 关闭思考链（默认 false，见 [LlmEngineChannel.streamChat]）。
+  /// [grammar] GBNF 受控解码串（[SmartReplyService] 按模式构造），为 null 不启用。
   Stream<String> generateStream(
     List<LlamaChatMessage> history, {
     int maxTokens = 256,
     double temp = 0.4,
     double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
   }) async* {
-    _log.debug('generateStream 开始: history=${history.length} maxTokens=$maxTokens');
+    _log.debug('generateStream 开始: history=${history.length} maxTokens=$maxTokens thinking=$enableThinking grammar=${grammar != null}');
+    // 调试：打印模型实际接收的渲染后 prompt，确诊 chat template 是否套对
+    // （MiniCPM5 弱模型吐乱码时，区分 grammar 退化 vs template 错位）。
+    if (kDumpRenderedPrompt) {
+      try {
+        final rendered = await _channel.renderPrompt(history);
+        _log.debug('渲染后 prompt:\n$rendered');
+      } catch (e) {
+        _log.warning('渲染 prompt 失败（忽略）: $e');
+      }
+    }
     if (_chatInflight != null) {
       await _chatInflight!.future;
     }
@@ -272,6 +317,8 @@ class ModelManager {
         maxTokens: maxTokens,
         temp: temp,
         penalty: penalty,
+        enableThinking: enableThinking,
+        grammar: grammar,
       )) {
         yield chunk;
       }

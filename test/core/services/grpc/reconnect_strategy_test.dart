@@ -27,15 +27,20 @@ void main() {
       expect(s.scheduleDelay(), 16);
     });
 
-    test('onAttempt 4 次内 delay 翻倍上限 30s（5次后 fatal 阻止）', () {
+    test('onAttempt 4 次内 delay 翻倍，5 次起封顶 30s', () {
       s.onAttempt(); // 1
+      expect(s.wasRetrying, true);
+      expect(s.scheduleDelay(), 2);
       s.onAttempt(); // 2
+      expect(s.scheduleDelay(), 4);
       s.onAttempt(); // 3
+      expect(s.scheduleDelay(), 8);
       s.onAttempt(); // 4
-      // 4 次未触发 fatal (阈值 5)
       expect(s.scheduleDelay(), 16);
-      s.onAttempt(); // 5 → 触发 fatal
-      expect(s.scheduleDelay(), -1);
+      s.onAttempt(); // 5 → 翻倍上限 30s
+      expect(s.scheduleDelay(), 30);
+      s.onAttempt(); // 6 → 维持封顶
+      expect(s.scheduleDelay(), 30);
     });
 
     test('reset 清零所有计数器', () {
@@ -59,15 +64,15 @@ void main() {
       expect(s.scheduleDelay(), 1);
     });
 
-    test('连续失败达 fatal 阈值后被阻止', () {
-      for (var i = 0; i < 5; i++) {
+    test('连续失败达 fatal 阈值(10)后被阻止', () {
+      for (var i = 0; i < 10; i++) {
         s.onAttempt();
       }
       expect(s.scheduleDelay(), -1); // fatal 阻止
     });
 
     test('reset 解除 fatal 阻止', () {
-      for (var i = 0; i < 5; i++) {
+      for (var i = 0; i < 10; i++) {
         s.onAttempt();
       }
       expect(s.scheduleDelay(), -1);

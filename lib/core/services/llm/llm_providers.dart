@@ -1,6 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/utils/nebula_logger.dart';
+import '../../../core/utils/ai_smart_reply_log.dart';
 import 'llm_capability.dart';
 import 'llm_engine_channel.dart';
 import 'model_manager.dart';
@@ -9,7 +11,7 @@ import '../../../features/ai/providers/model_setup_notifier.dart';
 import '../../../features/model_management/data/repositories/model_storage_repository.dart';
 
 /// 模块级日志器，记录 LLM 引擎/Manager 的 Provider 生命周期。
-final _log = NebulaLogger('LlmProviders');
+final _log = AiSmartReplyLog('LlmProviders');
 
 /// 平台能力检测器 Provider（懒加载，首次 watch 触发检测，CONTEXT D-03）。
 ///
@@ -113,4 +115,24 @@ final modelManagerProvider = Provider<ModelManager>((ref) {
   );
   ref.onDispose(manager.dispose);
   return manager;
+});
+
+/// embedding 槽就绪状态 Provider（可被 Riverpod watch）。
+///
+/// [ModelManager.embedStatus] 是普通 [ValueNotifier]，Riverpod 的 `ref.watch`
+/// 无法直接监听 `ValueNotifier`；故包成 [StreamProvider]：槽状态变化时发射新的
+/// 就绪布尔值，使消费方（如智能回复栏）在 embedding 模型加载完成后**自动重建**、
+/// 隐藏「语义增强未启用」提示（09-09 修复：此前读 getter 导致加载完后提示不刷新）。
+final embeddingReadyProvider = StreamProvider<bool>((ref) {
+  final manager = ref.watch(modelManagerProvider);
+  final status = manager.embedStatus;
+  final controller = StreamController<bool>();
+  void emit() => controller.add(status.value is ModelLoadStatusReady);
+  emit();
+  status.addListener(emit);
+  ref.onDispose(() {
+    status.removeListener(emit);
+    controller.close();
+  });
+  return controller.stream;
 });

@@ -40,6 +40,8 @@ class _FakeChannel extends LlmEngineChannel {
     int maxTokens = 256,
     double temp = 0.4,
     double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
   }) =>
       const Stream<String>.empty();
 }
@@ -162,7 +164,7 @@ void main() {
         ],
       );
 
-      expect(find.text('MiniCPM5-1B'), findsOneWidget);
+      expect(find.text('Qwen2.5-0.5B-Instruct'), findsOneWidget);
       expect(find.text('来源：ModelScope（魔搭社区）'), findsOneWidget);
       // idle 态应渲染动作行，提供「下载模型」入口。
       expect(find.widgetWithText(FilledButton, '下载模型'), findsOneWidget);
@@ -225,7 +227,7 @@ void main() {
       expect(find.textContaining('已存在相同模型'), findsOneWidget);
     });
 
-    testWidgets('downloaded 状态 应 渲染 已下载完成提示与禁用按钮', (tester) async {
+    testWidgets('downloaded 状态 应 渲染 已下载完成提示且无动作按钮', (tester) async {
       await pumpCard(
         tester,
         const ModelDownloadCard(modelId: 'minicpm5'),
@@ -237,10 +239,8 @@ void main() {
       );
 
       expect(find.textContaining('已下载完成'), findsOneWidget);
-      final btn = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, '已下载'),
-      );
-      expect(btn.onPressed, isNull);
+      // 完成态由状态区绿色容器表达，动作行不再渲染按钮（避免与提示并存）。
+      expect(find.widgetWithText(FilledButton, '已下载'), findsNothing);
     });
   });
 

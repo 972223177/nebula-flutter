@@ -75,13 +75,16 @@ class ModelInfo {
 /// URL 写死为 REQUIRMENTS MODEL-01 的 ModelScope resolve 地址，
 /// 不拼接任何外部输入，杜绝 URL 注入风险。
 const List<ModelInfo> kModelScopeModels = <ModelInfo>[
+  // 注：原 `OpenBMB/MiniCPM5-1B-GGUF` 仓库仅提供 base（预训练）权重，无 instruct
+  // 变体，喂 ChatML 指令模板会全程吐乱码（已实测）。故 minicpm5 槽改指向已验证可用
+  // 的小型指令模型 Qwen2.5-0.5B-Instruct（llama.cpp 生态支持最充分、指令遵循最稳）。
   ModelInfo(
     id: 'minicpm5',
-    name: 'MiniCPM5-1B',
-    sizeBytes: 688 * 1024 * 1024,
+    name: 'Qwen2.5-0.5B-Instruct',
+    sizeBytes: 491 * 1024 * 1024,
     quant: 'Q4_K_M',
     url:
-        'https://www.modelscope.cn/models/OpenBMB/MiniCPM5-1B-GGUF/resolve/master/MiniCPM5-1B-Q4_K_M.gguf',
+        'https://www.modelscope.cn/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/qwen2.5-0.5b-instruct-q4_k_m.gguf',
   ),
   ModelInfo(
     id: 'qwen3',

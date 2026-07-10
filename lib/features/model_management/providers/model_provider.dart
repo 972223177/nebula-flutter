@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/error/app_exceptions.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
-import '../../../core/services/platform_capability/platform_capability_detector.dart';
 import '../../../core/utils/providers.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../data/repositories/model_storage_repository.dart';
@@ -60,7 +59,6 @@ final class ModelProviderError extends ModelProviderState {
 class ModelProvider extends Notifier<ModelProviderState> {
   static final _log = NebulaLogger('ModelProvider');
 
-  late final PlatformCapabilityDetector _detector;
   late final ModelManager _manager;
   late final ModelStorageRepository _storage;
 
@@ -78,7 +76,6 @@ class ModelProvider extends Notifier<ModelProviderState> {
 
   @override
   ModelProviderState build() {
-    _detector = ref.watch(platformCapabilityDetectorProvider);
     _manager = ref.watch(modelManagerProvider);
     _storage = ref.watch(modelStorageRepositoryProvider);
     final prefs = ref.watch(sharedPreferencesProvider);
@@ -152,6 +149,9 @@ class ModelProvider extends Notifier<ModelProviderState> {
   }
 
   /// 设定默认模型：写入 ai_model_config JSON（仅记录 id，不存绝对路径）。
+  ///
+  /// 同时热卸载当前 chat 槽，使下次生成按新默认模型重新加载——无需重启 App 即可
+  /// 切换端侧模型（embedding 槽保持常驻，不受影响）。
   Future<void> setDefaultModel(String id) async {
     final prefs = ref.read(sharedPreferencesProvider);
     final config = <String, Object?>{
@@ -160,22 +160,29 @@ class ModelProvider extends Notifier<ModelProviderState> {
     await prefs.setString(_configKey, jsonEncode(config));
     _defaultModelId = id;
     _log.info('设定默认模型: $id');
-    state = ModelProviderReady(
-      aiEnabled: _aiEnabled,
-      defaultModelId: id,
-      downloadedIds: _currentIds,
-    );
+    // 热切换：卸载 chat 槽，下次生成按新默认模型重新加载。
+    await _manager.unloadChat();
+    if (state case ModelProviderReady()) {
+      state = ModelProviderReady(
+        aiEnabled: _aiEnabled,
+        defaultModelId: id,
+        downloadedIds: _currentIds,
+      );
+    }
   }
 
-  /// 解析默认模型 id：已设定则用之；否则按设备 RAM 路由（D-03）。
+  /// 默认 chat 模型 id（无用户显式设定时采用）。
   ///
-  /// 统一用 [CapabilityFacts.totalMemoryBytes] 比较：
-  /// ≥8GB → MiniCPM5（默认），<6GB → Qwen3，6–8GB 保守取 MiniCPM5。
+  /// 统一为 `qwen3`（Qwen3-0.6B instruct）——llama.cpp 生态验证最充分、指令遵循最稳；
+  /// 用户可在模型设置页「设为默认」切换其它已下载模型。原 RAM 路由默认
+  /// `minicpm5`，但该 GGUF 为 base 预训练权重、缺指令微调，已将其改指向可用小模型，
+  /// 故不再按 RAM 默认 minicpm5。
+  static const String kDefaultModelId = 'qwen3';
+
+  /// 解析默认模型 id：已设定则用之；否则返回 [kDefaultModelId]（qwen3）。
   Future<String> getDefaultModelId() async {
     if (_defaultModelId != null) return _defaultModelId!;
-    final facts = await _detector.detectFacts();
-    final gb = facts.totalMemoryBytes / (1024 * 1024 * 1024);
-    return gb >= 8 ? 'minicpm5' : (gb < 6 ? 'qwen3' : 'minicpm5');
+    return kDefaultModelId;
   }
 
   Map<String, dynamic>? _readConfig(SharedPreferences prefs) {

@@ -10,8 +10,10 @@ import '../../../core/widgets/top_notification.dart';
 import '../../ai/providers/chat_input_controller_provider.dart';
 import '../../ai/providers/smart_reply_provider.dart';
 import '../../ai/ui/oom_banner.dart';
-import '../../ai/ui/smart_reply_bar.dart';
+import '../../ai/ui/smart_reply_panel.dart';
 import '../../contact/providers/contact_notifier.dart';
+import '../../model_management/data/models/model_info.dart';
+import '../../model_management/providers/model_provider.dart';
 import '../../conversation/data/conversation_id_utils.dart';
 import '../data/models/message_model.dart';
 import '../providers/chat_notifier.dart';
@@ -175,6 +177,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
       final currentUserId = chat.currentUserId;
       final isSingle = ConversationIdUtils.extractPeerUid(convId, currentUserId) != null;
 
+      // 面板化改造：保留 smartReplyProvider 常驻（provider 生命周期由面板
+      // openPanel/closePanel 管理，此处仅维持引用，避免 autoDispose 卸载）。
+      ref.watch(smartReplyProvider(convId));
+      final aiState = ref.watch(modelProviderProvider);
+      final aiEnabled = aiState is ModelProviderReady && aiState.aiEnabled;
+      final hasChatModel = aiState is ModelProviderReady &&
+          aiState.downloadedIds.any(
+            (id) => kModelScopeModels.any((m) => m.id == id && !m.isEmbedding),
+          );
+
       return Scaffold(
         // UI-03：键盘弹起时推挤内容上移，避免输入栏被遮挡。
         resizeToAvoidBottomInset: true,
@@ -229,7 +241,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
               ),
             ),
             if (!chat.isDissolved) ...[
-              SmartReplyBar(conversationId: convId),
               ChatInputBar(
                 onSend: (content) {
                   ref
@@ -241,6 +252,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
                       .cancel();
                 },
                 controller: ref.watch(chatInputControllerProvider),
+                aiAvailable: aiEnabled && hasChatModel,
+                onAiTap: () => showSmartReplyPanel(
+                  context,
+                  conversationId: convId,
+                ),
               ),
             ],
           ],

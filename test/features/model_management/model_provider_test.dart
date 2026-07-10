@@ -58,6 +58,8 @@ class _FakeChannel extends LlmEngineChannel {
     int maxTokens = 256,
     double temp = 0.4,
     double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
   }) =>
       const Stream<String>.empty();
 }
@@ -248,7 +250,7 @@ void main() {
       expect(c.read(modelProviderProvider), isA<ModelProviderInitial>());
     });
 
-    test('getDefaultModelId RAM≥8GB 应 返回 minicpm5', () async {
+    test('getDefaultModelId 无显式默认 应 返回 qwen3', () async {
       final prefs = await _mockPrefs(<String, Object>{});
       final facts = CapabilityFacts(
         availableMemoryBytes: 10 * 1024 * 1024 * 1024,
@@ -267,7 +269,7 @@ void main() {
 
       final id =
           await c.read(modelProviderProvider.notifier).getDefaultModelId();
-      expect(id, 'minicpm5');
+      expect(id, 'qwen3');
     });
 
     test('getDefaultModelId RAM<6GB 应 返回 qwen3', () async {

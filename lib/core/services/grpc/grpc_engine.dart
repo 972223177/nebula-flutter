@@ -248,7 +248,7 @@ class GrpcEngine {
 
     // ── 未连接 → 缓冲请求 + 触发重连 ──
     if (!_connected) {
-      // Isolate 未启动时缓冲只会永久挂起，直接返回错误
+      // Isolate 未启动，缓冲请求无处可去（会永久挂起），直接返回错误。
       if (_isolate == null) {
         return const GrpcResponse(
           code: GrpcErrorCode.internalError,
@@ -626,6 +626,12 @@ class GrpcEngine {
     assert(kDebugMode, 'handleConnectionStateForTest 仅供测试使用');
     _handleConnectionState(event);
   }
+
+  /// 测试钩子：允许测试从外部注入一个 Isolate 句柄，使断连状态下 send()
+  /// 能进入缓冲路径（验证缓冲/排空逻辑），而无需真实启动 gRPC 握手。
+  /// spawn 与入口函数由测试文件自行负责，这里仅暴露 [_isolate] 的赋值通道。
+  @visibleForTesting
+  set testIsolate(Isolate? isolate) => _isolate = isolate;
 
   // ════════════════════════════════════════════════════════════════
   // 清理

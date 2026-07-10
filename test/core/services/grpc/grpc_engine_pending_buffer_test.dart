@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
@@ -13,8 +15,11 @@ void main() {
   group('GrpcEngine engine 缓冲', () {
     late GrpcEngine engine;
 
-    setUp(() {
+    setUp(() async {
       engine = GrpcEngine(getToken: () => null);
+      // spawn 最小 isolate 并注入，使 _isolate != null，断连时 send() 走缓冲路径
+      // （而非命中「Isolate 未启动」立即拒绝分支）。dispose 会安全 kill 该 isolate。
+      engine.testIsolate = await Isolate.spawn(_testIsolateEntry, null);
     });
 
     tearDown(() {
@@ -31,6 +36,19 @@ void main() {
       // 不会立即完成（被缓冲）
       await Future<void>.delayed(Duration.zero);
       expect(future, isA<Future<GrpcResponse>>());
+    });
+
+    test('isolate 未启动且未连接时 send() 立即返回 internalError（不缓冲）', () async {
+      // 不复用 setUp 的 isolate：此处构造真正的未初始化引擎。
+      final localEngine = GrpcEngine(getToken: () => null);
+      localEngine.handleConnectionStateForTest(
+        const ConnectionStateEvent(type: ConnectionStateType.disconnected),
+      );
+
+      final resp = await localEngine.send('test/method', [1, 2, 3]);
+      expect(resp.code, GrpcErrorCode.internalError);
+      expect(resp.message, '连接未初始化');
+      await localEngine.dispose();
     });
 
     test('缓冲请求不自动超时，依赖状态事件驱动（connected flush / error drain）', () async {
@@ -193,3 +211,7 @@ void main() {
     });
   });
 }
+
+/// 仅用于本测试的最小 Isolate 入口：空转，等待被 [GrpcEngine.dispose] 的
+/// `_isolate?.kill` 终止，避免真实 gRPC Isolate 握手依赖。
+void _testIsolateEntry(Object? _) {}

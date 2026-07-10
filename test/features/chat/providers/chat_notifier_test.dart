@@ -346,6 +346,8 @@ void main() {
 
         // 退出会话（dispose 触发 ref.onDispose）
         c.dispose();
+        // onDispose 内的 reportRead 在延迟 microtask 中执行，等待其完成再断言
+        await Future<void>.delayed(Duration.zero);
         expect(
           fakeConvListNotifier.reportReadCalls,
           equals([testConvId, testConvId]),

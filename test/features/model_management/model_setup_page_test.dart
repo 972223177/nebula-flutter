@@ -51,6 +51,8 @@ class _FakeChannel extends LlmEngineChannel {
     int maxTokens = 256,
     double temp = 0.4,
     double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
   }) =>
       const Stream<String>.empty();
 }
@@ -272,7 +274,7 @@ void main() {
 
       // 两张下载卡片（minicpm5 + qwen3）。
       expect(find.byType(ModelDownloadCard), findsNWidgets(2));
-      expect(find.text('MiniCPM5-1B'), findsOneWidget);
+      expect(find.text('Qwen2.5-0.5B-Instruct'), findsOneWidget);
       expect(find.text('Qwen3-0.6B'), findsOneWidget);
 
       // 检测区空态文案。

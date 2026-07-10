@@ -18,6 +18,7 @@ import 'package:drift/native.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
 import 'package:nebula_flutter/features/ai/data/dynamic_context_selector.dart';
+import 'package:nebula_flutter/features/ai/providers/ai_context_pref_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/dynamic_context_selector_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
@@ -148,6 +149,12 @@ class FakeModelProvider extends ModelProvider {
       );
 }
 
+/// 「禁用聊天记录上下文」偏好假实现（默认 false=启用上下文）。
+class FakeAiContextNotifier extends AiContextPrefNotifier {
+  @override
+  bool build() => false;
+}
+
 /// 直接返回 chatNotifier 内存 [messages] 的假上下文选择器。
 ///
 /// H-1 修复后 [_buildHistory] 经 [DynamicContextSelector.selectContext] 取数，
@@ -185,6 +192,7 @@ ProviderContainer _makeContainer(FakeSmartReplyService svc) => ProviderContainer
         chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
         dynamicContextSelectorProvider
             .overrideWith((ref) => FakeDynamicContextSelector(ref)),
+        aiContextPrefProvider.overrideWith(() => FakeAiContextNotifier()),
       ],
     );
 
@@ -203,26 +211,29 @@ void main() {
   test('取消链-场景1 dispose：容器销毁 → _sub 取消，无幽灵态', () async {
     final svc = FakeSmartReplyService()..autoClose = false;
     final (c, sub, notifier) = _watch(svc);
+    notifier.openPanel();
     notifier.setInput('在吗');
-    await Future.delayed(const Duration(milliseconds: 350));
-    expect(sub.read(), isA<SmartReplyStreaming>());
+    await Future.delayed(const Duration(milliseconds: 600));
+    expect(sub.read(), isA<SmartReplyLoading>());
     expect(svc.cancelled, isFalse);
     c.dispose();
     // dispose 触发 build 内 ref.onDispose → _sub.cancel()
     expect(svc.cancelled, isTrue);
   });
 
-  // 场景2：新消息到达 → 旧 _sub 取消 + 新 debounce 重启（generate +1）。
-  test('取消链-场景2 新消息：旧流取消 + 重新生成（generate +1）', () async {
+  // 场景2：面板打开期间新消息到达 → 不自动重算（b6），保持 Ready。
+  test('取消链-场景2 新消息(面板打开)：保持 Ready，不重新生成', () async {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = _watch(svc);
+    notifier.openPanel();
     notifier.setInput('在吗');
-    await Future.delayed(const Duration(milliseconds: 450));
+    await Future.delayed(const Duration(milliseconds: 700));
     final before = sub.read();
     expect(before, isA<SmartReplyReady>());
     expect(svc.generateCalls, 1);
 
-    // 触发新消息：ChatLoaded 追加一条 → smartReply.build 重入
+    // 触发新消息：ChatLoaded 追加一条 → 面板化后 build 不再 watch chatNotifier，
+    // 不应自动重算。
     final chat = c.read(chatNotifierProvider('c1').notifier) as FakeChatNotifier;
     chat.setMessages([
       MessageModel(
@@ -240,21 +251,20 @@ void main() {
         clientTs: 2000,
       ),
     ]);
-    // 越过新 debounce(300ms) + 流发射
     await Future.delayed(const Duration(milliseconds: 450));
     final after = sub.read();
-    expect(after, isA<SmartReplyReady>());
-    expect(svc.generateCalls, 2, reason: '新消息应触发一次重新生成');
-    expect(svc.cancelled, isTrue, reason: '旧在途流应被取消');
+    expect(after, isA<SmartReplyReady>(), reason: '保持 Ready');
+    expect(svc.generateCalls, 1, reason: '新消息不应触发重新生成（b6）');
   });
 
   // 场景3：输入焦点变化（失焦/空输入）→ setInput(null) 回到 Idle，_sub 取消。
   test('取消链-场景3 失焦/空输入：setInput(null) → Idle + _sub 取消', () async {
     final svc = FakeSmartReplyService()..autoClose = false;
     final (c, sub, notifier) = _watch(svc);
+    notifier.openPanel();
     notifier.setInput('你好');
-    await Future.delayed(const Duration(milliseconds: 350));
-    expect(sub.read(), isA<SmartReplyStreaming>());
+    await Future.delayed(const Duration(milliseconds: 600));
+    expect(sub.read(), isA<SmartReplyLoading>());
     notifier.setInput(null);
     expect(sub.read(), isA<SmartReplyIdle>());
     expect(svc.cancelled, isTrue);
@@ -267,8 +277,9 @@ void main() {
   test('取消链-场景4 进后台：保留 Ready，不重复 generate', () async {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = _watch(svc);
+    notifier.openPanel();
     notifier.setInput('在吗');
-    await Future.delayed(const Duration(milliseconds: 450));
+    await Future.delayed(const Duration(milliseconds: 700));
     expect(sub.read(), isA<SmartReplyReady>());
     expect(svc.generateCalls, 1);
     // 模拟进后台停留：无新事件期间等待更久
@@ -283,12 +294,12 @@ void main() {
   test('取消链-场景5 超时：异常透传 → SmartReplyError，非幽灵 Loading', () async {
     final svc = FakeSmartReplyService()..failWithError = true;
     final (c, sub, notifier) = _watch(svc);
+    notifier.openPanel();
     notifier.setInput('在吗');
-    await Future.delayed(const Duration(milliseconds: 350));
+    await Future.delayed(const Duration(milliseconds: 600));
     final st = sub.read();
     expect(st, isA<SmartReplyError>());
     expect(st, isNot(isA<SmartReplyLoading>()));
-    expect(st, isNot(isA<SmartReplyStreaming>()));
     sub.close();
     c.dispose();
   });
@@ -297,9 +308,10 @@ void main() {
   test('取消链-场景6 发消息：cancel() → Idle + _sub 取消', () async {
     final svc = FakeSmartReplyService()..autoClose = false;
     final (c, sub, notifier) = _watch(svc);
+    notifier.openPanel();
     notifier.setInput('你好');
-    await Future.delayed(const Duration(milliseconds: 350));
-    expect(sub.read(), isA<SmartReplyStreaming>());
+    await Future.delayed(const Duration(milliseconds: 600));
+    expect(sub.read(), isA<SmartReplyLoading>());
     notifier.cancel();
     expect(sub.read(), isA<SmartReplyIdle>());
     expect(svc.cancelled, isTrue);

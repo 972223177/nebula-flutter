@@ -3,23 +3,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/services/llm/llm_providers.dart';
+import '../../chat/providers/chat_notifier.dart';
 import '../data/smart_reply_service.dart';
-import '../providers/chat_input_controller_provider.dart';
+import '../providers/ai_context_pref_provider.dart';
 import '../providers/smart_reply_provider.dart';
 import '../providers/smart_reply_state.dart';
 
-/// 智能回复建议栏（UI-02，Phase 10）。
+/// 智能回复面板内容体（原内联建议栏，面板化改造后作为半屏面板的内容组件）。
 ///
 /// 纯展示 [ConsumerWidget]：仅 `ref.watch(smartReplyProvider)`，渲染 sealed
-/// 六态；无任何业务逻辑 / Stream 订阅（错误传播铁律 + 组件禁用清单）。
-/// SegmentedButton 模式切换、Wrap+ChoiceChip 润色风格、SingleChildScrollView+
-/// ActionChip 候选、流式逐字 + 闪烁光标、[AI] 标签固定底部、AnimatedSize 收缩、
-/// OrientationBuilder 横屏适配。
-class SmartReplyBar extends ConsumerWidget {
+/// 五态；无任何业务逻辑 / Stream 订阅（错误传播铁律 + 组件禁用清单）。
+/// 面板负责尺寸与滚动容器，本组件只渲染态（[C1] 职责切分）。
+class SmartReplyContent extends ConsumerWidget {
   /// 会话标识（与 chatNotifier / smartReplyProvider 同 family key）。
   final String conversationId;
 
-  const SmartReplyBar({super.key, required this.conversationId});
+  const SmartReplyContent({super.key, required this.conversationId});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -38,7 +37,7 @@ class SmartReplyBar extends ConsumerWidget {
   }
 }
 
-/// 六态映射主体（竖屏 Column / 横屏 Row）。
+/// 五态映射主体（竖屏 Column / 横屏 Row）。
 class _Body extends StatelessWidget {
   final SmartReplyState state;
   final Orientation orientation;
@@ -52,7 +51,7 @@ class _Body extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Idle / Unavailable(reason==null) → 完全隐藏（不占空间，不显 [AI] 标签）。
+    // Idle / Unavailable(reason==null) → 完全隐藏（不占空间）。
     if (state is SmartReplyIdle) return const SizedBox.shrink();
     if (state is SmartReplyUnavailable) {
       final reason = (state as SmartReplyUnavailable).reason;
@@ -62,19 +61,10 @@ class _Body extends StatelessWidget {
 
     final mode = _ModeSwitch(state: state, conversationId: conversationId);
     final content = switch (state) {
-      SmartReplyLoading() => const _StreamingBody(isLoading: true),
-      SmartReplyStreaming(:final candidates) =>
-        _StreamingBody(candidates: candidates),
-      SmartReplyReady(:final candidates) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _CandidateRow(
-              candidates: candidates,
-              conversationId: conversationId,
-            ),
-            const _AiTagRow(),
-          ],
+      SmartReplyLoading() => const _StreamingBody(),
+      SmartReplyReady(:final candidates) => _CandidateList(
+          candidates: candidates,
+          conversationId: conversationId,
         ),
       SmartReplyError(:final message) =>
         _ErrorRow(message: message, conversationId: conversationId),
@@ -106,6 +96,9 @@ class _Body extends StatelessWidget {
 }
 
 /// 模式切换 SegmentedButton + inputPolish 润色风格 ChoiceChip + 语义降级提示。
+///
+/// b1：建议（上下文回复）段在「禁用聊天记录上下文」或「无历史」时**置灰保留可见**
+/// （`enabled: false`），不再整段移除。
 class _ModeSwitch extends ConsumerWidget {
   final SmartReplyState state;
   final String conversationId;
@@ -117,27 +110,41 @@ class _ModeSwitch extends ConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final notifier = ref.read(smartReplyProvider(conversationId).notifier);
-    final embeddingReady = ref.watch(modelManagerProvider).embeddingIsReady;
+    final embeddingReady = ref.watch(embeddingReadyProvider).value ?? false;
+    final chat = ref.watch(chatNotifierProvider(conversationId));
+    final hasHistory = chat is ChatLoaded && chat.messages.isNotEmpty;
+    // C2：建议可用性单一事实源。
+    final disableCtx = ref.watch(aiContextPrefProvider);
+    final contextReplyEnabled =
+        canUseContextReply(disableChatContext: disableCtx, hasHistory: hasHistory);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         SegmentedButton<ReplyMode>(
-          segments: const [
+          segments: [
             ButtonSegment(
               value: ReplyMode.contextReply,
-              label: Text('上下文回复'),
+              label: const Text('建议'),
+              enabled: contextReplyEnabled,
             ),
-            ButtonSegment(
+            const ButtonSegment(
               value: ReplyMode.inputPolish,
-              label: Text('输入润色'),
+              label: Text('润色'),
             ),
           ],
           selected: {state.mode},
           showSelectedIcon: false,
           onSelectionChanged: (s) => notifier.setMode(s.first),
         ),
+        if (!contextReplyEnabled) ...[
+          AppSpacing.gapXs,
+          Text(
+            disableCtx ? '已禁用聊天记录上下文' : '暂无聊天记录可供参考',
+            style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ],
         if (state.mode == ReplyMode.inputPolish) ...[
           AppSpacing.gapSm,
           Wrap(
@@ -152,10 +159,12 @@ class _ModeSwitch extends ConsumerWidget {
             ],
           ),
         ],
-        if (!embeddingReady && state is! SmartReplyError) ...[
+        if (!embeddingReady &&
+            state is! SmartReplyError &&
+            state.mode != ReplyMode.inputPolish) ...[
           AppSpacing.gapXs,
           Text(
-            '语义增强未启用：未下载 Embedding 模型',
+            '语义增强未启用：内置 Embedding 模型将在首次使用时加载',
             style: textTheme.bodySmall?.copyWith(
               color: scheme.onSurfaceVariant,
             ),
@@ -172,119 +181,95 @@ class _ModeSwitch extends ConsumerWidget {
       };
 }
 
-/// 候选水平滚动列表（点击填入输入框，不带 [AI] 前缀）。
-class _CandidateRow extends ConsumerWidget {
+/// 候选纵向卡片列表（点击填入输入框，b5 冻结重算）。
+class _CandidateList extends ConsumerWidget {
   final List<SmartReplyCandidate> candidates;
   final String conversationId;
 
-  const _CandidateRow({
+  const _CandidateList({
     required this.candidates,
     required this.conversationId,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final c in candidates) ...[
-            ActionChip(
-              label: Text(c.text),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-              ),
-              onPressed: () =>
-                  ref.read(chatInputControllerProvider).text = c.text,
-            ),
-            AppSpacing.gapSm,
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Loading（spinner + 「AI 推理中...」）/ Streaming（逐字 + 闪烁光标）。
-class _StreamingBody extends StatelessWidget {
-  final bool isLoading;
-  final List<SmartReplyCandidate> candidates;
-
-  const _StreamingBody({
-    this.isLoading = false,
-    this.candidates = const [],
-  });
-
-  @override
-  Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    if (isLoading) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: scheme.primary,
+    final notifier = ref.read(smartReplyProvider(conversationId).notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final c in candidates) ...[
+          Card(
+            margin: EdgeInsets.zero,
+            elevation: 0,
+            color: scheme.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+              // UX4：整卡可点保证最小触摸目标 48dp。
+              onTap: () => notifier.applyCandidate(c.text),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  child: Text(
+                    c.text,
+                    style: textTheme.bodyMedium?.copyWith(color: scheme.onSurface),
+                  ),
+                ),
+              ),
             ),
           ),
           AppSpacing.gapSm,
-          Text(
-            'AI 推理中...',
-            style: textTheme.bodyMedium?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
         ],
-      );
-    }
-    final text = candidates.map((c) => c.text).join('\n');
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Flexible(
-          child: Text(
-            text,
-            style: textTheme.bodyMedium?.copyWith(color: scheme.onSurface),
-          ),
-        ),
-        const _BlinkingCaret(),
       ],
     );
   }
 }
 
-/// 流式末尾闪烁光标（AnimatedOpacity 1↔0，period 600ms）。
-class _BlinkingCaret extends StatefulWidget {
-  const _BlinkingCaret();
-
-  @override
-  State<_BlinkingCaret> createState() => _BlinkingCaretState();
-}
-
-class _BlinkingCaretState extends State<_BlinkingCaret> {
-  bool _visible = true;
+/// Loading（spinner + 「AI 推理中...」）。b7 诚实终态：移除伪流式光标。
+class _StreamingBody extends StatelessWidget {
+  const _StreamingBody();
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    return AnimatedOpacity(
-      opacity: _visible ? 1 : 0,
-      duration: const Duration(milliseconds: 300),
-      onEnd: () {
-        if (mounted) setState(() => _visible = !_visible);
-      },
-      child: Text('|', style: TextStyle(color: scheme.primary)),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: scheme.primary,
+          ),
+        ),
+        AppSpacing.gapSm,
+        Text(
+          'AI 推理中...',
+          style: textTheme.bodyMedium?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }
 
-/// [AI] 生成标识行（AIGC 合规，固定底部，仅 Ready 态渲染）。
-class _AiTagRow extends StatelessWidget {
-  const _AiTagRow();
+/// [AI] 生成标识行（AIGC 合规，面板常驻底部）。
+///
+/// 由面板作为固定 footer 渲染（不随候选区滚动），此处导出为公开组件供面板复用。
+class SmartReplyAiTag extends StatelessWidget {
+  const SmartReplyAiTag({super.key});
 
   @override
   Widget build(BuildContext context) {

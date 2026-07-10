@@ -30,12 +30,19 @@ class ActiveChatRegistryNotifier extends Notifier<Set<String>> {
   }
 
   /// 注册一个活跃 chat 会话(由 ChatPage.initState 调用)。
+  ///
+  /// best-effort：provider 已卸载（极快退出会话等边界场景）时静默忽略，
+  /// 用 [Ref.mounted] 守卫替代 try-catch，避免吞掉真正的编程错误。
   void register(String conversationId) {
+    if (!ref.mounted) return;
     state = {...state, conversationId};
   }
 
   /// 注销一个 chat 会话(由 ChatPage.dispose 调用)。
+  ///
+  /// best-effort：provider 已卸载时静默忽略（同 [register]）。
   void unregister(String conversationId) {
+    if (!ref.mounted) return;
     state = {...state}..remove(conversationId);
   }
 

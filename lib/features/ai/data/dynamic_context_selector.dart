@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import '../../../core/services/llm/model_manager.dart';
-import '../../../core/utils/nebula_logger.dart';
+import '../../../core/utils/ai_smart_reply_log.dart';
 import '../../../core/services/local/daos/messages_dao.dart';
 import '../../../features/chat/data/models/message_model.dart';
 import '../../../features/model_management/data/models/model_info.dart';
@@ -42,7 +42,7 @@ class DynamicContextSelector {
   /// 构造注入模型管理器、消息 DAO 与内容抽取器。
   DynamicContextSelector(this._manager, this._dao, this._extractor);
 
-  static final _log = NebulaLogger('DynamicContextSelector');
+  static final _log = AiSmartReplyLog('DynamicContextSelector');
 
   /// embedding 模型惰性加载守卫：保证并发首次触发 [ModelManager.load]
   /// （slot=embedding）时串行化，不重复加载；加载完成（成功/失败）后置位，
@@ -124,11 +124,21 @@ class DynamicContextSelector {
     // query 向量在循环外仅计算一次（避免对每条消息重复 embed 同一 query，
     // 同时绕过 ModelManager.embed 的串行锁放大延迟）。
     final qVec = _manager.embeddingIsReady ? await _manager.embed(query) : null;
+    if (qVec != null) {
+      _log.info(
+        '语义增强参与推理: query=${query.length}字符, 向量维度=${qVec.length}, '
+        '候选消息=${msgs.length}条',
+      );
+    } else {
+      _log.info('语义增强未参与（Embedding 未就绪），降级纯 TF-IDF');
+    }
 
+    final semanticScores = <double>[];
     final scored = <_ScoredMsg>[];
     for (var i = 0; i < msgs.length; i++) {
       final decay = _decay(msgs[i].sortKey);
       final semantic = await _semanticScore(qVec, msgs[i].content);
+      semanticScores.add(semantic);
       var score = _alpha * tfidfScores[i] + _beta * decay + _gamma * semantic;
       if (isGroup &&
           selfMentionPattern != null &&
@@ -138,6 +148,15 @@ class DynamicContextSelector {
       scored.add(_ScoredMsg(msgs[i], score));
     }
     scored.sort((a, b) => b.score.compareTo(a.score));
+    if (qVec != null) {
+      final used = semanticScores.where((s) => s > 0).length;
+      final maxSemantic =
+          semanticScores.fold(0.0, (double a, double b) => a > b ? a : b);
+      _log.info(
+        '语义增强推理汇总: 有效语义分=$used/${msgs.length}条, '
+        '最大语义分=${maxSemantic.toStringAsFixed(3)}',
+      );
+    }
     return scored.take(_maxContext).map((s) => s.msg).toList(growable: false);
   }
 

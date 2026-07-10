@@ -19,6 +19,7 @@ import 'package:drift/native.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
 import 'package:nebula_flutter/features/ai/data/dynamic_context_selector.dart';
+import 'package:nebula_flutter/features/ai/providers/ai_context_pref_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/dynamic_context_selector_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
@@ -128,6 +129,12 @@ class FakeModelProvider extends ModelProvider {
       );
 }
 
+/// 「禁用聊天记录上下文」偏好假实现（默认 false=启用上下文）。
+class FakeAiContextNotifier extends AiContextPrefNotifier {
+  @override
+  bool build() => false;
+}
+
 class FakeDynamicContextSelector extends DynamicContextSelector {
   final Ref _ref;
 
@@ -160,6 +167,7 @@ ProviderContainer _makeContainer(FakeSmartReplyService svc) => ProviderContainer
         chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
         dynamicContextSelectorProvider
             .overrideWith((ref) => FakeDynamicContextSelector(ref)),
+        aiContextPrefProvider.overrideWith(() => FakeAiContextNotifier()),
       ],
     );
 
@@ -201,13 +209,15 @@ void main() {
       () async {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = _watch(svc);
+    notifier.openPanel();
     notifier.setInput('在吗');
-    await Future.delayed(const Duration(milliseconds: 450));
+    await Future.delayed(const Duration(milliseconds: 700));
     expect(sub.read(), isA<SmartReplyReady>());
     // 完整对话历史（1 条消息）全部传入，非增量 diff
     expect(svc.histories, isNotEmpty);
     expect(svc.histories.last.length, 1);
-    expect(svc.histories.last.first.content, '你好呀');
+    // H-1：history 经 DynamicContextSelector 取数后转写为带说话人标签的对话记录。
+    expect(svc.histories.last.first.content, contains('你好呀'));
     sub.close();
     c.dispose();
   });
@@ -215,15 +225,17 @@ void main() {
   test('UI-06 契约：连续两次相同上下文均传入完整 history', () async {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = _watch(svc);
+    notifier.openPanel();
     notifier.setInput('在吗');
-    await Future.delayed(const Duration(milliseconds: 450));
+    await Future.delayed(const Duration(milliseconds: 700));
     notifier.setMode(ReplyMode.inputPolish);
     await Future.delayed(const Duration(milliseconds: 650));
     expect(svc.histories.length, 2, reason: '两次生成均调用');
     // 两次均传入完整 history，验证无状态 create 语义
     for (final h in svc.histories) {
       expect(h.length, 1);
-      expect(h.first.content, '你好呀');
+      // H-1：转写后的完整对话记录（含 [对方] 标签），非增量 diff。
+      expect(h.first.content, contains('你好呀'));
     }
     sub.close();
     c.dispose();

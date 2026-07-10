@@ -13,7 +13,19 @@ class ChatInputBar extends StatefulWidget {
   /// dispose 由注入方负责；null 时内部创建并自管生命周期。
   final TextEditingController? controller;
 
-  const ChatInputBar({super.key, required this.onSend, this.controller});
+  /// AI 图标是否可用（AI 已启用且已下载 chat 模型）。不可用时置灰。
+  final bool aiAvailable;
+
+  /// 点击 AI 图标回调（弹出 AI 建议半屏面板）。为 null 时不渲染图标。
+  final VoidCallback? onAiTap;
+
+  const ChatInputBar({
+    super.key,
+    required this.onSend,
+    this.controller,
+    this.aiAvailable = false,
+    this.onAiTap,
+  });
 
   @override
   State<ChatInputBar> createState() => _ChatInputBarState();
@@ -102,6 +114,30 @@ class _ChatInputBarState extends State<ChatInputBar> {
             ),
           ),
           // M3: 输入字段与发送按钮间距 8dp
+          AppSpacing.gapSm,
+          if (widget.onAiTap != null)
+            Container(
+              // M3: FAB mini 40dp
+              width: AppSpacing.fabMiniSize,
+              height: AppSpacing.fabMiniSize,
+              margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                shape: BoxShape.circle,
+              ),
+              child: IconButton(
+                tooltip: 'AI 建议',
+                onPressed: widget.aiAvailable ? widget.onAiTap : null,
+                icon: Icon(
+                  Icons.auto_awesome,
+                  size: 18,
+                  color: widget.aiAvailable
+                      ? scheme.primary
+                      : scheme.onSurfaceVariant,
+                ),
+                padding: EdgeInsets.zero,
+              ),
+            ),
           AppSpacing.gapSm,
           Container(
             // M3: FAB mini 40dp

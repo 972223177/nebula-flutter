@@ -16,6 +16,8 @@ import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
 import 'package:nebula_flutter/features/ai/data/dynamic_context_selector.dart';
 import 'package:nebula_flutter/features/ai/data/output_filter.dart';
 import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
+import 'package:nebula_flutter/features/ai/providers/ai_context_pref_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/chat_input_controller_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/dynamic_context_selector_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart';
@@ -92,7 +94,7 @@ class FakeDynamicContextSelector extends DynamicContextSelector {
   }
 }
 
-/// 可控 generate 的 Fake SmartReplyService：记录调用次数 / 历史 / 取消标志。
+/// 可控 generate 的 Fake SmartReplyService：记录调用次数 / 历史 / 输入 / 取消标志。
 class FakeSmartReplyService extends SmartReplyService {
   FakeSmartReplyService() : super(FakeModelManagerReady(), OutputFilter());
 
@@ -100,6 +102,7 @@ class FakeSmartReplyService extends SmartReplyService {
   bool cancelled = false;
   bool autoClose = true;
   List<LlamaChatMessage>? lastHistory;
+  String? lastInput;
 
   final List<SmartReplyCandidate> candidates = const [
     SmartReplyCandidate(text: '回复一', index: 0),
@@ -116,6 +119,7 @@ class FakeSmartReplyService extends SmartReplyService {
   }) {
     generateCalls++;
     lastHistory = history;
+    lastInput = currentInput;
     final c = StreamController<List<SmartReplyCandidate>>(
       onCancel: () => cancelled = true,
     );
@@ -169,18 +173,46 @@ class FakeModelProvider extends ModelProvider {
       );
 }
 
+/// 强制「禁用聊天记录上下文」= true 的偏好假实现（b1 / E4）。
+class FakeDisabledCtxNotifier extends AiContextPrefNotifier {
+  @override
+  bool build() => true;
+}
+
+/// 默认「禁用聊天记录上下文」= false 的偏好假实现。
+class FakeEnabledCtxNotifier extends AiContextPrefNotifier {
+  @override
+  bool build() => false;
+}
+
 // ── 测试辅助 ──
 
-ProviderContainer _makeContainer(FakeSmartReplyService svc) => ProviderContainer(
-      overrides: [
-        smartReplyServiceProvider.overrideWithValue(svc),
-        modelProviderProvider.overrideWith(() => FakeModelProvider()),
-        modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
-        chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
-        dynamicContextSelectorProvider
-            .overrideWith((ref) => FakeDynamicContextSelector(ref)),
-      ],
-    );
+ProviderContainer _makeContainer(FakeSmartReplyService svc,
+    {bool disableCtx = false}) {
+  return ProviderContainer(
+    overrides: [
+      smartReplyServiceProvider.overrideWithValue(svc),
+      modelProviderProvider.overrideWith(() => FakeModelProvider()),
+      modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
+      chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+      dynamicContextSelectorProvider
+          .overrideWith((ref) => FakeDynamicContextSelector(ref)),
+      aiContextPrefProvider.overrideWith(() =>
+          disableCtx ? FakeDisabledCtxNotifier() : FakeEnabledCtxNotifier()),
+    ],
+  );
+}
+
+/// 持有 listen 订阅，保证 autoDispose Provider 在异步等待期间不被回收
+/// （[container.read] 仅临时持有 listener，无引用后会被 autoDispose 回收重建）。
+(ProviderContainer, ProviderSubscription<SmartReplyState>,
+    SmartReplyNotifier) watchProvider(FakeSmartReplyService svc,
+    {bool disableCtx = false}) {
+  final c = _makeContainer(svc, disableCtx: disableCtx);
+  final sub = c.listen(smartReplyProvider('c1'), (_, _) {});
+  final notifier = c.read(smartReplyProvider('c1').notifier);
+  return (c, sub, notifier);
+}
 
 void main() {
   test('空输入短路：build 不触发 generate', () {
@@ -191,38 +223,30 @@ void main() {
     c.dispose();
   });
 
-  /// 持有 listen 订阅，保证 autoDispose Provider 在异步等待期间不被回收
-  /// （[container.read] 仅临时持有 listener，无引用后会被 autoDispose 回收重建）。
-  (ProviderContainer, ProviderSubscription<SmartReplyState>,
-      SmartReplyNotifier) watchProvider(FakeSmartReplyService svc) {
-    final c = _makeContainer(svc);
-    final sub = c.listen(smartReplyProvider('c1'), (_, _) {});
-    final notifier = c.read(smartReplyProvider('c1').notifier);
-    return (c, sub, notifier);
-  }
-
-  test('setInput 非空 → Loading → Streaming → Ready，generate 调用 1 次',
+  test('openPanel + setInput 非空 → Loading → Ready（五态，无 Streaming）',
       () async {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
     notifier.setInput('在吗，最近怎么样');
-    // 越过 debounce(300ms) + 流发射(10ms) + 关闭(10ms)
-    await Future.delayed(const Duration(milliseconds: 450));
+    // 越过 polish debounce(500ms) + 流发射(10ms) + 关闭(10ms)
+    await Future.delayed(const Duration(milliseconds: 700));
     final st = sub.read();
     expect(st, isA<SmartReplyReady>());
     expect((st as SmartReplyReady).candidates.length, 2);
     expect(svc.generateCalls, 1);
-    // UI-06 契约：每次传入完整 history（非空）
+    // 约定：每次传入完整 history（非空）
     expect(svc.lastHistory, isNotEmpty);
     sub.close();
     c.dispose();
   });
 
-  test('setMode 切换重取新候选（generate 调用次数 +1，mode 更新）', () async {
+  test('setMode 切换重取新候选（生成 +1，mode 更新）', () async {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
     notifier.setInput('帮我润色这句话');
-    await Future.delayed(const Duration(milliseconds: 450));
+    await Future.delayed(const Duration(milliseconds: 700));
     expect(sub.read(), isA<SmartReplyReady>());
     notifier.setMode(ReplyMode.inputPolish);
     // inputPolish debounce 为 500ms，需等待更久
@@ -237,13 +261,168 @@ void main() {
   test('cancel() 取消在途流 → Idle 且 subscription 已取消', () async {
     final svc = FakeSmartReplyService()..autoClose = false;
     final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
     notifier.setInput('hello');
-    await Future.delayed(const Duration(milliseconds: 350));
-    expect(sub.read(), isA<SmartReplyStreaming>());
+    await Future.delayed(const Duration(milliseconds: 600));
+    expect(sub.read(), isA<SmartReplyLoading>());
     expect(svc.cancelled, isFalse);
     notifier.cancel();
     expect(sub.read(), isA<SmartReplyIdle>());
     expect(svc.cancelled, isTrue);
+    sub.close();
+    c.dispose();
+  });
+
+  /// b1 / E4：禁用聊天记录上下文 → 强制 inputPolish 且 _buildHistory 返回空（不读历史）。
+  test('b1/E4 禁用上下文：强制 inputPolish 且 history 为空', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc, disableCtx: true);
+    notifier.setMode(ReplyMode.contextReply); // 试图用「建议」
+    notifier.openPanel();
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 700));
+    final st = sub.read();
+    expect(st.mode, ReplyMode.inputPolish, reason: '应回退到润色');
+    expect(svc.lastHistory, isEmpty, reason: '禁用上下文时不读取聊天记录');
+    sub.close();
+    c.dispose();
+  });
+
+  /// 用户担忧点：建议模式依赖聊天记录上下文，无历史时必须禁止生成（不调模型）。
+  test('建议模式无聊天记录：禁止凭空生成（不调模型，回退 Idle）', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply); // 有历史 → 允许，先成功生成一次
+    await Future.delayed(const Duration(milliseconds: 350));
+    expect(sub.read(), isA<SmartReplyReady>(), reason: '有历史时应正常生成');
+    expect(svc.generateCalls, 1);
+
+    // 清空聊天记录（历史被删），再次触发生成。
+    (c.read(chatNotifierProvider('c1').notifier) as FakeChatNotifier)
+        .setMessages([]);
+    notifier.refresh(); // 面板打开时重算，进入 _generate 安全网
+    await Future.delayed(const Duration(milliseconds: 350));
+    final st = sub.read();
+    expect(st, isA<SmartReplyIdle>(), reason: '无上下文不应生成');
+    expect(svc.generateCalls, 1, reason: '不应再次调用 generate');
+    sub.close();
+    c.dispose();
+  });
+
+  /// 反向保证：建议模式有历史时正常生成（安全网不误伤）。
+  test('建议模式有聊天记录：正常生成候选', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply); // 默认 FakeChatNotifier 含 1 条历史
+    await Future.delayed(const Duration(milliseconds: 350));
+    final st = sub.read();
+    expect(st, isA<SmartReplyReady>());
+    expect((st as SmartReplyReady).candidates.length, 2);
+    expect(svc.generateCalls, 1);
+    expect(svc.lastHistory, isNotEmpty, reason: '建议模式应传入聊天记录');
+    sub.close();
+    c.dispose();
+  });
+
+  /// b5：候选点击 applyCandidate 写入输入框并冻结重算（generate 计数不增）。
+  test('b5 候选点击冻结重算：applyCandidate 后 generate 不再 +1', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    final ctrl = c.read(chatInputControllerProvider);
+    // 模拟 ChatPage 的输入框 listener，驱动 setInput。
+    ctrl.addListener(() => notifier.setInput(ctrl.text));
+    notifier.openPanel();
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 700));
+    expect(sub.read(), isA<SmartReplyReady>());
+    final before = svc.generateCalls;
+    notifier.applyCandidate('改写后的回复');
+    // 越过可能的 debounce，验证未触发新生成。
+    await Future.delayed(const Duration(milliseconds: 450));
+    expect(ctrl.text, '改写后的回复');
+    expect(svc.generateCalls, before, reason: '冻结期间不应重算');
+    sub.close();
+    c.dispose();
+  });
+
+  /// b6：面板打开时新消息到达不自动刷新（generate 计数不变，保持 Ready）。
+  test('b6 新消息不自动刷新：面板打开期间来消息保持 Ready', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 700));
+    expect(sub.read(), isA<SmartReplyReady>());
+    expect(svc.generateCalls, 1);
+    // 触发新消息：ChatLoaded 追加一条 → 旧 build 不 watch chatNotifier，不重算。
+    final chat = c.read(chatNotifierProvider('c1').notifier) as FakeChatNotifier;
+    chat.setMessages([
+      MessageModel(
+        localId: 'm1',
+        conversationId: 'c1',
+        senderUid: 2,
+        content: '你好呀',
+        clientTs: 1000,
+      ),
+      MessageModel(
+        localId: 'm2',
+        conversationId: 'c1',
+        senderUid: 1,
+        content: '在的',
+        clientTs: 2000,
+      ),
+    ]);
+    await Future.delayed(const Duration(milliseconds: 450));
+    expect(sub.read(), isA<SmartReplyReady>(), reason: '保持 Ready');
+    expect(svc.generateCalls, 1, reason: '新消息不应触发重新生成');
+    sub.close();
+    c.dispose();
+  });
+
+  /// E1：关闭途中不后台泄漏（加载中 closePanel → Idle + 流取消，不再写 state）。
+  test('E1 关闭途中不后台泄漏：加载中 closePanel → Idle + 流取消', () async {
+    final svc = FakeSmartReplyService()..autoClose = false;
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 600));
+    expect(sub.read(), isA<SmartReplyLoading>());
+    expect(svc.cancelled, isFalse);
+    notifier.closePanel();
+    expect(svc.cancelled, isTrue);
+    expect(sub.read(), isA<SmartReplyIdle>());
+    // 流即便后续到达也不应再写 state。
+    await Future.delayed(const Duration(milliseconds: 50));
+    expect(sub.read(), isA<SmartReplyIdle>());
+    sub.close();
+    c.dispose();
+  });
+
+  /// E2：面板打开但空草稿（润色）→ Idle，由面板渲染「请先输入」提示。
+  test('E2 空草稿润色态：openPanel 无输入 → Idle(inputPolish)', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    await Future.delayed(const Duration(milliseconds: 50));
+    final st = sub.read();
+    expect(st, isA<SmartReplyIdle>());
+    expect(st.mode, ReplyMode.inputPolish);
+    expect(svc.generateCalls, 0);
+    sub.close();
+    c.dispose();
+  });
+
+  /// E5：超长输入截断（不超过 kMaxPolishInputLength）。
+  test('E5 超长输入截断：currentInput 不超过 4000', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setInput('a' * 5000);
+    await Future.delayed(const Duration(milliseconds: 700));
+    expect(sub.read(), isA<SmartReplyReady>());
+    expect(svc.lastInput!.length, lessThanOrEqualTo(4000));
     sub.close();
     c.dispose();
   });

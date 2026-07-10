@@ -1,6 +1,8 @@
 import 'package:aho_corasick/aho_corasick.dart';
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
+import '../../../core/utils/ai_smart_reply_log.dart';
+
 /// 输出过滤器（SVC-03）。
 ///
 /// AC 自动机敏感词过滤 + Unicode NFKC 归一化 + 输出格式解析 + 长度限制
@@ -19,6 +21,8 @@ import 'package:unorm_dart/unorm_dart.dart' as unorm;
 /// 展开），其长度也可能变化。这是"为就地打码而统一归一化"的设计权衡，属预期行为；
 /// 调用方不应假定返回串与输入串逐字符一致。
 class OutputFilter {
+  static final _log = AiSmartReplyLog('OutputFilter');
+
   /// 构造即基于 [initialWords] 构建 AC 自动机（默认空 → 不过滤）。
   OutputFilter({List<String> initialWords = const []}) {
     setWords(initialWords);
@@ -67,15 +71,35 @@ class OutputFilter {
     return chars.join();
   }
 
+  /// 剥离模型思考链 `<think>...</think>`（Qwen3 / MiniCPM5 等默认会吐）。
+  ///
+  /// 防御性兜底：引擎层（[LlmEngineChannel]）已默认关闭 thinking，但仍有极少量
+  /// 残留可能；此处清掉所有思考块，避免其被 [parseCandidates] 当候选显示
+  /// （现象：「生成失败」或「一串字符串」）。
+  ///
+  /// 支持多块、跨换行、大小写无关；截断导致的未闭合 `<think:6124c78e>`/`</think:6124c78e>` 标签也一并移除。
+  String _stripThink(String text) {
+    var s = text.replaceAllMapped(
+      RegExp(r'<think>[\s\S]*?<\/think>', caseSensitive: false),
+      (_) => '',
+    );
+    s = s
+        .replaceAll(RegExp(r'</?think>', caseSensitive: false), '')
+        .replaceAll(RegExp(r'</think\s*>', caseSensitive: false), '');
+    return s;
+  }
+
   /// 将原始输出按分隔符切分为 2-3 条候选，去空/trim/去编号前缀/丢解释性文字。
   List<String> parseCandidates(String raw) {
-    final lines = raw
+    final cleaned = _stripThink(raw);
+    final lines = cleaned
         .split(RegExp(r'\n\s*\n|---+'))
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
         .where((s) => !s.contains('注：') && !s.contains('说明'))
         .map((s) => s.replaceFirst(RegExp(r'^\s*\d+[.、)]\s*'), ''))
         .toList(growable: false);
+    _log.debug('解析候选: 原始长度=${raw.length} 候选数=${lines.length}');
     return lines;
   }
 

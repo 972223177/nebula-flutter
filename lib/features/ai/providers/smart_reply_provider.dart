@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:llamadart/llamadart.dart';
 
 import '../data/smart_reply_service.dart';
+import '../providers/ai_context_pref_provider.dart';
+import '../providers/chat_input_controller_provider.dart';
 import '../providers/dynamic_context_selector_provider.dart';
 import '../../chat/providers/chat_notifier.dart';
 import '../../conversation/data/conversation_id_utils.dart';
@@ -14,18 +16,25 @@ import '../../../core/services/llm/model_manager.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import 'smart_reply_service_provider.dart';
 import 'smart_reply_state.dart';
-import '../../../core/utils/nebula_logger.dart';
+import '../../../core/utils/ai_smart_reply_log.dart';
+
+/// 润色输入超长上限（E5）：超长草稿截断后再传入模型，避免撑爆 context 窗口。
+const int kMaxPolishInputLength = 4000;
 
 /// 智能回复状态源（SSOT）。
 ///
-/// 持有六状态 [SmartReplyState]，响应式 watch [chatNotifierProvider] 实现
-/// 新消息取消 + 重取，300/500ms debounce 预取，持有并取消 [StreamSubscription]
-/// 与 [Timer]，空输入短路，群聊昵称适配。
+/// 持有五状态 [SmartReplyState]，错误传播铁律：Service 异常透传 → 本 Notifier
+/// [listen] onError 转 [SmartReplyError]，UI 不 bypass filter（[CODEBUDDY.md] 错误传播铁律）。
 ///
-/// 错误传播铁律：Service 异常透传 → 本 Notifier [listen] onError 转
-/// [SmartReplyError]，UI 不 bypass filter（[CODEBUDDY.md] 错误传播铁律）。
+/// 面板化改造（b3/b5/b6）：
+/// - 生成仅由 `openPanel` / `refresh` / `setInput`（面板打开时）触发；`build()`
+///   不再自动预取，新消息到达不再自动重算（b6）。
+/// - `_panelOpen` 门控：面板关闭时输入框变化不触发生成（满足懒加载绑定到点击 AI 图标）。
+/// - 候选点击 `applyCandidate` 写入输入框并置 `_suppressNextInput` 冻结本轮重算；
+///   冻结仅由「刷新」或「关闭面板后重新编辑」解除（b5，原"面板内手动编辑"因键盘收起
+///   不可达，已统一语义，见 E3）。
 class SmartReplyNotifier extends Notifier<SmartReplyState> {
-  static final _log = NebulaLogger('SmartReply');
+  static final _log = AiSmartReplyLog('SmartReply');
 
   /// 构造注入会话 id（family 形参）。
   SmartReplyNotifier(this.conversationId);
@@ -37,25 +46,38 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   Timer? _debounce;
   /// L-1：在途生成 30s 超时保护（见 [_runGenerate]）。
   Timer? _timeout;
-  ReplyMode _mode = ReplyMode.contextReply;
+  ReplyMode _mode = ReplyMode.inputPolish;
   PolishStyle? _polishStyle;
   String? _lastInput;
   final List<SmartReplyCandidate> _current = [];
 
+  /// 面板是否打开（b3/b6 门控）：仅 true 时允许生成。
+  bool _panelOpen = false;
+
+  /// 一次性冻结标志（b5）：候选点击后写入输入框前置位，[setInput] 在 `_panelOpen`
+  /// 门控之前先消费，避免输入框 listener 同步触发导致的重算。
+  bool _suppressNextInput = false;
+
   @override
   SmartReplyState build() {
-    // 订阅 chatNotifier：新消息到达触发 build 重建 → 取消旧流 + debounce 重取。
-    ref.watch(chatNotifierProvider(conversationId));
+    // 不再 watch chatNotifierProvider：新消息到达不再触发 build 重建 → 不再自动
+    // 重算（b6）。hasHistory 仅取快照用于模式回退，tab 可用性由 UI 的 _ModeSwitch
+    // watch chatNotifier 实时反映。
     final aiState = ref.watch(modelProviderProvider);
-
     final aiEnabled = aiState is ModelProviderReady && aiState.aiEnabled;
-    // 懒加载（方案1）：门控不再要求 chat 引擎已 ready（否则进会话永远不可用，
-    // 因为 chat 模型是在首次生成时才 load）。仅要求「AI 已启用」且
-    // 「至少一个 chat 模型已下载」；真正的引擎 load 延迟到 _ensureChatLoaded。
     final hasChatModel = aiState is ModelProviderReady &&
         aiState.downloadedIds.any(
           (id) => kModelScopeModels.any((m) => m.id == id && !m.isEmbedding),
         );
+    final disableCtx = ref.watch(aiContextPrefProvider);
+
+    final chat = ref.read(chatNotifierProvider(conversationId));
+    final hasHistory = chat is ChatLoaded && chat.messages.isNotEmpty;
+    // 模式回退：上下文回复不可用（禁用上下文 / 无历史）时回退到输入润色。
+    if (_mode == ReplyMode.contextReply &&
+        !canUseContextReply(disableChatContext: disableCtx, hasHistory: hasHistory)) {
+      _mode = ReplyMode.inputPolish;
+    }
 
     ref.onDispose(() {
       _sub?.cancel();
@@ -65,7 +87,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
 
     _log.debug('SmartReply 可用性: aiEnabled=$aiEnabled hasChatModel=$hasChatModel');
     if (!aiEnabled) {
-      // reason null → Bar 隐藏（全局开关关）。
+      // reason null → 隐藏（全局开关关）。
       return SmartReplyUnavailable(null, _mode, _polishStyle);
     }
     if (!hasChatModel) {
@@ -76,20 +98,21 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       );
     }
 
-    // build 不把 _lastInput 作为 watch 依赖（其为实例字段），空输入短路仅在
-    // 首次 build（_lastInput 为 null）时生效；后续经 setInput 驱动。
-    if (_lastInput == null || _lastInput!.trim().isEmpty) {
-      return SmartReplyIdle(_mode, _polishStyle);
-    }
-    // 非空输入：安排 debounce 预取，立即乐观返回 Loading（首 token 未到前 UI 占位）。
-    _schedulePrefetch();
-    return SmartReplyLoading(_mode, _polishStyle);
+    // build 不自动预取（b6）：可用性就绪即返回 Idle，生成由面板交互触发。
+    return SmartReplyIdle(_mode, _polishStyle);
   }
 
-  /// 取消在途推理 + 重启 debounce 预取。
-  ///
-  /// 旧 _sub（在途流）一并取消，保证新消息到达时旧流不残留幽灵态。
+  /// 当前输入经超长截断（E5），供服务调用安全使用。
+  String? get _safeInput {
+    final t = _lastInput;
+    if (t == null) return null;
+    if (t.length <= kMaxPolishInputLength) return t;
+    return t.substring(0, kMaxPolishInputLength);
+  }
+
+  /// 取消在途推理 + 重启 debounce 预取（仅面板打开时有效）。
   void _schedulePrefetch() {
+    if (!_panelOpen) return;
     _sub?.cancel();
     _debounce?.cancel();
     final delay = _mode == ReplyMode.contextReply
@@ -98,11 +121,26 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _debounce = Timer(delay, _generate);
   }
 
-  /// 触发一次完整生成：取消旧流 → 清缓存 → Loading → 懒加载 → 流式 → Ready/Error/Unavailable。
+  /// 触发一次完整生成：取消旧流 → 清缓存 → Loading → 懒加载 → 终态 → Ready/Error/Unavailable。
   void _generate() {
-    if (_lastInput == null || _lastInput!.trim().isEmpty) {
+    // 仅润色模式需要草稿；建议模式允许空草稿（基于聊天记录生成）。
+    if (_mode == ReplyMode.inputPolish &&
+        (_lastInput == null || _lastInput!.trim().isEmpty)) {
       state = SmartReplyIdle(_mode, _polishStyle);
       return;
+    }
+    // 安全网：建议模式必须依赖聊天记录上下文。无可用上下文时不调模型，避免凭空臆造
+    // 不符合语境的内容。UI 的「建议」tab 已置灰，此处为 provider 级兜底，防止 mode 被
+    // 外部置为 contextReply（如历史被清空）后仍在空上下文上生成。
+    if (_mode == ReplyMode.contextReply) {
+      final chat = ref.read(chatNotifierProvider(conversationId));
+      final hasHistory = chat is ChatLoaded && chat.messages.isNotEmpty;
+      final disableCtx = ref.read(aiContextPrefProvider);
+      if (!canUseContextReply(
+          disableChatContext: disableCtx, hasHistory: hasHistory)) {
+        state = SmartReplyIdle(_mode, _polishStyle);
+        return;
+      }
     }
     _sub?.cancel();
     _current.clear();
@@ -111,7 +149,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     unawaited(_runGenerate());
   }
 
-  /// 确保 chat 模型已加载后再流式生成（懒加载核心）。
+  /// 确保 chat 模型已加载后再生成（懒加载核心）。
   ///
   /// [_ensureChatLoaded] 失败（内存不足 / 文件缺失）转 [SmartReplyError]；
   /// 加载为异步，期间页面可能已退出（provider 卸载），故 await 后判 [Ref.mounted]。
@@ -119,13 +157,17 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// L-1：启动流时挂 30s 超时保护 [Timer]，超时取消在途流并转 [SmartReplyError]；
   /// onDone/onError 中一并 [Timer.cancel]，[ref.onDispose] 兜底。
   ///
-  /// 模型文件缺失时特别处理为 [SmartReplyUnavailable]，避免在聊天页展示带模式切换的
+  /// E1（防后台泄漏）：`_ensureChatLoaded` 完成、建立 listen 之前补 `_panelOpen`
+  /// 门控；若用户在加载途中关闭面板，`_sub` 尚未建立、`cancel()` 无效，此处直接
+  /// return，避免后台继续推理写无 UI 的 state。onDone/onError 同样先判 `_panelOpen`。
+  ///
+  /// 模型文件缺失时特别处理为 [SmartReplyUnavailable]，避免在面板展示带模式切换的
   /// 错误态（UI-05 / AIGC 合规：无可用模型时应静默降级，不呈现无效交互）。
   Future<void> _runGenerate() async {
     try {
       await _ensureChatLoaded();
     } on ModelLoadException catch (e) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || !_panelOpen) return;
       // 文件缺失 → 不可用态（隐藏模式切换、polish 风格等无效交互）。
       if (e.message.contains('不存在') || e.message.contains('无法加载')) {
         state = SmartReplyUnavailable(
@@ -138,18 +180,32 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       }
       return;
     } on Object catch (e) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || !_panelOpen) return;
       state = SmartReplyError('模型加载失败：$e', _mode, _polishStyle);
       return;
     }
-    if (!ref.mounted) return;
+    // E1：加载完成后若面板已关闭，不再建立监听，避免后台推理。
+    if (!_panelOpen) {
+      _timeout?.cancel();
+      return;
+    }
     final svc = ref.read(smartReplyServiceProvider);
+    // 安全网（续 #1）：selectContext 过滤后上下文仍可能为空（消息均为空白/被过滤），
+    // contextReply 绝不在空上下文上臆造，直接回退 Idle，不调模型。
+    final history = await _buildHistory();
+    if (_mode == ReplyMode.contextReply && history.isEmpty) {
+      if (ref.mounted && _panelOpen) {
+        state = SmartReplyIdle(_mode, _polishStyle);
+      }
+      _timeout?.cancel();
+      return;
+    }
     // L-1：30s 超时保护（避免依赖底层引擎超时的单点）。
     final timeout = Timer(const Duration(seconds: 30), () {
       _sub?.cancel();
       _timeout?.cancel();
       _timeout = null;
-      if (ref.mounted) {
+      if (ref.mounted && _panelOpen) {
         state = SmartReplyError('生成超时', _mode, _polishStyle);
       }
     });
@@ -157,30 +213,24 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _sub = svc
         .generate(
           mode: _mode,
-          history: await _buildHistory(),
-          currentInput: _lastInput,
+          history: history,
+          currentInput: _safeInput,
           polishStyle: _mode == ReplyMode.inputPolish ? _polishStyle : null,
           conversationId: conversationId,
         )
         .listen(
       (snap) {
-        // 流事件可能在 provider 已卸载（页面退出）后入队到达，先判挂载重入安全。
-        if (!ref.mounted) return;
+        // 服务终态一次性产出：listen 仅累积候选，保持 Loading，待 onDone 转 Ready
+        // （b7 诚实终态，不再 emit SmartReplyStreaming 伪流式）。
+        if (!ref.mounted || !_panelOpen) return;
         _current
           ..clear()
           ..addAll(snap);
-        state = snap.isEmpty
-            ? SmartReplyLoading(_mode, _polishStyle)
-            : SmartReplyStreaming(
-                List.of(_current),
-                _mode,
-                _polishStyle,
-              );
       },
       onError: (e) {
         _timeout?.cancel();
         _timeout = null;
-        if (!ref.mounted) return;
+        if (!ref.mounted || !_panelOpen) return;
         state = SmartReplyError('$e', _mode, _polishStyle);
       },
       onDone: () {
@@ -189,8 +239,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         // _current.isEmpty 两类成因：
         //  - 生成合法返回空候选（极少见）；
         //  - 敏感词全过滤为空（09-SECURITY R-09-02）。
-        // 当前统一转「AI 生成失败，点击重试」用户可见失败（非静默），仅作排错区分。
-        if (!ref.mounted) return;
+        if (!ref.mounted || !_panelOpen) return;
         if (_current.isEmpty) {
           state = SmartReplyError(
             'AI 生成失败，点击重试',
@@ -198,6 +247,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
             _polishStyle,
           );
         } else {
+          _log.info('生成就绪: 模式=$_mode 候选数=${_current.length}');
           state = SmartReplyReady(
             List.of(_current),
             _mode,
@@ -232,16 +282,17 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     await mgr.load(modelInfoById(chatId), slot: ModelSlot.chat);
   }
 
-  /// 由聊天历史构造推理上下文（LlamaChatMessage 列表）。
+  /// 由聊天历史构造推理上下文（LlamaChatMessage 列表，单条 user 消息承载转写文本）。
   ///
-  /// H-1 修复：不再直接读 [chatNotifierProvider] 内存 `messages` 全量映射（绕过
-  /// 上下文选择），改为经 [DynamicContextSelector.selectContext] 取得 top-N 候选，
-  /// 再映射为 LlamaChatMessage。由此让时间衰减 + TF-IDF + 语义融合 + top-N 截断
-  /// （H-2）真正生效，避免全量消息喂 LLM（P-1）。
+  /// H-1 修复：经 [DynamicContextSelector.selectContext] 取 top-N，再转写为带说话人
+  /// 标签的对话记录（[我方] / [对方]）。
   ///
-  /// 角色映射（L-2 保持现状，不过度工程）：自身消息 → assistant 轮（使模型续写
-  /// 「我」的下一句回复建议），他人消息 → user 轮；剔除空内容。
+  /// E4（隐私守卫覆盖润色）：`disableChatContext` 为 true 时**入口统一**返回 `[]`，
+  /// 润色与建议一视同仁，避免润色模式仍调用 `selectContext` 读取聊天记录。
+  ///
+  /// 角色语义（L-2 重构）：转写 + 显式标签，模型始终是单纯的「帮我方想回复」的助手。
   Future<List<LlamaChatMessage>> _buildHistory() async {
+    if (ref.read(aiContextPrefProvider)) return const [];
     final chat = ref.read(chatNotifierProvider(conversationId));
     if (chat is! ChatLoaded) return const [];
     final me = chat.currentUserId;
@@ -254,20 +305,64 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
           isGroup: isGroup,
           currentInput: _lastInput,
         );
-    return selected
+    final transcript = selected
         .where((m) => m.content.trim().isNotEmpty)
-        .map(
-          (m) => LlamaChatMessage.fromText(
-            role: m.senderUid == me
-                ? LlamaChatRole.assistant
-                : LlamaChatRole.user,
-            text: m.content,
-          ),
-        )
-        .toList();
+        .map((m) => '${m.senderUid == me ? '[我方]' : '[对方]'} ${m.content}')
+        .join('\n');
+    if (transcript.isEmpty) return const [];
+    return [
+      LlamaChatMessage.fromText(
+        role: LlamaChatRole.user,
+        text: transcript,
+      ),
+    ];
   }
 
-  /// 切换回复模式（即时重 emit 新 mode 的 state，不等待 debounce）。
+  /// 打开面板（b3）：门控置真、以当前输入框文本为锚点、模式回退后触发一次生成。
+  void openPanel() {
+    if (!ref.mounted) return;
+    _panelOpen = true;
+    _lastInput = ref.read(chatInputControllerProvider).text;
+    final chat = ref.read(chatNotifierProvider(conversationId));
+    final hasHistory = chat is ChatLoaded && chat.messages.isNotEmpty;
+    final disableCtx = ref.read(aiContextPrefProvider);
+    // 模式回退：仅当当前为建议模式但不可用（禁用上下文 / 无历史）时回退润色；
+    // 润色为默认优先模式，空草稿时停在润色（Idle），用户切到「建议」tab 才基于
+    // 聊天记录生成（见 [_generate] 的空输入守卫：仅润色需要草稿）。
+    if (_mode == ReplyMode.contextReply &&
+        !canUseContextReply(disableChatContext: disableCtx, hasHistory: hasHistory)) {
+      _mode = ReplyMode.inputPolish;
+    }
+    refresh();
+  }
+
+  /// 关闭面板（b3/b6）：门控置假、清除在途流、清冻结标志（避免下次开面板沿用旧冻结）。
+  void closePanel() {
+    if (!ref.mounted) return;
+    _panelOpen = false;
+    _suppressNextInput = false;
+    cancel();
+  }
+
+  /// 手动刷新（b6）：先清冻结，再仅当面板打开时重算。
+  void refresh() {
+    if (!ref.mounted) return;
+    _suppressNextInput = false;
+    if (!_panelOpen) return;
+    _generate();
+  }
+
+  /// 候选点击填入输入框（b5）：先置一次性冻结标志，再写 controller。
+  ///
+  /// 写 `controller.text` 会同步触发 ChatInputBar 的 listener → [setInput]，
+  /// [setInput] 在 `_panelOpen` 门控**之前**先消费该标志，故不会重算、保留候选。
+  void applyCandidate(String text) {
+    if (!ref.mounted) return;
+    _suppressNextInput = true;
+    ref.read(chatInputControllerProvider).text = text;
+  }
+
+  /// 切换回复模式（面板打开时即时重 emit；关闭时不生成）。
   void setMode(ReplyMode m) {
     if (!ref.mounted) return;
     _mode = m;
@@ -276,8 +371,6 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     state = switch (state) {
       SmartReplyIdle() => SmartReplyIdle(m, _polishStyle),
       SmartReplyLoading() => SmartReplyLoading(m, _polishStyle),
-      SmartReplyStreaming(:final candidates) =>
-        SmartReplyStreaming(candidates, m, _polishStyle),
       SmartReplyReady(:final candidates) =>
         SmartReplyReady(candidates, m, _polishStyle),
       SmartReplyError(:final message) =>
@@ -285,38 +378,42 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       SmartReplyUnavailable(:final reason) =>
         SmartReplyUnavailable(reason, m, _polishStyle),
     };
-    _schedulePrefetch();
+    if (_panelOpen) _schedulePrefetch();
   }
 
-  /// 切换润色风格（即时重 emit 新 polishStyle 的 state）。
+  /// 切换润色风格（面板打开时即时重 emit；关闭时不生成）。
   void setPolishStyle(PolishStyle? s) {
     if (!ref.mounted) return;
     _polishStyle = s;
     state = switch (state) {
       SmartReplyIdle() => SmartReplyIdle(_mode, s),
       SmartReplyLoading() => SmartReplyLoading(_mode, s),
-      SmartReplyStreaming(:final candidates) =>
-        SmartReplyStreaming(candidates, _mode, s),
       SmartReplyReady(:final candidates) =>
         SmartReplyReady(candidates, _mode, s),
       SmartReplyError(:final message) => SmartReplyError(message, _mode, s),
       SmartReplyUnavailable(:final reason) =>
         SmartReplyUnavailable(reason, _mode, s),
     };
-    if (_mode == ReplyMode.inputPolish) _schedulePrefetch();
+    if (_mode == ReplyMode.inputPolish && _panelOpen) _schedulePrefetch();
   }
 
   /// 设置当前输入（用户键入 / 失焦清空）。
   ///
-  /// 空输入 → 直接取消回 Idle（取消链 UI-05 失焦/空输入场景）；
-  /// 非空 → 安排 debounce 预取。
+  /// E3：先消费一次性冻结标志（`applyCandidate` 写入触发），冻结期间不重排、保留候选；
+  /// 否则正常更新。空输入 → 取消回 Idle；非空 → 仅面板打开时安排 debounce 预取（b6）。
   void setInput(String? input) {
     if (!ref.mounted) return;
+    if (_suppressNextInput) {
+      _suppressNextInput = false;
+      _lastInput = input;
+      return;
+    }
     _lastInput = input;
     if (input == null || input.trim().isEmpty) {
       cancel();
       return;
     }
+    if (!_panelOpen) return;
     _schedulePrefetch();
   }
 
@@ -329,14 +426,17 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     state = SmartReplyIdle(_mode, _polishStyle);
   }
 
-  /// 重试：重新触发一次生成。
+  /// 重试：重新触发一次生成（仅面板打开时有效）。
   void retry() {
-    if (!ref.mounted) return;
+    if (!ref.mounted || !_panelOpen) return;
     _generate();
   }
 }
 
 /// 智能回复 Provider（family autoDispose，与 chatNotifier 同形态）。
+///
+/// 注意：因 [ChatPage] 常驻 `ref.watch(smartReplyProvider)` 使 provider 常驻，
+/// autoDispose 实际失效；生命周期由 `openPanel` / `closePanel` 而非 dispose 管理。
 final smartReplyProvider =
     NotifierProvider.autoDispose.family<SmartReplyNotifier, SmartReplyState,
         String>(SmartReplyNotifier.new);

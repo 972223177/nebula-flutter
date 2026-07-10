@@ -12,6 +12,7 @@ import '../../../core/widgets/nebula_sheet.dart';
 import '../../../features/model_management/data/models/model_info.dart';
 import '../../../features/model_management/providers/model_provider.dart';
 import '../../../features/model_management/ui/dialogs/first_auth_dialog.dart';
+import '../../ai/providers/ai_context_pref_provider.dart';
 import '../../../generated/nebula/user/user.pbenum.dart';
 import '../providers/privacy_notifier.dart';
 import 'server_clock_debug_section.dart';
@@ -30,6 +31,7 @@ class SettingsPage extends ConsumerWidget {
         aiState is ModelProviderReady ? aiState.aiEnabled : false;
     final capStatus = ref.watch(llmCapabilityStatusProvider);
     final aiSupported = capStatus == LlmCapabilityStatus.supported;
+    final disableCtx = ref.watch(aiContextPrefProvider);
 
     // 进入页面时从服务端加载当前隐私配置
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -58,6 +60,7 @@ class SettingsPage extends ConsumerWidget {
           const Divider(height: 1),
           // ── AI 智能回复 ──
           SwitchListTile(
+            key: const Key('aiEnabledSwitch'),
             secondary: Icon(Icons.auto_awesome, color: scheme.onSurfaceVariant),
             title: const Text('AI 智能回复'),
             subtitle: Text(
@@ -66,6 +69,21 @@ class SettingsPage extends ConsumerWidget {
             activeThumbColor: scheme.primary,
             value: aiEnabled,
             onChanged: aiSupported ? (v) => _onAiToggle(context, ref, v) : null,
+          ),
+          const Divider(height: 1),
+          // ── 禁用聊天记录上下文 ──（b1 / E4）
+          SwitchListTile(
+            secondary: Icon(
+              Icons.chat_bubble_outline,
+              color: scheme.onSurfaceVariant,
+            ),
+            title: const Text('禁用聊天记录上下文'),
+            subtitle: const Text('开启后「建议」不可用，润色也不读取聊天记录'),
+            activeThumbColor: scheme.primary,
+            value: disableCtx,
+            onChanged: aiEnabled
+                ? (v) => ref.read(aiContextPrefProvider.notifier).setDisabled(v)
+                : null,
           ),
           const Divider(height: 1),
           ListTile(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
@@ -93,6 +94,9 @@ class FakeGrpcEngine implements GrpcEngine {
 
   @override
   void forceReconnect() {}
+
+  @override
+  set testIsolate(Isolate? isolate) {}
 
   @override
   Future<void> dispose() async {}

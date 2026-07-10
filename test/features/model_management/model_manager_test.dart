@@ -42,6 +42,8 @@ class FakeLlmEngineChannel extends LlmEngineChannel {
     int maxTokens = 256,
     double temp = 0.4,
     double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
   }) {
     final idx = ++_streamCounter;
     events.add('start$idx');

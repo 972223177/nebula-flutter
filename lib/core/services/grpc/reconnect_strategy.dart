@@ -10,7 +10,7 @@ import '../../utils/nebula_logger.dart';
 /// |--------|------|:---:|:---:|
 /// | [_retryCount] | 退避延迟 `1<<n`（max 30s） | ✅→0 | wasRetrying→0 |
 /// | [_timestamps] | 每小时最多 10 次限流 | ✅→clear | wasRetrying→clear |
-/// | [_consecutiveFailures] | 连续 5 次 fatal | ✅→0 | wasRetrying→0 |
+/// | [_consecutiveFailures] | 连续 10 次 fatal | ✅→0 | wasRetrying→0 |
 ///
 /// ## 退避表
 ///

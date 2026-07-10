@@ -31,9 +31,12 @@ class FakeModelManager extends ModelManager {
     int maxTokens = 256,
     double temp = 0.4,
     double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
   }) async* {
     calls++;
-    yield '回复一\n\n回复二\n\n回复三';
+    // 产出需匹配回复模式 grammar（每条 "- " 开头），否则 _parse 会归零导致用例失败。
+    yield '- 回复一\n- 回复二\n- 回复三';
   }
 }
 

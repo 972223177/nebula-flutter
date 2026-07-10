@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:llamadart/llamadart.dart';
 
-import '../../../core/utils/nebula_logger.dart';
+import '../../../core/utils/ai_smart_reply_log.dart';
 
 /// LLM 推理通道薄封装层。
 ///
@@ -12,7 +12,7 @@ import '../../../core/utils/nebula_logger.dart';
 ///
 /// [LlamaEngine] 自行管理后台 Isolate，本类**不**手动 `Isolate.spawn`。
 class LlmEngineChannel {
-  static final _log = NebulaLogger('LlmEngineChannel');
+  static final _log = AiSmartReplyLog('LlmEngineChannel');
 
   final LlamaEngine _engine;
 
@@ -47,20 +47,30 @@ class LlmEngineChannel {
   ///
   /// 内部以 30s 超时包裹：若原生推理挂起（疑似死锁），抛出 [TimeoutException]，
   /// 防止 UI 永久 spinner（AI-SPEC G3 / Pitfall 3）。
-  /// [maxTokens] 限制生成长度，[temp] 控制采样温度。
-  /// 投影与 R1 验证结论联动：使用 `c.choices.first.delta.content ?? ''`。
   /// [maxTokens] 限制生成长度，[temp] 控制采样温度，[penalty] 控制重复惩罚
   /// （llamadart 0.8.12 的 [GenerationParams] 仅提供合并 `penalty`，无独立的
   /// `presencePenalty`；此处由调用方按业务模式计算后透传）。
+  /// [enableThinking] 关闭模型思考链（默认 false）：Qwen3/MiniCPM5 等模型默认
+  /// 会吐 `<think>...</think>` 思考块，污染候选解析（09-09 修复：智能回复场景
+  /// 不需要推理过程，关闭后可避免「生成失败 / 一串字符串」）。
   /// 投影与 R1 验证结论联动：使用 `c.choices.first.delta.content ?? ''`。
   Stream<String> streamChat(
     List<LlamaChatMessage> history, {
     int maxTokens = 256,
     double temp = 0.4,
     double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
   }) {
-    _log.debug('流式推理开始: history=${history.length} maxTokens=$maxTokens temp=$temp penalty=$penalty');
-    return rawStream(history, maxTokens: maxTokens, temp: temp, penalty: penalty)
+    _log.debug('流式推理开始: history=${history.length} maxTokens=$maxTokens temp=$temp penalty=$penalty thinking=$enableThinking grammar=${grammar != null}');
+    return rawStream(
+      history,
+      maxTokens: maxTokens,
+      temp: temp,
+      penalty: penalty,
+      enableThinking: enableThinking,
+      grammar: grammar,
+    )
         .map((c) => c.choices.first.delta.content ?? '')
         .where((s) => s.isNotEmpty)
         .timeout(
@@ -79,11 +89,14 @@ class LlmEngineChannel {
   /// [penalty] 由调用方按业务模式计算后透传（llamadart 0.8.12 无独立
   /// `presencePenalty`，合并 [GenerationParams.penalty] 即 ROADMAP 的
   /// `presence_penalty` 近似）。
+  /// [enableThinking] 透传至 [LlamaEngine.create]（默认 false，关闭思考链）。
   Stream<LlamaCompletionChunk> rawStream(
     List<LlamaChatMessage> history, {
     required int maxTokens,
     required double temp,
     double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
   }) {
     return _engine.create(
       history,
@@ -93,18 +106,29 @@ class LlmEngineChannel {
         penalty: penalty,
         topP: 0.9,
         stopSequences: const ['<|im_end|>', '\n\n\n'],
+        // GBNF 受控解码：在采样层强制模型只能产出可解析结构，从根本上替代
+        // 对自由文本做逐 token 正则解析的脆弱做法（弱模型吐符号乱码也被挡在
+        // 结构之外）。为 null 时不启用（非结构化生成场景）。
+        grammar: grammar,
       ),
+      enableThinking: enableThinking,
     );
   }
 
   /// 单次生成：将 [prompt] 作为单条用户消息进行 [streamChat]，聚合为完整字符串。
   ///
   /// [maxTokens] 限制生成长度。用于非流式场景（如输入润色、一次性补全）。
-  Future<String> generateOnce(String prompt, {int maxTokens = 64}) async {
+  /// [enableThinking] 默认 false（与 [streamChat] 一致，关闭思考链）。
+  Future<String> generateOnce(
+    String prompt, {
+    int maxTokens = 64,
+    bool enableThinking = false,
+  }) async {
     final buf = StringBuffer();
     await for (final t in streamChat(
       [LlamaChatMessage.fromText(role: LlamaChatRole.user, text: prompt)],
       maxTokens: maxTokens,
+      enableThinking: enableThinking,
     )) {
       buf.write(t);
     }
@@ -134,4 +158,10 @@ class LlmEngineChannel {
     _log.info('释放 LLM 引擎原生资源');
     return _engine.dispose();
   }
+
+  /// 调试用：将 [messages] 按 GGUF 内嵌 chat template 渲染为模型实际接收的完整
+  /// prompt 文本。仅用于诊断 chat template 是否被正确套用（如 MiniCPM5 是否被
+  /// 格式化为预期模板、是否缺 system），不参与推理。需引擎已加载，异常由调用方捕获。
+  Future<String> renderPrompt(List<LlamaChatMessage> messages) =>
+      _engine.chatTemplate(messages).then((r) => r.prompt);
 }

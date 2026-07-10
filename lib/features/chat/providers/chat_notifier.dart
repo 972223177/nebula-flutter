@@ -237,16 +237,27 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     // 绑定 push handler 的写库回调（需在 _writeMessagesToDb 可用后）
     _pushHandler.writeMessagesToDb = _writeMessagesToDb;
 
-    // 预先捕获 notifier 引用（ref.onDispose 内不允许 ref.read）
+    // 捕获 notifier 引用：ref.onDispose 内不允许 ref.read，故在此处捕获。
+    // 这两个 provider 为全局非 autoDispose，会话期间不会因依赖变化而重建，
+    // 因此捕获的实例在 ChatNotifier 生命周期内（含 onDispose）始终有效。
     final convListNotifier = ref.read(conversationListProvider.notifier);
     final registry = ref.read(activeChatRegistryProvider.notifier);
 
-    // 注册为活跃会话（延迟执行，避免 scopedBuild 期间修改其他 provider）
-    Future.microtask(() => registry.register(conversationId));
+    // 注册为活跃会话：延迟到 microtask 执行（Riverpod 3 禁止在 build 初始化
+    // 阶段修改其他 provider）。用 ref.read 实时取当前 notifier 以避免 provider
+    // 重建后 stale；try/catch 兜底极快退出会话导致 container 已释放的场景。
+    Future.microtask(() {
+      try {
+        ref.read(activeChatRegistryProvider.notifier).register(conversationId);
+      } catch (_) {
+        // container 已释放，跳过注册（无副作用）
+      }
+    });
 
     ref.onDispose(() {
       // 离开会话：注销活跃会话 + 上报已读水位（延迟至 microtask，
-      // ref.onDispose 内禁止修改其他 provider 或通过 ref 访问）
+      // ref.onDispose 内禁止同步修改其他 provider，且 microtask 在全局
+      // provider 仍挂载时触发——生产环境 app 容器常驻，故总能成功执行）。
       Future.microtask(() {
         registry.unregister(conversationId);
         convListNotifier.reportRead(conversationId);
@@ -271,6 +282,8 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       await _clearConversationUnread();
       if (token.isCancelled) return;
       // 进入会话：委派 ConversationListNotifier（全局生命周期）上报最新已读水位。
+      // 守卫：极快退出会话（container 已释放）时跳过，避免访问已卸载的 notifier。
+      if (token.isCancelled) return;
       convListNotifier.reportRead(conversationId);
     });
 

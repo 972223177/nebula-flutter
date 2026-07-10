@@ -7,13 +7,16 @@ import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
+import 'package:nebula_flutter/features/ai/providers/ai_context_pref_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/chat_input_controller_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
 import 'package:nebula_flutter/features/ai/ui/smart_reply_bar.dart';
+import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
 
-/// 强制返回指定 state 的假 Notifier（仅测试六态映射，不触发真实生成）。
+/// 强制返回指定 state 的假 Notifier（仅测试五态映射，不触发真实生成）。
 class FakeSmartReplyNotifier extends SmartReplyNotifier {
   FakeSmartReplyNotifier(this._forced, super.conversationId);
 
@@ -21,6 +24,35 @@ class FakeSmartReplyNotifier extends SmartReplyNotifier {
 
   @override
   SmartReplyState build() => _forced;
+}
+
+/// 固定返回 ChatLoaded（含历史）的假 ChatNotifier，避免触发真实 auth/AppInit 链。
+class FakeChatNotifier extends ChatNotifier {
+  FakeChatNotifier(super.conversationId);
+
+  @override
+  ChatState scopedBuild() => ChatLoaded(
+        conversationId: conversationId,
+        displayTitle: 't',
+        messages: const [
+          MessageModel(
+            localId: 'm1',
+            conversationId: 'c1',
+            senderUid: 2,
+            content: '你好呀',
+            clientTs: 1000,
+          ),
+        ],
+        currentUserId: 1,
+      );
+}
+
+/// 「禁用聊天记录上下文」偏好假实现（默认 false=启用上下文）。
+class FakeAiContextNotifier extends AiContextPrefNotifier {
+  FakeAiContextNotifier([this._value = false]);
+  final bool _value;
+  @override
+  bool build() => _value;
 }
 
 class FakeLlmEngineChannel extends LlmEngineChannel {
@@ -72,15 +104,19 @@ Widget _build(SmartReplyState state,
       modelManagerProvider.overrideWithValue(
         modelManager ?? FakeModelManagerNoEmbed(),
       ),
+      chatNotifierProvider(_kConversationId)
+          .overrideWith(() => FakeChatNotifier(_kConversationId)),
+      aiContextPrefProvider.overrideWith(() => FakeAiContextNotifier(false)),
       if (inputController != null)
         chatInputControllerProvider.overrideWithValue(inputController),
     ],
     child: MaterialApp(
-      home: Scaffold(body: SmartReplyBar(conversationId: _kConversationId)),
+      home: Scaffold(body: SmartReplyContent(conversationId: _kConversationId)),
     ),
   );
 }
 
+/// AIGC 合规标识（已移至面板底部常驻，内容体不再渲染，故 bar 内应找不到）。
 const _kAiTag = '「AI」由 AI 生成，仅供参考';
 
 void main() {
@@ -89,7 +125,6 @@ void main() {
       _build(SmartReplyIdle(ReplyMode.contextReply)),
     );
     expect(find.text(_kAiTag), findsNothing);
-    expect(find.byType(ActionChip), findsNothing);
   });
 
   testWidgets('Unavailable(reason=null) → 完全隐藏', (tester) async {
@@ -113,19 +148,21 @@ void main() {
     expect(find.text(_kAiTag), findsNothing);
   });
 
-  testWidgets('Streaming → 显示候选文本 + 闪烁光标', (tester) async {
+  testWidgets('Ready → 候选卡片渲染 + 无伪流式光标（诚实终态 b7）', (tester) async {
     await tester.pumpWidget(
-      _build(SmartReplyStreaming(
+      _build(SmartReplyReady(
         [SmartReplyCandidate(text: '好的，没问题', index: 0)],
         ReplyMode.contextReply,
       )),
     );
     expect(find.text('好的，没问题'), findsOneWidget);
-    // 闪烁光标（'|'）存在
-    expect(find.text('|'), findsOneWidget);
+    // 伪流式闪烁光标 '|' 已移除（b7 诚实终态）。
+    expect(find.text('|'), findsNothing);
+    // AIGC 标识已移至面板，内容体内不再渲染。
+    expect(find.text(_kAiTag), findsNothing);
   });
 
-  testWidgets('Ready → 候选 ActionChip + [AI] 标签均渲染', (tester) async {
+  testWidgets('Ready → 候选卡片列表（多条）均渲染', (tester) async {
     await tester.pumpWidget(
       _build(SmartReplyReady(
         [
@@ -135,9 +172,8 @@ void main() {
         ReplyMode.contextReply,
       )),
     );
-    expect(find.widgetWithText(ActionChip, '你好呀'), findsOneWidget);
-    expect(find.widgetWithText(ActionChip, '在的，怎么了'), findsOneWidget);
-    expect(find.text(_kAiTag), findsOneWidget);
+    expect(find.text('你好呀'), findsOneWidget);
+    expect(find.text('在的，怎么了'), findsOneWidget);
   });
 
   testWidgets('Error → 错误文案 + 重试按钮', (tester) async {
@@ -173,13 +209,12 @@ void main() {
       )),
     );
     expect(
-      find.text('语义增强未启用：未下载 Embedding 模型'),
+      find.text('语义增强未启用：内置 Embedding 模型将在首次使用时加载'),
       findsOneWidget,
     );
   });
 
-  testWidgets('点击候选 → 填入输入框（chatInputControllerProvider）',
-      (tester) async {
+  testWidgets('点击候选 → applyCandidate 填入输入框（冻结重算）', (tester) async {
     final c = TextEditingController();
     await tester.pumpWidget(
       _build(
@@ -190,7 +225,7 @@ void main() {
         inputController: c,
       ),
     );
-    await tester.tap(find.widgetWithText(ActionChip, '在的吗'));
+    await tester.tap(find.text('在的吗'));
     await tester.pump();
     expect(c.text, '在的吗');
   });

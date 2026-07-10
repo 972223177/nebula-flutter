@@ -13,11 +13,11 @@ import 'package:nebula_flutter/features/ai/providers/oom_monitor_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
 import 'package:nebula_flutter/features/ai/ui/oom_banner.dart';
-import 'package:nebula_flutter/features/ai/ui/smart_reply_bar.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/chat/ui/chat_input_bar.dart';
 import 'package:nebula_flutter/features/chat/ui/chat_page.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
 // ── Fakes ──
 
@@ -68,8 +68,25 @@ class FakeSmartReplyNotifier extends SmartReplyNotifier {
 
   final SmartReplyState _forced;
 
+  /// 记录 cancel() 是否被调用（UI-05 取消链验证），避免 dispose 期间写 state
+  /// 触发已卸载 element 的 defunct 断言（debug 专属，release 无影响）。
+  bool cancelCalled = false;
+
   @override
   SmartReplyState build() => _forced;
+
+  @override
+  void cancel() => cancelCalled = true;
+}
+
+/// 已就绪的 ModelProvider（aiEnabled=true，已下载 chat 模型）。
+class FakeModelProvider extends ModelProvider {
+  @override
+  ModelProviderState build() => const ModelProviderReady(
+        aiEnabled: true,
+        defaultModelId: 'minicpm5',
+        downloadedIds: ['minicpm5'],
+      );
 }
 
 class FakeChatNotifier extends ChatNotifier {
@@ -101,6 +118,7 @@ const _kConvId = 'c1';
       (id) => FakeSmartReplyNotifier(smartReplyState, id),
     ),
     modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
+    modelProviderProvider.overrideWith(() => FakeModelProvider()),
     oomMonitorProvider.overrideWithValue(FakeOomMonitor()),
     if (inputController != null)
       chatInputControllerProvider.overrideWithValue(inputController),
@@ -119,7 +137,7 @@ void main() {
     expect(const ChatPage(conversationId: 'test'), isA<ChatPage>());
   });
 
-  testWidgets('集成：OomBanner 顶部挂位 + SmartReplyBar + ChatInputBar 均在树',
+  testWidgets('集成：OomBanner + ChatInputBar + AI 图标均在树（内联栏已移除）',
       (tester) async {
     final (container, widget) = _build(
       SmartReplyUnavailable(null),
@@ -128,20 +146,10 @@ void main() {
     await tester.pump();
     // OomBanner 顶部挂位（Safe → SizedBox.shrink，但组件本身在树）
     expect(find.byType(OomBanner), findsOneWidget);
-    // SmartReplyBar 插位于 ListView 与 ChatInputBar 之间
-    expect(find.byType(SmartReplyBar), findsOneWidget);
+    // 面板化改造：内联 SmartReplyBar 已从聊天页移除，仅保留 ChatInputBar + AI 图标。
     expect(find.byType(ChatInputBar), findsOneWidget);
-    // 树序：body Column 直接子节点顺序应为 OomBanner < (Expanded>ListView) <
-    // SmartReplyBar < ChatInputBar
-    final bodyColumn = tester.element(find.byType(Column));
-    final childTypes = <Type>[];
-    bodyColumn.visitChildElements((e) => childTypes.add(e.widget.runtimeType));
-    expect(childTypes.indexOf(OomBanner), lessThan(childTypes.indexOf(SmartReplyBar)),
-        reason: 'OomBanner 应在 SmartReplyBar 之前');
-    expect(
-        childTypes.indexOf(SmartReplyBar),
-        lessThan(childTypes.indexOf(ChatInputBar)),
-        reason: 'SmartReplyBar 应在 ChatInputBar 之前');
+    expect(find.byIcon(Icons.auto_awesome), findsOneWidget,
+        reason: '输入栏应渲染 AI 图标按钮');
   });
 
   testWidgets('集成：Scaffold.resizeToAvoidBottomInset 为 true（键盘推挤）',
@@ -161,21 +169,11 @@ void main() {
     expect(scaffold.resizeToAvoidBottomInset, isTrue);
   });
 
-  testWidgets('集成：SmartReplyBar Ready 候选 ActionChip 点击填入输入框',
-      (tester) async {
-    final input = TextEditingController();
-    final (container, widget) = _build(
-      SmartReplyReady(
-        [SmartReplyCandidate(text: '在的吗', index: 0)],
-        ReplyMode.contextReply,
-      ),
-      inputController: input,
-    );
+  testWidgets('集成：ChatInputBar 渲染 AI 图标按钮', (tester) async {
+    final (container, widget) = _build(SmartReplyUnavailable(null));
     await tester.pumpWidget(widget);
     await tester.pump();
-    await tester.tap(find.widgetWithText(ActionChip, '在的吗'));
-    await tester.pump();
-    expect(input.text, '在的吗');
+    expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
   });
 
   testWidgets('集成：发消息 → smartReplyProvider 回到 Idle（取消链）',
@@ -195,7 +193,10 @@ void main() {
     await tester.pump();
     await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pump();
-    // onSend 后 ChatPage 调用 smartReplyProvider.cancel() → Idle
-    expect(container.read(smartReplyProvider(_kConvId)), isA<SmartReplyIdle>());
+    // onSend 后 ChatPage 调用 smartReplyProvider.cancel()（UI-05 取消链）。
+    final notifier =
+        container.read(smartReplyProvider(_kConvId).notifier) as FakeSmartReplyNotifier;
+    expect(notifier.cancelCalled, isTrue,
+        reason: '发消息应触发 AI 流取消');
   });
 }

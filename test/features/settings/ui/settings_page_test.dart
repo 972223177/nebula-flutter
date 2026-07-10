@@ -102,7 +102,7 @@ void main() {
 
   testWidgets('设备支持且首次开启时弹 FirstAuthDialog', (tester) async {
     await tester.pumpWidget(await _scope(supported: true));
-    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.byKey(const Key('aiEnabledSwitch')));
     await tester.pumpAndSettle();
     expect(find.text('启用 AI 智能回复'), findsOneWidget);
   });
@@ -129,7 +129,7 @@ void main() {
 
   testWidgets('设备不支持时 AI 开关置灰（SwitchListTile.onChanged 为 null）', (tester) async {
     await tester.pumpWidget(await _scope(supported: false));
-    final tile = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
+    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
     expect(tile.onChanged, isNull);
   });
 }

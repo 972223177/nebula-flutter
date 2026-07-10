@@ -20,6 +20,8 @@ class _HangStreamChannel extends LlmEngineChannel {
     required int maxTokens,
     required double temp,
     double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
   }) {
     final controller = StreamController<LlamaCompletionChunk>();
     // 不添加任何事件、不关闭，模拟原生死锁挂起。
