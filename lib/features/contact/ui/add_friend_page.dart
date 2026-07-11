@@ -183,7 +183,11 @@ class _UserTile extends StatelessWidget {
         final isOperating = addingUid == uid;
         return FilledButton(
           onPressed: isOperating ? null : () => vm.acceptReceivedRequest(uid, requestId!),
-          style: FilledButton.styleFrom(minimumSize: const Size(0, 32)),
+          style: FilledButton.styleFrom(
+            // M3: 文字按钮最小 64×40，shrinkWrap 避免默认 padding 撑大点击区。
+            minimumSize: AppSpacing.dialogButtonMinSize,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
           child: OperationSpinner(
             isLoading: isOperating,
             size: 16,
@@ -195,7 +199,11 @@ class _UserTile extends StatelessWidget {
         final isOperating = addingUid == uid;
         return FilledButton(
           onPressed: isOperating ? null : () => vm.addFriend(uid),
-          style: FilledButton.styleFrom(minimumSize: const Size(0, 32)),
+          style: FilledButton.styleFrom(
+            // M3: 文字按钮最小 64×40，shrinkWrap 避免默认 padding 撑大点击区。
+            minimumSize: AppSpacing.dialogButtonMinSize,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
           child: OperationSpinner(
             isLoading: isOperating,
             size: 16,

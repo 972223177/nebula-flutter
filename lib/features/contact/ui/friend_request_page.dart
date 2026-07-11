@@ -218,19 +218,27 @@ class _ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 视觉圆点固定 36×36，但命中/点击区外扩到 M3 最小触摸目标 48×48，
+    // 避免 36 命中区在拇指操作下误触相邻按钮。
     return Tooltip(
       message: tooltip,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        child: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.1),
-            shape: BoxShape.circle,
+        child: SizedBox(
+          width: AppSpacing.touchTarget,
+          height: AppSpacing.touchTarget,
+          child: Center(
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 20, color: color),
+            ),
           ),
-          child: Icon(icon, size: 20, color: color),
         ),
       ),
     );

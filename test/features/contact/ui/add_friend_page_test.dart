@@ -71,4 +71,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('未找到用户'), findsOneWidget);
   });
+
+  testWidgets('添加好友页 操作按钮 应满足 M3 最小尺寸 64x40', (tester) async {
+    final fake = _FakeContactNotifier()
+      ..users = [UserBrief(uid: Int64(1), displayName: 'Alice', username: 'alice')];
+    await pump(tester, fake);
+    await tester.enterText(find.byType(TextField), 'alice');
+    for (int i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      if (find.text('Alice').evaluate().isNotEmpty) break;
+    }
+    await tester.pumpAndSettle();
+    final btn = tester.widget<FilledButton>(find.widgetWithText(FilledButton, '添加'));
+    final minSize = btn.style?.minimumSize?.resolve({});
+    expect(minSize, isNotNull);
+    // M3 文字按钮最小 64×40，替换原野值 (0,32)。
+    expect(minSize!.width, 64);
+    expect(minSize!.height, 40);
+  });
 }
