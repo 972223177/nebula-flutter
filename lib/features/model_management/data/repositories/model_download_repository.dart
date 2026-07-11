@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
@@ -114,13 +115,6 @@ class _ResumeInfo {
       });
 }
 
-/// 速度采样（滑动窗口均值用）。
-class _SpeedSample {
-  _SpeedSample(this.time, this.bytes);
-  final DateTime time;
-  final int bytes;
-}
-
 /// 下载客户端抽象（便于测试注入 Fake，避免直接耦合抽象类 [Dio]）。
 ///
 /// 仅暴露 [ModelDownloadRepository] 需要的 `download` 能力。
@@ -209,6 +203,19 @@ class ModelDownloadRepository {
 
   static const int _maxRetries = 3;
   static const List<int> _backoffSeconds = <int>[1, 2, 4];
+
+  /// 速度平滑时间常数（秒）。
+  ///
+  /// 用于 EMA 低通滤波：值越大越平滑、对真实波动响应越慢。
+  /// 此为业界下载器（aria2 等）通用的「指数滑动平均」去抖手段，
+  /// 避免 dio 成簇、不规则回调带来的瞬时速度尖刺。
+  static const double _speedSmoothingTau = 0.8;
+
+  /// 速度/ETA 最小刷新间隔（毫秒）。
+  ///
+  /// 节流 UI 更新频率：两次回调之间若未超过该间隔，则沿用上一次
+  /// 平滑后的速度/ETA，避免每个网络回调都刷新数字导致「疯狂抖动」。
+  static const int _speedEmitIntervalMs = 500;
 
   /// 解析模型目录（懒加载）。调用方与存储层共用同一目录，保证 `.part` ↔ `.gguf` 路径一致。
   Future<Directory> _modelsDirectory() async {
@@ -309,11 +316,12 @@ class ModelDownloadRepository {
       final totalBytes = model.sizeBytes;
       int received = start;
 
-      // 速度/ETA 采样窗口贯穿整段下载（含重试），不在每次重试时清零，
-      // 避免断点续传或重试后首帧速度归零。
-      final samples = <_SpeedSample>[];
+      // 速度/ETA 贯穿整段下载（含重试）不重置，避免续传/重试后首帧速度归零。
       double curSpeed = 0;
       int curEta = 0;
+      DateTime? lastCbTime; // 上一帧回调时间，用于求相邻帧增量速度
+      int lastCbReceived = start;
+      var lastSpeedEmit = DateTime.now(); // 上次刷新速度/ETA 的时刻
 
       for (int attempt = 0; attempt <= _maxRetries; attempt++) {
         // 全新下载（start==0）清除可能存在的脏 .part，避免 append 叠加导致损坏。
@@ -321,6 +329,10 @@ class ModelDownloadRepository {
           final stale = File(tempPath);
           if (await stale.exists()) await stale.delete();
         }
+
+        // 重试间隔含退避 sleep，会把「相差数秒、字节几乎未变」算进 dt 得到虚低速度；
+        // 重置帧时间戳，让重试后首帧重新播种，但保留 curSpeed（EMA）避免显示归零。
+        lastCbTime = null;
 
         try {
           await _client.download(
@@ -333,24 +345,37 @@ class ModelDownloadRepository {
             onReceiveProgress: (int count, int total) {
               received = start + count;
               final now = DateTime.now();
-              samples.add(_SpeedSample(now, received));
-              // 仅保留最近 ~2s 的采样，避免 dio 突发成簇回调（时间戳几乎重合）
-              // 让窗口内 dt≈0、字节几乎未变，导致速度/ETA 瞬时归零再跳回的闪烁。
-              final cutoff = now.subtract(const Duration(milliseconds: 2000));
-              while (samples.isNotEmpty && samples.first.time.isBefore(cutoff)) {
-                samples.removeAt(0);
-              }
-              if (samples.length >= 2) {
-                final dt =
-                    samples.last.time.difference(samples.first.time).inMilliseconds / 1000;
-                final db = samples.last.bytes - samples.first.bytes;
-                if (dt > 0 && db > 0) {
-                  // 仅在测得有效速度时更新；否则沿用上一次有效数值，杜绝归零闪烁。
-                  curSpeed = db / dt;
-                  final remaining = totalBytes - received;
-                  curEta = curSpeed > 0 ? (remaining / curSpeed).ceil() : 0;
+
+              // 1) 用相邻两帧的增量求「瞬时速度」，再用带时间常数的 EMA
+              //    低通滤波平滑（业界下载器通用做法）。dio 的回调成簇、不规则，
+              //    原始窗口均值会随 dt/db 剧烈波动；EMA 自适应系数
+              //    alpha = 1 - e^(-dt/tau) 让平滑量随帧间隔自动调节，既不丢真
+              //    也不会被单帧尖刺带飞。
+              if (lastCbTime != null) {
+                final dtCb = now.difference(lastCbTime!).inMicroseconds / 1e6;
+                final dbCb = received - lastCbReceived;
+                if (dtCb > 0 && dbCb > 0) {
+                  final instant = dbCb / dtCb;
+                  final alpha = 1 - exp(-dtCb / _speedSmoothingTau);
+                  curSpeed = curSpeed == 0
+                      ? instant
+                      : curSpeed + alpha * (instant - curSpeed);
                 }
               }
+              lastCbTime = now;
+              lastCbReceived = received;
+
+              // 2) 速度/ETA 节流：仅每隔 _speedEmitIntervalMs 才用平滑后的速度
+              //    重算 ETA；其余回调沿用上次数值，避免数字逐帧跳动造成「疯狂抖动」。
+              //    进度百分比仍每帧更新，进度条保持顺滑，二者解耦。
+              final speedStale = now.difference(lastSpeedEmit).inMilliseconds >=
+                  _speedEmitIntervalMs;
+              if (speedStale) {
+                lastSpeedEmit = now;
+                final remaining = totalBytes - received;
+                curEta = curSpeed > 0 ? (remaining / curSpeed).ceil() : 0;
+              }
+
               final percent = totalBytes > 0 ? received / totalBytes : 0.0;
               if (!controller.isClosed) {
                 controller.add(Downloading(

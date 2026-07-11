@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +48,10 @@ class _FakeClient implements ModelDownloadClient {
 
   /// 首块写完后是否立即取消（用于续传/取消场景）。
   bool cancelAfterFirstChunk = false;
+
+  /// 每块写入后的延迟（模拟真实网络的时间间隔，用于速度/ETA 平滑测试）。
+  /// 为 null 时不延迟（保持其余用例快速执行）。
+  Duration? chunkDelay;
 
   @override
   Future<Response> download(
@@ -106,6 +111,7 @@ class _FakeClient implements ModelDownloadClient {
       sink.add(List.filled(n, 0));
       written += n;
       onReceiveProgress?.call(start + written, totalBytes);
+      if (chunkDelay != null) await Future.delayed(chunkDelay!);
       if (cancelAfterFirstChunk && written >= chunk) {
         cancelToken?.cancel();
         await sink.flush();
@@ -263,6 +269,43 @@ void main() {
       // 守护命中时底层仅发起一次 download（单控制器）。
       await s1.toList();
       expect(fake.calls.length, 1);
+    });
+
+    test('start 恒定速率下载 速度应平滑且下载中不为零', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final dir = await Directory.systemTemp.createTemp('dl7_');
+      // 每块 256B、间隔 300ms → 恒定速率；首个回调在延迟前触发（~0ms），
+      // 在途事件落在 0/300/600ms，末次跨越 500ms 节流窗口可观察到 ETA。
+      final fake = _FakeClient()
+        ..totalBytes = 1024
+        ..chunkDelay = const Duration(milliseconds: 300);
+      final repo = ModelDownloadRepository(fake, prefs, dir);
+
+      final progress = await repo.start(_testModel).toList();
+      final inProgress = progress
+          .whereType<Downloading>()
+          .where((e) => e.percent < 1.0)
+          .toList();
+      expect(inProgress, isNotEmpty);
+
+      // 首帧无上一帧时间戳、速度暂为 0；其后帧 EMA 已播种，应 > 0。
+      final stable = inProgress.skip(1);
+      expect(stable, isNotEmpty);
+      for (final e in stable) {
+        expect(e.speedBps, greaterThan(0),
+            reason: '下载中速度不应归零（防抖动回归）');
+      }
+      // 末帧（完成前最后一次）应已越过节流窗口，ETA 被计算且 > 0。
+      expect(inProgress.last.etaSec, greaterThan(0));
+
+      // 恒定速率下，EMA 平滑后速度应稳定：最大不超过最小 2 倍
+      //（逐帧原始速度若直接展示会随网络回调剧烈跳动）。
+      final speeds = stable.map((e) => e.speedBps).toList();
+      final minS = speeds.reduce(min);
+      final maxS = speeds.reduce(max);
+      expect(maxS, lessThanOrEqualTo(minS * 2.0),
+          reason: 'EMA 平滑后速度应保持稳定，不得出现数量级抖动');
     });
   });
 }

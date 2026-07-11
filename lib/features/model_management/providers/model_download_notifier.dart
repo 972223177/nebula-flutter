@@ -86,7 +86,12 @@ final class DownloadStatusError extends DownloadStatus {
   });
 }
 
-/// 取消态（保留 .part，可续传）。
+/// 取消态（仓库层非用户主动取消的兜底态）。
+///
+/// 注意：用户主动 [cancel] 会删除 .part 并转 [DownloadStatusIdle]，
+/// 不会走到此态；本态仅由 [_onCanceled] 在既非用户取消、也非暂停时返回，
+/// 属防御性兜底，UI 当前按 idle 处理。**取消不保留 .part，无法续传**
+/// （续传语义由 [DownloadStatusPaused] 承载）。
 final class DownloadStatusCanceled extends DownloadStatus {
   const DownloadStatusCanceled();
 }
@@ -268,7 +273,7 @@ class ModelDownloadNotifier extends Notifier<DownloadStatus> {
     await start();
   }
 
-  /// 取消：取消 token + 删除 .part，复位 idle。
+  /// 取消：取消 token + 删除 .part + 清续传偏移，复位 idle。
   Future<void> cancel() async {
     _userCanceled = true;
     _paused = false;
@@ -276,6 +281,9 @@ class ModelDownloadNotifier extends Notifier<DownloadStatus> {
     final partPath = await _repo.partPathFor(_model);
     final part = File(partPath);
     if (await part.exists()) await part.delete();
+    // 同步清除 SharedPreferences 残留的续传偏移，避免留下无用记录
+    // （下次即便同 id 重下也从头开始，与「取消即放弃」语义一致）。
+    await _repo.clearResume(modelId);
     state = const DownloadStatusIdle();
   }
 
