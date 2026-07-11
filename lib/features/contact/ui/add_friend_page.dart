@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/nebula_list_view.dart';
 import '../../../core/widgets/operation_spinner.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../../generated/nebula/friend/friend.pbenum.dart';
@@ -81,25 +82,27 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
             AddFriendPageResults(:final users, :final statuses, :final requestIds, :final addingUid) =>
               users.isEmpty
                   ? const Center(child: Text('未找到用户'))
-                  : Expanded(
-                      child: ListView.builder(
-                        itemCount: users.length,
-                        itemBuilder: (context, index) {
-                          final user = users[index];
-                          final uid = user.uid.toInt();
-                          final status = statuses[uid];
-                          return _UserTile(
-                            user: user,
-                            uid: uid,
-                            status: status,
-                            requestId: requestIds[uid],
-                            addingUid: addingUid,
-                            theme: theme,
-                            vm: vm,
-                          );
-                        },
+                    : Expanded(
+                        child: NebulaListView(
+                          child: ListView.builder(
+                            itemCount: users.length,
+                            itemBuilder: (context, index) {
+                              final user = users[index];
+                              final uid = user.uid.toInt();
+                              final status = statuses[uid];
+                              return _UserTile(
+                                user: user,
+                                uid: uid,
+                                status: status,
+                                requestId: requestIds[uid],
+                                addingUid: addingUid,
+                                theme: theme,
+                                vm: vm,
+                              );
+                            },
+                          ),
+                        ),
                       ),
-                    ),
           },
         ],
       ),

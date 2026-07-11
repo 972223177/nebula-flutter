@@ -105,15 +105,34 @@ class FakeChatNotifier extends ChatNotifier {
   Future<void> sendMessage(String content) async {}
 }
 
+/// 可控 ChatLoaded 状态的假 notifier（验证分页加载/错误 UI）。
+class FakeChatNotifierPaging extends ChatNotifier {
+  FakeChatNotifierPaging(super.conversationId, this._state);
+
+  final ChatState _state;
+  bool loadMoreCalled = false;
+
+  @override
+  ChatState scopedBuild() => _state;
+
+  @override
+  Future<void> loadMore() async {
+    loadMoreCalled = true;
+  }
+}
+
 const _kConvId = 'c1';
 
 /// 用可控 SmartReplyState 构建 ChatPage（返回 (container, widget) 以便读取终态）。
 (ProviderContainer, Widget) _build(
   SmartReplyState smartReplyState, {
   TextEditingController? inputController,
+  ChatNotifier Function()? chatNotifierFactory,
 }) {
   final container = ProviderContainer(overrides: [
-    chatNotifierProvider(_kConvId).overrideWith(() => FakeChatNotifier(_kConvId)),
+    chatNotifierProvider(_kConvId).overrideWith(
+      chatNotifierFactory ?? () => FakeChatNotifier(_kConvId),
+    ),
     smartReplyProvider.overrideWith2(
       (id) => FakeSmartReplyNotifier(smartReplyState, id),
     ),
@@ -150,6 +169,7 @@ void main() {
     expect(find.byType(ChatInputBar), findsOneWidget);
     expect(find.byIcon(Icons.auto_awesome), findsOneWidget,
         reason: '输入栏应渲染 AI 图标按钮');
+    await tester.pumpAndSettle();
   });
 
   testWidgets('集成：Scaffold.resizeToAvoidBottomInset 为 true（键盘推挤）',
@@ -167,6 +187,7 @@ void main() {
           .first,
     );
     expect(scaffold.resizeToAvoidBottomInset, isTrue);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('集成：ChatInputBar 渲染 AI 图标按钮', (tester) async {
@@ -174,6 +195,7 @@ void main() {
     await tester.pumpWidget(widget);
     await tester.pump();
     expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('集成：发消息 → smartReplyProvider 回到 Idle（取消链）',
@@ -198,5 +220,60 @@ void main() {
         container.read(smartReplyProvider(_kConvId).notifier) as FakeSmartReplyNotifier;
     expect(notifier.cancelCalled, isTrue,
         reason: '发消息应触发 AI 流取消');
+  });
+
+  testWidgets('分页：isLoadingMore 时顶部显示加载指示', (tester) async {
+    final (container, widget) = _build(
+      SmartReplyUnavailable(null),
+      chatNotifierFactory: () => FakeChatNotifierPaging(
+        _kConvId,
+        ChatLoaded(
+          conversationId: _kConvId,
+          displayTitle: '测试会话',
+          messages: const [],
+          currentUserId: 1,
+          hasMore: true,
+          isLoadingMore: true,
+        ),
+      ),
+    );
+    await tester.pumpWidget(widget);
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget,
+        reason: '加载历史时应显示顶部进度指示');
+    expect(find.text('加载失败，点击重试'), findsNothing);
+    // 列表内 CircularProgressIndicator 为无限动画，不可用 pumpAndSettle；
+    // 多次 pump 冲刷 EasyRefresh 物理在 layout 时调度的零延迟 Timer。
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  });
+
+  testWidgets('分页：loadMoreError 时顶部显示重试按钮，点击调用 loadMore',
+      (tester) async {
+    final notifier = FakeChatNotifierPaging(
+      _kConvId,
+      ChatLoaded(
+        conversationId: _kConvId,
+        displayTitle: '测试会话',
+        messages: const [],
+        currentUserId: 1,
+        hasMore: true,
+        loadMoreError: '加载失败',
+      ),
+    );
+    final (container, widget) = _build(
+      SmartReplyUnavailable(null),
+      chatNotifierFactory: () => notifier,
+    );
+    await tester.pumpWidget(widget);
+    await tester.pump();
+    expect(find.text('加载失败，点击重试'), findsOneWidget,
+        reason: '加载失败应显示顶部重试按钮');
+    await tester.tap(find.text('加载失败，点击重试'));
+    await tester.pump();
+    expect(notifier.loadMoreCalled, isTrue,
+        reason: '点击重试应调用 ChatNotifier.loadMore');
+    await tester.pumpAndSettle();
   });
 }

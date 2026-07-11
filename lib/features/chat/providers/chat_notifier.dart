@@ -402,7 +402,10 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
     try {
       final repo = ref.read(messageRepositoryProvider);
-      final earliest = current.messages.first;
+      // 以**最旧**消息为 cursor 向后拉历史。DAO 返回 sortKey DESC，
+      // messages[0] 为最新、messages.last 为最旧，必须用 last 而非 first，
+      // 否则 cursor 取到最新消息会重复拉取当前窗口。
+      final earliest = current.messages.last;
       final resp = await repo.pull(
         conversationId,
         cursor: earliest.sortKey,

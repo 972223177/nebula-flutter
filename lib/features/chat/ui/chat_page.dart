@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/nebula_list_view.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
@@ -25,11 +27,7 @@ class ChatPage extends ConsumerStatefulWidget {
   final String conversationId;
   final String? title;
 
-  const ChatPage({
-    super.key,
-    required this.conversationId,
-    this.title,
-  });
+  const ChatPage({super.key, required this.conversationId, this.title});
 
   @override
   ConsumerState<ChatPage> createState() => _ChatPageState();
@@ -58,11 +56,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _smartReplyNotifier =
-        ref.read(smartReplyProvider(widget.conversationId).notifier);
+    _smartReplyNotifier = ref.read(
+      smartReplyProvider(widget.conversationId).notifier,
+    );
     _inputController = ref.read(chatInputControllerProvider);
     // 注册监听：键入驱动 setInput；发送 clear() 触发空串 → setInput(null) → cancel()。
     _inputController!.addListener(_onInputChanged);
+    // 分页：滚动到顶部（更旧消息一侧）自动加载历史。
+    _scrollController.addListener(_onScroll);
   }
 
   /// controller 文本变化回调：把当前输入推给 SmartReplyNotifier（C-1 修复）。
@@ -74,6 +75,28 @@ class _ChatPageState extends ConsumerState<ChatPage>
         .setInput(ctrl.text);
   }
 
+  /// 分页加载触发：滚动到顶部（更旧消息一侧）时自动拉取历史。
+  ///
+  /// 列表使用 `reverse: true`：最新消息在底部(`minScrollExtent`)，
+  /// 更旧消息在顶部(`maxScrollExtent`)。触顶且仍有更多历史时调用
+  /// [ChatNotifier.loadMore]（其自带 `hasMore`/`isLoadingMore` 守卫，避免重复请求）。
+  ///
+  /// 守卫：内容未溢出或仍停留在底部(`pixels<=0`)时不触发，避免打开会话即自动加载；
+  /// 需用户向上滚动接近顶部才触发。
+  static const double _kLoadMoreTriggerPx = 200;
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.maxScrollExtent <= 0 || pos.pixels <= 0) return;
+    if (pos.pixels >= pos.maxScrollExtent - _kLoadMoreTriggerPx) {
+      if (!mounted) return;
+      final s = ref.read(chatNotifierProvider(widget.conversationId));
+      if (s is! ChatLoaded || !s.hasMore || s.isLoadingMore) return;
+      ref.read(chatNotifierProvider(widget.conversationId).notifier).loadMore();
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // 进后台（paused）不强制取消 AI 流，保留 Ready 候选（10-UI-SPEC 默认决策）；
@@ -83,6 +106,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    // 移除分页滚动监听，避免悬挂引用。
+    _scrollController.removeListener(_onScroll);
     // 移除输入监听并清空输入（取消 AI 流 + 避免悬挂引用，UI-05 dispose 场景）。
     _inputController?.removeListener(_onInputChanged);
     _inputController = null;
@@ -109,15 +134,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
       confirmText: '删除',
       loadingMessage: '正在删除...',
       onConfirm: () async {
-        final chatToken =
-            ref.read(chatNotifierProvider(convId).notifier).cancelToken;
+        final chatToken = ref
+            .read(chatNotifierProvider(convId).notifier)
+            .cancelToken;
         await ref
             .read(contactNotifierProvider.notifier)
             .deleteFriend(peer, cancelToken: chatToken);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('已删除好友「$display」')),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('已删除好友「$display」')));
         }
         return true;
       },
@@ -175,14 +201,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (state is ChatLoaded) {
       final chat = state;
       final currentUserId = chat.currentUserId;
-      final isSingle = ConversationIdUtils.extractPeerUid(convId, currentUserId) != null;
+      final isSingle =
+          ConversationIdUtils.extractPeerUid(convId, currentUserId) != null;
 
       // 面板化改造：保留 smartReplyProvider 常驻（provider 生命周期由面板
       // openPanel/closePanel 管理，此处仅维持引用，避免 autoDispose 卸载）。
       ref.watch(smartReplyProvider(convId));
       final aiState = ref.watch(modelProviderProvider);
       final aiEnabled = aiState is ModelProviderReady && aiState.aiEnabled;
-      final hasChatModel = aiState is ModelProviderReady &&
+      final hasChatModel =
+          aiState is ModelProviderReady &&
           aiState.downloadedIds.any(
             (id) => kModelScopeModels.any((m) => m.id == id && !m.isEmbedding),
           );
@@ -196,15 +224,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
             PopupMenuButton<String>(
               itemBuilder: (_) => [
                 if (isSingle)
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Text('删除好友'),
-                  )
+                  const PopupMenuItem(value: 'delete', child: Text('删除好友'))
                 else
-                  const PopupMenuItem(
-                    value: 'info',
-                    child: Text('群组信息'),
-                  ),
+                  const PopupMenuItem(value: 'info', child: Text('群组信息')),
               ],
               onSelected: (v) {
                 if (v == 'delete') {
@@ -222,22 +244,43 @@ class _ChatPageState extends ConsumerState<ChatPage>
           children: [
             const OomBanner(),
             Expanded(
-              child: ListView.builder(
-                controller: _scrollController,
-                reverse: true,
-                itemCount: chat.messages.length,
-                itemBuilder: (context, index) {
-                  final msg = chat.messages[index];
-                  return MessageBubble(
-                    message: msg,
-                    isMine: msg.senderUid == currentUserId,
-                    onRetry: msg.status == MessageStatus.failed
-                        ? () => ref
-                            .read(chatNotifierProvider(convId).notifier)
-                            .retryMessage(msg.localId)
-                        : null,
-                  );
-                },
+              child: NebulaListView(
+                // 反向列表(reverse:true)：历史加载位于顶部(更旧消息一侧)，
+                // 由下方手动滚动监听 [_onScroll] 触发 [ChatNotifier.loadMore]；
+                // 不启用 onLoad——footer 在反向列表会落于顶部，且短列表会误触发循环加载。
+                child: ListView.builder(
+                  controller: _scrollController,
+                  reverse: true,
+                  // 顶部(更旧消息一侧)在加载中 / 加载失败时追加一个占位项。
+                  itemCount:
+                      chat.messages.length +
+                      (chat.isLoadingMore || chat.loadMoreError != null
+                          ? 1
+                          : 0),
+                  itemBuilder: (context, index) {
+                    // 顶部占位：加载失败优先显示重试，否则显示加载指示。
+                    if (index == chat.messages.length) {
+                      if (chat.loadMoreError != null) {
+                        return _ChatHistoryLoadError(
+                          onRetry: () => ref
+                              .read(chatNotifierProvider(convId).notifier)
+                              .loadMore(),
+                        );
+                      }
+                      return const _ChatHistoryLoadIndicator();
+                    }
+                    final msg = chat.messages[index];
+                    return MessageBubble(
+                      message: msg,
+                      isMine: msg.senderUid == currentUserId,
+                      onRetry: msg.status == MessageStatus.failed
+                          ? () => ref
+                                .read(chatNotifierProvider(convId).notifier)
+                                .retryMessage(msg.localId)
+                          : null,
+                    );
+                  },
+                ),
               ),
             ),
             if (!chat.isDissolved) ...[
@@ -247,16 +290,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
                       .read(chatNotifierProvider(convId).notifier)
                       .sendMessage(content);
                   // 用户发消息 → 取消 AI 流 + 清空候选（UI-05，发消息场景）。
-                  ref
-                      .read(smartReplyProvider(convId).notifier)
-                      .cancel();
+                  ref.read(smartReplyProvider(convId).notifier).cancel();
                 },
                 controller: ref.watch(chatInputControllerProvider),
                 aiAvailable: aiEnabled && hasChatModel,
-                onAiTap: () => showSmartReplyPanel(
-                  context,
-                  conversationId: convId,
-                ),
+                onAiTap: () =>
+                    showSmartReplyPanel(context, conversationId: convId),
               ),
             ],
           ],
@@ -267,6 +306,44 @@ class _ChatPageState extends ConsumerState<ChatPage>
     return Scaffold(
       appBar: AppBar(title: Text(_title(state))),
       body: const SizedBox.shrink(),
+    );
+  }
+}
+
+/// 聊天页顶部（更旧消息一侧）历史加载指示。
+///
+/// 列表 `reverse: true`，该占位渲染在列表最顶端，用户向上翻历史时可见。
+class _ChatHistoryLoadIndicator extends StatelessWidget {
+  const _ChatHistoryLoadIndicator();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
+      child: Center(child: CircularProgressIndicator()),
+    );
+  }
+}
+
+/// 聊天页顶部历史加载失败，提供重试入口。
+class _ChatHistoryLoadError extends StatelessWidget {
+  final VoidCallback onRetry;
+
+  const _ChatHistoryLoadError({required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+      child: Center(
+        child: TextButton.icon(
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh),
+          label: const Text('加载失败，点击重试'),
+          style: TextButton.styleFrom(foregroundColor: scheme.error),
+        ),
+      ),
     );
   }
 }
