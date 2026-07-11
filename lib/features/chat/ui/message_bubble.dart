@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/nebula_sheet.dart';
+import '../../../core/widgets/top_notification.dart';
 import '../data/models/message_model.dart';
 import 'message_status_icon.dart';
 
@@ -21,13 +24,16 @@ class MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final alignment = isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
-    final bgColor =
-        isMine ? scheme.primaryContainer : scheme.surfaceContainerHigh;
-    final textColor =
-        isMine ? scheme.onPrimaryContainer : scheme.onSurface;
-    final borderColor =
-        isMine ? scheme.primaryContainer : scheme.outlineVariant.withValues(alpha: 0.3);
+    final alignment = isMine
+        ? CrossAxisAlignment.end
+        : CrossAxisAlignment.start;
+    final bgColor = isMine
+        ? scheme.primaryContainer
+        : scheme.surfaceContainerHigh;
+    final textColor = isMine ? scheme.onPrimaryContainer : scheme.onSurface;
+    final borderColor = isMine
+        ? scheme.primaryContainer
+        : scheme.outlineVariant.withValues(alpha: 0.3);
 
     return Padding(
       // M3: 12dp 水平 / 4dp 垂直
@@ -38,28 +44,35 @@ class MessageBubble extends StatelessWidget {
       child: Column(
         crossAxisAlignment: alignment,
         children: [
-          Container(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.of(context).size.width * 0.75,
-            ),
-            // M3: 16dp 水平 / 12dp 垂直
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.lg,
-              vertical: AppSpacing.md,
-            ),
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(AppSpacing.radiusLg),
-                topRight: const Radius.circular(AppSpacing.radiusLg),
-                bottomLeft: Radius.circular(isMine ? AppSpacing.radiusLg : AppSpacing.xs),
-                bottomRight: Radius.circular(isMine ? AppSpacing.xs : AppSpacing.radiusLg),
+          GestureDetector(
+            onLongPress: () => _showMenu(context),
+            child: Container(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.of(context).size.width * 0.75,
               ),
-              border: Border.all(color: borderColor, width: 0.5),
-            ),
-            child: Text(
-              message.content,
-              style: TextStyle(color: textColor, fontSize: 15, height: 1.4),
+              // M3: 16dp 水平 / 12dp 垂直
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.md,
+              ),
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius: BorderRadius.only(
+                  topLeft: const Radius.circular(AppSpacing.radiusLg),
+                  topRight: const Radius.circular(AppSpacing.radiusLg),
+                  bottomLeft: Radius.circular(
+                    isMine ? AppSpacing.radiusLg : AppSpacing.xs,
+                  ),
+                  bottomRight: Radius.circular(
+                    isMine ? AppSpacing.xs : AppSpacing.radiusLg,
+                  ),
+                ),
+                border: Border.all(color: borderColor, width: 0.5),
+              ),
+              child: Text(
+                message.content,
+                style: TextStyle(color: textColor, fontSize: 15, height: 1.4),
+              ),
             ),
           ),
           const SizedBox(height: AppSpacing.xs),
@@ -85,6 +98,28 @@ class MessageBubble extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// 长按气泡弹出操作菜单。
+  ///
+  /// 当前仅「复制」。撤回 / 删除等项待对应后端接口就绪后，在 [items] 中追加
+  /// [NebulaMenuItem] 即可，菜单框架无需改动。
+  Future<void> _showMenu(BuildContext context) => NebulaSheet.menu(
+    context,
+    items: [
+      NebulaMenuItem(
+        icon: Icons.copy,
+        title: '复制',
+        onTap: () => _copy(context),
+      ),
+    ],
+  );
+
+  void _copy(BuildContext context) {
+    Clipboard.setData(ClipboardData(text: message.content));
+    if (context.mounted) {
+      TopNotification.showSuccessCtx(context, '已复制');
+    }
   }
 
   String _formatTime(int ts) {
