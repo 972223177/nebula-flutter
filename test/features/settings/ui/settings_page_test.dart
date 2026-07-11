@@ -200,4 +200,37 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('ai_enabled_pref'), isFalse);
   });
+
+  testWidgets('设置项按「外观/隐私/AI/调试」分组展示标题', (tester) async {
+    await tester.pumpWidget(await _scope(supported: true));
+    expect(find.text('外观'), findsOneWidget);
+    expect(find.text('隐私'), findsOneWidget);
+    expect(find.text('AI'), findsOneWidget);
+    // 「调试」分组为 debug-only，测试环境（kDebugMode==false）下不渲染，跳过断言。
+    // 分组下核心开关仍渲染
+    expect(find.text('AI 智能回复'), findsOneWidget);
+    expect(find.text('禁用聊天记录上下文'), findsOneWidget);
+  });
+
+  testWidgets('切换开关后给出 SnackBar 成功反馈（P2-2）', (tester) async {
+    final scope = await _scope(supported: true);
+    await tester.pumpWidget(scope);
+
+    // 首次开启 AI：弹窗 → 同意并启用 → 反馈
+    await tester.tap(find.byKey(const Key('aiEnabledSwitch')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '同意并启用'));
+    await tester.pumpAndSettle();
+    expect(find.text('已开启 AI 智能回复'), findsOneWidget);
+
+    // 开启「禁用聊天记录上下文」（此时 AI 已开，开关可用）→ 反馈
+    await tester.tap(find.widgetWithText(SwitchListTile, '禁用聊天记录上下文'));
+    await tester.pumpAndSettle();
+    expect(find.text('已禁用聊天记录上下文'), findsOneWidget);
+
+    // 关闭 AI：直接 disableAi → 反馈
+    await tester.tap(find.byKey(const Key('aiEnabledSwitch')));
+    await tester.pumpAndSettle();
+    expect(find.text('已关闭 AI 智能回复'), findsOneWidget);
+  });
 }

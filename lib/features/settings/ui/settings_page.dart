@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +8,7 @@ import '../../../core/services/llm/llm_capability.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/providers.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../features/model_management/data/models/model_info.dart';
@@ -25,7 +27,6 @@ class SettingsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeProvider);
     final approvalMode = ref.watch(privacyNotifierProvider);
-    final scheme = Theme.of(context).colorScheme;
     final aiState = ref.watch(modelProviderProvider);
     final aiEnabled =
         aiState is ModelProviderReady ? aiState.aiEnabled : false;
@@ -40,70 +41,16 @@ class SettingsPage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
-      body: ListView(
-        children: [
-          // ── 主题切换 ──
-          ListTile(
-            leading: const Icon(Icons.dark_mode),
-            title: const Text('主题模式'),
-            subtitle: Text(_themeLabel(themeMode)),
-            onTap: () => _showThemePicker(context, ref, themeMode),
-          ),
-          const Divider(height: 1),
-          // ── 好友申请模式 ──
-          ListTile(
-            leading: const Icon(Icons.person_add_alt),
-            title: const Text('好友申请模式'),
-            subtitle: Text(_approvalLabel(approvalMode)),
-            onTap: () => _showApprovalPicker(context, ref, approvalMode),
-          ),
-          const Divider(height: 1),
-          // ── AI 智能回复 ──
-          SwitchListTile(
-            key: const Key('aiEnabledSwitch'),
-            secondary: Icon(Icons.auto_awesome, color: scheme.onSurfaceVariant),
-            title: const Text('AI 智能回复'),
-            subtitle: Text(
-              aiSupported ? '在设备本地运行，不上传消息' : '当前设备不支持 AI 推理',
-            ),
-            activeThumbColor: scheme.primary,
-            value: aiEnabled,
-            onChanged: aiSupported ? (v) => _onAiToggle(context, ref, v) : null,
-          ),
-          const Divider(height: 1),
-          // ── 禁用聊天记录上下文 ──（b1 / E4）
-          SwitchListTile(
-            secondary: Icon(
-              Icons.chat_bubble_outline,
-              color: scheme.onSurfaceVariant,
-            ),
-            title: const Text('禁用聊天记录上下文'),
-            subtitle: const Text('开启后「建议」不可用，润色也不读取聊天记录'),
-            activeThumbColor: scheme.primary,
-            value: disableCtx,
-            onChanged: aiEnabled
-                ? (v) => ref.read(aiContextPrefProvider.notifier).setDisabled(v)
-                : null,
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: Icon(Icons.memory, color: scheme.onSurfaceVariant),
-            title: const Text('模型信息'),
-            subtitle: Text(_modelInfoText(ref.watch(modelManagerProvider))),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: Icon(Icons.tune, color: scheme.onSurfaceVariant),
-            title: const Text('模型管理'),
-            subtitle: const Text('下载与管理 AI 模型'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push(RoutePaths.modelSetup),
-          ),
-          const Divider(height: 1),
-          // ── ServerClock 调试(仅 debug 模式可见)──
-          // 内部用 kDebugMode 守卫,release 包整段不渲染
-          const ServerClockDebugSection(),
-        ],
+      // Builder 提供 Scaffold 子树内的 context，供 SnackBar / Sheet 正确定位（P2-2）。
+      body: Builder(
+        builder: (context) => ListView(
+          children: [
+            ..._appearanceSection(context, ref, themeMode),
+            ..._privacySection(context, ref, approvalMode),
+            ..._aiSection(context, ref, aiEnabled, aiSupported, disableCtx),
+            ..._debugSection(context, ref),
+          ],
+        ),
       ),
     );
   }
@@ -184,6 +131,7 @@ class SettingsPage extends ConsumerWidget {
   /// AI 开关切换：首次开启（prefs 尚无记录）强弹 [FirstAuthDialog]（复用，不重建）；
   /// 弹窗返回 `true` 后由本函数显式 [ModelProvider.enableAi]，不依赖弹窗内部
   /// 副作用；返回 `false`（暂不使用/取消）开关保持关闭。非首次直接 enable/disable。
+  /// 每次实际变更后给出 SnackBar 反馈（P2-2）。
   Future<void> _onAiToggle(
       BuildContext context, WidgetRef ref, bool enabled) async {
     final prefs = ref.read(sharedPreferencesProvider);
@@ -197,6 +145,7 @@ class SettingsPage extends ConsumerWidget {
       // 取消（null）不写，下次开启仍弹窗。副作用均由本函数显式执行。
       if (agreed == true) {
         await ref.read(modelProviderProvider.notifier).enableAi();
+        if (context.mounted) _showAiSnack(context, true);
       } else if (agreed == false) {
         await ref.read(modelProviderProvider.notifier).disableAi();
       }
@@ -208,6 +157,144 @@ class SettingsPage extends ConsumerWidget {
     } else {
       await notifier.disableAi();
     }
+    if (context.mounted) _showAiSnack(context, enabled);
   }
 
+  void _showAiSnack(BuildContext context, bool enabled) {
+    final messenger = ScaffoldMessenger.of(context);
+    // 连续切换时立即替换当前 SnackBar，而非排队等待（提升连续操作反馈体验）。
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(enabled ? '已开启 AI 智能回复' : '已关闭 AI 智能回复'),
+      ),
+    );
+  }
+
+  /// 禁用聊天记录上下文开关：写 pref 后给出 SnackBar 反馈（P2-2）。
+  Future<void> _onContextToggle(
+      BuildContext context, WidgetRef ref, bool disabled) async {
+    await ref.read(aiContextPrefProvider.notifier).setDisabled(disabled);
+    if (context.mounted) {
+      final messenger = ScaffoldMessenger.of(context);
+      // 连续切换时立即替换当前 SnackBar，而非排队等待。
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            disabled ? '已禁用聊天记录上下文' : '已启用聊天记录上下文',
+          ),
+        ),
+      );
+    }
+  }
+
+  /// 设置项分组标题（P2-2）：小标题样式，走主题 `colorScheme.primary`，间距走令牌。
+  Widget _sectionTitle(BuildContext context, String title) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(
+        left: AppSpacing.lg,
+        right: AppSpacing.lg,
+        top: AppSpacing.lg,
+        bottom: AppSpacing.sm,
+      ),
+      child: Text(
+        title,
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              color: scheme.primary,
+              fontWeight: FontWeight.w600,
+            ),
+      ),
+    );
+  }
+
+  List<Widget> _appearanceSection(
+    BuildContext context,
+    WidgetRef ref,
+    ThemeMode themeMode,
+  ) =>
+      [
+        _sectionTitle(context, '外观'),
+        ListTile(
+          leading: const Icon(Icons.dark_mode),
+          title: const Text('主题模式'),
+          subtitle: Text(_themeLabel(themeMode)),
+          onTap: () => _showThemePicker(context, ref, themeMode),
+        ),
+        const Divider(height: 1),
+      ];
+
+  List<Widget> _privacySection(
+    BuildContext context,
+    WidgetRef ref,
+    FriendApprovalMode approvalMode,
+  ) =>
+      [
+        _sectionTitle(context, '隐私'),
+        ListTile(
+          leading: const Icon(Icons.person_add_alt),
+          title: const Text('好友申请模式'),
+          subtitle: Text(_approvalLabel(approvalMode)),
+          onTap: () => _showApprovalPicker(context, ref, approvalMode),
+        ),
+        const Divider(height: 1),
+      ];
+
+  List<Widget> _aiSection(
+    BuildContext context,
+    WidgetRef ref,
+    bool aiEnabled,
+    bool aiSupported,
+    bool disableCtx,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    return [
+      _sectionTitle(context, 'AI'),
+      SwitchListTile(
+        key: const Key('aiEnabledSwitch'),
+        secondary: Icon(Icons.auto_awesome, color: scheme.onSurfaceVariant),
+        title: const Text('AI 智能回复'),
+        subtitle: Text(
+          aiSupported ? '在设备本地运行，不上传消息' : '当前设备不支持 AI 推理',
+        ),
+        activeThumbColor: scheme.primary,
+        value: aiEnabled,
+        onChanged: aiSupported ? (v) => _onAiToggle(context, ref, v) : null,
+      ),
+      const Divider(height: 1),
+      SwitchListTile(
+        secondary: Icon(Icons.chat_bubble_outline, color: scheme.onSurfaceVariant),
+        title: const Text('禁用聊天记录上下文'),
+        subtitle: const Text('开启后「建议」不可用，润色也不读取聊天记录'),
+        activeThumbColor: scheme.primary,
+        value: disableCtx,
+        onChanged: aiEnabled ? (v) => _onContextToggle(context, ref, v) : null,
+      ),
+      const Divider(height: 1),
+      ListTile(
+        leading: Icon(Icons.memory, color: scheme.onSurfaceVariant),
+        title: const Text('模型信息'),
+        subtitle: Text(_modelInfoText(ref.watch(modelManagerProvider))),
+      ),
+      const Divider(height: 1),
+      ListTile(
+        leading: Icon(Icons.tune, color: scheme.onSurfaceVariant),
+        title: const Text('模型管理'),
+        subtitle: const Text('下载与管理 AI 模型'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.push(RoutePaths.modelSetup),
+      ),
+      const Divider(height: 1),
+    ];
+  }
+
+  List<Widget> _debugSection(BuildContext context, WidgetRef ref) {
+    // 仅 debug 模式显示（与 ServerClockDebugSection 内部守卫一致，避免空标题）。
+    if (!kDebugMode) return const [];
+    return [
+      _sectionTitle(context, '调试'),
+      const ServerClockDebugSection(),
+    ];
+  }
 }
