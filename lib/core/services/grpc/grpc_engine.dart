@@ -199,16 +199,16 @@ class GrpcEngine {
         _log.info('connect() waitConnected: 完成');
         return;
       }
-      final msg =
-          event.message ??
-          switch (event.type) {
-            ConnectionStateType.fatal => '连接不可恢复',
-            ConnectionStateType.error => '连接失败',
-            ConnectionStateType.disconnected => '连接被关闭',
-            _ => '连接异常',
-          };
-      _log.warning('connect() waitConnected: ${event.type.name} — $msg');
-      throw NetworkException(msg);
+      // 仅 fatal 视为不可恢复；error/disconnected 由后台重连处理，
+      // 继续等待最终 connected，避免首连失败后上层误判为永久失败。
+      if (event.type == ConnectionStateType.fatal) {
+        final msg = event.message ?? '连接不可恢复';
+        _log.warning('connect() waitConnected: fatal — $msg');
+        throw NetworkException(msg);
+      }
+      _log.info(
+        'connect() waitConnected: 收到 ${event.type.name}，继续等待 connected',
+      );
     }
   }
 

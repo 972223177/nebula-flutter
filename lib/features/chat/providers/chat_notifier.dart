@@ -125,7 +125,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   /// 从 ContactNotifier 解析 peer 显示名（私聊）；群聊从 conversations 表取 name。
   String _computeDisplayTitle() {
     // 群聊：conversationId 是 UUID 格式，无法 extractPeerUid
-    if (!ConversationIdUtils.isPrivate(conversationId)) {
+    if (ConversationIdUtils.isGroup(conversationId)) {
       return _lookupGroupName();
     }
     // 私聊：从好友列表查 peer 显示名
@@ -222,7 +222,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       }
     });
     // 群聊：conversationList 加载完成后同步更新标题（ChatPage 可能比列表先渲染）
-    if (!ConversationIdUtils.isPrivate(conversationId)) {
+    if (ConversationIdUtils.isGroup(conversationId)) {
       ref.listen(conversationListProvider, (prev, next) {
         final current = state;
         if (current is ChatLoaded) {
@@ -470,6 +470,11 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   }
 
   Future<void> _sendModel(MessageModel model, CancelToken token) async {
+    // 清除上一次发送错误，避免失败后永久残留、切走再回来重复弹通知。
+    final current = state;
+    if (current is ChatLoaded) {
+      state = current.copyWith(sendError: null);
+    }
     await _sender.sendModel(
       model,
       token,

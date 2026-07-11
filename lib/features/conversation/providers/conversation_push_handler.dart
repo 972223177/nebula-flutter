@@ -34,6 +34,12 @@ import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 
 const _log = NebulaLogger('ConversationPushHandler');
 
+/// 把 uid 截断为最多 4 位可读前缀，避免 uid < 4 位时 `substring(0,4)` 抛 RangeError。
+String _safeUidPrefix(int uid) {
+  final s = uid.toString();
+  return s.length >= 4 ? s.substring(0, 4) : s;
+}
+
 /// 处理一条 CHAT_MESSAGE push 事件。
 ///
 /// 业务逻辑:
@@ -54,7 +60,7 @@ Future<void> handleChatMessage(Ref ref, ChatMessage msg, String userId) async {
 
   // 2. 更新会话表
   final dao = ref.read(conversationsDaoProvider);
-  final currentUserId = int.parse(userId);
+  final currentUserId = int.tryParse(userId) ?? 0;
 
   // 关键判断:用户正在 chat 页面浏览该会话时,新到达消息不累加未读。
   final isCurrentlyViewing =
@@ -145,8 +151,9 @@ Future<String?> _resolvePeerName(
     _log.debug('批量查询用户信息失败: $e');
   }
 
-  // 3. 最终 fallback:格式化 uid 为可读占位
-  return '用户${peerUid.toString().substring(0, 4)}';
+  // 3. 最终 fallback:格式化 uid 为可读占位（uid < 4 位时避免 RangeError）
+  final uidStr = peerUid.toString();
+  return '用户${uidStr.length >= 4 ? uidStr.substring(0, 4) : uidStr}';
 }
 
 // ── 群组 push → 会话表 ──
@@ -259,7 +266,7 @@ Future<void> handleFriendAccepted(
   final friend = await friendsDao.findByUid(userId.toString(), friendUid);
   final displayName = friend?.display.isNotEmpty == true
       ? friend!.display
-      : '用户${friendUid.toString().substring(0, 4)}';
+      : '用户${_safeUidPrefix(friendUid)}';
 
   final now = serverClock.nowMs();
   await dao.upsert(ConversationModel(

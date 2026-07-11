@@ -5,8 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/grpc/cancel_scope.dart';
 import '../../../core/services/grpc/cancel_token.dart';
 import '../../../core/utils/nebula_logger.dart';
+import '../../../features/auth/providers/auth_provider.dart'
+    show tokenManagerProvider;
 import '../../../generated/nebula/friend/friend.pb.dart';
-import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../../../generated/nebula/user/user.pb.dart';
 import 'contact_notifier.dart';
 
@@ -110,33 +111,53 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
           .timeout(const Duration(seconds: 5));
       if (_searchGen != gen || token.isCancelled) return;
       final users = resp.users.toList();
-      final statuses = await _fetchStatuses(
+      final (statuses, requestIds) = await _fetchStatuses(
           users.map((u) => u.uid.toInt()).toList(), gen, token);
       if (_searchGen != gen || token.isCancelled) return;
-      state = AddFriendPageResults(users: users, statuses: statuses);
+      state = AddFriendPageResults(
+        users: users,
+        statuses: statuses,
+        requestIds: requestIds,
+      );
     } catch (e) {
       if (_searchGen != gen || token.isCancelled) return;
       state = AddFriendPageSearchError('$e');
     }
   }
 
-  Future<Map<int, FriendRelationStatus>> _fetchStatuses(
+  /// 批量检查关系，并提取 [requestIds]（仅 PENDING_RECEIVED 携带有效 requestId）。
+  ///
+  /// 返回 `(statuses, requestIds)` 元组。add_friend_page 的"接受"按钮需要
+  /// requestId 才能调用 [contactNotifierProvider.acceptRequest]，而
+  /// [FriendRelationItem] proto 已携带该字段（tag 3）。此前遗漏提取，
+  /// 导致 [AddFriendPageState.requestIds] 始终为空、[requestId!] 解包崩溃。
+  Future<(Map<int, FriendRelationStatus>, Map<int, int>)> _fetchStatuses(
       List<int> uids, int gen, CancelToken token) async {
-    if (uids.isEmpty) return {};
+    if (uids.isEmpty) {
+      return (<int, FriendRelationStatus>{}, <int, int>{});
+    }
     try {
       final resp = await ref
           .read(contactNotifierProvider.notifier)
           .batchCheckRelations(uids, cancelToken: token)
           .timeout(const Duration(seconds: 5));
-      if (_searchGen != gen || token.isCancelled) return {};
-      final statuses = <int, FriendRelationStatus>{};
-      for (final item in resp.items) {
-        statuses[item.uid.toInt()] = item.status;
+      if (_searchGen != gen || token.isCancelled) {
+        return (<int, FriendRelationStatus>{}, <int, int>{});
       }
-      return statuses;
+      final statuses = <int, FriendRelationStatus>{};
+      final requestIds = <int, int>{};
+      for (final item in resp.items) {
+        final uid = item.uid.toInt();
+        statuses[uid] = item.status;
+        if (item.status == FriendRelationStatus.PENDING_RECEIVED &&
+            item.hasRequestId()) {
+          requestIds[uid] = item.requestId.toInt();
+        }
+      }
+      return (statuses, requestIds);
     } catch (e) {
       _log.debug('批量检查好友关系失败: $e');
-      return {};
+      return (<int, FriendRelationStatus>{}, <int, int>{});
     }
   }
 
@@ -144,6 +165,20 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
     final token = cancelToken;
     final current = state;
     if (current is! AddFriendPageResults) return;
+
+    // CG4: 不能添加自己为好友
+    final currentUid = ref.read(tokenManagerProvider).getCurrentUserId();
+    if (currentUid != null && toUid == currentUid) {
+      state = AddFriendPageResults(
+        users: current.users,
+        statuses: current.statuses,
+        requestIds: current.requestIds,
+        errorMessage: '不能添加自己为好友',
+      );
+      return;
+    }
+    // CG4: 已是好友则无需重复发送申请
+    if (current.statuses[toUid] == FriendRelationStatus.FRIEND) return;
 
     state = AddFriendPageResults(
       users: current.users,

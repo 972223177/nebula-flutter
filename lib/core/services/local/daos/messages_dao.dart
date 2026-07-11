@@ -26,6 +26,12 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
 
   /// 订阅指定会话的消息列表
   ///
+  /// 注意:`userId` 形参当前不参与 SQL 过滤。多用户隔离依赖
+  /// conversationId 在"按用户对/群"维度上全局唯一（单聊 ID 含双方 uid、
+  /// 群 ID 由服务端分配），因此跨用户经已知 conversationId 误读消息的实际
+  /// 风险极低；已在 `friend_requests`/`conversations` 表落实 userId 隔离。
+  /// 若后续需要更严格的消息级隔离，应为此表增加 `user_id` 列并在查询过滤。
+  ///
   /// 排序:`sortKey DESC` → `localId ASC`
   ///   - `sortKey` = `COALESCE(server_ts, client_ts)`(业务真实时间,贴齐
   ///     [MessageModel.sortKey])

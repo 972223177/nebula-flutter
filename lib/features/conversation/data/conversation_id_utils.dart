@@ -23,6 +23,17 @@ class ConversationIdUtils {
     return _extractUids(conversationId).length == 2;
   }
 
+  /// 是否为群聊会话 ID。
+  ///
+  /// 群聊 ID 既可能是 `group:<gid>` 前缀（含两个数字 token 时旧的
+  /// `isPrivate` 会误判为单聊），也可能是服务端下发的 UUID（无可解析整数
+  /// token，`isPrivate` 已返回 false）。这里优先按 `group:` 前缀判定，
+  /// 再回退到"非单聊"，覆盖 [isPrivate] 漏判的 `group:123:456` 形态。
+  static bool isGroup(String conversationId) {
+    if (conversationId.toLowerCase().startsWith('group:')) return true;
+    return !isPrivate(conversationId);
+  }
+
   /// 构造单聊会话 ID。
   ///
   /// 与后端约定：`private:<uidA>:<uidB>`，其中 uidA < uidB。

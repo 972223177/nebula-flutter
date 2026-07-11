@@ -58,6 +58,9 @@ class UserInfoDao extends DatabaseAccessor<AppDatabase>
     return (delete(userInfos)..where((u) => u.uid.equals(uid))).go();
   }
 
+  /// 清空全部本地用户资料（登出时调用，避免同 uid 重登读到旧缓存）。
+  Future<void> clear() => delete(userInfos).go();
+
   UserInfosCompanion _toCompanion(UserInfoModel m) => UserInfosCompanion(
         uid: Value(m.uid),
         username: Value(m.username),

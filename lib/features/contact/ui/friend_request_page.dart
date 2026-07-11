@@ -166,7 +166,7 @@ class _RequestTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            // 操作按钮
+            // 操作按钮：仅待处理(PENDING)请求可操作；其余按真实状态展示文案。
             if (isOperating)
               SizedBox(
                 width: 24,
@@ -176,7 +176,7 @@ class _RequestTile extends StatelessWidget {
                   color: scheme.primary,
                 ),
               )
-            else
+            else if (req.status == 'PENDING')
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -194,6 +194,13 @@ class _RequestTile extends StatelessWidget {
                     onTap: onAccept,
                   ),
                 ],
+              )
+            else
+              Text(
+                _statusLabel(req.status),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
           ],
         ),
@@ -242,5 +249,17 @@ class _ActionButton extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// 非待处理请求的展示文案（按服务端真实状态）。
+String _statusLabel(String status) {
+  switch (status) {
+    case 'ACCEPTED':
+      return '已添加好友';
+    case 'REJECTED':
+      return '已拒绝';
+    default:
+      return '待验证';
   }
 }

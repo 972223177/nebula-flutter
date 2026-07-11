@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/auth_status.dart';
+import '../../../core/services/local/database_provider.dart';
 import '../../../core/error/app_exceptions.dart';
 import '../../../core/utils/nebula_logger.dart';
 import '../../../core/widgets/top_notification.dart';
@@ -142,6 +143,8 @@ class TokenService extends Notifier<void> {
   Future<void> revoke() async {
     _refreshGeneration++;
     await ref.read(tokenManagerProvider).clearToken();
+    // 同时清本地用户资料缓存，避免同 uid 重登读到旧昵称/头像。
+    await ref.read(userInfoDaoProvider).clear();
     // 清 token 后 engine 实时拉取得到 null，无需主动 push 空串。
     ref.read(authNotifierProvider.notifier).authFailed();
     // 主动断开旧 session 的流并立即重连（跳过 60s 宽限期），

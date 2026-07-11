@@ -169,22 +169,30 @@ class ReconnectCompensationService {
     }
 
     // 步骤 4: 群成员（仅缓存中已有群；新群等下一轮）
+    // C1: 改为并发批处理（与步骤 2 同策略），避免长群列表逐个 await 阻塞整个补偿流程。
     if (convListResp != null) {
-      for (final conv in convListResp.conversations) {
-        // 校验群聊类型
-        if (conv.type != 'group' || conv.conversationId.isEmpty) continue;
-        try {
-          final convRepo = _container.read(conversationRepositoryProvider);
-          final members = await convRepo
-              .groupMembers(conv.conversationId)
-              .timeout(_stepTimeout);
-          _container
-              .read(groupNotifierProvider.notifier)
-              .onMembersUpdated(conv.conversationId, members);
-        } catch (e) {
-          _log.error('步骤 4 group=${conv.conversationId} 失败: $e', error: e);
-          errors['group/${conv.conversationId}/members'] = e;
-        }
+      final groupConvs = convListResp.conversations
+          .where((c) => c.type == 'group' && c.conversationId.isNotEmpty)
+          .toList();
+      var gi = 0;
+      while (gi < groupConvs.length) {
+        final batch = groupConvs.skip(gi).take(_pullConcurrency);
+        final futures = batch.map((conv) async {
+          try {
+            final convRepo = _container.read(conversationRepositoryProvider);
+            final members = await convRepo
+                .groupMembers(conv.conversationId)
+                .timeout(_stepTimeout);
+            _container
+                .read(groupNotifierProvider.notifier)
+                .onMembersUpdated(conv.conversationId, members);
+          } catch (e) {
+            _log.error('步骤 4 group=${conv.conversationId} 失败: $e', error: e);
+            errors['group/${conv.conversationId}/members'] = e;
+          }
+        });
+        await Future.wait(futures);
+        gi += _pullConcurrency;
       }
     }
 

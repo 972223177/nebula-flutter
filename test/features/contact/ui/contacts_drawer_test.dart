@@ -11,14 +11,13 @@ import 'package:nebula_flutter/features/contact/ui/contacts_drawer.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('联系人抽屉 点击好友 应 跳转好友资料页 /contacts/:uid',
-      (tester) async {
+  testWidgets('联系人抽屉 点击好友 应 跳转好友资料页 /contacts/:uid', (tester) async {
     final router = GoRouter(
       initialLocation: '/',
       routes: [
         GoRoute(
           path: '/',
-          builder: (_, __) => Scaffold(
+          builder: (_, _) => Scaffold(
             drawer: const ContactsDrawer(),
             body: Builder(
               builder: (ctx) => ElevatedButton(
@@ -30,16 +29,16 @@ void main() {
         ),
         GoRoute(
           path: '/contacts/:uid',
-          builder: (_, state) =>
-              Text('PROFILE:${state.pathParameters['uid']}'),
+          builder: (_, state) => Text('PROFILE:${state.pathParameters['uid']}'),
         ),
       ],
     );
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          contactListPageViewModelProvider
-              .overrideWith(() => _FakeContactListVm()),
+          contactListPageViewModelProvider.overrideWith(
+            () => _FakeContactListVm(),
+          ),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
@@ -58,10 +57,10 @@ void main() {
 class _FakeContactListVm extends ContactListPageNotifier {
   @override
   ContactListPageState scopedBuild() => ContactListPageReady(
-        friends: const [FriendModel(uid: 5, displayName: 'Bob')],
-        groupedFriends: {
-          'B': const [FriendModel(uid: 5, displayName: 'Bob')],
-        },
-        hasUnreadRequests: false,
-      );
+    friends: const [FriendModel(uid: 5, displayName: 'Bob')],
+    groupedFriends: {
+      'B': const [FriendModel(uid: 5, displayName: 'Bob')],
+    },
+    hasUnreadRequests: false,
+  );
 }

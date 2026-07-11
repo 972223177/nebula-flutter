@@ -60,6 +60,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       }
     });
 
+    return _buildRegisterForm(scheme, isLoading);
+  }
+
+  Widget _buildRegisterForm(ColorScheme scheme, bool isLoading) {
     return Scaffold(
       appBar: AppBar(title: const Text('注册')),
       body: SafeArea(
@@ -87,8 +91,14 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                           prefixIcon: Icon(Icons.person_outline),
                         ),
                         textInputAction: TextInputAction.next,
-                        validator: (v) =>
-                            v == null || v.trim().isEmpty ? '请输入用户名' : null,
+                        validator: (v) {
+                          final t = v?.trim() ?? '';
+                          if (t.isEmpty) return '请输入用户名';
+                          if (t.length < 3 || t.length > 32) {
+                            return '用户名长度需为 3-32 位';
+                          }
+                          return null;
+                        },
                       ),
                       AppSpacing.gapLg,
                       TextFormField(

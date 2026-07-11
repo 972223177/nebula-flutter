@@ -24,6 +24,14 @@ class GrpcCodec {
   static final _log = NebulaLogger('GrpcCodec');
   final GrpcEngine _engine;
 
+  /// 脱敏 Proto 文本中的敏感字段（如 password），避免明文写入日志。
+  static String _redact(String text) {
+    return text.replaceAllMapped(
+      RegExp(r'(password:\s*)\S+'),
+      (m) => '${m.group(1)}***',
+    );
+  }
+
   /// 授权失效拦截器：集中处理「1001/110x → 刷新 token → 重试一次」。
   /// 认证编排由此委托出去，本类保持纯编解码职责。由 [grpcCodecProvider] 注入。
   final GrpcUnauthorizedHandler _unauthorizedHandler;
@@ -47,7 +55,8 @@ class GrpcCodec {
   }) async {
     final seq = ++_seq;
     // 仅非 Release 模式打印 Proto 请求体（debug 级别，写入 LogBuffer 供日志页查看）
-    _log.debug('[$seq] → $method request:\n${request.toString()}');
+    // 脱敏：LoginReq/RegisterReq 含明文 password，避免写入日志页。
+    _log.debug('[$seq] → $method request:\n${_redact(request.toString())}');
     final requestBytes = request.writeToBuffer();
     if (requiresAuth) {
       final token = _engine.currentToken;

@@ -43,21 +43,17 @@ class ContactPushHandler {
     );
   }
 
-  /// 处理 FRIEND_ACCEPTED push：拉取真实资料后落库，避免空占位 item。
+  /// 确保好友行存在：先查重，再拉资料落库（拉取失败降级占位行）。
   ///
-  /// `FriendAcceptedPayload` 仅带 `uid`，不含 username/displayName/avatarUrl。
-  /// 若先写空占位行再补全，列表会瞬间出现一个"头像 '?' + 名字为空"的 item，
-  /// 体验差。因此改为**先向 `user/batchGet` 拉取资料、再落库**：
-  ///   - 拉取成功 → 直接写完整行（昵称/头像齐全），列表不会出现空 item；
-  ///   - 拉取失败（网络异常/空结果）→ 降级写占位行，保证好友不丢失，
-  ///     等待下次全量同步补偿。
-  Future<void> onFriendAccepted(dynamic payload, int toUid) async {
-    final friendsDao = _ref.read(friendsDaoProvider);
-    final uid = payload.uid?.toInt() ?? 0;
+  /// 抽出供 [onFriendAccepted]（FRIEND_ACCEPTED push）与
+  /// [ContactNotifier.acceptRequest]（用户主动接受）共用，避免
+  /// "已接受但好友列表无此好友"（push 丢失/离线时）的数据丢失。
+  Future<void> ensureFriendRow(int uid) async {
     if (uid <= 0) {
-      _log.warning('onFriendAccepted 收到无效 uid: $payload');
+      _log.warning('ensureFriendRow 收到无效 uid: $uid');
       return;
     }
+    final friendsDao = _ref.read(friendsDaoProvider);
     final userIdStr = _getUserId();
     final existing = await friendsDao.findByUid(userIdStr, uid);
     if (existing != null) return;
@@ -92,6 +88,12 @@ class ContactPushHandler {
         userId: userIdStr,
       );
     }
+  }
+
+  /// 处理 FRIEND_ACCEPTED push：确保好友行落地（资料经 userBatchGet 补全）。
+  Future<void> onFriendAccepted(dynamic payload, int toUid) async {
+    final uid = payload.uid?.toInt() ?? 0;
+    await ensureFriendRow(uid);
   }
 
   /// 向 user/batchGet 拉取单个好友资料；失败或空结果返回 null。

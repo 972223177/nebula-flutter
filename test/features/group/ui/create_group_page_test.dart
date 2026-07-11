@@ -21,7 +21,7 @@ void main() {
       routes: [
         GoRoute(
           path: '/group/create',
-          builder: (_, __) => const CreateGroupPage(),
+          builder: (_, _) => const CreateGroupPage(),
         ),
         GoRoute(
           path: '/conversations/:conversationId',
@@ -41,10 +41,12 @@ void main() {
   }
 
   testWidgets('建群成功 应 直达新群会话（断层 B 闭环）', (tester) async {
-    await tester.pumpWidget(buildApp(
-      contactNotifier: _FakeContactListVm(),
-      createNotifier: _FakeCreateNotifier(),
-    ));
+    await tester.pumpWidget(
+      buildApp(
+        contactNotifier: _FakeContactListVm(),
+        createNotifier: _FakeCreateNotifier(),
+      ),
+    );
 
     // 选一名好友 + 填群名，满足 _create 的前置校验。
     await tester.tap(find.byType(CheckboxListTile));
@@ -57,10 +59,9 @@ void main() {
 
   testWidgets('建群 未输入群名称 应 不调用 create 且不导航', (tester) async {
     final create = _NoopCreateNotifier();
-    await tester.pumpWidget(buildApp(
-      contactNotifier: _FakeContactListVm(),
-      createNotifier: create,
-    ));
+    await tester.pumpWidget(
+      buildApp(contactNotifier: _FakeContactListVm(), createNotifier: create),
+    );
     // 不选好友、不输名字，直接点创建。
     await tester.tap(find.byType(TextButton));
     await tester.pumpAndSettle();
@@ -71,10 +72,9 @@ void main() {
 
   testWidgets('建群 未选择好友 应 不调用 create 且不导航', (tester) async {
     final create = _NoopCreateNotifier();
-    await tester.pumpWidget(buildApp(
-      contactNotifier: _FakeContactListVm(),
-      createNotifier: create,
-    ));
+    await tester.pumpWidget(
+      buildApp(contactNotifier: _FakeContactListVm(), createNotifier: create),
+    );
     await tester.enterText(find.byType(TextField), '新群');
     await tester.tap(find.byType(TextButton));
     await tester.pumpAndSettle();
@@ -83,10 +83,12 @@ void main() {
   });
 
   testWidgets('建群失败 应 显示错误且不导航', (tester) async {
-    await tester.pumpWidget(buildApp(
-      contactNotifier: _FakeContactListVm(),
-      createNotifier: _ErrorCreateNotifier(),
-    ));
+    await tester.pumpWidget(
+      buildApp(
+        contactNotifier: _FakeContactListVm(),
+        createNotifier: _ErrorCreateNotifier(),
+      ),
+    );
     await tester.tap(find.byType(CheckboxListTile));
     await tester.enterText(find.byType(TextField), '新群');
     await tester.tap(find.byType(TextButton));
@@ -100,12 +102,12 @@ void main() {
 class _FakeContactListVm extends ContactListPageNotifier {
   @override
   ContactListPageState scopedBuild() => ContactListPageReady(
-        friends: const [FriendModel(uid: 5, displayName: 'Bob')],
-        groupedFriends: {
-          'B': const [FriendModel(uid: 5, displayName: 'Bob')],
-        },
-        hasUnreadRequests: false,
-      );
+    friends: const [FriendModel(uid: 5, displayName: 'Bob')],
+    groupedFriends: {
+      'B': const [FriendModel(uid: 5, displayName: 'Bob')],
+    },
+    hasUnreadRequests: false,
+  );
 }
 
 class _FakeCreateNotifier extends CreateGroupPageNotifier {

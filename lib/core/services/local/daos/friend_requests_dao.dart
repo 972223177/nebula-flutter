@@ -53,6 +53,17 @@ class FriendRequestsDao extends DatabaseAccessor<AppDatabase>
         .go();
   }
 
+  /// 按 requestId 反查申请行。
+  ///
+  /// 用于 accept 路径：服务端已接受后需 fromUid 以本地预写好友行
+  /// （避免 FRIEND_ACCEPTED push 丢失/离线时好友不落地）。
+  Future<FriendRequestModel?> findByRequestId(int requestId) async {
+    final row = await (select(friendRequests)
+          ..where((r) => r.requestId.equals(requestId)))
+        .getSingleOrNull();
+    return row == null ? null : _toModel(row);
+  }
+
   /// 原子更新指定 requestId 的 status。
   ///
   /// 用于 acceptRequest / rejectRequest 路径:服务端已变更 status,

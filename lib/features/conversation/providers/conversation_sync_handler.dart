@@ -99,7 +99,7 @@ Future<void> writeConvListResp(
   String userId,
 ) async {
   final dao = ref.read(conversationsDaoProvider);
-  final currentUserId = int.parse(userId);
+  final currentUserId = int.tryParse(userId) ?? 0;
   for (final pb in resp.conversations) {
     final model = ConversationModel.fromProto(pb, userId: currentUserId);
     if (pb.type == 'group') {

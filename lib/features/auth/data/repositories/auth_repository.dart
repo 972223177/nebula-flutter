@@ -1,5 +1,6 @@
 import 'package:fixnum/fixnum.dart' show Int64;
 import 'package:nebula_flutter/core/constants/api_methods.dart';
+import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
@@ -59,6 +60,10 @@ class AuthRepository {
     }
 
     final token = response.token;
+    // 防御：GrpcCodec 已保证 code=200 才到这里，但不信任空 token（A2）。
+    if (token.isEmpty) {
+      throw ServerException('登录失败：服务端未返回有效 token', code: -1);
+    }
     await _tokenManager.saveToken(token);
     final userId = response.userId.toInt();
     if (userId > 0) {
@@ -141,6 +146,9 @@ class AuthRepository {
     );
 
     final token = response.token;
+    if (token.isEmpty) {
+      throw ServerException('注册失败：服务端未返回有效 token', code: -1);
+    }
     await _tokenManager.saveToken(token);
     final uid = response.uid.toInt();
     if (uid > 0) {

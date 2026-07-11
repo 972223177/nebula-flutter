@@ -137,6 +137,8 @@ class GrpcIsolate {
     _emit(const ConnectionStateEvent(type: ConnectionStateType.connecting));
     _handshakeState = _HandshakeState.probing;
     await _cleanupConnection();
+    // C2: 清理期间可能已被 dispose（App 退出），后续不再创建新连接。
+    if (_disposed) return;
 
     try {
       _createChannel(cmd);
@@ -476,11 +478,13 @@ class GrpcIsolate {
 
   // ──────── 断开 ────────
 
-  void _disconnect() {
+  Future<void> _disconnect() async {
     _disposed = true;
     _heartbeat.cancelHandshakeTimeout();
     _handshakeState = _HandshakeState.failed;
-    _cleanupConnection(); // fire-and-forget: disposed 已为 true，无需 await
+    // C2: 先完整释放连接资源（channel/call 等），再关闭命令端口，
+    // 避免关闭端口后仍可能有命令进入并使用半清理的 _channel。
+    await _cleanupConnection();
     _commandPort.close();
   }
 }

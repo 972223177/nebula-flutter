@@ -117,7 +117,11 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
       return const ContactLoading();
     }
 
-    final userIdInt = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
+    // 统一收敛 userId 取值到单点，避免 _userId 字符串('0') 与 userIdInt(0)
+    // 在 getCurrentUserId 为 null 的边缘下不一致（CG5）。
+    final rawUid = ref.read(tokenManagerProvider).getCurrentUserId();
+    final userIdInt = rawUid ?? 0;
+    final userId = userIdInt.toString();
     final friendsDao = ref.watch(friendsDaoProvider);
     final reqsDao = ref.watch(friendRequestsDaoProvider);
 
@@ -138,7 +142,7 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     }
 
     // 唯一 state 写入点:Stream 回调
-    _friendsSub = friendsDao.watchAll(_userId).listen((friends) {
+    _friendsSub = friendsDao.watchAll(userId).listen((friends) {
       latestFriends = friends;
       emitState();
     });
@@ -320,6 +324,12 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     // 这里用 customUpdate 做原子更新(避免 read-modify-write 竞态)。
     final reqsDao = ref.read(friendRequestsDaoProvider);
     await reqsDao.updateStatus(requestId: requestId, status: 'ACCEPTED');
+    // 镜像 onFriendAccepted：本地预写好友行,避免 FRIEND_ACCEPTED push
+    // 丢失/离线时好友不落地。先按 requestId 反查 fromUid,再走 userBatchGet 落库。
+    final req = await reqsDao.findByRequestId(requestId);
+    if (req != null && req.fromUid > 0) {
+      await _pushHandler.ensureFriendRow(req.fromUid);
+    }
   }
 
   Future<void> rejectRequest(int requestId, {CancelToken? cancelToken}) async {
