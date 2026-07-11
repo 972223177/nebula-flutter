@@ -86,6 +86,16 @@ class ModelManager {
   String? _chatBackend;
   int? _chatLoadedSizeBytes;
   Completer<void>? _chatInflight;
+  /// 当前推理的底层流订阅（用于外部取消，如面板关闭时停止原生推理）。
+  StreamSubscription<String>? _chatSub;
+  /// 当前推理的 StreamController（用于外部关闭以通知上游 await for 结束）。
+  StreamController<String>? _chatController;
+  /// 外部取消请求标志（面板关闭 / Notifier.cancel 置位）。
+  ///
+  /// [_startStreamChat] 在「等待前一条推理完成」的 await 之后检查此标志，
+  /// 若已被取消则放弃启动新原生推理，避免孤立流在 30s 超时抛出未被订阅消费的
+  /// [TimeoutException]（Bug #generateStream-cancel-timeout）。
+  bool _chatCancelRequested = false;
 
   // ---- embedding 槽 ----
   final ValueNotifier<ModelLoadStatus> _embedStatus =
@@ -255,6 +265,10 @@ class ModelManager {
     _chatLoadedId = null;
     _chatBackend = null;
     _chatLoadedSizeBytes = null;
+    _chatInflight = null;
+    _chatSub = null;
+    _chatController = null;
+    _chatCancelRequested = true;
     _embedLoadedId = null;
     _embedLoadedSizeBytes = null;
     _chatStatus.value = const ModelLoadStatusLoading();
@@ -275,6 +289,9 @@ class ModelManager {
     _chatBackend = null;
     _chatLoadedSizeBytes = null;
     _chatInflight = null;
+    _chatSub = null;
+    _chatController = null;
+    _chatCancelRequested = true;
     _chatStatus.value = const ModelLoadStatusLoading();
     _log.info('chat 槽已卸载（等待按新默认模型重载）');
   }
@@ -283,6 +300,10 @@ class ModelManager {
   ///
   /// 进入时若已有在途推理则 await 其完成，否则置队列锁，待本流被消费完毕后
   /// 释放锁。delegate 到 [LlmEngineChannel.streamChat]。
+  ///
+  /// 使用 [StreamController] 而非 `async*` 以支持外部取消：当面板关闭时，
+  /// [cancelChat] 可直接取消底层订阅，避免 `.timeout(30s)` 在取消后仍触发
+  /// （Bug #generateStream-cancel-timeout）。
   ///
   /// [penalty] 重复惩罚（由 [SmartReplyService] 按业务模式计算后透传）。
   /// [enableThinking] 关闭思考链（默认 false，见 [LlmEngineChannel.streamChat]）。
@@ -294,38 +315,127 @@ class ModelManager {
     double penalty = 1.1,
     bool enableThinking = false,
     String? grammar,
-  }) async* {
+  }) {
     _log.debug('generateStream 开始: history=${history.length} maxTokens=$maxTokens thinking=$enableThinking grammar=${grammar != null}');
     // 调试：打印模型实际接收的渲染后 prompt，确诊 chat template 是否套对
     // （MiniCPM5 弱模型吐乱码时，区分 grammar 退化 vs template 错位）。
     if (kDumpRenderedPrompt) {
-      try {
-        final rendered = await _channel.renderPrompt(history);
-        _log.debug('渲染后 prompt:\n$rendered');
-      } catch (e) {
-        _log.warning('渲染 prompt 失败（忽略）: $e');
-      }
+      _dumpRenderedPrompt(history);
     }
-    if (_chatInflight != null) {
+    final controller = StreamController<String>();
+    _chatController = controller;
+    // 新一轮生成：清掉上一次的外部取消请求，避免误伤本次生成。
+    _chatCancelRequested = false;
+    // 串行化异步启动推理，不 block 调用方。
+    // 注：底层原生推理的取消统一由 [cancelChat]（Notifier.cancel /
+    // SmartReplyService.cancel 显式调用）负责，不挂 controller.onCancel——
+    // 否则监听自然结束时（如 toList 退订）也会误触发取消并污染下一条串行生成。
+    unawaited(_startStreamChat(
+      controller, history,
+      maxTokens: maxTokens,
+      temp: temp,
+      penalty: penalty,
+      enableThinking: enableThinking,
+      grammar: grammar,
+    ));
+    return controller.stream;
+  }
+
+  /// 异步启动流式推理（内部串行化，单推理队列）。
+  ///
+  /// 等待前一条推理完成 → 监听 [LlmEngineChannel.streamChat] →
+  /// 将 chunk 转发到 [controller]；流结束或出错时释放串行锁。
+  ///
+  /// 外部取消通过 [cancelChat] 路径触发，直接停止底层订阅并关闭 controller。  
+  Future<void> _startStreamChat(
+    StreamController<String> controller,
+    List<LlamaChatMessage> history, {
+    required int maxTokens,
+    required double temp,
+    required double penalty,
+    required bool enableThinking,
+    String? grammar,
+  }) async {
+    final completer = Completer<void>();
+    // 串行化：等待前一条推理完成（锁在真正启动原生推理后才置位）。
+    if (_chatInflight != null && !_chatInflight!.isCompleted) {
       await _chatInflight!.future;
     }
-    final completer = Completer<void>();
+    // 竞态防护：等待期间若已被外部取消（面板关闭 / Notifier.cancel），
+    // 切勿再启动新的原生推理——否则孤立流会在 30s 超时抛出未被订阅消费的
+    // TimeoutException，导致未捕获异常（Bug #generateStream-cancel-timeout）。
+    if (_chatCancelRequested || _disposed) {
+      _log.debug('generateStream: 等待期间已被取消，放弃启动原生推理');
+      if (!completer.isCompleted) completer.complete();
+      return;
+    }
     _chatInflight = completer;
+
     try {
-      await for (final chunk in _channel.streamChat(
+      _chatSub = _channel.streamChat(
         history,
         maxTokens: maxTokens,
         temp: temp,
         penalty: penalty,
         enableThinking: enableThinking,
         grammar: grammar,
-      )) {
-        yield chunk;
+      ).listen(
+        (chunk) {
+          if (!controller.isClosed) controller.add(chunk);
+        },
+        onError: (e, st) {
+          _finishChat(completer);
+          if (!controller.isClosed) controller.addError(e, st);
+        },
+        onDone: () {
+          _finishChat(completer);
+          if (!controller.isClosed) controller.close();
+        },
+      );
+    } catch (e, st) {
+      _finishChat(completer);
+      if (!controller.isClosed) {
+        controller.addError(e, st);
       }
-    } finally {
-      _chatInflight = null;
-      completer.complete();
-      _log.debug('generateStream 结束');
+    }
+  }
+
+  /// 清理当前推理的串行锁与订阅引用（正常结束路径）。
+  void _finishChat(Completer<void> completer) {
+    _chatSub = null;
+    _chatController = null;
+    _chatInflight = null;
+    if (!completer.isCompleted) completer.complete();
+  }
+
+  /// 外部取消当前正在进行的推理（由 [SmartReplyService.cancel] / Notifier 调用）。
+  ///
+  /// 取消底层订阅 → 释放串行锁 → 关闭 StreamController 通知上游 await for 结束，
+  /// 防止面板关闭后 `.timeout(30s)` 仍触发 [TimeoutException]。
+  void cancelChat() {
+    _log.debug('cancelChat: 外部取消当前推理');
+    _chatCancelRequested = true;
+    _chatSub?.cancel();
+    _chatSub = null;
+    final controller = _chatController;
+    _chatController = null;
+    // 释放串行锁：完成在途（或等待中）的完成信号，让挂起的串行化 await 退出，
+    // 避免第二条生成卡在 await _chatInflight 永久挂起。
+    final inflight = _chatInflight;
+    _chatInflight = null;
+    if (inflight != null && !inflight.isCompleted) inflight.complete();
+    if (controller != null && !controller.isClosed) {
+      controller.close();
+    }
+  }
+
+  /// 调试辅助：异步渲染 prompt 并打印（独立方法，避免阻塞 Controller 设置）。
+  Future<void> _dumpRenderedPrompt(List<LlamaChatMessage> history) async {
+    try {
+      final rendered = await _channel.renderPrompt(history);
+      _log.debug('渲染后 prompt:\n$rendered');
+    } catch (e) {
+      _log.warning('渲染 prompt 失败（忽略）: $e');
     }
   }
 
@@ -398,6 +508,10 @@ class ModelManager {
     }
     _chatLoadedId = null;
     _embedLoadedId = null;
+    _chatInflight = null;
+    _chatSub = null;
+    _chatController = null;
+    _chatCancelRequested = true;
     _chatStatus.dispose();
     _embedStatus.dispose();
   }

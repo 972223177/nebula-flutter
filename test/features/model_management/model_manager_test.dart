@@ -62,6 +62,31 @@ class FakeLlmEngineChannel extends LlmEngineChannel {
   }
 }
 
+/// 记录底层 streamChat 调用与订阅存活状态的 Fake 通道（用于取消竞态验证）。
+///
+/// [streamChat] 返回永不 emit/close 的 [Stream]（模拟原生死锁挂起），
+/// 借 [created] / [streamChatCalls] 验证「串行锁等待期间被取消」不会启动
+/// 孤立原生推理（Bug #generateStream-cancel-timeout）。
+class _HangSpyChannel extends LlmEngineChannel {
+  int streamChatCalls = 0;
+  final List<StreamController<String>> created = <StreamController<String>>[];
+
+  @override
+  Stream<String> streamChat(
+    List<LlamaChatMessage> history, {
+    int maxTokens = 256,
+    double temp = 0.4,
+    double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
+  }) {
+    streamChatCalls++;
+    final controller = StreamController<String>();
+    created.add(controller);
+    return controller.stream; // 永不 emit/close，模拟挂起
+  }
+}
+
 /// 注入可用内存的 Fake 检测器。
 class FakeDetector extends PlatformCapabilityDetector {
   CapabilityFacts facts = const CapabilityFacts(
@@ -220,6 +245,39 @@ void main() {
           greaterThan(channel.events.indexOf('emit1')));
       expect(results[0], <String>['chunk1']);
       expect(results[1], <String>['chunk2']);
+    });
+  });
+
+  group('ModelManager generateStream 取消竞态', () {
+    test('串行锁等待期间被取消 应 不启动孤立原生推理（避免未捕获超时）', () async {
+      final dir = await Directory.systemTemp.createTemp('mm_cancel_');
+      final channel = _HangSpyChannel();
+      final manager = ModelManager(
+        channel,
+        FakeLlmEngineChannel(),
+        FakeDetector(),
+        ModelStorageRepository(dir),
+      );
+
+      // 订阅两条流（模拟 SmartReplyService.generate → Notifier._sub），
+      // 避免无监听者时 addError 成为未捕获异常。
+      final sub1 = manager.generateStream([]).listen((_) {});
+      await Future.delayed(Duration.zero);
+      // 第二条进入时串行锁被第一条占用，_startStreamChat 挂起在 await。
+      final sub2 = manager.generateStream([]).listen((_) {});
+      await Future.delayed(Duration.zero);
+
+      // 模拟面板关闭：Notifier.cancel → SmartReplyService.cancel → cancelChat。
+      manager.cancelChat();
+      await Future.delayed(const Duration(milliseconds: 50));
+
+      // 只有第一条真正启动了底层原生推理；第二条在等待期间被取消，
+      // 不应再启动新的原生推理（否则其 30s 超时会在无人订阅时成为未捕获异常）。
+      expect(channel.streamChatCalls, 1);
+      // 所有创建的底层流都已无活跃订阅（原生推理已停止）。
+      expect(channel.created.every((c) => !c.hasListener), isTrue);
+      sub1.cancel();
+      sub2.cancel();
     });
   });
 }

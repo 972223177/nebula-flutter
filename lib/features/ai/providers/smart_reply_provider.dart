@@ -147,6 +147,9 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       }
     }
     _sub?.cancel();
+    // 取消旧推理的底层原生执行（避免上一条挂起推理的 30s 超时在无人订阅时
+    // 成为未捕获异常），新 generateStream 会自行复位取消标志。
+    ref.read(smartReplyServiceProvider).cancel();
     _current.clear();
     state = SmartReplyLoading(_mode, _polishStyle);
     // 懒加载（方案1）：首次生成时才把 chat 模型 load 进引擎，加载期间维持 Loading。
@@ -441,11 +444,16 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _schedulePrefetch();
   }
 
-  /// 唯一取消入口（UI-05）：取消流 + 清空候选 + 归零耗时 → Idle（耗时隐藏）。
+  /// 唯一取消入口（UI-05）：取消流 + 取消底层推理 + 清空候选 + 归零耗时 → Idle（耗时隐藏）。
   void cancel() {
     if (!ref.mounted) return;
     _sub?.cancel();
+    ref.read(smartReplyServiceProvider).cancel();
     _debounce?.cancel();
+    // L-1 超时保护计时器随取消一并清理，避免面板关闭后计时器泄漏（虽由
+    // _panelOpen 门控不会误报，但应显式回收）。
+    _timeout?.cancel();
+    _timeout = null;
     _genStart = null;
     _current.clear();
     state = SmartReplyIdle(_mode, _polishStyle);

@@ -107,6 +107,12 @@ class SmartReplyService {
   /// 构造注入模型管理器与输出过滤器。
   SmartReplyService(this._manager, this._filter);
 
+  /// 取消当前正在进行的推理（由 Notifier 在面板关闭时调用）。
+  ///
+  /// 委托 [ModelManager.cancelChat] 取消底层原生推理，避免面板关闭后
+  /// [LlmEngineChannel.streamChat] 的 30s 超时仍在后台触发。
+  void cancel() => _manager.cancelChat();
+
   /// 生成智能回复候选流（终态产出一次）。
   ///
   /// [mode] 回复模式；[history] 完整对话历史（[LlamaChatMessage] 列表）；
