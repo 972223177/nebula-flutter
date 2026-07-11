@@ -30,19 +30,22 @@ class GroupInfoPage extends ConsumerStatefulWidget {
 
 class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
   static final _log = NebulaLogger('GroupInfoPage');
-  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 进入页面一次性加载群信息：放 initState（仅执行一次），
+    // 避免把副作用写在 build() 内（MVN 禁止项，且会被 rebuild 反复进入）。
+    // ViewModel 首屏 scopedBuild 在 _currentGroupId==null 时返回 Loading，
+    // 等待此处 loadGroup 写入 groupId 后才订阅成员、组合 Ready。
+    ref.read(groupInfoViewModelProvider.notifier).loadGroup(widget.groupId);
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(groupInfoViewModelProvider);
     final vm = ref.read(groupInfoViewModelProvider.notifier);
     final theme = Theme.of(context);
-
-    // 首次加载（仅一次）
-    if (!_loaded) {
-      _loaded = true;
-      Future.microtask(() => vm.loadGroup(widget.groupId));
-    }
 
     // 副作用：errorMessage 变化时弹 SnackBar + 消费（重复相同值不触发）
     ref.listen<GroupInfoPageState>(groupInfoViewModelProvider, (prev, next) {

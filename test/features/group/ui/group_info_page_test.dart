@@ -9,7 +9,45 @@ import 'package:nebula_flutter/features/group/providers/group_info_view_model.da
 import 'package:nebula_flutter/features/group/ui/group_info_page.dart';
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    _FakeGroupInfoNotifier.loadCount = 0;
+  });
+
+  testWidgets('群信息页 进入时 应 由 initState 触发一次首屏加载并进入 Ready',
+      (tester) async {
+    final router = GoRouter(
+      initialLocation: '/group/group:55',
+      routes: [
+        GoRoute(
+          path: '/group/:groupId',
+          builder: (_, state) => GroupInfoPage(
+            groupId: state.pathParameters['groupId']!,
+          ),
+        ),
+        GoRoute(
+          path: '/conversations/:conversationId',
+          builder: (_, state) => Scaffold(
+            body: Text('CHAT:${state.pathParameters['conversationId']}'),
+          ),
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          groupInfoViewModelProvider.overrideWith(() => _FakeGroupInfoNotifier()),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 首屏加载由 initState 触发，恰好一次。
+    expect(_FakeGroupInfoNotifier.loadCount, 1);
+    // 已进入 Ready，群名可见（证明首屏加载未被丢失）。
+    expect(find.text('测试群'), findsOneWidget);
+  });
 
   testWidgets('群信息页 点击进入群聊 应 pushReplacement 直达群会话',
       (tester) async {
@@ -50,6 +88,8 @@ void main() {
 
 /// 直接返回 Ready 态，避免触发真实 groupNotifier / Drift。
 class _FakeGroupInfoNotifier extends GroupInfoPageNotifier {
+  static int loadCount = 0;
+
   @override
   GroupInfoPageState scopedBuild() => GroupInfoPageReady(
         group: GroupModel(
@@ -65,6 +105,10 @@ class _FakeGroupInfoNotifier extends GroupInfoPageNotifier {
 
   @override
   Future<void> loadGroup(String groupId) async {
+    loadCount++;
+    // 模拟真实网络加载的异步延迟，使 state= 发生在 initState 之后，
+    // 避免 Riverpod「build 期间修改 provider」断言（真实 loadGroup 因首句 await 天然延迟）。
+    await Future<void>.value();
     // 不触发真实 groupNotifier，仅置为就绪态。
     state = scopedBuild();
   }
