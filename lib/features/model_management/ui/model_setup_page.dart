@@ -116,11 +116,20 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
     final prefs = ref.read(sharedPreferencesProvider);
     if (prefs.getBool(_aiEnabledKey) != null) return;
     _firstAuthShown = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        unawaited(
-          showDialog(context: context, builder: (_) => const FirstAuthDialog()),
-        );
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final agreed = await showDialog<bool>(
+        context: context,
+        builder: (_) => const FirstAuthDialog(),
+      );
+      if (!mounted) return;
+      final notifier = ref.read(modelProviderProvider.notifier);
+      // 与原弹窗内副作用等价：同意→enableAi；暂不使用→disableAi（记录拒绝，
+      // 避免重复弹窗）；取消（null）不写。副作用由调用方显式执行。
+      if (agreed == true) {
+        await notifier.enableAi();
+      } else if (agreed == false) {
+        await notifier.disableAi();
       }
     });
   }

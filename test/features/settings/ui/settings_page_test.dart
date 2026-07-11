@@ -41,6 +41,19 @@ class FakeModelProvider extends ModelProvider {
   @override
   ModelProviderState build() =>
       const ModelProviderReady(aiEnabled: false, defaultModelId: null, downloadedIds: []);
+
+  /// 测试桩：跳过父类的 `forceUnload`（依赖未初始化的 `_manager`），仅更新状态与
+  /// pref，用于验证「暂不使用」分支闭环，避免 late 初始化错误。
+  @override
+  Future<void> disableAi() async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setBool('ai_enabled_pref', false);
+    state = const ModelProviderReady(
+      aiEnabled: false,
+      defaultModelId: null,
+      downloadedIds: [],
+    );
+  }
 }
 
 /// 已加载模型（miniCPM5 / Metal）的 ModelManager 假实现，用于验证 UI-04 模型信息 subtitle。
@@ -131,5 +144,60 @@ void main() {
     await tester.pumpWidget(await _scope(supported: false));
     final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
     expect(tile.onChanged, isNull);
+  });
+
+  testWidgets('首次开启确认「同意并启用」后开关立即生效（enableAi 被调用，aiEnabled=true）',
+      (tester) async {
+    final scope = await _scope(supported: true);
+    await tester.pumpWidget(scope);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsPage)),
+    );
+
+    // 初始：AI 关闭
+    expect(container.read(modelProviderProvider), isA<ModelProviderReady>());
+    expect(
+      (container.read(modelProviderProvider) as ModelProviderReady).aiEnabled,
+      isFalse,
+    );
+
+    // 点击开关 → 弹首次授权 Dialog
+    await tester.tap(find.byKey(const Key('aiEnabledSwitch')));
+    await tester.pumpAndSettle();
+    expect(find.text('启用 AI 智能回复'), findsOneWidget);
+
+    // 确认「同意并启用」→ 开关显式 enableAi，立即生效且 UI 同步开启
+    await tester.tap(find.widgetWithText(FilledButton, '同意并启用'));
+    await tester.pumpAndSettle();
+
+    final state = container.read(modelProviderProvider);
+    expect(state, isA<ModelProviderReady>());
+    expect((state as ModelProviderReady).aiEnabled, isTrue);
+    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
+    expect(tile.value, isTrue);
+  });
+
+  testWidgets('首次开启点「暂不使用」后开关保持关闭并记录拒绝（disableAi 被调用）',
+      (tester) async {
+    final scope = await _scope(supported: true);
+    await tester.pumpWidget(scope);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsPage)),
+    );
+
+    await tester.tap(find.byKey(const Key('aiEnabledSwitch')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '暂不使用'));
+    await tester.pumpAndSettle();
+
+    // 开关未启用、UI 保持关闭
+    final state = container.read(modelProviderProvider);
+    expect(state, isA<ModelProviderReady>());
+    expect((state as ModelProviderReady).aiEnabled, isFalse);
+    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
+    expect(tile.value, isFalse);
+    // 记录拒绝，避免下次进入重复弹窗（与原弹窗内 disableAi 行为一致）
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('ai_enabled_pref'), isFalse);
   });
 }

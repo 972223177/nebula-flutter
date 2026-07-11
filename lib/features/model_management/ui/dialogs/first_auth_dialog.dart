@@ -1,21 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_spacing.dart';
-import '../../providers/model_provider.dart';
 
 /// 对话框按钮统一最小尺寸（避免误触，符合 M3 触摸目标）。
 const Size _dialogButtonMinSize = Size(64, AppSpacing.textButtonHeight);
 
 /// 首次授权 Dialog（08-07，MODEL-05）。
 ///
-/// 展示隐私声明 + [同意并启用] / [暂不使用]，写入 `ai_enabled_pref`。
-/// 纯 UI：动作委托 [ModelProvider.enableAi] / [ModelProvider.disableAi]。
-class FirstAuthDialog extends ConsumerWidget {
+/// 纯展示：仅渲染隐私声明，[同意并启用]/[暂不使用] 通过 `Navigator.pop`
+/// 返回 `bool` 结果（true=同意并启用、false=暂不使用/取消），副作用由调用方
+/// 统一执行，避免弹窗隐式调用 [ModelProvider.enableAi]/[disableAi] 造成多处耦合。
+class FirstAuthDialog extends StatelessWidget {
   const FirstAuthDialog({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
     return AlertDialog(
@@ -38,10 +37,7 @@ class FirstAuthDialog extends ConsumerWidget {
             minimumSize: _dialogButtonMinSize,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          onPressed: () {
-            ref.read(modelProviderProvider.notifier).enableAi();
-            Navigator.pop(context, true);
-          },
+          onPressed: () => Navigator.pop(context, true),
           child: const Text('同意并启用'),
         ),
         TextButton(
@@ -49,10 +45,7 @@ class FirstAuthDialog extends ConsumerWidget {
             minimumSize: _dialogButtonMinSize,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          onPressed: () {
-            ref.read(modelProviderProvider.notifier).disableAi();
-            Navigator.pop(context, false);
-          },
+          onPressed: () => Navigator.pop(context, false),
           child: const Text('暂不使用'),
         ),
       ],

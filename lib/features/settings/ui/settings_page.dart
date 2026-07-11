@@ -182,16 +182,23 @@ class SettingsPage extends ConsumerWidget {
   }
 
   /// AI 开关切换：首次开启（prefs 尚无记录）强弹 [FirstAuthDialog]（复用，不重建）；
-  /// 非首次直接 enable/disable。
+  /// 弹窗返回 `true` 后由本函数显式 [ModelProvider.enableAi]，不依赖弹窗内部
+  /// 副作用；返回 `false`（暂不使用/取消）开关保持关闭。非首次直接 enable/disable。
   Future<void> _onAiToggle(
       BuildContext context, WidgetRef ref, bool enabled) async {
     final prefs = ref.read(sharedPreferencesProvider);
     if (enabled && prefs.getBool('ai_enabled_pref') == null) {
-      if (context.mounted) {
-        await showDialog(
-          context: context,
-          builder: (_) => const FirstAuthDialog(),
-        );
+      if (!context.mounted) return;
+      final agreed = await showDialog<bool>(
+        context: context,
+        builder: (_) => const FirstAuthDialog(),
+      );
+      // 与原弹窗内副作用等价：同意→enableAi；暂不使用→disableAi（记录拒绝）；
+      // 取消（null）不写，下次开启仍弹窗。副作用均由本函数显式执行。
+      if (agreed == true) {
+        await ref.read(modelProviderProvider.notifier).enableAi();
+      } else if (agreed == false) {
+        await ref.read(modelProviderProvider.notifier).disableAi();
       }
       return;
     }
