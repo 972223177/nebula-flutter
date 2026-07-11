@@ -59,6 +59,7 @@ class ConversationListPage extends ConsumerWidget {
               itemBuilder: (context, index) {
                 final conv = conversations[index];
                 return ConversationTile(
+                  key: ValueKey(conv.conversationId),
                   conversation: conv,
                   // 标题由 ChatPage 自 SSOT(conversations 表)派生,无需经路由透传
                   onTap: () => context.push(

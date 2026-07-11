@@ -72,6 +72,7 @@ class GroupListPage extends ConsumerWidget {
               itemBuilder: (context, index) {
                 final g = groups[index];
                 return ConversationTile(
+                  key: ValueKey(g.conversationId),
                   conversation: g,
                   onTap: () => context.push(
                     '${RoutePaths.conversations}/${g.conversationId}',

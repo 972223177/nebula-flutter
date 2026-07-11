@@ -81,6 +81,11 @@ class ApmLogEntry {
 
 /// 内存日志条目，与 [ApmLogEntry] 解耦，避免日志查看器依赖 APM 结构。
 class LogEntry {
+  /// 进程内自增稳定标识，用于 UI 层（如 LogViewerPage 展开态）按"条目身份"
+  /// 而非"列表索引"记录状态，避免日志新增导致索引漂移错位。
+  static int _nextId = 0;
+
+  final int id;
   final DateTime timestamp;
   final LogLevel level;
   final String tag;
@@ -88,14 +93,14 @@ class LogEntry {
   final Object? error;
   final StackTrace? stackTrace;
 
-  const LogEntry({
+  LogEntry({
     required this.timestamp,
     required this.level,
     required this.tag,
     required this.message,
     this.error,
     this.stackTrace,
-  });
+  }) : id = _nextId++;
 }
 
 /// 环形日志缓冲区，存储最近 [maxSize] 条日志。

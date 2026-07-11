@@ -274,6 +274,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     }
                     final msg = chat.messages[index];
                     return MessageBubble(
+                      key: ValueKey(msg.localId),
                       message: msg,
                       isMine: msg.senderUid == currentUserId,
                       onRetry: msg.status == MessageStatus.failed

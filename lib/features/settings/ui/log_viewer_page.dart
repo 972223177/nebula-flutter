@@ -25,7 +25,7 @@ class LogViewerPage extends StatefulWidget {
 class _LogViewerPageState extends State<LogViewerPage> {
   String? _selectedTag;
   String? _seqFilter;
-  final Set<int> _expandedIndices = {};
+  final Set<int> _expandedIds = {};
   final ScrollController _tagScrollController = ScrollController();
 
   @override
@@ -107,7 +107,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
               setState(() {
                 _selectedTag = null;
                 _seqFilter = null;
-                _expandedIndices.clear();
+                _expandedIds.clear();
               });
             },
           ),
@@ -202,12 +202,12 @@ class _LogViewerPageState extends State<LogViewerPage> {
             child: _LogList(
               selectedTag: _selectedTag,
               seqFilter: _seqFilter,
-              expandedIndices: _expandedIndices,
-              onToggleExpand: (index) => setState(() {
-                if (_expandedIndices.contains(index)) {
-                  _expandedIndices.remove(index);
+              expandedIds: _expandedIds,
+              onToggleExpand: (id) => setState(() {
+                if (_expandedIds.contains(id)) {
+                  _expandedIds.remove(id);
                 } else {
-                  _expandedIndices.add(index);
+                  _expandedIds.add(id);
                 }
               }),
               onFilterSeq: (seq) => setState(() => _seqFilter = seq),
@@ -224,14 +224,14 @@ class _LogViewerPageState extends State<LogViewerPage> {
 class _LogList extends StatefulWidget {
   final String? selectedTag;
   final String? seqFilter;
-  final Set<int> expandedIndices;
+  final Set<int> expandedIds;
   final ValueChanged<int> onToggleExpand;
   final ValueChanged<String> onFilterSeq;
 
   const _LogList({
     required this.selectedTag,
     required this.seqFilter,
-    required this.expandedIndices,
+    required this.expandedIds,
     required this.onToggleExpand,
     required this.onFilterSeq,
   });
@@ -298,11 +298,11 @@ class _LogListState extends State<_LogList> {
 
         final seq = _extractSeq(entry.message);
         final canOverflow = _likelyOverflow(entry.message);
-        final isExpanded = widget.expandedIndices.contains(index);
+        final isExpanded = widget.expandedIds.contains(entry.id);
 
         return InkWell(
           onTap: canOverflow
-              ? () => widget.onToggleExpand(index)
+              ? () => widget.onToggleExpand(entry.id)
               : null,
           onLongPress: () => _copyEntry(entry),
           child: Container(
