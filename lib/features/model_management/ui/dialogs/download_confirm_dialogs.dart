@@ -102,6 +102,52 @@ class DiskSpaceDialog extends StatelessWidget {
   }
 }
 
+/// 运行内存不足 Dialog（P0-4）。
+///
+/// 下载前 RAM 预检失败时弹出，告知用户当前可用内存不足以加载该模型，
+/// 已阻止本次下载。携带精确 MB 数值（对齐 DiskSpaceDialog 的 GB 展示风格）。
+class RamShortageDialog extends StatelessWidget {
+  const RamShortageDialog({
+    super.key,
+    required this.neededMb,
+    required this.availableMb,
+  });
+
+  final String neededMb;
+  final String availableMb;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusXl)),
+      insetPadding:
+          const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+      actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
+      title: Text('运行内存不足', style: textTheme.titleLarge),
+      content: Text(
+        '加载该模型需要约 $neededMb MB 可用内存，当前仅 $availableMb MB。'
+        '内存不足将导致下载后无法加载运行，已阻止本次下载。'
+        '建议选择更小体积的模型，或释放内存后重试。',
+        style: textTheme.bodyMedium,
+      ),
+      actions: [
+        FilledButton(
+          style: FilledButton.styleFrom(
+            minimumSize: _dialogButtonMinSize,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('我知道了'),
+        ),
+      ],
+    );
+  }
+}
+
 /// 后台暂停提示 Dialog（iOS）。
 class BackgroundPauseDialog extends StatelessWidget {
   const BackgroundPauseDialog({super.key});

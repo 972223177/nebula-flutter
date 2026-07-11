@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/model_info.dart';
 import '../dialogs/download_confirm_dialogs.dart';
 import '../../providers/model_download_notifier.dart';
+import '../../../../core/services/llm/llm_memory_gate.dart';
+import '../../../../core/services/llm/llm_providers.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/notice_box.dart';
 
@@ -222,13 +224,41 @@ class _ActionRow extends ConsumerWidget {
   final DownloadStatus status;
 
   Future<void> _onStart(BuildContext context, WidgetRef ref) async {
+    // RAM 预检（P0-4）：内存不足时拦截下载并提示，避免「白下载 + 无法加载」。
+    // 口径与 ModelManager.load 完全一致；采集失败则放行（不阻塞正常用户），
+    // 由 notifier 内的二次预检兜底。
+    final detector = ref.read(platformCapabilityDetectorProvider);
+    final model = modelInfoById(modelId);
+    try {
+      final availableRam = await detector.getAvailableMemoryBytes();
+      if (!canLoadModel(
+        availableRamBytes: availableRam,
+        modelFileSizeBytes: model.sizeBytes,
+      )) {
+        if (context.mounted) {
+          final neededMb = requiredMemoryBytes(model.sizeBytes) / (1024 * 1024);
+          final haveMb = availableRam / (1024 * 1024);
+          await showDialog<void>(
+            context: context,
+            builder: (_) => RamShortageDialog(
+              neededMb: neededMb.toStringAsFixed(0),
+              availableMb: haveMb.toStringAsFixed(0),
+            ),
+          );
+        }
+        return;
+      }
+    } on Object catch (_) {
+      // 内存采集不可用：放行，真实安全性由 notifier 预检 + 加载门控兜底。
+    }
+
     final results = await Connectivity().checkConnectivity();
     if (results.contains(ConnectivityResult.mobile) && context.mounted) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (_) => CellularConfirmDialog(
-          modelName: modelInfoById(modelId).name,
-          size: modelInfoById(modelId).sizeLabel,
+          modelName: model.name,
+          size: model.sizeLabel,
         ),
       );
       if (confirmed != true) return;

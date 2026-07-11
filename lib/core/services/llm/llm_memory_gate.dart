@@ -12,6 +12,14 @@ const double _modelMemoryMultiplier = 1.3;
 /// 加载模型所需的固定安全余量（字节）。
 const int _safetyMarginBytes = 200 * 1024 * 1024; // 200 MB
 
+/// 加载指定模型所需的最小可用内存（字节）。
+///
+/// 公式保守：`required = modelFileSize * 1.3 + 200MB`，其中 200MB 为安全余量。
+/// 导出供「下载前 RAM 预检」（P0-4）复用，确保下载门控与加载门控口径一致，
+/// 避免两处硬编码公式漂移。
+int requiredMemoryBytes(int modelFileSizeBytes) =>
+    (modelFileSizeBytes * _modelMemoryMultiplier).toInt() + _safetyMarginBytes;
+
 /// 判定当前可用内存是否足以加载指定模型。
 ///
 /// [availableRamBytes] 为设备当前可用 RAM（由 Phase 8 通过平台能力采集）。
@@ -23,8 +31,5 @@ bool canLoadModel({
   required int availableRamBytes,
   required int modelFileSizeBytes,
 }) {
-  final requiredBytes =
-      (modelFileSizeBytes * _modelMemoryMultiplier).toInt() +
-      _safetyMarginBytes;
-  return availableRamBytes >= requiredBytes;
+  return availableRamBytes >= requiredMemoryBytes(modelFileSizeBytes);
 }

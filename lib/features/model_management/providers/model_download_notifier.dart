@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/llm/llm_memory_gate.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/platform_capability/platform_capability_detector.dart';
 import '../data/models/model_info.dart';
@@ -178,6 +180,30 @@ class ModelDownloadNotifier extends Notifier<DownloadStatus> {
     } on Object catch (e) {
       state = DownloadStatusError('磁盘空间预检失败：$e');
       return;
+    }
+
+    // RAM 预检（P0-4）：下载即意味着要加载运行，内存不足应提前拦截，
+    // 避免「浪费下载 + 必然无法加载」。复用加载门控原语 canLoadModel，
+    // 口径与 ModelManager.load 完全一致（modelSize*1.3 + 200MB）。
+    try {
+      final availableRam = await _detector.getAvailableMemoryBytes();
+      if (!canLoadModel(
+        availableRamBytes: availableRam,
+        modelFileSizeBytes: _model.sizeBytes,
+      )) {
+        final neededMb = requiredMemoryBytes(_model.sizeBytes) / (1024 * 1024);
+        final haveMb = availableRam / (1024 * 1024);
+        state = DownloadStatusError(
+          '运行内存不足，下载后也可能无法加载该模型'
+          '（需要 ${neededMb.toStringAsFixed(0)}MB，可用 '
+          '${haveMb.toStringAsFixed(0)}MB）',
+        );
+        return;
+      }
+    } on Object catch (e) {
+      // 内存采集不可用时放行下载（不阻塞正常用户），真正的安全性由
+      // ModelManager.load 的 canLoadModel 门控兜底。
+      debugPrint('RAM 预检不可用，放行下载: $e');
     }
 
     final token = CancelToken();
