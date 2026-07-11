@@ -192,8 +192,12 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     try {
       await ref.read(groupRepositoryProvider).leave(groupId, cancelToken: token);
       if (token.isCancelled) return;
-      // 离开群:清空本群全部成员(本用户视角)
+      // 离开群:清空本群全部成员(本用户视角) + 删除本地群会话行。
+      // conversationId == groupId(见 group_members_table.dart),删行后
+      // 「我的群组」与「主会话列表」(均读 conversations 表)不再残留已退群,
+      // 避免用户还能点进已退出的群(P1-4)。
       await ref.read(groupMembersDaoProvider).deleteByGroup(groupId);
+      await ref.read(conversationsDaoProvider).deleteById(groupId);
     } catch (e) {
       if (!token.isCancelled) state = GroupError(message: '$e');
     }

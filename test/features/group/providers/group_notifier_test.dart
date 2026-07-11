@@ -11,6 +11,7 @@ import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository_provider.dart';
@@ -153,11 +154,32 @@ void main() {
       expect(remaining, isNull);
     });
 
-    test('leaveGroup 调 repo.leave + 清空该群成员', () async {
+    test('leaveGroup 调 repo.leave + 清空成员 + 删除群会话行(P1-4)', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
+      // 预置群会话行(conversationId == groupId)与本人成员行,模拟已加入状态
+      await db.conversationsDao.upsert(ConversationModel(
+        conversationId: 'g1',
+        userId: 100,
+        type: 'group',
+        name: '测试群',
+        lastUpdatedAt: 0,
+      ));
+      await db.groupMembersDao.upsert(
+        GroupMemberModel(
+          groupId: 'g1',
+          uid: 100,
+          username: 'me',
+          role: 'member',
+          joinedAt: 0,
+        ),
+      );
       await c.read(groupNotifierProvider.notifier).leaveGroup('g1');
       expect(repo.leaveCalled, isTrue);
+      // 成员行应被清空
+      expect(await db.groupMembersDao.findByGroupAndUid('g1', 100), isNull);
+      // P1-4:退群后群会话行应被删,「我的群组」/主会话列表不再残留该群
+      expect(await db.conversationsDao.findById('g1'), isNull);
     });
 
     test('onMembersUpdated → 写入 group_members db (Phase 7 SSOT)', () async {
