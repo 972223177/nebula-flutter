@@ -148,4 +148,25 @@ void main() {
     await tester.pumpWidget(_buildPage());
     expect(find.byIcon(Icons.copy), findsOneWidget);
   });
+
+  // ── 2.3 回归：定时器隔离到列表子组件，新增日志仍能在 1s 内出现 ──
+
+  testWidgets('运行中添加日志经 1s 定时器应出现在列表（不影响日志输出）',
+      (tester) async {
+    await tester.pumpWidget(_buildPage());
+    expect(find.text('运行时新增日志'), findsNothing);
+
+    LogBuffer.add(
+      LogEntry(
+        timestamp: DateTime(2026, 7, 4, 22, 0, 0),
+        level: LogLevel.info,
+        tag: 'Timer',
+        message: '运行时新增日志',
+      ),
+    );
+
+    // 等待一次 1s tick（不用 pumpAndSettle，避免周期定时器挂起）。
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('运行时新增日志'), findsOneWidget);
+  });
 }
