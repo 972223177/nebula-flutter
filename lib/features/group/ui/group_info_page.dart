@@ -101,6 +101,7 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
               _confirmKick(context, uid, name, widget.groupId, vm),
           onLeave: (name) =>
               _confirmLeave(context, name, widget.groupId, vm),
+          onEnterChat: () => context.pop(),
         ),
       GroupInfoPageOperating() =>
         const Scaffold(body: SizedBox.shrink()), // 由 Ready.operatingMessage 状态处理

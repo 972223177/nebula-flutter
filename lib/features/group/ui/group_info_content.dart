@@ -26,6 +26,7 @@ class GroupInfoContent extends StatelessWidget {
   final void Function(String) onEditName;
   final void Function(int, String) onKick;
   final void Function(String) onLeave;
+  final VoidCallback onEnterChat;
 
   const GroupInfoContent({
     super.key,
@@ -42,6 +43,7 @@ class GroupInfoContent extends StatelessWidget {
     required this.onEditName,
     required this.onKick,
     required this.onLeave,
+    required this.onEnterChat,
   });
 
   @override
@@ -130,6 +132,15 @@ class GroupInfoContent extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: onEnterChat,
+                      icon: const Icon(Icons.chat_outlined),
+                      label: const Text('进入群聊'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(

@@ -8,6 +8,7 @@ import '../features/auth/ui/login_page.dart';
 import '../features/auth/ui/register_page.dart';
 import '../features/chat/ui/chat_page.dart';
 import '../features/contact/ui/add_friend_page.dart';
+import '../features/contact/ui/friend_profile_page.dart';
 import '../features/contact/ui/friend_request_page.dart';
 import '../features/conversation/ui/conversation_list_page.dart';
 import '../features/group/ui/create_group_page.dart';
@@ -101,6 +102,14 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: RoutePaths.contactsAdd,
         name: 'contactsAdd',
         builder: (context, state) => const AddFriendPage(),
+      ),
+      GoRoute(
+        path: RoutePaths.friendProfile,
+        name: 'friendProfile',
+        builder: (context, state) => FriendProfilePage(
+          uid: int.parse(state.pathParameters['uid']!),
+          display: state.extra as String?,
+        ),
       ),
       // ── 群组 ──
       GoRoute(

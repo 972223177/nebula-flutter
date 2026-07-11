@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
-import '../../conversation/data/conversation_id_utils.dart' show ConversationIdUtils;
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/refresh_button.dart';
@@ -79,19 +77,12 @@ class ContactsDrawer extends ConsumerWidget {
                           icon: Icons.people_outline,
                           message: '暂无好友',
                         )
-                      : ContactSelectList(
+                      :                         ContactSelectList(
                           groupedFriends: groupedFriends,
                           onTap: (friend) {
-                            final myId = ref
-                                .read(tokenManagerProvider)
-                                .getCurrentUserId();
-                            if (myId == null) return;
-                            final convId = ConversationIdUtils
-                                .buildPrivateConversationId(
-                                  myId, friend.uid,
-                                );
                             context.push(
-                              '${RoutePaths.conversations}/$convId',
+                              RoutePaths.friendProfile
+                                  .replaceFirst(':uid', friend.uid.toString()),
                               extra: friend.display,
                             );
                           },
