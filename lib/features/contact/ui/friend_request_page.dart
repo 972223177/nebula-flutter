@@ -7,6 +7,7 @@ import '../../../core/widgets/refresh_button.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../data/models/friend_model.dart';
 import '../providers/friend_request_view_model.dart';
 
@@ -133,10 +134,8 @@ class _RequestTile extends StatelessWidget {
                   req.displayName.isNotEmpty && req.displayName != 'Unknown'
                       ? req.displayName[0].toUpperCase()
                       : '?',
-                  style: TextStyle(
+                  style: theme.textTheme.titleMedium?.copyWith(
                     color: scheme.onPrimaryContainer,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 18,
                   ),
                 ),
               ),
@@ -223,7 +222,7 @@ class _ActionButton extends StatelessWidget {
       message: tooltip,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         child: Container(
           width: 36,
           height: 36,

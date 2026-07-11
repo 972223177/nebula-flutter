@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_spacing.dart';
 
-/// 对话框按钮统一最小尺寸（避免误触，符合 M3 触摸目标）。
-const Size _dialogButtonMinSize = Size(64, AppSpacing.textButtonHeight);
-
 /// 首次授权 Dialog（08-07，MODEL-05）。
 ///
 /// 纯展示：仅渲染隐私声明，[同意并启用]/[暂不使用] 通过 `Navigator.pop`
@@ -34,7 +31,7 @@ class FirstAuthDialog extends StatelessWidget {
       actions: [
         FilledButton(
           style: FilledButton.styleFrom(
-            minimumSize: _dialogButtonMinSize,
+            minimumSize: AppSpacing.dialogButtonMinSize,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           onPressed: () => Navigator.pop(context, true),
@@ -42,7 +39,7 @@ class FirstAuthDialog extends StatelessWidget {
         ),
         TextButton(
           style: TextButton.styleFrom(
-            minimumSize: _dialogButtonMinSize,
+            minimumSize: AppSpacing.dialogButtonMinSize,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           onPressed: () => Navigator.pop(context, false),

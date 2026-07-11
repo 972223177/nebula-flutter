@@ -118,7 +118,7 @@ class _ProfileContent extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
+              AppSpacing.gapMd,
               Text(
                 display,
                 style: theme.textTheme.titleLarge?.copyWith(
@@ -157,7 +157,7 @@ class _ProfileContent extends StatelessWidget {
             child: ListTile(
               leading: Icon(Icons.logout, color: scheme.error),
               title: Text('退出登录',
-                  style: TextStyle(color: scheme.error)),
+                  style: theme.textTheme.bodyLarge?.copyWith(color: scheme.error)),
               onTap: onLogout,
             ),
           ),
@@ -196,14 +196,14 @@ class _ProfileShimmerTile extends StatelessWidget {
               width: 100,
               height: 14,
               decoration: BoxDecoration(
-                  color: c, borderRadius: BorderRadius.circular(7)),
+                  color: c, borderRadius: BorderRadius.circular(AppSpacing.radiusSm)),
             ),
             const SizedBox(height: 6),
             Container(
               width: 60,
               height: 10,
               decoration: BoxDecoration(
-                  color: c, borderRadius: BorderRadius.circular(5)),
+                  color: c, borderRadius: BorderRadius.circular(AppSpacing.radiusXs)),
             ),
           ],
         ),

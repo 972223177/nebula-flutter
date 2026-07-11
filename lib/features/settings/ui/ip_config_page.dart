@@ -129,18 +129,18 @@ class _IPConfigPageState extends ConsumerState<IPConfigPage> {
               FilledButton.icon(
                 onPressed: _switching ? null : _submit,
                 icon: _switching
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Colors.white,
+                          color: Theme.of(context).colorScheme.onPrimary,
                         ),
                       )
                     : const Icon(Icons.swap_horiz),
                 label: Text(_switching ? '切换中…' : '确认切换'),
                 style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
+                  minimumSize: const Size.fromHeight(AppSpacing.touchTarget),
                 ),
               ),
             ],

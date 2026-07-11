@@ -71,7 +71,10 @@ class MessageBubble extends StatelessWidget {
               ),
               child: Text(
                 message.content,
-                style: TextStyle(color: textColor, fontSize: 15, height: 1.4),
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: textColor,
+                  height: 1.4,
+                ),
               ),
             ),
           ),

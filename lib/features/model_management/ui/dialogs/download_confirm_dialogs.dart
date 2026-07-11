@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_spacing.dart';
 
-/// 对话框按钮统一最小尺寸（避免误触，符合 M3 触摸目标）。
-const Size _dialogButtonMinSize = Size(64, AppSpacing.textButtonHeight);
-
 /// 蜂窝网络下载确认 Dialog。
 class CellularConfirmDialog extends StatelessWidget {
   const CellularConfirmDialog({
@@ -38,7 +35,7 @@ class CellularConfirmDialog extends StatelessWidget {
       actions: [
         FilledButton(
           style: FilledButton.styleFrom(
-            minimumSize: _dialogButtonMinSize,
+            minimumSize: AppSpacing.dialogButtonMinSize,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           onPressed: () {
@@ -49,7 +46,7 @@ class CellularConfirmDialog extends StatelessWidget {
         ),
         TextButton(
           style: TextButton.styleFrom(
-            minimumSize: _dialogButtonMinSize,
+            minimumSize: AppSpacing.dialogButtonMinSize,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           onPressed: () => Navigator.pop(context, false),
@@ -91,7 +88,7 @@ class DiskSpaceDialog extends StatelessWidget {
       actions: [
         FilledButton(
           style: FilledButton.styleFrom(
-            minimumSize: _dialogButtonMinSize,
+            minimumSize: AppSpacing.dialogButtonMinSize,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           onPressed: () => Navigator.pop(context),
@@ -137,7 +134,7 @@ class RamShortageDialog extends StatelessWidget {
       actions: [
         FilledButton(
           style: FilledButton.styleFrom(
-            minimumSize: _dialogButtonMinSize,
+            minimumSize: AppSpacing.dialogButtonMinSize,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           onPressed: () => Navigator.pop(context),
@@ -170,7 +167,7 @@ class BackgroundPauseDialog extends StatelessWidget {
       actions: [
         FilledButton(
           style: FilledButton.styleFrom(
-            minimumSize: _dialogButtonMinSize,
+            minimumSize: AppSpacing.dialogButtonMinSize,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           onPressed: () => Navigator.pop(context),
@@ -205,7 +202,7 @@ class LargeFileRiskDialog extends StatelessWidget {
       actions: [
         FilledButton(
           style: FilledButton.styleFrom(
-            minimumSize: _dialogButtonMinSize,
+            minimumSize: AppSpacing.dialogButtonMinSize,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           onPressed: () => Navigator.pop(context),

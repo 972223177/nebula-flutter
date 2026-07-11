@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/operation_spinner.dart';
 import '../../../core/widgets/top_notification.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../providers/add_friend_view_model.dart';
 
@@ -60,13 +61,15 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(AppSpacing.lg),
             child: TextField(
               controller: _searchController,
               decoration: InputDecoration(
                 hintText: '搜索用户名...',
                 prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                ),
               ),
               onChanged: vm.onSearchChanged,
               onTapOutside: (_) => FocusScope.of(context).unfocus(),
@@ -74,8 +77,8 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
           ),
           switch (state) {
             AddFriendPageIdle() => const SizedBox.shrink(),
-            AddFriendPageSearching() => const Padding(
-                padding: EdgeInsets.all(16),
+            AddFriendPageSearching() =>               const Padding(
+                padding: EdgeInsets.all(AppSpacing.lg),
                 child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
               ),
             AddFriendPageSearchError() => const SizedBox.shrink(),
@@ -149,7 +152,7 @@ class _UserTile extends StatelessWidget {
 
   Widget? _buildSubtitle() {
     if (status == FriendRelationStatus.PENDING_RECEIVED) {
-      return const Text('对方已申请添加你', style: TextStyle(fontSize: 12));
+      return Text('对方已申请添加你', style: theme.textTheme.labelSmall);
     }
     return null;
   }

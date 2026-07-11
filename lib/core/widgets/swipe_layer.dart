@@ -79,9 +79,11 @@ class SwipeLayer extends StatelessWidget {
                           const SizedBox(height: AppSpacing.xs),
                           Text(
                             action.label,
-                            style: TextStyle(
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(
                               color: action.foreground,
-                              fontSize: 12,
                               fontWeight: FontWeight.w500,
                             ),
                           ),

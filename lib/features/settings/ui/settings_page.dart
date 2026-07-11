@@ -115,26 +115,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// 回退显示原始 id + 后端·状态，避免误显「未加载模型」（评审回填 MEDIUM-4）。
   String _modelInfoText(ModelManager mgr) {
     final id = mgr.loadedModelId;
+    final statusLabel = _modelStatusLabel(mgr.status.value);
     if (id == null) return '未加载模型';
     final info = kModelScopeModels.where((m) => m.id == id).firstOrNull;
     if (info == null) {
       final backend = mgr.loadedBackend ?? '—';
-      final statusLabel = switch (mgr.status.value) {
-        ModelLoadStatusReady() => '已就绪',
-        ModelLoadStatusLoading() => '加载中',
-        ModelLoadStatusError() => '加载失败',
-      };
       return '$id\n$backend · $statusLabel';
     }
     final line1 = info.metaLine;
     final backend = mgr.loadedBackend ?? '—';
-    final statusLabel = switch (mgr.status.value) {
-      ModelLoadStatusReady() => '已就绪',
-      ModelLoadStatusLoading() => '加载中',
-      ModelLoadStatusError() => '加载失败',
-    };
     return '$line1\n$backend · $statusLabel';
   }
+
+  /// 模型加载状态文案（两条分支共用，避免重复 switch）。
+  String _modelStatusLabel(ModelLoadStatus status) => switch (status) {
+    ModelLoadStatusReady() => '已就绪',
+    ModelLoadStatusLoading() => '加载中',
+    ModelLoadStatusError() => '加载失败',
+  };
 
   /// AI 开关切换：首次开启（prefs 尚无记录）强弹 [FirstAuthDialog]（复用，不重建）；
   /// 弹窗返回 `true` 后由本函数显式 [ModelProvider.enableAi]，不依赖弹窗内部

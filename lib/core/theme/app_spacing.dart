@@ -44,6 +44,9 @@ abstract final class AppSpacing {
   static const double fabSize = 56;
   static const double fabMiniSize = 40;
 
+  /// 对话框 / 底部弹窗内按钮统一最小尺寸（64×40，符合 M3 触摸目标）。
+  static const Size dialogButtonMinSize = Size(64, textButtonHeight);
+
   // ── 形状令牌 ──
   static const double radiusXs = 4;
   static const double radiusSm = 8;

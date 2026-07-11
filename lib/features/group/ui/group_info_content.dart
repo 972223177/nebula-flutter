@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/refreshable_list_view.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../data/models/group_model.dart';
 import '../providers/group_info_view_model.dart';
 import 'group_member_tile.dart';
@@ -55,7 +56,7 @@ class GroupInfoContent extends StatelessWidget {
         children: [
             // 群基本信息
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(AppSpacing.lg),
               child: Column(
                 children: [
                   CircleAvatar(
@@ -83,8 +84,10 @@ class GroupInfoContent extends StatelessWidget {
             const Divider(),
             // 成员列表标题
             Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.sm,
+              ),
               child: Text(
                 '群成员',
                 style: theme.textTheme.titleSmall?.copyWith(
@@ -111,7 +114,7 @@ class GroupInfoContent extends StatelessWidget {
             const Divider(),
             // 操作按钮
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(AppSpacing.lg),
               child: Column(
                 children: [
                   SizedBox(

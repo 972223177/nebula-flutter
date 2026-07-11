@@ -37,16 +37,6 @@ class _MessageStatusIconState extends State<MessageStatusIcon>
   MessageStatus? _lastStatus;
   Timer? _revertTimer;
 
-  static const _successLight = Color(0xFF2E7D32);
-  static const _successDark = Color(0xFF66BB6A);
-  static const _errorLight = Color(0xFFC62828);
-  static const _errorDark = Color(0xFFEF5350);
-
-  Color _successColor(ThemeData t) =>
-      t.brightness == Brightness.dark ? _successDark : _successLight;
-  Color _errorColor(ThemeData t) =>
-      t.brightness == Brightness.dark ? _errorDark : _errorLight;
-
   @override
   void initState() {
     super.initState();
@@ -109,7 +99,7 @@ class _MessageStatusIconState extends State<MessageStatusIcon>
       final isError = status == MessageStatus.failed;
       return StrokeIcon(
         size: 12,
-        color: isError ? _errorColor(theme) : _successColor(theme),
+        color: isError ? theme.colorScheme.error : theme.colorScheme.primary,
         type: isError ? StrokeType.cross : StrokeType.check,
         animation: _strokeAnim,
         strokeWidth: 2.0,
