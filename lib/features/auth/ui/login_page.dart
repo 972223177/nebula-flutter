@@ -78,12 +78,19 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       },
       child: Scaffold(
         body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              // M3: 页面水平 24dp 内边距
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-              child: Form(
-                key: _formKey,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // 优雅解法（1.11）：用 minHeight=视口高度约束内容。
+              //   · 无键盘/内容不足视口：强制撑满 → Column 居中，Logo 居中美观；
+              //   · 键盘弹起视口变矮、内容高于视口：约束失效，内容按自然高度从顶部排列，
+              //     由 SingleChildScrollView 滚动，顶部 Logo/标题始终可见、不被裁切。
+              return SingleChildScrollView(
+                // M3: 页面水平 24dp 内边距
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: Form(
+                    key: _formKey,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -178,7 +185,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 ),
               ),
             ),
-          ),
+          );
+        },
+      ),
         ),
       ),
     );

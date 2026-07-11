@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+
+import '../theme/app_spacing.dart';
+
 /// 通知横幅类型。
 enum BannerType { error, success, info }
 
@@ -114,7 +117,10 @@ class _TopBannerState extends State<TopBanner>
           borderRadius: BorderRadius.circular(28),
           color: bg,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.xl,
+              vertical: AppSpacing.md,
+            ),
             child: Row(
               children: [
                 Icon(widget.icon, color: fg, size: 22),
@@ -135,7 +141,7 @@ class _TopBannerState extends State<TopBanner>
                   onPressed: widget.onDismiss,
                   tooltip: '关闭',
                   style: IconButton.styleFrom(
-                    minimumSize: const Size(32, 32),
+                    minimumSize: Size(AppSpacing.fabMiniSize, AppSpacing.fabMiniSize),
                     padding: EdgeInsets.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
