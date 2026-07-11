@@ -13,6 +13,7 @@ import 'package:nebula_flutter/features/ai/providers/oom_monitor_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
 import 'package:nebula_flutter/features/ai/ui/oom_banner.dart';
+import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/chat/ui/chat_input_bar.dart';
 import 'package:nebula_flutter/features/chat/ui/chat_page.dart';
@@ -122,6 +123,20 @@ class FakeChatNotifierPaging extends ChatNotifier {
 }
 
 const _kConvId = 'c1';
+
+/// 生成 [n] 条已发送假消息，用于把反向列表撑到可滚动（触发分页滚动测试）。
+List<MessageModel> _fakeMessages(int n) => List.generate(
+      n,
+      (i) => MessageModel(
+        localId: 'm$i',
+        conversationId: _kConvId,
+        senderUid: i.isEven ? 1 : 2,
+        content: '消息内容 $i',
+        status: MessageStatus.sent,
+        clientTs: 1000 + i,
+        serverTs: 1000 + i,
+      ),
+    );
 
 /// 用可控 SmartReplyState 构建 ChatPage（返回 (container, widget) 以便读取终态）。
 (ProviderContainer, Widget) _build(
@@ -274,6 +289,41 @@ void main() {
     await tester.pump();
     expect(notifier.loadMoreCalled, isTrue,
         reason: '点击重试应调用 ChatNotifier.loadMore');
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('分页：滚动到顶部（更旧消息一侧）自动触发 loadMore', (tester) async {
+    final notifier = FakeChatNotifierPaging(
+      _kConvId,
+      ChatLoaded(
+        conversationId: _kConvId,
+        displayTitle: '测试会话',
+        // 撑满一屏以上，确保列表可滚动（maxScrollExtent > 0）。
+        messages: _fakeMessages(30),
+        currentUserId: 1,
+        hasMore: true,
+        isLoadingMore: false,
+      ),
+    );
+    final (container, widget) = _build(
+      SmartReplyUnavailable(null),
+      chatNotifierFactory: () => notifier,
+    );
+    await tester.pumpWidget(widget);
+    // 首帧 postFrameCallback 会先滚到底部（minScrollExtent=最新消息侧）。
+    await tester.pump();
+    expect(notifier.loadMoreCalled, isFalse,
+        reason: '打开会话停留底部时不应自动加载');
+
+    // 定位聊天消息列表的滚动控制器（ChatLoaded 下仅此一个 ListView）。
+    final listView = tester.widget<ListView>(find.byType(ListView).first);
+    final controller = listView.controller!;
+    // reverse:true 下顶部（更旧消息侧）为 maxScrollExtent，滚到顶触发 _onScroll。
+    controller.jumpTo(controller.position.maxScrollExtent);
+    await tester.pump();
+
+    expect(notifier.loadMoreCalled, isTrue,
+        reason: '滚动到顶部应触发 ChatNotifier.loadMore');
     await tester.pumpAndSettle();
   });
 }
