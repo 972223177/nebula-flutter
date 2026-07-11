@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -38,10 +37,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       TopNotification.showInfo('请先阅读并同意《用户协议》与《隐私政策》');
       return;
     }
-    ref.read(loginViewModelProvider.notifier).login(
-          _usernameController.text.trim(),
-          _passwordController.text,
-        );
+    ref
+        .read(loginViewModelProvider.notifier)
+        .login(_usernameController.text.trim(), _passwordController.text);
   }
 
   @override
@@ -79,102 +77,109 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         context.pop();
       },
       child: Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            // M3: 页面水平 24dp 内边距
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Icon(
-                    Icons.chat_bubble_outline,
-                    size: 72,
-                    color: scheme.primary,
-                  ),
-                  AppSpacing.gapLg,
-                  Text(
-                    'Nebula Chat',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              // M3: 页面水平 24dp 内边距
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Icon(
+                      Icons.chat_bubble_outline,
+                      size: 72,
                       color: scheme.primary,
                     ),
-                  ),
-                  // M3: 48dp 重大分隔
-                  AppSpacing.gapXxl,
-                  AppSpacing.gapXxl,
-                  TextFormField(
-                    controller: _usernameController,
-                    decoration: const InputDecoration(
-                      labelText: '用户名',
-                      prefixIcon: Icon(Icons.person_outline),
-                    ),
-                    textInputAction: TextInputAction.next,
-                    validator: (v) =>
-                        v == null || v.trim().isEmpty ? '请输入用户名' : null,
-                  ),
-                  AppSpacing.gapLg,
-                  TextFormField(
-                    controller: _passwordController,
-                    obscureText: _obscurePassword,
-                    textInputAction: TextInputAction.done,
-                    onFieldSubmitted: (_) => _onLogin(),
-                    decoration: InputDecoration(
-                      labelText: '密码',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        icon: Icon(_obscurePassword
-                            ? Icons.visibility_off
-                            : Icons.visibility),
-                        onPressed: () =>
-                            setState(() => _obscurePassword = !_obscurePassword),
+                    AppSpacing.gapLg,
+                    Text(
+                      'Nebula Chat',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: scheme.primary,
                       ),
                     ),
-                    validator: (v) {
-                      if (v == null || v.isEmpty) return '请输入密码';
-                      if (v.length < 6) return '密码至少 6 位';
-                      return null;
-                    },
-                  ),
-                  AppSpacing.gapXl,
-                  AgreementCheckbox(
-                    value: _agreed,
-                    onChanged: (v) => setState(() => _agreed = v),
-                    onTapUserAgreement: () =>
-                        context.push(RoutePaths.userAgreement),
-                    onTapPrivacyPolicy: () =>
-                        context.push(RoutePaths.privacyPolicy),
-                  ),
-                  AppSpacing.gapMd,
-                  FilledButton(
-                    onPressed: isLoading || !_agreed ? null : _onLogin,
-                    // 移除显式 padding: 沿用全局主题
-                    child: isLoading
-                        ? SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: scheme.onPrimary,
-                            ),
-                          )
-                        : const Text('登录'),
-                  ),
-                  AppSpacing.gapLg,
-                  TextButton(
-                    onPressed: () => context.push(RoutePaths.register),
-                    child: const Text('没有账号？立即注册'),
-                  ),
-                ],
+                    // M3: 48dp 重大分隔
+                    AppSpacing.gapXxl,
+                    AppSpacing.gapXxl,
+                    TextFormField(
+                      controller: _usernameController,
+                      decoration: const InputDecoration(
+                        labelText: '用户名',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                      textInputAction: TextInputAction.next,
+                      validator: (v) =>
+                          v == null || v.trim().isEmpty ? '请输入用户名' : null,
+                    ),
+                    AppSpacing.gapLg,
+                    TextFormField(
+                      controller: _passwordController,
+                      obscureText: _obscurePassword,
+                      textInputAction: TextInputAction.done,
+                      onFieldSubmitted: (_) => _onLogin(),
+                      decoration: InputDecoration(
+                        labelText: '密码',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_off
+                                : Icons.visibility,
+                          ),
+                          onPressed: () => setState(
+                            () => _obscurePassword = !_obscurePassword,
+                          ),
+                        ),
+                      ),
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return '请输入密码';
+                        if (v.length < 6) return '密码至少 6 位';
+                        return null;
+                      },
+                    ),
+                    AppSpacing.gapXl,
+                    AgreementCheckbox(
+                      value: _agreed,
+                      onChanged: (v) => setState(() => _agreed = v),
+                      onTapUserAgreement: () =>
+                          context.push(RoutePaths.userAgreement),
+                      onTapPrivacyPolicy: () =>
+                          context.push(RoutePaths.privacyPolicy),
+                    ),
+                    AppSpacing.gapMd,
+                    Tooltip(
+                      // 仅未勾选协议时提示禁用原因，已勾选则不显示
+                      message: _agreed ? null : '请先阅读并同意《用户协议》与《隐私政策》',
+                      child: FilledButton(
+                        onPressed: isLoading || !_agreed ? null : _onLogin,
+                        // 移除显式 padding: 沿用全局主题
+                        child: isLoading
+                            ? SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: scheme.onPrimary,
+                                ),
+                              )
+                            : const Text('登录'),
+                      ),
+                    ),
+                    AppSpacing.gapLg,
+                    TextButton(
+                      onPressed: () => context.push(RoutePaths.register),
+                      child: const Text('没有账号？立即注册'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
       ),
     );
   }

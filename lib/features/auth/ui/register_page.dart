@@ -40,7 +40,9 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       TopNotification.showInfo('请先阅读并同意《用户协议》与《隐私政策》');
       return;
     }
-    ref.read(registerViewModelProvider.notifier).register(
+    ref
+        .read(registerViewModelProvider.notifier)
+        .register(
           username: _usernameController.text.trim(),
           password: _passwordController.text,
           nickname: _nicknameController.text.trim(),
@@ -102,11 +104,14 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                       labelText: '密码',
                       prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
-                        icon: Icon(_obscurePassword
-                            ? Icons.visibility_off
-                            : Icons.visibility),
-                        onPressed: () =>
-                            setState(() => _obscurePassword = !_obscurePassword),
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                        onPressed: () => setState(
+                          () => _obscurePassword = !_obscurePassword,
+                        ),
                       ),
                     ),
                     validator: (v) {
@@ -125,9 +130,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                       labelText: '确认密码',
                       prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
-                        icon: Icon(_obscureConfirm
-                            ? Icons.visibility_off
-                            : Icons.visibility),
+                        icon: Icon(
+                          _obscureConfirm
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
                         onPressed: () =>
                             setState(() => _obscureConfirm = !_obscureConfirm),
                       ),
@@ -148,21 +155,25 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                         context.push(RoutePaths.privacyPolicy),
                   ),
                   const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: isLoading || !_agreed ? null : _onRegister,
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
+                  Tooltip(
+                    // 仅未勾选协议时提示禁用原因，已勾选则不显示
+                    message: _agreed ? null : '请先阅读并同意《用户协议》与《隐私政策》',
+                    child: FilledButton(
+                      onPressed: isLoading || !_agreed ? null : _onRegister,
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                      ),
+                      child: isLoading
+                          ? SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: scheme.onPrimary,
+                              ),
+                            )
+                          : const Text('注册', style: TextStyle(fontSize: 16)),
                     ),
-                    child: isLoading
-                        ? SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: scheme.onPrimary,
-                            ),
-                          )
-                        : const Text('注册', style: TextStyle(fontSize: 16)),
                   ),
                   const SizedBox(height: 16),
                   TextButton(
