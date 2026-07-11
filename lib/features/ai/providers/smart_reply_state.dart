@@ -2,9 +2,13 @@ import '../data/smart_reply_service.dart';
 
 /// 智能回复状态机的唯一状态源（sealed 五态）。
 ///
-/// 五态均携带 [mode] 与 [polishStyle]，UI 的 SegmentedButton / ChoiceChip
-/// 选中态直接从 state 派生（不依赖 Notifier 私有字段），字段变更必须 emit 新
-/// state 才能驱动 rebuild（[评审回填 HIGH-1]）。
+/// 五态均携带 [mode]、[polishStyle] 与 [elapsed]，UI 的 SegmentedButton /
+/// ChoiceChip 选中态及「推理耗时」均直接从 state 派生（不依赖 Notifier 私有
+/// 字段），字段变更必须 emit 新 state 才能驱动 rebuild（[评审回填 HIGH-1]）。
+///
+/// [elapsed] 为本次推理耗时：仅在终端态（Ready / Error）携带实际值；Idle /
+/// Loading / Unavailable 恒为 null（隐藏）。取消与切换模式会归零为 null，UI
+/// 据此隐藏耗时（见 [SmartReplyNotifier] 的 `cancel` / `setMode`）。
 ///
 /// b7 诚实终态：移除 `SmartReplyStreaming`，服务终态一次性产出，UI 仅呈现
 /// Loading→Ready，不再用伪流式闪烁光标。
@@ -15,17 +19,20 @@ sealed class SmartReplyState {
   /// 润色风格（仅 inputPolish 模式有意义，contextReply 时为 null）。
   final PolishStyle? polishStyle;
 
-  const SmartReplyState(this.mode, this.polishStyle);
+  /// 本次推理耗时（终端态携带；Idle / Loading / Unavailable 为 null 隐藏）。
+  final Duration? elapsed;
+
+  const SmartReplyState(this.mode, this.polishStyle, [this.elapsed]);
 }
 
 /// 无输入 / 已清空 / 未触发 / 面板未打开 —— 内容体隐藏。
 final class SmartReplyIdle extends SmartReplyState {
-  const SmartReplyIdle(super.mode, [super.s]);
+  const SmartReplyIdle(super.mode, [super.s, super.elapsed]);
 }
 
 /// 预取 debounce 后 / 模型加载中 —— "AI 推理中..." + spinner。
 final class SmartReplyLoading extends SmartReplyState {
-  const SmartReplyLoading(super.mode, [super.s]);
+  const SmartReplyLoading(super.mode, [super.s, super.elapsed]);
 }
 
 /// 流结束定稿，候选列表。
@@ -33,8 +40,12 @@ final class SmartReplyReady extends SmartReplyState {
   /// 定稿候选列表。
   final List<SmartReplyCandidate> candidates;
 
-  const SmartReplyReady(this.candidates, ReplyMode mode, [PolishStyle? s])
-    : super(mode, s);
+  const SmartReplyReady(
+    this.candidates,
+    ReplyMode mode, [
+    PolishStyle? s,
+    Duration? elapsed,
+  ]) : super(mode, s, elapsed);
 }
 
 /// 异常透传（超时 / 推理失败 / 敏感词全过滤为空）。
@@ -42,8 +53,12 @@ final class SmartReplyError extends SmartReplyState {
   /// 用户可见错误文案。
   final String message;
 
-  const SmartReplyError(this.message, ReplyMode mode, [PolishStyle? s])
-    : super(mode, s);
+  const SmartReplyError(
+    this.message,
+    ReplyMode mode, [
+    PolishStyle? s,
+    Duration? elapsed,
+  ]) : super(mode, s, elapsed);
 }
 
 /// AI 未启用 / 设备不支持 / 模型未加载。
@@ -58,5 +73,6 @@ final class SmartReplyUnavailable extends SmartReplyState {
     this.reason,
     super.mode = ReplyMode.contextReply,
     super.s,
+    super.elapsed,
   ]);
 }

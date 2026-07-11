@@ -46,6 +46,10 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   Timer? _debounce;
   /// L-1：在途生成 30s 超时保护（见 [_runGenerate]）。
   Timer? _timeout;
+  /// 本次推理起始时间（[DateTime]）：[_generate] 入口置位，[onDone] / [onError] /
+  /// 超时回调据此算出 [SmartReplyState.elapsed] ；[cancel] / [setMode] 归零为 null
+  /// 使 UI 隐藏耗时（见需求「取消后归零隐藏」）。
+  DateTime? _genStart;
   ReplyMode _mode = ReplyMode.inputPolish;
   PolishStyle? _polishStyle;
   String? _lastInput;
@@ -206,10 +210,17 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       _timeout?.cancel();
       _timeout = null;
       if (ref.mounted && _panelOpen) {
-        state = SmartReplyError('生成超时', _mode, _polishStyle);
+        state = SmartReplyError(
+          '生成超时',
+          _mode,
+          _polishStyle,
+          _genElapsed(),
+        );
       }
     });
     _timeout = timeout;
+    // 计时起点：仅计真正调模型推理这一段（排除 debounce / 模型加载 / 上下文选择）。
+    _genStart = DateTime.now();
     _sub = svc
         .generate(
           mode: _mode,
@@ -231,7 +242,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         _timeout?.cancel();
         _timeout = null;
         if (!ref.mounted || !_panelOpen) return;
-        state = SmartReplyError('$e', _mode, _polishStyle);
+        state = SmartReplyError('$e', _mode, _polishStyle, _genElapsed());
       },
       onDone: () {
         _timeout?.cancel();
@@ -245,6 +256,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
             'AI 生成失败，点击重试',
             _mode,
             _polishStyle,
+            _genElapsed(),
           );
         } else {
           _log.info('生成就绪: 模式=$_mode 候选数=${_current.length}');
@@ -252,11 +264,16 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
             List.of(_current),
             _mode,
             _polishStyle,
+            _genElapsed(),
           );
         }
       },
     );
   }
+
+  /// 由 [_genStart] 推算本次推理耗时；未置位（如模型加载失败早退）返回 null。
+  Duration? _genElapsed() =>
+      _genStart == null ? null : DateTime.now().difference(_genStart!);
 
   /// 懒加载 chat 模型到引擎：已就绪则短路（避免重复增加引用计数，[ModelManager]
   /// 加载后常驻至登出 forceUnload / 退出 App），否则触发一次 [ModelManager.load]。
@@ -363,10 +380,14 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   }
 
   /// 切换回复模式（面板打开时即时重 emit；关闭时不生成）。
+  ///
+  /// 取消上个模式的在途推理（[_sub.cancel]），并归零 [_genStart] / 丢弃旧耗时，
+  /// 避免切换瞬间残留上个模式的耗时显示；面板打开时按新模式下发一次重算。
   void setMode(ReplyMode m) {
     if (!ref.mounted) return;
     _mode = m;
     _sub?.cancel();
+    _genStart = null;
     _current.clear();
     state = switch (state) {
       SmartReplyIdle() => SmartReplyIdle(m, _polishStyle),
@@ -382,6 +403,9 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   }
 
   /// 切换润色风格（面板打开时即时重 emit；关闭时不生成）。
+  ///
+  /// 重新下发会先经 [_generate] 重置 [_genStart] 重算耗时，此处先丢弃旧耗时避免
+  /// 风格切换瞬间残留与上一次不一致的耗时。
   void setPolishStyle(PolishStyle? s) {
     if (!ref.mounted) return;
     _polishStyle = s;
@@ -417,11 +441,12 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _schedulePrefetch();
   }
 
-  /// 唯一取消入口（UI-05）：取消流 + 清空候选 → Idle。
+  /// 唯一取消入口（UI-05）：取消流 + 清空候选 + 归零耗时 → Idle（耗时隐藏）。
   void cancel() {
     if (!ref.mounted) return;
     _sub?.cancel();
     _debounce?.cancel();
+    _genStart = null;
     _current.clear();
     state = SmartReplyIdle(_mode, _polishStyle);
   }

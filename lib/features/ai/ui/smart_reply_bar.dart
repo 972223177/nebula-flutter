@@ -82,7 +82,13 @@ class _Body extends StatelessWidget {
           children: [
             mode,
             AppSpacing.gapXl,
-            Expanded(child: content),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [content, _ElapsedChip(elapsed: state.elapsed)],
+              ),
+            ),
           ],
         ),
       );
@@ -92,7 +98,12 @@ class _Body extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
-        children: [mode, AppSpacing.gapSm, content],
+        children: [
+          mode,
+          AppSpacing.gapSm,
+          content,
+          _ElapsedChip(elapsed: state.elapsed),
+        ],
       ),
     );
   }
@@ -264,6 +275,47 @@ class _StreamingBody extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 推理耗时提示（仅在终端态携带 [elapsed] 时显示；取消/切换模式后归零隐藏）。
+///
+/// <1s 显示毫秒、≥1s 显示一位小数秒，视觉上与候选/错误弱区隔（onSurfaceVariant）。
+class _ElapsedChip extends StatelessWidget {
+  /// 本次推理耗时（null → 不渲染，满足「取消后归零隐藏」）。
+  final Duration? elapsed;
+
+  const _ElapsedChip({required this.elapsed});
+
+  @override
+  Widget build(BuildContext context) {
+    if (elapsed == null) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final ms = elapsed!.inMilliseconds;
+    final label = ms >= 1000
+        ? '推理耗时 ${(ms / 1000).toStringAsFixed(1)}s'
+        : '推理耗时 ${ms}ms';
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.timer_outlined,
+            size: 12,
+            color: scheme.onSurfaceVariant,
+          ),
+          AppSpacing.gapXs,
+          Text(
+            label,
+            style: textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

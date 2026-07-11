@@ -318,4 +318,57 @@ void main() {
     sub.close();
     c.dispose();
   });
+
+  // 场景7：生成完成 → Ready 携带非空 elapsed（推理耗时统计）。
+  test('耗时-场景7 生成完成：Ready 携带 elapsed 非 null', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = _watch(svc);
+    notifier.openPanel();
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 700));
+    final st = sub.read();
+    expect(st, isA<SmartReplyReady>());
+    // elapsed 由 _genStart → onDone 计算，Fake 流延迟 ~20ms，应 > 0 且非 null。
+    expect((st as SmartReplyReady).elapsed, isNotNull);
+    expect((st).elapsed!.inMilliseconds, greaterThan(0));
+    sub.close();
+    c.dispose();
+  });
+
+  // 场景8：推理中取消 → Idle 且 elapsed 归零为 null（隐藏耗时）。
+  test('耗时-场景8 取消：Idle 且 elapsed 为 null（归零隐藏）', () async {
+    final svc = FakeSmartReplyService()..autoClose = false;
+    final (c, sub, notifier) = _watch(svc);
+    notifier.openPanel();
+    notifier.setInput('你好');
+    await Future.delayed(const Duration(milliseconds: 600));
+    expect(sub.read(), isA<SmartReplyLoading>());
+    notifier.cancel();
+    final st = sub.read();
+    expect(st, isA<SmartReplyIdle>());
+    expect((st as SmartReplyIdle).elapsed, isNull);
+    sub.close();
+    c.dispose();
+  });
+
+  // 场景9：切换模式 → 立即丢弃旧耗时（elapsed 归零），候选保留待新模式下发重算。
+  test('耗时-场景9 切换模式：立即丢弃旧 elapsed', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = _watch(svc);
+    notifier.openPanel();
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 700));
+    final ready = sub.read();
+    expect(ready, isA<SmartReplyReady>());
+    // 旧耗时已携带且非空。
+    expect((ready as SmartReplyReady).elapsed, isNotNull);
+
+    // 切换到另一模式：setMode 的 switch 保留候选、但旧 elapsed 立即归零（不等候再生）。
+    notifier.setMode(ReplyMode.contextReply);
+    final afterSwitch = sub.read();
+    expect(afterSwitch, isA<SmartReplyReady>());
+    expect((afterSwitch as SmartReplyReady).elapsed, isNull);
+    sub.close();
+    c.dispose();
+  });
 }
