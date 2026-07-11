@@ -72,11 +72,9 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
         // 群组已 upsert 到 Drift → 上一页（群组列表/会话列表）的 Stream
         // 已自动收到推送并刷新。直达新群会话（断层 B 闭环）：用 pushReplacement
         // 把创建页替换为新群会话，栈顶落在新群聊，无需手动找群。
-        final groupName = _nameController.text.trim();
         TopNotification.showSuccessCtx(context, '群组已创建');
         context.pushReplacement(
           '${RoutePaths.conversations}/${next.conversationId}',
-          extra: groupName,
         );
       }
     });

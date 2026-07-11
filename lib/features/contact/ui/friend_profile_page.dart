@@ -114,7 +114,7 @@ class FriendProfilePage extends ConsumerWidget {
     final myId = ref.read(tokenManagerProvider).getCurrentUserId();
     if (myId == null) return;
     final convId = ConversationIdUtils.buildPrivateConversationId(myId, uid);
-    context.push('${RoutePaths.conversations}/$convId', extra: name);
+    context.push('${RoutePaths.conversations}/$convId');
   }
 
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {

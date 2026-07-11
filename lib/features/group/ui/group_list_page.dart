@@ -75,7 +75,6 @@ class GroupListPage extends ConsumerWidget {
                   conversation: g,
                   onTap: () => context.push(
                     '${RoutePaths.conversations}/${g.conversationId}',
-                    extra: g.displayName,
                   ),
                 );
               },
