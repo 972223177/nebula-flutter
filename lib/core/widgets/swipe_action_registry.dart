@@ -42,7 +42,9 @@ class SwipeActionRegistry {
   }
 
   static void closeAll() {
-    _current?.close();
+    // 仅当有打开项才操作（短路），避免无谓的 animateTo（1.10）。
+    if (_current == null) return;
+    _current!.close();
     _current = null;
   }
 }

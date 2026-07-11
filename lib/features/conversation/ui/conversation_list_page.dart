@@ -7,6 +7,7 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../providers/conversation_list_provider.dart';
+import '../providers/swipe_dragging_provider.dart';
 import '../../../core/widgets/swipe_action_registry.dart';
 import 'conversation_tile.dart';
 
@@ -18,6 +19,8 @@ class ConversationListPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(conversationListProvider);
     final vm = ref.read(conversationListProvider.notifier);
+    // 侧滑拖拽中禁用列表滚动，避免与横向拖拽争抢（1.10）。
+    final dragging = ref.watch(swipeDraggingProvider);
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),
@@ -47,6 +50,11 @@ class ConversationListPage extends ConsumerWidget {
               return false;
             },
             child: ListView.builder(
+              // 拖拽侧滑期间禁用列表纵向滚动，避免与横向拖拽在手势竞技场争抢
+              // （斜向滑动展开不稳 / 已展开仍可纵向滚产生抖动，见 1.10）。
+              physics: dragging
+                  ? const NeverScrollableScrollPhysics()
+                  : null,
               itemCount: conversations.length,
               itemBuilder: (context, index) {
                 final conv = conversations[index];
