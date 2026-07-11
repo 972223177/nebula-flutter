@@ -40,11 +40,14 @@ class LegalDocumentPage extends StatelessWidget {
               AppSpacing.gapLg,
               ...sections.expand(
                 (s) => [
-                  Text(
-                    s.heading,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurface,
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      s.heading,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
                     ),
                   ),
                   AppSpacing.gapSm,

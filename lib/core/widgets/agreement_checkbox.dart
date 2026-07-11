@@ -69,6 +69,7 @@ class AgreementCheckbox extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return TextSpan(
       text: label,
+      semanticsLabel: label,
       style: TextStyle(
         color: scheme.primary,
         fontWeight: FontWeight.w500,

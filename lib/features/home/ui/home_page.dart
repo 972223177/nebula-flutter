@@ -58,9 +58,10 @@ class _HomePageState extends ConsumerState<HomePage> {
       drawer: const ContactsDrawer(),
       appBar: AppBar(
         leading: IconButton(
-          icon: hasUnread
-              ? Badge(child: const Icon(Icons.menu))
-              : const Icon(Icons.menu),
+          icon: Badge(
+            isLabelVisible: hasUnread,
+            child: const Icon(Icons.menu),
+          ),
           tooltip: '联系人',
           onPressed: () => _scaffoldKey.currentState?.openDrawer(),
         ),

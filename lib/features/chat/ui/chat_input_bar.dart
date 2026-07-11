@@ -160,6 +160,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
               shape: BoxShape.circle,
             ),
             child: IconButton(
+              tooltip: '发送',
               onPressed: _hasText ? _onSend : null,
               icon: Icon(
                 Icons.send_rounded,

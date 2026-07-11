@@ -163,22 +163,25 @@ class _SectionHeader extends StatelessWidget {
     final theme = Theme.of(context);
     return SizedBox(
       height: ContactSelectList.headerH,
-      child: Padding(
-        // M3: 列表分区头 20dp 左对齐 / 12dp 上 / 16dp 右 / 4dp 下
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl - AppSpacing.xs, // 20
-          AppSpacing.md, // 12
-          AppSpacing.lg, // 16
-          AppSpacing.xs, // 4
-        ),
-        child: Text(
-          letter,
-          style: theme.textTheme.titleSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w600,
+        child: Padding(
+          // M3: 列表分区头 20dp 左对齐 / 12dp 上 / 16dp 右 / 4dp 下
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xl - AppSpacing.xs, // 20
+            AppSpacing.md, // 12
+            AppSpacing.lg, // 16
+            AppSpacing.xs, // 4
+          ),
+          child: Semantics(
+            header: true,
+            child: Text(
+              letter,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ),
-      ),
     );
   }
 }
@@ -204,7 +207,7 @@ class _FriendTile extends StatelessWidget {
 
     // 选择模式 → CheckboxListTile（M3），头像保留在 secondary
     if (showCheckbox) {
-      return SizedBox(
+        return SizedBox(
         height: ContactSelectList.tileH,
         child: CheckboxListTile(
           dense: true,
