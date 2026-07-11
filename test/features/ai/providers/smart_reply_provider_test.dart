@@ -330,7 +330,10 @@ void main() {
   test('b5 候选点击冻结重算：applyCandidate 后 generate 不再 +1', () async {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = watchProvider(svc);
-    final ctrl = c.read(chatInputControllerProvider);
+    // 模拟 ChatPage 经 ref.watch 保活输入框控制器（autoDispose 下需有监听者，
+    // 否则 provider 会被释放，applyCandidate 写入的将不是同一个 ctrl）。
+    final inputSub = c.listen(chatInputControllerProvider('c1'), (previous, next) {});
+    final ctrl = inputSub.read();
     // 模拟 ChatPage 的输入框 listener，驱动 setInput。
     ctrl.addListener(() => notifier.setInput(ctrl.text));
     notifier.openPanel();

@@ -164,7 +164,7 @@ ProviderContainer _makeContainer() => ProviderContainer(
         aiContextPrefProvider.overrideWith(() => FakeAiContextNotifier()),
         dynamicContextSelectorProvider
             .overrideWith((ref) => FakeDynamicContextSelector(ref)),
-        chatInputControllerProvider.overrideWithValue(TextEditingController()),
+        chatInputControllerProvider(_kConvId).overrideWithValue(TextEditingController()),
       ],
     );
 
@@ -218,7 +218,7 @@ void main() {
       (tester) async {
     final container = _makeContainer();
     // 预置草稿，openPanel 以当前输入为锚点生成。
-    container.read(chatInputControllerProvider).text = '在吗，最近怎么样';
+    container.read(chatInputControllerProvider(_kConvId)).text = '在吗，最近怎么样';
     container.listen(smartReplyProvider(_kConvId), (_, _) {});
     await tester.pumpWidget(_app(container));
     await tester.tap(find.byKey(const Key('openPanel')));
@@ -230,7 +230,7 @@ void main() {
     // 点击候选 → 写入输入框（b5 冻结），面板保持打开（标题仍在）。
     await tester.tap(find.text('回复一'));
     await tester.pump();
-    expect(container.read(chatInputControllerProvider).text, '回复一');
+    expect(container.read(chatInputControllerProvider(_kConvId)).text, '回复一');
     expect(find.text('AI 建议'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.close));
@@ -240,7 +240,7 @@ void main() {
   testWidgets('关闭按钮：关闭面板并触发 closePanel（候选不再可见）',
       (tester) async {
     final container = _makeContainer();
-    container.read(chatInputControllerProvider).text = '在吗';
+    container.read(chatInputControllerProvider(_kConvId)).text = '在吗';
     container.listen(smartReplyProvider(_kConvId), (_, _) {});
     await tester.pumpWidget(_app(container));
     await tester.tap(find.byKey(const Key('openPanel')));

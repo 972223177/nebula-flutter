@@ -322,7 +322,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   void openPanel() {
     if (!ref.mounted) return;
     _panelOpen = true;
-    _lastInput = ref.read(chatInputControllerProvider).text;
+    _lastInput = ref.read(chatInputControllerProvider(conversationId)).text;
     final chat = ref.read(chatNotifierProvider(conversationId));
     final hasHistory = chat is ChatLoaded && chat.messages.isNotEmpty;
     final disableCtx = ref.read(aiContextPrefProvider);
@@ -359,7 +359,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   void applyCandidate(String text) {
     if (!ref.mounted) return;
     _suppressNextInput = true;
-    ref.read(chatInputControllerProvider).text = text;
+    ref.read(chatInputControllerProvider(conversationId)).text = text;
   }
 
   /// 切换回复模式（面板打开时即时重 emit；关闭时不生成）。

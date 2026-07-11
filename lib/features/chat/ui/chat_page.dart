@@ -59,7 +59,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _smartReplyNotifier = ref.read(
       smartReplyProvider(widget.conversationId).notifier,
     );
-    _inputController = ref.read(chatInputControllerProvider);
+    _inputController = ref.read(chatInputControllerProvider(widget.conversationId));
     // 注册监听：键入驱动 setInput；发送 clear() 触发空串 → setInput(null) → cancel()。
     _inputController!.addListener(_onInputChanged);
     // 分页：滚动到顶部（更旧消息一侧）自动加载历史。
@@ -292,7 +292,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
                   // 用户发消息 → 取消 AI 流 + 清空候选（UI-05，发消息场景）。
                   ref.read(smartReplyProvider(convId).notifier).cancel();
                 },
-                controller: ref.watch(chatInputControllerProvider),
+                controller: ref.watch(
+                  chatInputControllerProvider(widget.conversationId),
+                ),
                 aiAvailable: aiEnabled && hasChatModel,
                 onAiTap: () =>
                     showSmartReplyPanel(context, conversationId: convId),

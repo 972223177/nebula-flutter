@@ -108,7 +108,7 @@ Widget _build(SmartReplyState state,
           .overrideWith(() => FakeChatNotifier(_kConversationId)),
       aiContextPrefProvider.overrideWith(() => FakeAiContextNotifier(false)),
       if (inputController != null)
-        chatInputControllerProvider.overrideWithValue(inputController),
+        chatInputControllerProvider(_kConversationId).overrideWithValue(inputController),
     ],
     child: MaterialApp(
       home: Scaffold(body: SmartReplyContent(conversationId: _kConversationId)),

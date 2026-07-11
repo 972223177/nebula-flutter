@@ -140,7 +140,7 @@ const _kConvId = 'c1';
     modelProviderProvider.overrideWith(() => FakeModelProvider()),
     oomMonitorProvider.overrideWithValue(FakeOomMonitor()),
     if (inputController != null)
-      chatInputControllerProvider.overrideWithValue(inputController),
+      chatInputControllerProvider(_kConvId).overrideWithValue(inputController),
   ]);
   final widget = UncontrolledProviderScope(
     container: container,
