@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/operation_spinner.dart';
+import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../generated/nebula/friend/friend.pbenum.dart';
@@ -81,7 +82,11 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                 padding: EdgeInsets.all(AppSpacing.lg),
                 child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
               ),
-            AddFriendPageSearchError() => const SizedBox.shrink(),
+            AddFriendPageSearchError() => EmptyState(
+              icon: Icons.error_outline,
+              message: '搜索失败，请重试',
+              onRetry: vm.refresh,
+            ),
             AddFriendPageResults(:final users, :final statuses, :final requestIds, :final addingUid) =>
               Expanded(
                 child: RefreshableListView(

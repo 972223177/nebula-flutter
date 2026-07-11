@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../core/widgets/network_banner.dart';
+import '../../../core/widgets/top_notification.dart';
 import '../../contact/providers/contact_notifier.dart';
 import '../../contact/ui/contacts_drawer.dart';
 
@@ -39,14 +40,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           if (_lastBackPress == null ||
               now.difference(_lastBackPress!) > const Duration(seconds: 2)) {
             _lastBackPress = now;
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(
-                const SnackBar(
-                  content: Text('再按一次退出应用'),
-                  duration: Duration(seconds: 2),
-                ),
-              );
+            TopNotification.showInfo('再按一次退出应用');
             return;
           }
           _lastBackPress = null;

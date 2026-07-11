@@ -17,6 +17,7 @@ class NetworkBanner extends StatefulWidget {
 class _NetworkBannerState extends State<NetworkBanner> {
   StreamSubscription<List<ConnectivityResult>>? _sub;
   bool _online = true;
+  bool _dismissed = false;
 
   @override
   void initState() {
@@ -39,7 +40,7 @@ class _NetworkBannerState extends State<NetworkBanner> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        if (!_online)
+        if (!_online && !_dismissed)
           NoticeBox(
             type: NoticeType.error,
             variant: NoticeVariant.banner,
@@ -47,7 +48,7 @@ class _NetworkBannerState extends State<NetworkBanner> {
             message: '网络连接已断开',
             actions: [
               TextButton(
-                onPressed: () => setState(() {}),
+                onPressed: () => setState(() => _dismissed = true),
                 style: TextButton.styleFrom(
                   foregroundColor:
                       Theme.of(context).colorScheme.onErrorContainer,

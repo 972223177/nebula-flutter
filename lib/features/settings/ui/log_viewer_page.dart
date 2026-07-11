@@ -67,12 +67,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
     final entries = _filteredEntries;
     if (entries.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('暂无日志'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        TopNotification.showInfo('暂无日志');
       }
       return;
     }
@@ -80,22 +75,11 @@ class _LogViewerPageState extends State<LogViewerPage> {
     try {
       await Clipboard.setData(ClipboardData(text: text));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('已复制 ${entries.length} 条日志'),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 2),
-          ),
-        );
+        TopNotification.showSuccess('已复制 ${entries.length} 条日志');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('复制失败'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        TopNotification.showError('复制失败');
       }
     }
   }
@@ -417,13 +401,7 @@ class _LogListState extends State<_LogList> {
     try {
       await Clipboard.setData(ClipboardData(text: _formatEntry(entry)));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('已复制'),
-            behavior: SnackBarBehavior.floating,
-            duration: Duration(seconds: 1),
-          ),
-        );
+        TopNotification.showSuccess('已复制');
       }
     } catch (_) {}
   }

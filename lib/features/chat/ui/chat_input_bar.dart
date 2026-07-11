@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,7 +7,8 @@ import '../../../core/theme/app_spacing.dart';
 
 /// 输入栏组件。
 class ChatInputBar extends StatefulWidget {
-  final Function(String) onSend;
+  /// 发送回调。返回 [Future] 以便输入栏展示「发送中」状态（2.4 反馈补全）。
+  final FutureOr<void> Function(String) onSend;
 
   /// 外部注入的 [TextEditingController]（可选）。
   ///
@@ -40,6 +43,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
   late final TextEditingController _controller;
   bool _ownsController = false;
   bool _hasText = false;
+  bool _sending = false;
 
   @override
   void initState() {
@@ -62,13 +66,18 @@ class _ChatInputBarState extends State<ChatInputBar> {
   /// 只读访问内部/外部控制器（供上层经提升 Provider 写入，替代 GlobalKey 跨层）。
   TextEditingController get controller => _controller;
 
-  void _onSend() {
+  Future<void> _onSend() async {
     final text = _controller.text.trim();
-    if (text.isEmpty) return;
-    widget.onSend(text);
-    HapticFeedback.lightImpact();
-    _controller.clear();
-    setState(() => _hasText = false);
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await widget.onSend(text);
+      HapticFeedback.lightImpact();
+      _controller.clear();
+      setState(() => _hasText = false);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   @override
@@ -156,17 +165,30 @@ class _ChatInputBarState extends State<ChatInputBar> {
             height: AppSpacing.fabMiniSize,
             margin: const EdgeInsets.only(bottom: AppSpacing.xs),
             decoration: BoxDecoration(
-              color: _hasText ? scheme.primary : scheme.surfaceContainerHighest,
+              color: _hasText || _sending
+                  ? scheme.primary
+                  : scheme.surfaceContainerHighest,
               shape: BoxShape.circle,
             ),
             child: IconButton(
               tooltip: '发送',
-              onPressed: _hasText ? _onSend : null,
-              icon: Icon(
-                Icons.send_rounded,
-                size: 18,
-                color: _hasText ? scheme.onPrimary : scheme.onSurfaceVariant,
-              ),
+              onPressed: _sending || !_hasText ? null : () => _onSend(),
+              icon: _sending
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: scheme.onPrimary,
+                      ),
+                    )
+                  : Icon(
+                      Icons.send_rounded,
+                      size: 18,
+                      color: _hasText
+                          ? scheme.onPrimary
+                          : scheme.onSurfaceVariant,
+                    ),
               padding: EdgeInsets.zero,
             ),
           ),

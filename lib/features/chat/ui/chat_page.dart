@@ -153,6 +153,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// 标题（Notifier 同步计算，立即可用）。
   String _title(ChatState s) => s.displayTitle;
 
+  /// 安全标题：未加载到会话名时回退为「聊天」，避免向用户暴露原始 conversationId。
+  String _safeTitle(ChatState s) =>
+      s.displayTitle == s.conversationId ? '聊天' : s.displayTitle;
+
   @override
   Widget build(BuildContext context) {
     final convId = widget.conversationId;
@@ -178,7 +182,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
     if (state is ChatLoading) {
       return Scaffold(
-        appBar: AppBar(title: Text(_title(state))),
+        appBar: AppBar(title: Text(_safeTitle(state))),
         body: ShimmerList(
           itemCount: 6,
           builder: (index) => ShimmerMessageBubble(isMe: index.isEven),
@@ -188,7 +192,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
     if (state is ChatError) {
       return Scaffold(
-        appBar: AppBar(title: Text(_title(state))),
+        appBar: AppBar(title: Text(_safeTitle(state))),
         body: EmptyState(
           icon: Icons.error_outline,
           message: '加载失败: ${state.message}',
@@ -285,11 +289,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
             if (!chat.isDissolved) ...[
               ChatInputBar(
                 onSend: (content) {
-                  ref
+                  // 返回 Future 供输入栏展示「发送中」状态（2.4 反馈补全）。
+                  final future = ref
                       .read(chatNotifierProvider(convId).notifier)
                       .sendMessage(content);
                   // 用户发消息 → 取消 AI 流 + 清空候选（UI-05，发消息场景）。
                   ref.read(smartReplyProvider(convId).notifier).cancel();
+                  return future;
                 },
                 controller: ref.watch(
                   chatInputControllerProvider(widget.conversationId),
@@ -307,7 +313,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(_title(state))),
+      appBar: AppBar(title: Text(_safeTitle(state))),
       body: const SizedBox.shrink(),
     );
   }
