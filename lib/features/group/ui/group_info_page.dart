@@ -4,8 +4,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/route_paths.dart';
 import '../../../../core/utils/nebula_logger.dart';
+import '../../../../core/widgets/app_refresh_indicator.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/nebula_dialog.dart';
+import '../../../../core/widgets/operation_spinner.dart';
+import '../../../../core/widgets/refresh_button.dart';
 import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
 import '../providers/group_info_view_model.dart';
@@ -64,27 +67,42 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
       }
     }
 
-    return switch (state) {
-      GroupInfoPageLoading() => Scaffold(
-          appBar: AppBar(title: const Text('群信息')),
-          body: const ShimmerGroupInfo(),
-        ),
-      GroupInfoPageError(:final message) => Scaffold(
-          appBar: AppBar(title: const Text('群信息')),
-          body: EmptyState(
-            icon: Icons.error_outline,
-            message: '加载失败: $message',
-            onRetry: onRefresh,
-          ),
-        ),
-      GroupInfoPageReady(
+    // 统一 Scaffold/AppBar：所有状态共享一个 AppBar，避免嵌套 Scaffold 双重 AppBar。
+    late final List<Widget> actions;
+    late final Widget body;
+    switch (state) {
+      case GroupInfoPageLoading():
+        actions = const [];
+        body = const ShimmerGroupInfo();
+      case GroupInfoPageError(:final message):
+        actions = const [];
+        body = EmptyState(
+          icon: Icons.error_outline,
+          message: '加载失败: $message',
+          onRetry: onRefresh,
+        );
+      case GroupInfoPageReady(
         :final group,
         :final members,
         :final isOwner,
         :final currentUserId,
         :final operatingMessage,
-      ) =>
-        GroupInfoContent(
+      ):
+        actions = [
+          if (AppRefreshIndicator.isDesktop)
+            RefreshButton(onRefresh: onRefresh),
+          if (isOwner)
+            IconButton(
+              icon: OperationSpinner(
+                isLoading: operatingMessage != null,
+                child: const Icon(Icons.edit),
+              ),
+              onPressed: operatingMessage != null
+                  ? null
+                  : () => _editGroupName(context, group.name, widget.groupId, vm),
+            ),
+        ];
+        body = GroupInfoContent(
           group: group,
           members: members,
           isOwner: isOwner,
@@ -107,10 +125,20 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
           onEnterChat: () => context.pushReplacement(
             '${RoutePaths.conversations}/${widget.groupId}',
           ),
-        ),
-      GroupInfoPageOperating() =>
-        const Scaffold(body: SizedBox.shrink()), // 由 Ready.operatingMessage 状态处理
-    };
+        );
+      case GroupInfoPageOperating():
+        // 实际由 Ready.operatingMessage 承载，此分支作为降级占位。
+        actions = const [];
+        body = const ShimmerGroupInfo();
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('群信息'),
+        actions: actions,
+      ),
+      body: body,
+    );
   }
 }
 

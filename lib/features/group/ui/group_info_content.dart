@@ -1,8 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/widgets/app_refresh_indicator.dart';
-import '../../../../core/widgets/operation_spinner.dart';
-import '../../../../core/widgets/refresh_button.dart';
 import '../../../../core/widgets/refreshable_list_view.dart';
 import '../data/models/group_model.dart';
 import '../providers/group_info_view_model.dart';
@@ -48,29 +45,14 @@ class GroupInfoContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('群信息'),
-        actions: [
-          if (AppRefreshIndicator.isDesktop)
-            RefreshButton(onRefresh: onRefresh),
-          if (isOwner)
-            IconButton(
-              icon: OperationSpinner(
-                isLoading: isOperating,
-                child: const Icon(Icons.edit),
-              ),
-              onPressed: isOperating ? null : () => onEditName(group.name),
-            ),
-        ],
-      ),
-      body: RefreshableListView(
-        showDesktopButton: false, // AppBar 已有刷新按钮
-        onRefresh: onRefresh,
-        isEmpty: false,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
+    // 仅返回内容 body，Scaffold/AppBar 由父级 GroupInfoPage 统一管理，避免嵌套 Scaffold 双重 AppBar。
+    return RefreshableListView(
+      showDesktopButton: false, // AppBar 已有刷新按钮
+      onRefresh: onRefresh,
+      isEmpty: false,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
             // 群基本信息
             Padding(
               padding: const EdgeInsets.all(16),
@@ -168,7 +150,6 @@ class GroupInfoContent extends StatelessWidget {
             ),
           ],
         ),
-      ),
     );
   }
 }
