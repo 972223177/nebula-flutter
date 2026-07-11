@@ -28,26 +28,55 @@ class ContactSelectList extends StatefulWidget {
   State<ContactSelectList> createState() => _ContactSelectListState();
 }
 
+/// 扁平化行描述：分组头或好友行。
+/// 用于把「字母分组 Map」映射为单一 `ListView.builder` 的可回收序列。
+class _Row {
+  final String? letter;
+  final FriendModel? friend;
+  final bool isHeader;
+  _Row.header(this.letter)
+      : friend = null,
+        isHeader = true;
+  _Row.tile(this.friend)
+      : letter = null,
+        isHeader = false;
+}
+
 class _ContactSelectListState extends State<ContactSelectList> {
   final _scrollController = ScrollController();
   final _sectionOffsets = <String, double>{};
   String? _currentLetter;
+  List<_Row> _rows = const [];
 
   @override
   void initState() {
     super.initState();
-    _computeOffsets();
+    _rebuild();
   }
 
-  /// 按分组顺序预计算每个字母分组的 scroll 偏移量。
-  void _computeOffsets() {
-    _sectionOffsets.clear();
+  @override
+  void didUpdateWidget(covariant ContactSelectList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 父级刷新分组数据后必须重算偏移与扁平序列，否则字母跳转错位。
+    if (oldWidget.groupedFriends != widget.groupedFriends) {
+      _rebuild();
+    }
+  }
+
+  /// 把分组 Map 展平为单一序列，并同步计算每个字母分组的 scroll 偏移量。
+  void _rebuild() {
+    final rows = <_Row>[];
     double offset = 0;
     for (final entry in widget.groupedFriends.entries) {
       _sectionOffsets[entry.key] = offset;
-      // 分组头 + N 个联系人
-      offset += ContactSelectList.headerH + entry.value.length * ContactSelectList.tileH;
+      rows.add(_Row.header(entry.key));
+      offset += ContactSelectList.headerH;
+      for (final f in entry.value) {
+        rows.add(_Row.tile(f));
+        offset += ContactSelectList.tileH;
+      }
     }
+    _rows = rows;
   }
 
   @override
@@ -87,26 +116,24 @@ class _ContactSelectListState extends State<ContactSelectList> {
 
     return Stack(
       children: [
-        // 左侧好友列表
-        ListView(
+        // 左侧好友列表（ListView.builder 虚拟化，大数量可回收复用）
+        ListView.builder(
           controller: _scrollController,
-          children: [
-            for (final entry in widget.groupedFriends.entries)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _SectionHeader(letter: entry.key),
-                  for (final f in entry.value)
-                    _FriendTile(
-                      friend: f,
-                      isChecked: widget.selectedUids.contains(f.uid),
-                      showCheckbox: isSelectMode,
-                      onToggle: widget.onToggle,
-                      onTap: widget.onTap,
-                    ),
-                ],
-              ),
-          ],
+          itemCount: _rows.length,
+          itemBuilder: (context, index) {
+            final row = _rows[index];
+            if (row.isHeader) {
+              return _SectionHeader(letter: row.letter!);
+            }
+            final f = row.friend!;
+            return _FriendTile(
+              friend: f,
+              isChecked: widget.selectedUids.contains(f.uid),
+              showCheckbox: isSelectMode,
+              onToggle: widget.onToggle,
+              onTap: widget.onTap,
+            );
+          },
         ),
         // 右侧字母索引（仅多分类时显示）
         if (letters.length > 1)
