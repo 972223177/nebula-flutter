@@ -144,8 +144,7 @@ class _ContactSelectListState extends State<ContactSelectList> {
             child: LetterIndexBar(
               letters: letters,
               currentLetter: _currentLetter,
-              onLetterSelected: (l) => _scrollToLetter(l),
-              onDragLetter: (l) => _scrollToLetter(l),
+              onLetterChanged: (l) => _scrollToLetter(l),
             ),
           ),
       ],
