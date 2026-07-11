@@ -14,6 +14,7 @@ import 'package:nebula_flutter/features/model_management/data/repositories/model
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 import 'package:nebula_flutter/features/settings/providers/privacy_notifier.dart';
 import 'package:nebula_flutter/features/settings/ui/settings_page.dart';
+import 'package:nebula_flutter/core/theme/app_theme.dart';
 
 class FakeDetector extends PlatformCapabilityDetector {
   @override
@@ -80,10 +81,14 @@ class FakeModelManagerCustomId extends FakeModelManager {
       ValueNotifier<ModelLoadStatus>(const ModelLoadStatusReady());
 }
 
-/// 隐私 Notifier 假实现：load() 不触网，避免测试环境 post-frame 回调访问 gRPC。
+/// 隐私 Notifier 假实现：load() 不触网，避免测试环境 post-frame 回调访问 gRPC；
+/// 用静态计数验证「进入页面仅加载一次」（rebuild 不重复调用）。
 class FakePrivacyNotifier extends PrivacyNotifier {
+  static int loadCount = 0;
   @override
-  Future<void> load() async {}
+  Future<void> load() async {
+    loadCount++;
+  }
 }
 
 Future<ProviderScope> _scope({
@@ -106,11 +111,36 @@ Future<ProviderScope> _scope({
 }
 
 void main() {
+  setUp(() => FakePrivacyNotifier.loadCount = 0);
+
   testWidgets('渲染 AI 智能回复 SwitchListTile 与内存占用条目', (tester) async {
     await tester.pumpWidget(await _scope());
     expect(find.text('AI 智能回复'), findsOneWidget);
     expect(find.text('未加载模型'), findsOneWidget);
     expect(find.text('模型管理'), findsOneWidget);
+  });
+
+  testWidgets('设置页 进入时 应 仅加载一次隐私配置（rebuild 不重复调用）', (tester) async {
+    final scope = await _scope();
+    await tester.pumpWidget(scope);
+    await tester.pumpAndSettle();
+
+    // 依赖变化触发多次 build 重入（切换主题），验证 load 不被重复注册。
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsPage)),
+    );
+    for (final m in const [
+      ThemeMode.dark,
+      ThemeMode.light,
+      ThemeMode.system,
+      ThemeMode.dark,
+    ]) {
+      container.read(themeProvider.notifier).setMode(m);
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(FakePrivacyNotifier.loadCount, 1);
   });
 
   testWidgets('设备支持且首次开启时弹 FirstAuthDialog', (tester) async {

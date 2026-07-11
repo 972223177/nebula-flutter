@@ -20,11 +20,24 @@ import '../providers/privacy_notifier.dart';
 import 'server_clock_debug_section.dart';
 
 /// 设置页（主题切换 + 好友申请模式 + 调试面板）。
-class SettingsPage extends ConsumerWidget {
+class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends ConsumerState<SettingsPage> {
+  @override
+  void initState() {
+    super.initState();
+    // 进入页面一次性拉取隐私配置：放 initState（仅执行一次），
+    // 避免写在 build() 内被 ref.watch 变化反复触发 addPostFrameCallback 重复加载。
+    ref.read(privacyNotifierProvider.notifier).load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeMode = ref.watch(themeProvider);
     final approvalMode = ref.watch(privacyNotifierProvider);
     final aiState = ref.watch(modelProviderProvider);
@@ -33,11 +46,6 @@ class SettingsPage extends ConsumerWidget {
     final capStatus = ref.watch(llmCapabilityStatusProvider);
     final aiSupported = capStatus == LlmCapabilityStatus.supported;
     final disableCtx = ref.watch(aiContextPrefProvider);
-
-    // 进入页面时从服务端加载当前隐私配置
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(privacyNotifierProvider.notifier).load();
-    });
 
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
