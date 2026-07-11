@@ -25,9 +25,8 @@ import 'message_bubble.dart';
 /// 聊天页面 — 纯 UI，不持有业务逻辑。
 class ChatPage extends ConsumerStatefulWidget {
   final String conversationId;
-  final String? title;
 
-  const ChatPage({super.key, required this.conversationId, this.title});
+  const ChatPage({super.key, required this.conversationId});
 
   @override
   ConsumerState<ChatPage> createState() => _ChatPageState();

@@ -6,7 +6,7 @@ import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
-import '../providers/conversation_list_view_model.dart';
+import '../providers/conversation_list_provider.dart';
 import '../../../core/widgets/swipe_action_registry.dart';
 import 'conversation_tile.dart';
 
@@ -16,24 +16,24 @@ class ConversationListPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(conversationListPageViewModelProvider);
-    final vm = ref.read(conversationListPageViewModelProvider.notifier);
+    final state = ref.watch(conversationListProvider);
+    final vm = ref.read(conversationListProvider.notifier);
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),
       child: switch (state) {
-        ConversationListPageLoading() => ShimmerList(
+        ConvListLoading() => ShimmerList(
           key: const ValueKey('loading'),
           itemCount: 8,
           builder: (_) => const ShimmerConversationTile(),
         ),
-        ConversationListPageError(:final message) => EmptyState(
+        ConvListError(:final message) => EmptyState(
           key: const ValueKey('error'),
           icon: Icons.error_outline,
           message: '加载失败: $message',
           onRetry: vm.refresh,
         ),
-        ConversationListPageReady(:final conversations) => RefreshableListView(
+        ConvListLoaded(:final conversations) => RefreshableListView(
           key: const ValueKey('ready'),
           onRefresh: vm.refresh,
           isEmpty: conversations.isEmpty,
@@ -52,9 +52,9 @@ class ConversationListPage extends ConsumerWidget {
                 final conv = conversations[index];
                 return ConversationTile(
                   conversation: conv,
+                  // 标题由 ChatPage 自 SSOT(conversations 表)派生,无需经路由透传
                   onTap: () => context.push(
                     '${RoutePaths.conversations}/${conv.conversationId}',
-                    extra: conv.displayName,
                   ),
                   onDelete: () => vm.deleteConversation(conv.conversationId),
                 );

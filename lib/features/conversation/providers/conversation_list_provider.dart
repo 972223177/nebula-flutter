@@ -62,6 +62,11 @@ class ConversationListNotifier extends Notifier<ConversationListState>
   /// 已上报过的最大 msgId（按会话），单调递增去重。
   final Map<String, int> _lastReportedRead = {};
 
+  /// 当前用户 ID（String 形式），取不到时回退 '0'。
+  /// 统一收敛多处 getCurrentUserId 取值到单点(P2-3)。
+  String get _userId =>
+      ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
+
   @override
   ConversationListState scopedBuild() {
     // 监听鉴权状态——切换用户/登录后触发 rebuild 重新加载数据
@@ -86,10 +91,8 @@ class ConversationListNotifier extends Notifier<ConversationListState>
       return const ConvListLoaded(conversations: []);
     }
 
-    final userId =
-        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
-    final currentUserId =
-        ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
+    final userId = _userId;
+    final currentUserId = int.tryParse(userId) ?? 0;
     final dao = ref.watch(conversationsDaoProvider);
 
     // 唯一 state 写入点:Stream 回调
@@ -162,8 +165,7 @@ class ConversationListNotifier extends Notifier<ConversationListState>
   /// 返回 `true` 表示成功,`false` 表示失败(驱动 [RefreshButton] 动画)。
   Future<bool> refresh() async {
     if (cancelToken.isCancelled) return false;
-    final userId =
-        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
+    final userId = _userId;
     // CancelScope mixin 已管理 cancelToken 生命周期,直接复用。
     return refreshConversations(
       ref,
@@ -186,8 +188,7 @@ class ConversationListNotifier extends Notifier<ConversationListState>
   /// 数据已由 service 拉好,这里只**写库**(避免再调一次 RPC)。
   /// Stream 推 UI 自动反映新数据。
   Future<void> onConversationsFetched(ConvListResp resp) async {
-    final userId =
-        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
+    final userId = _userId;
     await writeConvListResp(ref, resp, userId);
   }
 
@@ -207,7 +208,7 @@ class ConversationListNotifier extends Notifier<ConversationListState>
   Future<void> debugOnChatMessage(ChatMessage msg) => handleChatMessage(
     ref,
     msg,
-    ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0',
+    _userId,
   );
 
   // ── 已读上报 ──
