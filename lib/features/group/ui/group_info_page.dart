@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/constants/route_paths.dart';
 import '../../../../core/utils/nebula_logger.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/nebula_dialog.dart';
@@ -101,7 +102,11 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
               _confirmKick(context, uid, name, widget.groupId, vm),
           onLeave: (name) =>
               _confirmLeave(context, name, widget.groupId, vm),
-          onEnterChat: () => context.pop(),
+          // 显式直达群会话（groupId 即会话 ID），与建群成功 pushReplacement 同一范式。
+          // 不依赖「从群聊进入」的隐式 pop 假设，避免从群列表/搜索进入时退回错误页甚至退出 app。
+          onEnterChat: () => context.pushReplacement(
+            '${RoutePaths.conversations}/${widget.groupId}',
+          ),
         ),
       GroupInfoPageOperating() =>
         const Scaffold(body: SizedBox.shrink()), // 由 Ready.operatingMessage 状态处理

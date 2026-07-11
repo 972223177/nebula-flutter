@@ -135,7 +135,8 @@ class GroupInfoContent extends StatelessWidget {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: onEnterChat,
+                      // 进行中(踢人/邀请/退出)禁用，避免 pop 触发 Notifier dispose 取消进行中的操作。
+                      onPressed: isOperating ? null : onEnterChat,
                       icon: const Icon(Icons.chat_outlined),
                       label: const Text('进入群聊'),
                     ),

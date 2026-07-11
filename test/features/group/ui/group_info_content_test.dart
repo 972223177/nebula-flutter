@@ -41,4 +41,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(entered, isTrue);
   });
+
+  testWidgets('群资料页 进行中操作时 进入群聊按钮 应 禁用', (tester) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    var entered = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GroupInfoContent(
+          group: GroupModel(
+            groupId: 'group:55',
+            name: '测试群',
+            ownerUid: 1,
+            createdAt: 0,
+          ),
+          members: const [],
+          isOwner: false,
+          currentUserId: 1,
+          isOperating: true, // 正在执行踢人/邀请/退出
+          vm: GroupInfoPageNotifier(),
+          theme: ThemeData.light(),
+          onRefresh: () async => true,
+          onInviteMembers: () {},
+          onEditName: (_) {},
+          onKick: (_, __) {},
+          onLeave: (_) {},
+          onEnterChat: () => entered = true,
+        ),
+      ),
+    );
+
+    // 禁用态点击不触发回调。
+    await tester.tap(find.widgetWithText(FilledButton, '进入群聊'));
+    await tester.pumpAndSettle();
+    expect(entered, isFalse);
+  });
 }

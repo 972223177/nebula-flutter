@@ -19,7 +19,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  Widget build(FriendModel f, {_FakeContactNotifier? notifier}) {
+  Widget build(FriendModel f, {ContactNotifier? notifier}) {
     final router = GoRouter(
       // 资料页作为 '/' 的子路由，保证有父页可 pop（真实场景由抽屉 push 进入）。
       initialLocation: '/contacts/7',
@@ -86,6 +86,47 @@ void main() {
     // 删除成功后 pop 回父页（HOME）。
     expect(find.text('HOME'), findsOneWidget);
   });
+
+  testWidgets('好友资料页 删除好友失败 应 显示错误并可重试直至成功',
+      (tester) async {
+    final notifier = _FlakyContactNotifier(friends: [friend]);
+    await tester.pumpWidget(build(friend, notifier: notifier));
+    await tester.tap(find.widgetWithText(ListTile, '删除好友'));
+    await tester.pumpAndSettle();
+    // 首次确认 → onConfirm 抛异常 → 错误态 + 重试按钮，弹窗未关闭。
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilledButton, '重试'), findsOneWidget);
+    expect(find.textContaining('network error'), findsOneWidget);
+    expect(find.text('HOME'), findsNothing);
+    // 重试 → 第二次成功 → 弹窗关闭并 pop 回父页。
+    await tester.tap(find.widgetWithText(FilledButton, '重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('HOME'), findsOneWidget);
+    expect(notifier.deleteCalls, 2);
+  });
+
+  testWidgets('好友资料页 点击删除好友后取消 应 留在本页且不调用 deleteFriend',
+      (tester) async {
+    final notifier = _FakeContactNotifier(friends: [friend]);
+    await tester.pumpWidget(build(friend, notifier: notifier));
+    await tester.tap(find.widgetWithText(ListTile, '删除好友'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '取消'));
+    await tester.pumpAndSettle();
+    expect(notifier.deleteCalled, isFalse);
+    // 仍在资料页（显示好友名），未回 HOME。
+    expect(find.text('Alice'), findsOneWidget);
+    expect(find.text('HOME'), findsNothing);
+  });
+
+  testWidgets('好友资料页 在好友未加载时 应 回退显示 Unknown 且不崩溃',
+      (tester) async {
+    await tester.pumpWidget(build(friend, notifier: _LoadingContactNotifier()));
+    expect(find.text('Unknown'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, '发消息'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, '删除好友'), findsOneWidget);
+  });
 }
 
 /// 内存态返回指定好友列表，避免真实网络/DB；deleteFriend 仅置标记。
@@ -105,6 +146,34 @@ class _FakeContactNotifier extends ContactNotifier {
   Future<void> deleteFriend(int uid, {CancelToken? cancelToken}) async {
     deleteCalled = true;
   }
+}
+
+/// 首次 deleteFriend 抛异常（模拟网络错误），第二次成功，用于校验重试逻辑。
+class _FlakyContactNotifier extends ContactNotifier {
+  final List<FriendModel> friends;
+  int deleteCalls = 0;
+
+  _FlakyContactNotifier({required this.friends});
+
+  @override
+  ContactState scopedBuild() => ContactLoaded(
+        friends: friends,
+        groupedFriends: {'A': friends},
+      );
+
+  @override
+  Future<void> deleteFriend(int uid, {CancelToken? cancelToken}) async {
+    deleteCalls++;
+    if (deleteCalls == 1) {
+      throw Exception('network error');
+    }
+  }
+}
+
+/// 返回非 ContactLoaded 态，校验资料页回退渲染不崩溃。
+class _LoadingContactNotifier extends ContactNotifier {
+  @override
+  ContactState scopedBuild() => const ContactLoading();
 }
 
 /// 仅满足 getCurrentUserId，无需 AppInit 初始化。
