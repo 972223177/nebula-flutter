@@ -26,7 +26,7 @@ void main() {
       routes: [
         GoRoute(
           path: '/',
-          builder: (_, __) => const Scaffold(body: Text('HOME')),
+          builder: (_, _) => const Scaffold(body: Text('HOME')),
           routes: [
             GoRoute(
               path: 'contacts/:uid',
@@ -72,8 +72,7 @@ void main() {
     expect(find.text('CHAT:private:7:100'), findsOneWidget);
   });
 
-  testWidgets('好友资料页 点击删除好友 应 弹确认框并调用 deleteFriend',
-      (tester) async {
+  testWidgets('好友资料页 点击删除好友 应 弹确认框并调用 deleteFriend', (tester) async {
     final notifier = _FakeContactNotifier(friends: [friend]);
     await tester.pumpWidget(build(friend, notifier: notifier));
     await tester.tap(find.widgetWithText(ListTile, '删除好友'));
@@ -87,8 +86,7 @@ void main() {
     expect(find.text('HOME'), findsOneWidget);
   });
 
-  testWidgets('好友资料页 删除好友失败 应 显示错误并可重试直至成功',
-      (tester) async {
+  testWidgets('好友资料页 删除好友失败 应 显示错误并可重试直至成功', (tester) async {
     final notifier = _FlakyContactNotifier(friends: [friend]);
     await tester.pumpWidget(build(friend, notifier: notifier));
     await tester.tap(find.widgetWithText(ListTile, '删除好友'));
@@ -106,8 +104,7 @@ void main() {
     expect(notifier.deleteCalls, 2);
   });
 
-  testWidgets('好友资料页 点击删除好友后取消 应 留在本页且不调用 deleteFriend',
-      (tester) async {
+  testWidgets('好友资料页 点击删除好友后取消 应 留在本页且不调用 deleteFriend', (tester) async {
     final notifier = _FakeContactNotifier(friends: [friend]);
     await tester.pumpWidget(build(friend, notifier: notifier));
     await tester.tap(find.widgetWithText(ListTile, '删除好友'));
@@ -120,13 +117,57 @@ void main() {
     expect(find.text('HOME'), findsNothing);
   });
 
-  testWidgets('好友资料页 在好友未加载时 应 回退显示 Unknown 且不崩溃',
+  testWidgets('好友资料页 删除后好友被移除 应 缓存昵称不闪烁为 Unknown',
       (tester) async {
+    final notifier = _RemovingContactNotifier(friends: [friend]);
+    await tester.pumpWidget(build(friend, notifier: notifier));
+    expect(find.text('Alice'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ListTile, '删除好友'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    // deleteFriend 将好友从列表移除并推新 state（模拟 Drift Stream 推空），
+    // 本页背后重渲染：好友变 null，缓存应兜底显示删除前的 'Alice' 而非 'Unknown'。
+    await tester.pump();
+    final nameFinder = find.byKey(const Key('friend_name'));
+    if (nameFinder.evaluate().isNotEmpty) {
+      expect(tester.widget<Text>(nameFinder).data, isNot('Unknown'));
+      expect(tester.widget<Text>(nameFinder).data, 'Alice');
+    }
+    await tester.pumpAndSettle();
+    // 删除成功后 pop 回父页（HOME）。
+    expect(find.text('HOME'), findsOneWidget);
+  });
+
+  testWidgets('好友资料页 在好友未加载时 应 回退显示 Unknown 且不崩溃', (tester) async {
     await tester.pumpWidget(build(friend, notifier: _LoadingContactNotifier()));
     expect(find.text('Unknown'), findsOneWidget);
     expect(find.widgetWithText(ListTile, '发消息'), findsOneWidget);
     expect(find.widgetWithText(ListTile, '删除好友'), findsOneWidget);
   });
+}
+
+/// 删除好友时把好友从列表移除并推新 state（模拟 Drift Stream 推空），
+/// 用于校验本页在 friend 变 null 后是否闪烁为 'Unknown'。
+class _RemovingContactNotifier extends ContactNotifier {
+  final List<FriendModel> friends;
+
+  _RemovingContactNotifier({required this.friends});
+
+  @override
+  ContactState scopedBuild() => ContactLoaded(
+        friends: friends,
+        groupedFriends: {'A': friends},
+      );
+
+  @override
+  Future<void> deleteFriend(int uid, {CancelToken? cancelToken}) async {
+    // 删除写库后 Stream 推空：好友从列表移除，触发资料页重渲染。
+    state = const ContactLoaded(
+      friends: [],
+      groupedFriends: {},
+    );
+  }
 }
 
 /// 内存态返回指定好友列表，避免真实网络/DB；deleteFriend 仅置标记。
@@ -137,10 +178,8 @@ class _FakeContactNotifier extends ContactNotifier {
   _FakeContactNotifier({required this.friends});
 
   @override
-  ContactState scopedBuild() => ContactLoaded(
-        friends: friends,
-        groupedFriends: {'A': friends},
-      );
+  ContactState scopedBuild() =>
+      ContactLoaded(friends: friends, groupedFriends: {'A': friends});
 
   @override
   Future<void> deleteFriend(int uid, {CancelToken? cancelToken}) async {
@@ -156,10 +195,8 @@ class _FlakyContactNotifier extends ContactNotifier {
   _FlakyContactNotifier({required this.friends});
 
   @override
-  ContactState scopedBuild() => ContactLoaded(
-        friends: friends,
-        groupedFriends: {'A': friends},
-      );
+  ContactState scopedBuild() =>
+      ContactLoaded(friends: friends, groupedFriends: {'A': friends});
 
   @override
   Future<void> deleteFriend(int uid, {CancelToken? cancelToken}) async {

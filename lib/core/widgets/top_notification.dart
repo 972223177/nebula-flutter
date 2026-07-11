@@ -7,6 +7,13 @@ import 'top_banner_widget.dart';
 /// 全局 NavigatorKey，挂载在 MaterialApp.router 上，提供应用级 Overlay。
 ///
 /// TopNotification 默认使用此 key 的 overlay 插入通知，使其不随页面销毁而消失。
+///
+/// 豁免说明：本 key 为 `GlobalKey<NavigatorState>`，用作 `MaterialApp.router` 的
+/// `navigatorKey`——这是 Flutter 官方提供的「在任意位置访问应用级导航/Overlay」的
+/// 标准机制，与 CODEBUDDY 禁用清单中「`GlobalKey<State>` 跨层访问 State 修改页面状态」
+/// 的禁止项不同（后者指用 key 跨层直接读写某个 Widget 的 State 造成副作用与性能开销）。
+/// 此处仅读取 `currentState?.overlay` 以插入全局通知浮层，不触碰任何页面 State，
+/// 故作为必要的全局 Overlay 通道获准使用。
 final globalNavigatorKeyProvider =
     Provider<GlobalKey<NavigatorState>>((ref) => GlobalKey<NavigatorState>());
 

@@ -10,6 +10,12 @@ import '../../../../core/services/llm/llm_providers.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/notice_box.dart';
 
+/// 复用的 [Connectivity] 单例。
+///
+/// connectivity_plus 的实例持有平台通道，频繁 `Connectivity()` 新建会重复占用
+/// 资源；此处复用单一实例，与 [NetworkBanner] 的写法保持一致。
+final _connectivity = Connectivity();
+
 /// 单模型下载卡片（状态驱动按钮 + 进度 UI）。
 ///
 /// 消费 [ModelDownloadNotifier] 的 [DownloadStatus] 密封态渲染来源徽章、元信息、
@@ -252,7 +258,7 @@ class _ActionRow extends ConsumerWidget {
       // 内存采集不可用：放行，真实安全性由 notifier 预检 + 加载门控兜底。
     }
 
-    final results = await Connectivity().checkConnectivity();
+    final results = await _connectivity.checkConnectivity();
     if (results.contains(ConnectivityResult.mobile) && context.mounted) {
       final confirmed = await showDialog<bool>(
         context: context,

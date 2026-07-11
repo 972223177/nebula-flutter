@@ -10,7 +10,7 @@ import '../theme/app_spacing.dart';
 /// [onTapPrivacyPolicy] 负责跳转查看，本身不切换勾选状态。
 ///
 /// 勾选圈刻意保持紧凑（visualDensity + 轻微缩放），避免在大段正文旁显得突兀。
-class AgreementCheckbox extends StatelessWidget {
+class AgreementCheckbox extends StatefulWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
   final VoidCallback onTapUserAgreement;
@@ -25,6 +25,43 @@ class AgreementCheckbox extends StatelessWidget {
   });
 
   @override
+  State<AgreementCheckbox> createState() => _AgreementCheckboxState();
+}
+
+class _AgreementCheckboxState extends State<AgreementCheckbox> {
+  // 两个链接的 recognizer 生命周期由本 State 托管，避免 StatelessWidget 下
+  // 每次 build 新建 TapGestureRecognizer 却从不 dispose 导致的泄漏。
+  late final TapGestureRecognizer _userAgreementRecognizer;
+  late final TapGestureRecognizer _privacyPolicyRecognizer;
+
+  @override
+  void initState() {
+    super.initState();
+    _userAgreementRecognizer = TapGestureRecognizer()
+      ..onTap = widget.onTapUserAgreement;
+    _privacyPolicyRecognizer = TapGestureRecognizer()
+      ..onTap = widget.onTapPrivacyPolicy;
+  }
+
+  @override
+  void didUpdateWidget(covariant AgreementCheckbox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onTapUserAgreement != widget.onTapUserAgreement) {
+      _userAgreementRecognizer.onTap = widget.onTapUserAgreement;
+    }
+    if (oldWidget.onTapPrivacyPolicy != widget.onTapPrivacyPolicy) {
+      _privacyPolicyRecognizer.onTap = widget.onTapPrivacyPolicy;
+    }
+  }
+
+  @override
+  void dispose() {
+    _userAgreementRecognizer.dispose();
+    _privacyPolicyRecognizer.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textStyle = Theme.of(context).textTheme.bodySmall;
@@ -36,8 +73,8 @@ class AgreementCheckbox extends StatelessWidget {
         Transform.scale(
           scale: 0.85,
           child: Checkbox(
-            value: value,
-            onChanged: (v) => onChanged(v ?? false),
+            value: widget.value,
+            onChanged: (v) => widget.onChanged(v ?? false),
             visualDensity: VisualDensity.compact,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             splashRadius: 14,
@@ -50,9 +87,9 @@ class AgreementCheckbox extends StatelessWidget {
               style: textStyle?.copyWith(color: scheme.onSurfaceVariant),
               children: [
                 const TextSpan(text: '我已阅读并同意'),
-                _linkSpan(context, '《用户协议》', onTapUserAgreement),
+                _linkSpan(context, '《用户协议》', _userAgreementRecognizer),
                 const TextSpan(text: '与'),
-                _linkSpan(context, '《隐私政策》', onTapPrivacyPolicy),
+                _linkSpan(context, '《隐私政策》', _privacyPolicyRecognizer),
               ],
             ),
           ),
@@ -64,7 +101,7 @@ class AgreementCheckbox extends StatelessWidget {
   TextSpan _linkSpan(
     BuildContext context,
     String label,
-    VoidCallback onTap,
+    TapGestureRecognizer recognizer,
   ) {
     final scheme = Theme.of(context).colorScheme;
     return TextSpan(
@@ -74,7 +111,7 @@ class AgreementCheckbox extends StatelessWidget {
         color: scheme.primary,
         fontWeight: FontWeight.w500,
       ),
-      recognizer: TapGestureRecognizer()..onTap = onTap,
+      recognizer: recognizer,
     );
   }
 }

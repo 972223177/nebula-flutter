@@ -52,6 +52,13 @@ class LoadingBarrier extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
+    // 非激活时直接丢弃子树（替换为空），使 CircularProgressIndicator 的动画
+    // ticker 从渲染树移除并停止，避免 opacity=0 时仍常驻树持续消耗资源。
+    // 淡入动画仍由 AnimatedOpacity 在切回激活时播放。
+    if (!op.isActive) {
+      return const SizedBox.shrink();
+    }
+
     return Positioned.fill(
       child: AnimatedOpacity(
         opacity: op.isActive ? 1.0 : 0.0,
