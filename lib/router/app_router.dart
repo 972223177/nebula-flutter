@@ -14,6 +14,7 @@ import '../features/conversation/ui/conversation_list_page.dart';
 import '../features/group/ui/create_group_page.dart';
 import '../features/group/ui/group_info_page.dart';
 import '../features/group/ui/group_list_page.dart';
+import '../features/legal/ui/legal_document_page.dart';
 import '../features/model_management/ui/model_setup_page.dart';
 import '../features/home/ui/home_page.dart';
 import '../features/profile/ui/profile_page.dart';
@@ -133,6 +134,23 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: RoutePaths.modelSetup,
         name: 'modelSetup',
         builder: (context, state) => const ModelSetupPage(),
+      ),
+      // ── 法律文档（未登录可访问，见 AuthGuard 白名单） ──
+      GoRoute(
+        path: RoutePaths.userAgreement,
+        name: 'userAgreement',
+        builder: (context, state) => const LegalDocumentPage(
+          title: '用户协议',
+          sections: kUserAgreementSections,
+        ),
+      ),
+      GoRoute(
+        path: RoutePaths.privacyPolicy,
+        name: 'privacyPolicy',
+        builder: (context, state) => const LegalDocumentPage(
+          title: '隐私政策',
+          sections: kPrivacyPolicySections,
+        ),
       ),
     ],
   );

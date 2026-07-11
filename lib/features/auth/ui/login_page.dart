@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/agreement_checkbox.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../providers/login_view_model.dart';
 
@@ -21,6 +22,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _passwordController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   bool _obscurePassword = true;
+  bool _agreed = false;
   DateTime? _lastBackPress;
 
   @override
@@ -32,6 +34,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   void _onLogin() {
     if (!_formKey.currentState!.validate()) return;
+    if (!_agreed) {
+      TopNotification.showInfo('请先阅读并同意《用户协议》与《隐私政策》');
+      return;
+    }
     ref.read(loginViewModelProvider.notifier).login(
           _usernameController.text.trim(),
           _passwordController.text,
@@ -135,8 +141,17 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     },
                   ),
                   AppSpacing.gapXl,
+                  AgreementCheckbox(
+                    value: _agreed,
+                    onChanged: (v) => setState(() => _agreed = v),
+                    onTapUserAgreement: () =>
+                        context.push(RoutePaths.userAgreement),
+                    onTapPrivacyPolicy: () =>
+                        context.push(RoutePaths.privacyPolicy),
+                  ),
+                  AppSpacing.gapMd,
                   FilledButton(
-                    onPressed: isLoading ? null : _onLogin,
+                    onPressed: isLoading || !_agreed ? null : _onLogin,
                     // 移除显式 padding: 沿用全局主题
                     child: isLoading
                         ? SizedBox(

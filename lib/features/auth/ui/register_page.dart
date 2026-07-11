@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/route_paths.dart';
+import '../../../core/widgets/agreement_checkbox.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../providers/register_view_model.dart';
 
@@ -21,6 +23,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   final _formKey = GlobalKey<FormState>();
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
+  bool _agreed = false;
 
   @override
   void dispose() {
@@ -33,6 +36,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
 
   void _onRegister() {
     if (!_formKey.currentState!.validate()) return;
+    if (!_agreed) {
+      TopNotification.showInfo('请先阅读并同意《用户协议》与《隐私政策》');
+      return;
+    }
     ref.read(registerViewModelProvider.notifier).register(
           username: _usernameController.text.trim(),
           password: _passwordController.text,
@@ -132,8 +139,17 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                     },
                   ),
                   const SizedBox(height: 24),
+                  AgreementCheckbox(
+                    value: _agreed,
+                    onChanged: (v) => setState(() => _agreed = v),
+                    onTapUserAgreement: () =>
+                        context.push(RoutePaths.userAgreement),
+                    onTapPrivacyPolicy: () =>
+                        context.push(RoutePaths.privacyPolicy),
+                  ),
+                  const SizedBox(height: 16),
                   FilledButton(
-                    onPressed: isLoading ? null : _onRegister,
+                    onPressed: isLoading || !_agreed ? null : _onRegister,
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
                     ),

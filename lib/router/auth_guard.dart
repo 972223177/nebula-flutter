@@ -21,9 +21,12 @@ class AuthGuard {
     final isAuthRoute = state.matchedLocation.startsWith(RoutePaths.authPrefix);
     final isDebugRoute = state.matchedLocation.startsWith(RoutePaths.debugPrefix) ||
         state.matchedLocation == RoutePaths.ipConfig;
+    final isLegalRoute = state.matchedLocation.startsWith(RoutePaths.legalPrefix);
 
     // 调试工具页面始终放行（无 AuthGuard）
     if (isDebugRoute) return null;
+    // 法律文档页（用户协议 / 隐私政策）未登录也可访问
+    if (isLegalRoute) return null;
 
     final target = _computeTarget(status, isAuthRoute);
 

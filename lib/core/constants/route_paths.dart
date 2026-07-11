@@ -19,6 +19,11 @@ class RoutePaths {
   static const String groupInfo = '/group/:groupId';
   static const String modelSetup = '/model-setup';
 
+  // 法律文档（未登录可访问，见 AuthGuard 白名单）
+  static const String legalPrefix = '/legal';
+  static const String userAgreement = '/legal/user-agreement';
+  static const String privacyPolicy = '/legal/privacy-policy';
+
   // 非 Release：调试工具
   static const String debugPrefix = '/debug';
   static const String ipConfig = '/ip-config';
