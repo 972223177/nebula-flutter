@@ -33,7 +33,7 @@ void main() {
       ]);
 
       final notifier =
-          container.read(modelDownloadNotifierProvider('qwen3').notifier)!;
+          container.read(modelDownloadNotifierProvider('qwen3').notifier);
       await notifier.start();
 
       final state = container.read(modelDownloadNotifierProvider('qwen3'));
@@ -61,7 +61,7 @@ void main() {
       ]);
 
       final notifier =
-          container.read(modelDownloadNotifierProvider('qwen3').notifier)!;
+          container.read(modelDownloadNotifierProvider('qwen3').notifier);
       await notifier.start();
 
       final state = container.read(modelDownloadNotifierProvider('qwen3'));
