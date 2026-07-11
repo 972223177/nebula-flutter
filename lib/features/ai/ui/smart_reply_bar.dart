@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/notice_box.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../chat/providers/chat_notifier.dart';
 import '../data/smart_reply_service.dart';
@@ -301,7 +302,7 @@ class SmartReplyAiTag extends StatelessWidget {
   }
 }
 
-/// 错误行（图标 + 文案 + 重试按钮），使用 Material 3 errorContainer 容器样式。
+/// 错误行（图标 + 文案 + 重试按钮），复用 [NoticeBox] 统一 errorContainer 样式。
 class _ErrorRow extends ConsumerWidget {
   final String message;
   final String conversationId;
@@ -310,43 +311,24 @@ class _ErrorRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.error_outline, size: 20, color: scheme.error),
-          AppSpacing.gapSm,
-          Expanded(
-            child: Text(
-              message,
-              style: textTheme.bodyMedium?.copyWith(
-                color: scheme.onErrorContainer,
-              ),
-            ),
+    return NoticeBox(
+      type: NoticeType.error,
+      icon: Icons.error_outline,
+      message: message,
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: scheme.error,
+            padding: EdgeInsets.zero,
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: scheme.error,
-              padding: EdgeInsets.zero,
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            onPressed: () =>
-                ref.read(smartReplyProvider(conversationId).notifier).retry(),
-            child: const Text('重试'),
-          ),
-        ],
-      ),
+          onPressed: () =>
+              ref.read(smartReplyProvider(conversationId).notifier).retry(),
+          child: const Text('重试'),
+        ),
+      ],
     );
   }
 }

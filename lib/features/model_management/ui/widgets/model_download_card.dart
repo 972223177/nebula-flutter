@@ -6,6 +6,7 @@ import '../../data/models/model_info.dart';
 import '../dialogs/download_confirm_dialogs.dart';
 import '../../providers/model_download_notifier.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/notice_box.dart';
 
 /// 单模型下载卡片（状态驱动按钮 + 进度 UI）。
 ///
@@ -190,59 +191,23 @@ class _StatusSection extends StatelessWidget {
           '校验文件完整性…',
           style: textTheme.bodyMedium,
         ),
-      DownloadStatusSkipped() => Container(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          decoration: BoxDecoration(
-            color: scheme.secondaryContainer,
-            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          ),
-          child: Text(
-            '已存在相同模型（去重），已跳过下载',
-            style: textTheme.bodyMedium
-                ?.copyWith(color: scheme.onSecondaryContainer),
-          ),
+      DownloadStatusSkipped() => const NoticeBox(
+          type: NoticeType.info,
+          message: '已存在相同模型（去重），已跳过下载',
         ),
-      DownloadStatusError(:final detail) => Container(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          decoration: BoxDecoration(
-            color: scheme.errorContainer,
-            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.error_outline, color: scheme.error),
-              AppSpacing.gapSm,
-              Expanded(
-                child: Text(
-                  '下载失败：$detail',
-                  style: textTheme.bodyMedium
-                      ?.copyWith(color: scheme.onErrorContainer),
-                ),
-              ),
-            ],
-          ),
+      DownloadStatusError(:final detail) => NoticeBox(
+          type: NoticeType.error,
+          icon: Icons.error_outline,
+          message: '下载失败：$detail',
         ),
       DownloadStatusPaused() => Text(
           '已暂停 — 可继续或取消',
           style: textTheme.bodyMedium,
         ),
-      DownloadStatusDownloaded() => Container(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          decoration: BoxDecoration(
-            color: scheme.tertiaryContainer,
-            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.check_circle_outline, color: scheme.tertiary),
-              AppSpacing.gapSm,
-              Text(
-                '已下载完成',
-                style: textTheme.bodyMedium
-                    ?.copyWith(color: scheme.onTertiaryContainer),
-              ),
-            ],
-          ),
+      DownloadStatusDownloaded() => const NoticeBox(
+          type: NoticeType.success,
+          icon: Icons.check_circle_outline,
+          message: '已下载完成',
         ),
       _ => const SizedBox.shrink(),
     };
