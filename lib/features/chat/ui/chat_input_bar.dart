@@ -96,7 +96,9 @@ class _ChatInputBarState extends State<ChatInputBar> {
               controller: _controller,
               maxLines: 5,
               minLines: 1,
-              textInputAction: TextInputAction.newline,
+              // 回车=发送（IM 惯例），与 onSubmitted 语义一致，避免 newline 下
+              // 部分输入法「既换行又发送 / 回车被拦截为发送而非换行」的语义冲突（1.9）。
+              textInputAction: TextInputAction.send,
               style: TextStyle(fontSize: 15, color: scheme.onSurface),
               decoration: InputDecoration(
                 hintText: '输入消息...',

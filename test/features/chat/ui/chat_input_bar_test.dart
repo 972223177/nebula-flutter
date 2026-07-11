@@ -53,4 +53,28 @@ void main() {
       expect(find.byTooltip('AI 建议'), findsNothing);
     });
   });
+
+  group('输入框交互语义（1.9 修复）', () {
+    testWidgets('输入框 textInputAction 应为 send（回车即发送，避免 newline 语义冲突）',
+        (tester) async {
+      await tester.pumpWidget(_build());
+      final tf = tester.widget<TextField>(find.byType(TextField));
+      expect(tf.textInputAction, TextInputAction.send);
+    });
+
+    testWidgets('输入框 回车提交 应 触发发送并清空', (tester) async {
+      var sent = '';
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: ChatInputBar(onSend: (t) => sent = t)),
+      ));
+      await tester.enterText(find.byType(TextField), '  hello  ');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+
+      // 回车=发送，且文本 trim 后送出。
+      expect(sent, 'hello');
+      // 发送后输入框清空。
+      expect(tester.widget<TextField>(find.byType(TextField)).controller?.text, '');
+    });
+  });
 }
