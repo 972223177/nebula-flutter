@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
+import 'package:nebula_flutter/core/constants/route_paths.dart';
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
@@ -138,6 +140,60 @@ void main() {
     );
     expect(find.text('AI 未启用 / 模型未加载'), findsOneWidget);
     expect(find.text(_kAiTag), findsNothing);
+  });
+
+  testWidgets('Unavailable(reason) → 附「去下载」按钮（断层 A 双向引导）',
+      (tester) async {
+    await tester.pumpWidget(
+      _build(SmartReplyUnavailable('聊天模型未下载')),
+    );
+    expect(find.text('聊天模型未下载'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '去下载'), findsOneWidget);
+    expect(find.text(_kAiTag), findsNothing);
+  });
+
+  testWidgets('Unavailable → 点击「去下载」跳转模型设置页', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => Scaffold(
+            body: SmartReplyContent(conversationId: _kConversationId),
+          ),
+        ),
+        GoRoute(
+          path: RoutePaths.modelSetup,
+          builder: (_, _) => const Scaffold(body: Text('模型设置页')),
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          smartReplyProvider.overrideWith2(
+            (id) => FakeSmartReplyNotifier(
+              SmartReplyUnavailable('聊天模型未下载'),
+              id,
+            ),
+          ),
+          modelManagerProvider.overrideWithValue(FakeModelManagerNoEmbed()),
+          chatNotifierProvider(_kConversationId)
+              .overrideWith(() => FakeChatNotifier(_kConversationId)),
+          aiContextPrefProvider.overrideWith(() => FakeAiContextNotifier(false)),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('聊天模型未下载'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, '去下载'));
+    await tester.pumpAndSettle();
+
+    // 已跳转至模型设置页（原不可用态文案不再渲染）。
+    expect(find.text('模型设置页'), findsOneWidget);
+    expect(find.text('聊天模型未下载'), findsNothing);
   });
 
   testWidgets('Loading → 显示「AI 推理中...」', (tester) async {

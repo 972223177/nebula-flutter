@@ -19,12 +19,17 @@ class ChatInputBar extends StatefulWidget {
   /// 点击 AI 图标回调（弹出 AI 建议半屏面板）。为 null 时不渲染图标。
   final VoidCallback? onAiTap;
 
+  /// AI 图标不可用（如未下载聊天模型）时的点击回调（跳转模型下载页）。
+  /// 为 null 时不可用时图标纯置灰、无动作。
+  final VoidCallback? onAiUnavailableTap;
+
   const ChatInputBar({
     super.key,
     required this.onSend,
     this.controller,
     this.aiAvailable = false,
     this.onAiTap,
+    this.onAiUnavailableTap,
   });
 
   @override
@@ -115,7 +120,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
           ),
           // M3: 输入字段与发送按钮间距 8dp
           AppSpacing.gapSm,
-          if (widget.onAiTap != null)
+          if (widget.onAiTap != null || widget.onAiUnavailableTap != null)
             Container(
               // M3: FAB mini 40dp
               width: AppSpacing.fabMiniSize,
@@ -126,8 +131,10 @@ class _ChatInputBarState extends State<ChatInputBar> {
                 shape: BoxShape.circle,
               ),
               child: IconButton(
-                tooltip: 'AI 建议',
-                onPressed: widget.aiAvailable ? widget.onAiTap : null,
+                tooltip: widget.aiAvailable ? 'AI 建议' : '需先下载聊天模型',
+                onPressed: widget.aiAvailable
+                    ? widget.onAiTap
+                    : widget.onAiUnavailableTap,
                 icon: Icon(
                   Icons.auto_awesome,
                   size: 18,

@@ -284,6 +284,45 @@ void main() {
       );
     });
 
+    testWidgets('聊天模型已下载 应 渲染 返回聊天引导横幅（断层 A 反向闭环）',
+        (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+
+      await pumpPage(
+        tester,
+        extra: [
+          modelSetupNotifierProvider
+              .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
+          modelDownloadNotifierProvider.overrideWith2(
+            (id) => _FakeDownloadNotifier(
+              id == 'minicpm5'
+                  ? DownloadStatusDownloaded()
+                  : DownloadStatusIdle(),
+              id,
+            ),
+          ),
+          modelScanNotifierProvider
+              .overrideWith(() => _FakeScanNotifier(const ModelScanIdle())),
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(
+              const ModelProviderReady(
+                aiEnabled: true,
+                defaultModelId: 'minicpm5',
+                downloadedIds: ['minicpm5'],
+              ),
+              'minicpm5',
+            ),
+          ),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+        ],
+      );
+
+      expect(
+        find.text('模型已就绪，返回聊天页即可使用 AI 建议'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('已检测到模型 应 在 第三区 渲染 DetectedModelCard', (tester) async {
       final prefs = await SharedPreferences.getInstance();
       final scanned = ScannedModel(

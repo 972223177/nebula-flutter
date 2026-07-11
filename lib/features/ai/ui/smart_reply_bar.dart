@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/notice_box.dart';
 import '../../../core/services/llm/llm_providers.dart';
@@ -334,6 +336,9 @@ class _ErrorRow extends ConsumerWidget {
 }
 
 /// 不可用禁用态行（模型未加载等，显示原因）。
+///
+/// 任何非 null 原因（未下载 / 文件缺失）均附「去下载」按钮，一键跳转模型设置页，
+/// 解决「AI 不可用却不知去哪下载」的死路（断层 A）。
 class _UnavailableRow extends StatelessWidget {
   final String reason;
 
@@ -359,6 +364,16 @@ class _UnavailableRow extends StatelessWidget {
                 color: scheme.onSurfaceVariant,
               ),
             ),
+          ),
+          TextButton(
+            // 关闭半屏面板后跳转模型下载页（router 内部持有 navigator key，
+            // 不依赖当前已弹出的 bottom sheet 上下文）。
+            onPressed: () {
+              final router = GoRouter.of(context);
+              Navigator.of(context).maybePop();
+              router.push(RoutePaths.modelSetup);
+            },
+            child: const Text('去下载'),
           ),
         ],
       ),

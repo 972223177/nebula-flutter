@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/notice_box.dart';
 import '../../../core/utils/providers.dart';
 import '../../../features/ai/providers/model_setup_notifier.dart';
 import '../../../features/ai/ui/model_setup_page.dart' as ai_page;
@@ -161,6 +162,10 @@ class _SupportedScaffold extends ConsumerWidget {
             qwen is DownloadStatusDownloading ||
             qwen is DownloadStatusPaused);
     final scan = ref.watch(modelScanNotifierProvider);
+    // 反向引导（断层 A）：任一聊天模型已下载完成后，提示返回聊天页即可使用 AI，
+    // 打通「下载完成 → 回聊天」闭环。
+    final chatModelReady =
+        mini is DownloadStatusDownloaded || qwen is DownloadStatusDownloaded;
 
     return Scaffold(
       appBar: AppBar(title: const Text('模型设置'), elevation: 0),
@@ -180,6 +185,13 @@ class _SupportedScaffold extends ConsumerWidget {
                   style: textTheme.bodySmall
                       ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
+              ),
+            if (chatModelReady)
+              const NoticeBox(
+                type: NoticeType.success,
+                variant: NoticeVariant.banner,
+                icon: Icons.check_circle_outline,
+                message: '模型已就绪，返回聊天页即可使用 AI 建议',
               ),
             Expanded(
               child: SingleChildScrollView(

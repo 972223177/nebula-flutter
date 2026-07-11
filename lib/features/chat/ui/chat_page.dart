@@ -298,6 +298,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 aiAvailable: aiEnabled && hasChatModel,
                 onAiTap: () =>
                     showSmartReplyPanel(context, conversationId: convId),
+                onAiUnavailableTap: () =>
+                    context.push(RoutePaths.modelSetup),
               ),
             ],
           ],
