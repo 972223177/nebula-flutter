@@ -177,6 +177,15 @@ ProviderContainer _providerContainer({
       authNotifierProvider.overrideWith(() => _FakeAuthNotifier()),
     ]);
 
+/// 直接注入给定 [ModelProviderState]，绕过真实 Notifier 的 manager/storage 初始化，
+/// 仅用于验证派生 [aiChatAvailableProvider] 的判定逻辑。
+class _FakeReadyProvider extends ModelProvider {
+  final ModelProviderState _state;
+  _FakeReadyProvider(this._state);
+  @override
+  ModelProviderState build() => _state;
+}
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -384,6 +393,53 @@ void main() {
       expect(storage.verifyCalled, isFalse);
       expect(c.read(modelDownloadNotifierProvider('minicpm5')),
           isA<DownloadStatusPaused>());
+    });
+  });
+
+  group('aiChatAvailableProvider', () {
+    ProviderContainer withState(ModelProviderState state) => ProviderContainer(
+          overrides: [
+            modelProviderProvider.overrideWith(() => _FakeReadyProvider(state)),
+          ],
+        );
+
+    test('初始态 应 为 false', () async {
+      final prefs = await _mockPrefs(<String, Object>{});
+      final c = _providerContainer(
+        prefs: prefs,
+        manager: _FakeModelManager(),
+        detector: _FakeDetector(),
+        storage: _FakeStorage(),
+        repo: _FakeRepo(),
+      );
+      expect(c.read(aiChatAvailableProvider), isFalse);
+    });
+
+    test('aiEnabled=false 或 仅下载 embedding 模型 应 为 false', () {
+      // AI 未启用（即便已下载 chat 模型）。
+      final c1 = withState(const ModelProviderReady(
+        aiEnabled: false,
+        defaultModelId: null,
+        downloadedIds: ['qwen3'],
+      ));
+      expect(c1.read(aiChatAvailableProvider), isFalse);
+
+      // AI 已启用，但只下载了 embedding 语义模型、无 chat 模型。
+      final c2 = withState(const ModelProviderReady(
+        aiEnabled: true,
+        defaultModelId: null,
+        downloadedIds: ['minilm_embed'],
+      ));
+      expect(c2.read(aiChatAvailableProvider), isFalse);
+    });
+
+    test('aiEnabled=true 且 已下载 chat 模型 应 为 true', () {
+      final c = withState(const ModelProviderReady(
+        aiEnabled: true,
+        defaultModelId: null,
+        downloadedIds: ['qwen3'],
+      ));
+      expect(c.read(aiChatAvailableProvider), isTrue);
     });
   });
 }

@@ -9,6 +9,7 @@ import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/utils/providers.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../data/models/model_info.dart';
 import '../data/repositories/model_storage_repository.dart';
 import '../../../core/utils/nebula_logger.dart';
 
@@ -199,3 +200,21 @@ class ModelProvider extends Notifier<ModelProviderState> {
 /// 模型管理 Provider（全局状态源）。
 final modelProviderProvider =
     NotifierProvider<ModelProvider, ModelProviderState>(ModelProvider.new);
+
+/// 聊天输入栏 AI 图标可用性：AI 已启用且已下载至少一个非 embedding 的 chat 模型。
+///
+/// 直接由 [modelProviderProvider] 派生的 memoized 值：
+/// - 避免在 [ChatPage] 顶层 build 中每次聊天状态变更都遍历
+///   [kModelScopeModels]/downloadedIds（虽为常量规模、开销极低，但应集中为单一事实源）；
+/// - 把对模型状态的依赖收敛到输入栏子树（[ChatInputBar] 经 [Consumer] 局部
+///   `ref.watch`），使模型下载/启用等变化只重建输入栏，而非整个 [ChatPage]。
+///
+/// 该值仅取决于全局模型配置，与具体会话无关，故用普通 [Provider] 而非 family。
+final aiChatAvailableProvider = Provider<bool>((ref) {
+  final ai = ref.watch(modelProviderProvider);
+  if (ai is! ModelProviderReady) return false;
+  if (!ai.aiEnabled) return false;
+  return ai.downloadedIds.any(
+    (id) => kModelScopeModels.any((m) => m.id == id && !m.isEmbedding),
+  );
+});
