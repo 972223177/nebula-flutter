@@ -7,6 +7,7 @@ import '../../../core/services/local/daos/messages_dao.dart';
 import '../../../features/chat/data/models/message_model.dart';
 import '../../../features/model_management/data/models/model_info.dart';
 import 'content_extractor.dart';
+import 'tfidf_scorer.dart';
 
 /// 动态上下文选择器（SVC-01）。
 ///
@@ -103,7 +104,14 @@ class DynamicContextSelector {
     );
     if (msgs.isEmpty) return const [];
 
-    final tfidfScores = _tfidfScores(msgs);
+    // B3-2：抽取纯文本（主 isolate 轻量，仅取字段），TF-IDF 重算移入子 isolate
+    // 执行，避免主 isolate 逐条 tokenize + IDF 计算阻塞 UI；该任务与下方
+    // embedding 批算无依赖，并行启动。
+    // 语义向量仍用原始 content（与旧逻辑一致：图片/语音占位文案不参与相似度）。
+    final tfidfTexts = msgs.map((m) => _extractor.extractText(m)).toList();
+    final embedTexts = msgs.map((m) => m.content).toList();
+    final tfidfFuture = computeTfidfScoresOnIsolate(tfidfTexts);
+
     // H-3 修复：watchByConversation/listRecentByConversation 返回 sortKey DESC，
     // msgs[0] 为最新、msgs.last 为最旧。锚点须取「最新非空消息」，而非最旧。
     final query = (currentInput != null && currentInput.trim().isNotEmpty)
@@ -121,23 +129,31 @@ class DynamicContextSelector {
       await _ensureEmbeddingLoaded();
     }
 
-    // query 向量在循环外仅计算一次（避免对每条消息重复 embed 同一 query，
-    // 同时绕过 ModelManager.embed 的串行锁放大延迟）。
+    // B3-1：query 向量算一次；候选消息向量一次性 embedBatch（复用 llamadart
+    // 自带后台 isolate，单次往返替代逐条 embed 的串行往返 + ModelManager
+    // _embedInflight 锁放大延迟）。embedBatch 返回顺序与 [embedTexts] 一致。
     final qVec = _manager.embeddingIsReady ? await _manager.embed(query) : null;
+    final msgVecs =
+        qVec != null ? await _manager.embedBatch(embedTexts) : null;
     if (qVec != null) {
       _log.info(
         '语义增强参与推理: query=${query.length}字符, 向量维度=${qVec.length}, '
-        '候选消息=${msgs.length}条',
+        '候选消息=${msgs.length}条（embedBatch 单次批算）',
       );
     } else {
       _log.info('语义增强未参与（Embedding 未就绪），降级纯 TF-IDF');
     }
 
+    // TF-IDF 子 isolate 结果回主 isolate 合并。
+    final tfidfScores = await tfidfFuture;
+
     final semanticScores = <double>[];
     final scored = <_ScoredMsg>[];
     for (var i = 0; i < msgs.length; i++) {
       final decay = _decay(msgs[i].sortKey);
-      final semantic = await _semanticScore(qVec, msgs[i].content);
+      // 已批算好各消息向量，循环内仅做余弦（纯数学，主 isolate 代价可忽略）。
+      final semantic =
+          (qVec != null && msgVecs != null) ? _cosine(qVec, msgVecs[i]) : 0.0;
       semanticScores.add(semantic);
       var score = _alpha * tfidfScores[i] + _beta * decay + _gamma * semantic;
       if (isGroup &&
@@ -160,69 +176,12 @@ class DynamicContextSelector {
     return scored.take(_maxContext).map((s) => s.msg).toList(growable: false);
   }
 
-  /// 分词：英文/数字按词切分小写；中文相邻字符 bigram。
-  List<String> _tokenize(String text) {
-    final tokens = <String>[];
-    for (final m in RegExp(r'\w+').allMatches(text.toLowerCase())) {
-      tokens.add(m.group(0)!);
-    }
-    final han = text.runes
-        .where((r) => r >= 0x4E00 && r <= 0x9FFF)
-        .toList(growable: false);
-    for (var i = 0; i + 1 < han.length; i++) {
-      tokens.add(String.fromCharCodes([han[i], han[i + 1]]));
-    }
-    return tokens;
-  }
-
-  /// 计算每条消息的 TF-IDF 代表分（词频 × IDF 求和）。
-  List<double> _tfidfScores(List<MessageModel> msgs) {
-    final n = msgs.length;
-    final tokenLists =
-        msgs.map((m) => _tokenize(_extractor.extractText(m))).toList();
-    final df = <String, int>{};
-    for (final tokens in tokenLists) {
-      final uniq = <String>{}..addAll(tokens);
-      for (final t in uniq) {
-        df[t] = (df[t] ?? 0) + 1;
-      }
-    }
-    final scores = <double>[];
-    for (final tokens in tokenLists) {
-      if (tokens.isEmpty) {
-        scores.add(0);
-        continue;
-      }
-      final tf = <String, double>{};
-      for (final t in tokens) {
-        tf[t] = (tf[t] ?? 0) + 1;
-      }
-      var s = 0.0;
-      tf.forEach((t, c) {
-        final idf = log((n + 1) / (1 + (df[t] ?? 0)));
-        s += (c / tokens.length) * idf;
-      });
-      scores.add(s);
-    }
-    return scores;
-  }
-
   /// 时间衰减：指数衰减，半衰期 7 天。
   double _decay(int sortKey) {
     final nowSec = DateTime.now().millisecondsSinceEpoch / 1000;
     final deltaDays = (nowSec - sortKey / 1000) / 86400;
     final lambda = log(2) / _halfLife.inDays;
     return exp(-lambda * deltaDays);
-  }
-
-  /// 语义相似度：embedding 槽就绪时返回 query 与文本向量余弦，否则 0。
-  ///
-  /// [qVec] 为调用方在循环外预计算的 query 向量；为 null 时直接返回 0
-  /// （embedding 槽未就绪，fallback 纯 TF-IDF）。
-  Future<double> _semanticScore(List<double>? qVec, String text) async {
-    if (qVec == null) return 0;
-    final t = await _manager.embed(text);
-    return _cosine(qVec, t);
   }
 
   double _cosine(List<double> a, List<double> b) {

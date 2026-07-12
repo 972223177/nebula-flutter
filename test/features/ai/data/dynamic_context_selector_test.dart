@@ -18,8 +18,11 @@ class FakeDetector extends PlatformCapabilityDetector {
 
 /// embedding 槽就绪可控的 Fake ModelManager。
 class FakeModelManager extends ModelManager {
-  FakeModelManager({this.embedReady = false, this.vec = const [1.0, 0.0]})
-      : super(
+  FakeModelManager({
+    this.embedReady = false,
+    this.vec = const [1.0, 0.0],
+    this.matchText,
+  }) : super(
           FakeLlmEngineChannel(),
           FakeLlmEngineChannel(),
           FakeDetector(),
@@ -28,12 +31,26 @@ class FakeModelManager extends ModelManager {
 
   final bool embedReady;
   final List<double> vec;
+  /// 与 query 命中时返回一致向量以得到 cosine=1 的文本；为空则全部返回 [vec]。
+  final String? matchText;
+  /// 记录 [embedBatch] 被调用次数（B3-1 验证单次批算而非逐条 embed）。
+  int embedBatchCallCount = 0;
 
   @override
   bool get embeddingIsReady => embedReady;
 
   @override
   Future<List<double>> embed(String text, {bool normalize = true}) async => vec;
+
+  @override
+  Future<List<List<double>>> embedBatch(List<String> texts,
+      {bool normalize = true}) async {
+    embedBatchCallCount++;
+    return texts
+        .map((t) =>
+            (matchText != null && t == matchText) ? const [1.0, 0.0] : const [0.0, 1.0])
+        .toList();
+  }
 }
 
 class FakeLlmEngineChannel extends LlmEngineChannel {
@@ -107,6 +124,36 @@ void main() {
     );
     expect(result.length, 20);
     expect(result.any((m) => m.content.contains('@我')), isTrue);
+    await db.close();
+  });
+
+  test('embedding 就绪 embedBatch 单次批算且 query 命中消息置顶（B3-1）',
+      () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final dao = db.messagesDao;
+    // 24 条普通消息（较早）
+    for (var i = 0; i < 24; i++) {
+      await dao.upsert(_msg(i, '普通消息 $i'));
+    }
+    // 1 条与 query 语义命中且最新的消息
+    await dao.upsert(_msg(99, '苹果'));
+    final mgr = FakeModelManager(embedReady: true, matchText: '苹果');
+    final selector = DynamicContextSelector(
+      mgr,
+      dao,
+      TextOnlyContentExtractor(),
+    );
+    final result = await selector.selectContext(
+      conversationId: 'c',
+      userId: '1',
+      isGroup: false,
+      currentInput: '苹果',
+    );
+    // B3-1 核心：候选消息向量一次性批算，而非逐条 embed（旧逻辑为 N 次）。
+    expect(mgr.embedBatchCallCount, 1);
+    expect(result.length, 20);
+    // query 命中（语义分=1）且最新（时间衰减最高），必然置顶。
+    expect(result.first.content, '苹果');
     await db.close();
   });
 }
