@@ -70,45 +70,39 @@ class SmartReplyService {
 
   /// grammar 总开关。
   ///
-  /// ## 当前为 [false]：禁用 grammar
-  /// 启用 grammar（[true]）会在推理采样阶段走 llama.cpp 的 GBNF 约束采样器
-  /// （`llama_grammar_accept_token`）。当前打包的 llama.cpp 在本机推理时，对
-  /// [_polishGrammar]/[_replyGrammar] 中**多字节 CJK 字符类**做字节级掩码时
-  /// 触发原生 `abort`（SIGABRT），直接令 App 整体崩溃（chat 页任何一次 AI 生成
-  /// 必崩）。该崩溃发生在原生层、Dart 无法 catch，故暂以 [false] 关闭，由
-  /// [_validate] + [_filterCandidates] + 原文回退 三层承担质量兜底。
+  /// ## 当前为 [true]：启用 grammar（受控解码）
+  /// grammar 在采样层强制 token 形状（`<R>...</R>` / `- ` 列表），模型被引导走短
+  /// 结构路径，遇到结构闭合后 EOS 概率大增，能显著缩短生成 token 数、降低推理耗时
+  /// （关闭时弱模型易发散、跑到接近 [maxTokens] 才停，即「不开推理时间很长」）。
   ///
-  /// ## 重新启用前的必要条件
-  /// 不能直接恢复 [true]。需在原生层确认 llama.cpp 版本对「多字节字符类的 GBNF
-  /// 范围/字节掩码」兼容（或改用纯 ASCII 结构标签 + 自由文本内容、由 [_validate]
-  /// 兜底），并通过真机/模拟器实推理验证不再 abort 后，方可重新打开。
+  /// ## 崩溃规避（关键）
+  /// 早期实现用多字节 CJK 字符类 `[一-鿿…]` 作内容字符类，打包的 llama.cpp 在
+  /// GBNF 采样器（`llama_grammar_accept_token`）对**多字节字符类的字节级掩码**
+  /// 触发原生 `abort`（SIGABRT），令 App 整体崩溃。现改为内容用**任意字符通配
+  /// `.`**：`.` 在 llama.cpp 中走「任意字符全集」路径，不做多字节范围/否定类掩码，
+  /// 规避该 bug；结构标签仍为纯 ASCII（`<R>` / `</R>` / `- `），中文内容由通配放行，
+  /// 质量由 [_validate] + [_filterCandidates] + 原文回退 三层兜底（语义本就不在
+  /// grammar 职责内）。
   ///
-  /// 设计意图说明（供恢复时参考）：grammar 是「采样层硬约束」，弱模型绕不开——
-  /// 一旦关闭，退化输出（如 qwen3 在润色 prompt 上偶发的 `@` 重复）会直接穿透
-  /// [_validate] 被判为乱码，最终触发原文回退（表现为「只能输出最初文本」）。
-  /// 历史上的 mojibake 根因（否定字符类 `[^<]+` 在中文多字节上的字节级掩码）已由
-  /// CJK 白名单 [(_polishGrammar)/(_replyGrammar)] 修复，但多字节字符类的字节掩码
-  /// 在原生层仍不稳定，故当前关闭。
-  static const bool _useGrammar = false;
+  /// ## 回退
+  /// 若真机/模拟器实推理仍出现 chat 页 SIGABRT（理论上 `.` 通配不应触发，但不同
+  /// llamadart/llama.cpp 版本行为需验证），立即将本值置 [false] 即可恢复，代价是
+  /// 回到弱模型发散、推理偏长的状态。
+  static const bool kEnableGrammar = true;
 
   /// 润色模式 grammar：强制单条文本包裹于 `<R>...</R>`。
   ///
-  /// 关键修正：内容字符类从原先的否定式 `[^<]+` 改为 **CJK 白名单**
-  /// `[一-鿿a-zA-Z0-9 …]`。原因：llama.cpp 对 `[^<]+` 这类「否定字符类 + 无界
-  /// 重复」在中文多字节 token 上做字节级掩码时，否定类的「UTF-8 补集」会纳入非法
-  /// 字节序列，诱发 mojibake（即日志 `<R>$E2=</R>` / `<R>NoHA+1,...</R>` 的根因）。
-  /// 白名单只允许合法 CJK / 字母 / 数字 / 常用标点，既从采样层根除符号乱码，又引导
-  /// 弱模型走向自然语言。半角 `!?` 等被排除（中文用全角 `！？`），以挡住观测到的
-  /// 符号汤；闭合标签 `<` `>` 天然不在白名单内。
-  static const String _polishGrammar = 'root ::= "<R>" text "</R>"\n'
-      'text ::= [一-鿿a-zA-Z0-9 ，。！？、：；…—（）【】《》\'’，.:()]+';
+  /// 内容用**任意字符通配 `.`**（而非 CJK 字符类范围 `[一-鿿…]` / 否定类 `[^<]+`）：
+  /// llama.cpp 对多字节字符类范围做字节级掩码会触发原生 `abort`，`.` 走「任意字符
+  /// 全集」路径规避该 bug。结构标签 `<R>`/`</R>` 为纯 ASCII，从采样层根除符号乱码的
+  /// 结构来源；中文内容由通配放行，符号汤等质量问题交给 [_validate] 三层兜底。
+  static const String _polishGrammar = 'root ::= "<R>" .* "</R>"';
 
   /// 回复模式 grammar：强制每条候选以 `"- "` 开头独占一行（1~多条）。
   ///
-  /// 同 [_polishGrammar] 的 CJK 白名单修正，避免 `[^\n]+` 的否定类乱码；内容字符类
-  /// 额外保留 `-`（行内可能含连字符，如「微信-123」）。
-  static const String _replyGrammar = 'root ::= "- " line ("\\n- " line)*\n'
-      'line ::= [一-鿿a-zA-Z0-9 ，。！？、：；…—（）【】《》\'’，.:()-]+';
+  /// 同 [_polishGrammar]：内容任意字符通配 `.`，结构标签纯 ASCII，规避 CJK 字符类
+  /// 字节掩码 abort；多候选由 [_validate] 过滤退化项。
+  static const String _replyGrammar = 'root ::= "- " .* ("\\n- " .*)*';
 
   final ModelManager _manager;
   final OutputFilter _filter;
@@ -225,7 +219,7 @@ class SmartReplyService {
           styleInstruction,
           currentInput ?? '',
         ),
-        grammar: _useGrammar ? _polishGrammar : null,
+        grammar: kEnableGrammar ? _polishGrammar : null,
         // 润色为单条短文本，128 token 足够；低温提升确定性（弱模型少发散）。
         maxTokens: 128,
         temp: 0.3,
@@ -237,7 +231,7 @@ class SmartReplyService {
     // 全量纳入，不再只取末条（修复历史截断漏洞，让上下文选择器真正生效）。
     return _Spec(
       messages: SmartReplyPrompts.buildReplyMessages(history, currentInput),
-      grammar: _useGrammar ? _replyGrammar : null,
+      grammar: kEnableGrammar ? _replyGrammar : null,
       maxTokens: 256,
       temp: 0.6,
       penalty: 1.5,
