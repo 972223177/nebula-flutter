@@ -63,47 +63,53 @@ class LoadingBarrier extends ConsumerWidget {
       child: AnimatedOpacity(
         opacity: op.isActive ? 1.0 : 0.0,
         duration: const Duration(milliseconds: 250),
-        child: IgnorePointer(
-          ignoring: !op.isActive,
+        // 点击遮罩（背景）即可关闭；卡片区域单独拦截，点击卡片不关闭。
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => ref.read(operationNotifierProvider.notifier).stop(),
           child: ColoredBox(
             // M3 scrim: 32% opacity
             color: scheme.scrim.withValues(alpha: 0.32),
             child: Center(
-              child: Card(
-                elevation: 3,
-                surfaceTintColor: scheme.surfaceTint,
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.xl,
-                    AppSpacing.xl,
-                    AppSpacing.xl,
-                    AppSpacing.lg,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {},
+                child: Card(
+                  elevation: 3,
+                  surfaceTintColor: scheme.surfaceTint,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 32,
-                        height: 32,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 3,
-                          color: scheme.primary,
-                        ),
-                      ),
-                      if (op.message != null) ...[
-                        const SizedBox(height: AppSpacing.lg),
-                        Text(
-                          op.message!,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            color: scheme.onSurface,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.xl,
+                      AppSpacing.xl,
+                      AppSpacing.xl,
+                      AppSpacing.lg,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 3,
+                            color: scheme.primary,
                           ),
                         ),
+                        if (op.message != null) ...[
+                          const SizedBox(height: AppSpacing.lg),
+                          Text(
+                            op.message!,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -112,5 +118,30 @@ class LoadingBarrier extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// 系统返回键处理器。
+///
+/// [LoadingBarrier] 是 builder 层的 overlay（不在任何 Route 内），普通 [PopScope]
+/// 拦截不到系统返回键。此 dispatcher 通过根返回回调兜底：当处于根页面、GoRouter
+/// 子 dispatcher 无法 pop 时，若遮罩激活则先关闭遮罩而非退出 App；遮罩未激活时
+/// 回调返回 false，由默认行为处理（退出 App）。不影响正常导航的返回逻辑。
+class LoadingBarrierBackDispatcher extends RootBackButtonDispatcher {
+  final WidgetRef _ref;
+  LoadingBarrierBackDispatcher(this._ref);
+
+  /// 注册根返回回调。在 [MaterialApp.router] 构建前调用一次即可。
+  void install() {
+    addCallback(_handlePop);
+  }
+
+  Future<bool> _handlePop() async {
+    final op = _ref.read(operationNotifierProvider);
+    if (op.isActive) {
+      _ref.read(operationNotifierProvider.notifier).stop();
+      return true;
+    }
+    return false;
   }
 }
