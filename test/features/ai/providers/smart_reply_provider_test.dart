@@ -24,6 +24,8 @@ import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provide
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
@@ -173,6 +175,58 @@ class FakeModelProvider extends ModelProvider {
       );
 }
 
+/// 未就绪的 ModelManager：记录 [load] 调用与所加载 [ModelInfo]，供验证
+/// 用户自带 GGUF（非预置 id）能否被解析并加载（边界：未知 id 不抛 [ArgumentError]）。
+class FakeModelManagerNotReady extends ModelManager {
+  FakeModelManagerNotReady()
+      : super(
+          FakeLlmEngineChannel(),
+          FakeLlmEngineChannel(),
+          FakeDetector(),
+          ModelStorageRepository(),
+        );
+
+  bool loadCalled = false;
+  ModelInfo? lastLoadedModel;
+
+  @override
+  bool get isReady => false;
+
+  @override
+  Future<void> load(
+    ModelInfo model, {
+    required ModelSlot slot,
+    int contextSize = 2048,
+  }) async {
+    loadCalled = true;
+    lastLoadedModel = model;
+  }
+
+  @override
+  String? get loadedModelId => lastLoadedModel?.id;
+}
+
+/// 默认模型指向用户自带 GGUF（非 [kModelScopeModels] id）的 ModelProvider 假实现。
+class _FakeCustomModelProvider extends ModelProvider {
+  @override
+  ModelProviderState build() => const ModelProviderReady(
+        aiEnabled: true,
+        defaultModelId: 'my-custom-7b-q4',
+        downloadedIds: ['my-custom-7b-q4'],
+      );
+
+  @override
+  Future<String> getDefaultModelId() async => 'my-custom-7b-q4';
+}
+
+/// 直接返回给定扫描态的 [ModelScanNotifier] 假实现（绕过真实目录扫描）。
+class _FakeScanNotifier extends ModelScanNotifier {
+  final ModelScanState _state;
+  _FakeScanNotifier(this._state);
+  @override
+  ModelScanState build() => _state;
+}
+
 /// 强制「禁用聊天记录上下文」= true 的偏好假实现（b1 / E4）。
 class FakeDisabledCtxNotifier extends AiContextPrefNotifier {
   @override
@@ -237,6 +291,46 @@ void main() {
     expect(svc.generateCalls, 1);
     // 约定：每次传入完整 history（非空）
     expect(svc.lastHistory, isNotEmpty);
+    sub.close();
+    c.dispose();
+  });
+
+  /// 边界：用户自带 GGUF（id 不在 [kModelScopeModels]）设为默认模型，
+  /// 生成时 [ModelManager.load] 应能按扫描结果解析并加载，而非因 [modelInfoById]
+  /// 抛 [ArgumentError]（修复自带模型只能检测、无法真正驱动的缺口）。
+  test('用户自带 GGUF 设为默认 应 被解析并加载', () async {
+    final svc = FakeSmartReplyService();
+    final manager = FakeModelManagerNotReady();
+    final scan = ModelScanDone([
+      ScannedModel(
+        id: 'my-custom-7b-q4',
+        fileName: 'my-custom-7b-q4.gguf',
+        sizeBytes: 1024 * 1024 * 512,
+        sha256: 'a' * 64,
+        quant: 'Q4_K_M',
+      ),
+    ]);
+    final c = ProviderContainer(
+      overrides: [
+        smartReplyServiceProvider.overrideWithValue(svc),
+        modelProviderProvider.overrideWith(() => _FakeCustomModelProvider()),
+        modelManagerProvider.overrideWithValue(manager),
+        modelScanNotifierProvider.overrideWith(() => _FakeScanNotifier(scan)),
+        chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+        dynamicContextSelectorProvider
+            .overrideWith((ref) => FakeDynamicContextSelector(ref)),
+        aiContextPrefProvider.overrideWith(() => FakeEnabledCtxNotifier()),
+      ],
+    );
+    final sub = c.listen(smartReplyProvider('c1'), (_, _) {});
+    final notifier = c.read(smartReplyProvider('c1').notifier);
+    notifier.openPanel();
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 700));
+    expect(manager.loadCalled, isTrue, reason: '应触发模型加载');
+    expect(manager.lastLoadedModel?.id, 'my-custom-7b-q4',
+        reason: '应加载用户自带模型而非预置模型');
+    expect(sub.read(), isA<SmartReplyReady>(), reason: '生成应正常完成');
     sub.close();
     c.dispose();
   });

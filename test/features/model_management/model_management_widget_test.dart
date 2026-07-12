@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:riverpod/misc.dart' show Override;
 
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
@@ -12,6 +13,7 @@ import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
@@ -227,7 +229,8 @@ void main() {
       expect(find.textContaining('已存在相同模型'), findsOneWidget);
     });
 
-    testWidgets('downloaded 状态 应 渲染 已下载完成提示且无动作按钮', (tester) async {
+    testWidgets('downloaded 非默认状态 应 渲染 已下载完成提示与设为默认按钮',
+        (tester) async {
       await pumpCard(
         tester,
         const ModelDownloadCard(modelId: 'minicpm5'),
@@ -235,12 +238,83 @@ void main() {
           modelDownloadNotifierProvider.overrideWith2(
             (id) => _FakeDownloadNotifier(const DownloadStatusDownloaded(), id),
           ),
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(
+              const ModelProviderReady(
+                aiEnabled: false,
+                defaultModelId: 'qwen3',
+                downloadedIds: ['minicpm5', 'qwen3'],
+              ),
+            ),
+          ),
+          modelManagerProvider.overrideWithValue(
+            _FakeManager(const ModelLoadStatusReady(), true, 'qwen3'),
+          ),
         ],
       );
 
       expect(find.textContaining('已下载完成'), findsOneWidget);
-      // 完成态由状态区绿色容器表达，动作行不再渲染按钮（避免与提示并存）。
-      expect(find.widgetWithText(FilledButton, '已下载'), findsNothing);
+      // 完成态动作行提供「设为默认」切换入口（修复此前无切换入口）。
+      expect(find.widgetWithText(TextButton, '设为默认'), findsOneWidget);
+    });
+
+    testWidgets('downloaded 默认状态 应 渲染 默认模型禁用徽章', (tester) async {
+      await pumpCard(
+        tester,
+        const ModelDownloadCard(modelId: 'minicpm5'),
+        extra: [
+          modelDownloadNotifierProvider.overrideWith2(
+            (id) => _FakeDownloadNotifier(const DownloadStatusDownloaded(), id),
+          ),
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(
+              const ModelProviderReady(
+                aiEnabled: true,
+                defaultModelId: 'minicpm5',
+                downloadedIds: ['minicpm5', 'qwen3'],
+              ),
+            ),
+          ),
+          modelManagerProvider.overrideWithValue(
+            _FakeManager(const ModelLoadStatusReady(), true, 'minicpm5'),
+          ),
+        ],
+      );
+
+      expect(find.widgetWithText(FilledButton, '默认模型'), findsOneWidget);
+    });
+
+    testWidgets('downloaded 非默认 点击 设为默认 应 更新默认模型', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await pumpCard(
+        tester,
+        const ModelDownloadCard(modelId: 'minicpm5'),
+        extra: [
+          modelDownloadNotifierProvider.overrideWith2(
+            (id) => _FakeDownloadNotifier(const DownloadStatusDownloaded(), id),
+          ),
+          // 用真实 ModelProvider 跑完整 setDefaultModel 流程（unloadChat + state 更新），
+          // 其依赖以假实现注入，避免触达原生引擎。
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          modelManagerProvider.overrideWithValue(
+            _FakeManager(const ModelLoadStatusReady(), true, 'qwen3'),
+          ),
+          modelStorageRepositoryProvider.overrideWithValue(_FakeStorage()),
+        ],
+      );
+
+      // 初始无默认设定（prefs 为空）→ 渲染「设为默认」。
+      expect(find.widgetWithText(TextButton, '设为默认'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, '设为默认'));
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ModelDownloadCard)),
+      );
+      final state = container.read(modelProviderProvider);
+      expect(state, isA<ModelProviderReady>());
+      expect((state as ModelProviderReady).defaultModelId, 'minicpm5');
     });
   });
 

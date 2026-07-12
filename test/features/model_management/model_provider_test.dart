@@ -441,5 +441,15 @@ void main() {
       ));
       expect(c.read(aiChatAvailableProvider), isTrue);
     });
+
+    test('aiEnabled=true 且 已下载用户自带 GGUF（非预置 id）应 为 true', () {
+      final c = withState(const ModelProviderReady(
+        aiEnabled: true,
+        defaultModelId: null,
+        downloadedIds: ['my-custom-7b-q4'],
+      ));
+      expect(c.read(aiChatAvailableProvider), isTrue,
+          reason: '手动导入模型也应点亮 AI 入口');
+    });
   });
 }

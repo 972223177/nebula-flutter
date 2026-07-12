@@ -50,6 +50,8 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _initRecommended();
+    // 进入即扫描模型目录，自动识别用户手动放入的 GGUF（无需先点「刷新扫描」）。
+    unawaited(ref.read(modelScanNotifierProvider.notifier).scan());
   }
 
   Future<void> _initRecommended() async {
@@ -69,6 +71,8 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
       _pauseActiveDownloads();
     } else if (state == AppLifecycleState.resumed) {
       _resumePausedDownloads();
+      // 回到前台再扫描一次，捕获用户在 App 外放入的模型文件。
+      unawaited(ref.read(modelScanNotifierProvider.notifier).scan());
     }
   }
 

@@ -69,9 +69,13 @@ class SmartReplyService {
   static const int _cacheMaxEntries = 50;
 
   /// grammar 总开关：弱模型 + CJK 场景下，[true] 用白名单 grammar 约束结构；
-  /// 若怀疑 grammar 本身导致退化（mojibake / 内容崩坏），置 [false] 关闭，
-  /// 仅依赖 [_parse] + [_validate] + 原文回退，便于 A/B 定位根因。
-  static const bool _useGrammar = false;
+  /// grammar 是「采样层硬约束」，弱模型绕不开——一旦关闭，退化输出（如 qwen3 在
+  /// 润色 prompt 上偶发的 `@` 重复）会直接穿透 [_validate] 被判为乱码，最终触发
+  /// 原文回退（表现为「只能输出最初文本、不选效果也全是乱码」）。
+  /// 历史上的 mojibake 根因（否定字符类 `[^<]+` 在中文多字节上的字节级掩码）已由
+  /// CJK 白名单 [(_polishGrammar)/(_replyGrammar)] 修复，故此处恢复为 [true] 才是
+  /// 设计预期态；置 [false] 仅用于临时 A/B 定位，不应作为常驻值。
+  static const bool _useGrammar = true;
 
   /// 润色模式 grammar：强制单条文本包裹于 `<R>...</R>`。
   ///

@@ -9,7 +9,7 @@ import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/utils/providers.dart';
 import '../../auth/providers/auth_provider.dart';
-import '../data/models/model_info.dart';
+import '../data/repositories/model_scanner.dart';
 import '../data/repositories/model_storage_repository.dart';
 import '../../../core/utils/nebula_logger.dart';
 
@@ -90,6 +90,12 @@ class ModelProvider extends Notifier<ModelProviderState> {
         unawaited(_manager.forceUnload());
         state = const ModelProviderInitial();
       }
+    });
+
+    // 扫描目录完成（用户手动放入 GGUF 后）同步刷新已下载列表，使聊天 AI 可用性判定
+    // 与「已检测到模型」区保持一致，无需用户在扫描之外再做额外动作。
+    ref.listen(modelScanNotifierProvider, (_, _) {
+      unawaited(refreshDownloadedIds());
     });
 
     state = ModelProviderReady(
@@ -201,20 +207,20 @@ class ModelProvider extends Notifier<ModelProviderState> {
 final modelProviderProvider =
     NotifierProvider<ModelProvider, ModelProviderState>(ModelProvider.new);
 
-/// 聊天输入栏 AI 图标可用性：AI 已启用且已下载至少一个非 embedding 的 chat 模型。
+/// 聊天输入栏 AI 图标可用性：AI 已启用且已落盘至少一个非 embedding 模型。
 ///
 /// 直接由 [modelProviderProvider] 派生的 memoized 值：
-/// - 避免在 [ChatPage] 顶层 build 中每次聊天状态变更都遍历
-///   [kModelScopeModels]/downloadedIds（虽为常量规模、开销极低，但应集中为单一事实源）；
+/// - 避免在 [ChatPage] 顶层 build 中每次聊天状态变更都遍历 downloadedIds；
 /// - 把对模型状态的依赖收敛到输入栏子树（[ChatInputBar] 经 [Consumer] 局部
 ///   `ref.watch`），使模型下载/启用等变化只重建输入栏，而非整个 [ChatPage]。
 ///
 /// 该值仅取决于全局模型配置，与具体会话无关，故用普通 [Provider] 而非 family。
+/// downloadedIds 为文件事实源（含用户自带 GGUF），仅需排除 embedding 模型
+/// （当前仅 `minilm_embed` 一种），不再限定 [kModelScopeModels]，使手动导入模型
+/// 也能点亮 AI 入口。
 final aiChatAvailableProvider = Provider<bool>((ref) {
   final ai = ref.watch(modelProviderProvider);
   if (ai is! ModelProviderReady) return false;
   if (!ai.aiEnabled) return false;
-  return ai.downloadedIds.any(
-    (id) => kModelScopeModels.any((m) => m.id == id && !m.isEmbedding),
-  );
+  return ai.downloadedIds.any((id) => id != 'minilm_embed');
 });

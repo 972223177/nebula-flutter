@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/model_info.dart';
 import '../dialogs/download_confirm_dialogs.dart';
 import '../../providers/model_download_notifier.dart';
+import '../../providers/model_provider.dart';
 import '../../../../core/services/llm/llm_memory_gate.dart';
 import '../../../../core/services/llm/llm_providers.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -309,11 +310,44 @@ class _ActionRow extends ConsumerWidget {
           onPressed: notifier.retry,
           child: const Text('重试下载'),
         ),
-      // 下载完成态由状态区「已下载完成」绿色容器表达，动作行不再渲染按钮，
-      // 避免完成提示与按钮同时出现。
-      DownloadStatusDownloaded() => const SizedBox.shrink(),
+      // 下载完成态：状态区已用「已下载完成」绿色容器表达落盘结果，动作行此处提供
+      // 「设为默认 / 默认模型」切换入口，使用户可在多个已下载模型间选择要加载的模型
+      // （经 [ModelProvider.setDefaultModel] 热卸载 chat 槽、下次生成按新默认重载）。
+      DownloadStatusDownloaded() => _DownloadedActions(modelId: modelId),
       _ => const SizedBox.shrink(),
     };
+  }
+}
+
+/// 已下载态动作：提供「设为默认 / 默认模型」切换入口。
+///
+/// 与 [DetectedModelCard] 切换逻辑一致——经 [ModelProvider.setDefaultModel] 写入默认
+/// 模型并热卸载 chat 槽，使下次生成按新默认模型重新加载，从而支持「多个默认模型都下载后
+/// 自行选择要加载的模型」（修复此前下载卡片完成态无切换入口、只能加载首个落盘模型的问题）。
+class _DownloadedActions extends ConsumerWidget {
+  const _DownloadedActions({required this.modelId});
+
+  final String modelId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final providerState = ref.watch(modelProviderProvider);
+    final defaultId = switch (providerState) {
+      ModelProviderReady(:final defaultModelId) => defaultModelId,
+      _ => null,
+    };
+    final isDefault = defaultId == modelId;
+
+    return isDefault
+        ? const FilledButton.tonal(
+            onPressed: null,
+            child: Text('默认模型'),
+          )
+        : TextButton(
+            onPressed: () =>
+                ref.read(modelProviderProvider.notifier).setDefaultModel(modelId),
+            child: const Text('设为默认'),
+          );
   }
 }
 

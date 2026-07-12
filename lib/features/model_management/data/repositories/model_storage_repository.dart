@@ -161,4 +161,12 @@ class ModelStorageRepository {
     }
     return ids;
   }
+
+  /// 按 id 直接定位已落盘 GGUF 的真实字节数，供用户自带模型合成 [ModelInfo] 时
+  /// 做内存预检。文件不存在返回 0（调用方据此保守处理，不阻断加载流程）。
+  Future<int> sizeBytesForId(String id) async {
+    final file = File('${(await _dir()).path}/$id.gguf');
+    if (!await file.exists()) return 0;
+    return file.length();
+  }
 }

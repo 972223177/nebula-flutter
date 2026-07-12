@@ -11,6 +11,7 @@ import '../../chat/providers/chat_notifier.dart';
 import '../../conversation/data/conversation_id_utils.dart';
 import '../../model_management/providers/model_provider.dart';
 import '../../model_management/data/models/model_info.dart';
+import '../../model_management/data/repositories/model_scanner.dart';
 import '../../model_management/data/repositories/model_storage_repository.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/services/llm/llm_providers.dart';
@@ -282,7 +283,8 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// 加载后常驻至登出 forceUnload / 退出 App），否则触发一次 [ModelManager.load]。
   ///
   /// 选型：优先用户默认模型（[ModelProvider.getDefaultModelId] 含 RAM 路由）；
-  /// 若默认模型未下载，回退到任一已下载的 chat 模型（门控已保证至少有一个）。
+  /// 若默认模型未下载，回退到任一已落盘的非 embedding 模型（含用户自带 GGUF，
+  /// 不再限定 [kModelScopeModels]，使手动导入模型也能被选中并加载）。
   Future<void> _ensureChatLoaded() async {
     final mgr = ref.read(modelManagerProvider);
     if (mgr.isReady) return;
@@ -295,11 +297,46 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     final chatId = downloaded.contains(defaultId)
         ? defaultId
         : downloaded.firstWhere(
-            (id) => kModelScopeModels.any((m) => m.id == id && !m.isEmbedding),
+            (id) => id != 'minilm_embed',
             orElse: () => defaultId,
           );
     _log.info('懒加载 chat 模型: id=$chatId');
-    await mgr.load(modelInfoById(chatId), slot: ModelSlot.chat);
+    await mgr.load(await _resolveChatModelInfo(chatId), slot: ModelSlot.chat);
+  }
+
+  /// 解析 chat 加载用 [ModelInfo]：已知预置模型（[kModelScopeModels]）直接返回；
+  /// 未知 id（用户自带 GGUF）优先从扫描结果取真实 sizeBytes / quant 合成，扫描缺失时
+  /// 按 `{dir}/{id}.gguf` 实际字节数兜底。使自带模型能被 [ModelManager.load] 按文件名
+  /// 定位并加载（[ModelManager.finalPathFor] 仅依赖 id 拼路径，与下载落盘命名一致）。
+  Future<ModelInfo> _resolveChatModelInfo(String id) async {
+    for (final m in kModelScopeModels) {
+      if (m.id == id) return m;
+    }
+    final scan = ref.read(modelScanNotifierProvider);
+    if (scan is ModelScanDone) {
+      for (final s in scan.models) {
+        if (s.id == id) {
+          return ModelInfo(
+            id: s.id,
+            name: s.fileName,
+            sizeBytes: s.sizeBytes,
+            quant: s.quant ?? '未知',
+            url: '',
+            isEmbedding: s.isEmbedding,
+          );
+        }
+      }
+    }
+    // 兜底：扫描未覆盖时按真实文件字节数合成（size 仅供内存预检）。
+    final size =
+        await ref.read(modelStorageRepositoryProvider).sizeBytesForId(id);
+    return ModelInfo(
+      id: id,
+      name: id,
+      sizeBytes: size,
+      quant: '未知',
+      url: '',
+    );
   }
 
   /// 由聊天历史构造推理上下文（LlamaChatMessage 列表，单条 user 消息承载转写文本）。
