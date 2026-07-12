@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_spacing.dart';
@@ -58,105 +59,279 @@ void showSmartReplyPanel(BuildContext context,
 }
 
 /// 半屏面板容器：拖拽手柄 + 标题栏 + 内容区（复用 [SmartReplyContent]）+ AIGC 标识常驻。
-class _SmartReplySheet extends ConsumerWidget {
+///
+/// 交互升级：
+/// - 吸附式拖拽（`snap` + 缓动落位动画），跨档位 [HapticFeedback] 轻反馈。
+/// - 标题栏随内容滚动浮现细分隔线（状态响应）。
+/// - 拖动手柄/标题区向下甩动超过阈值即关闭并触发中等触觉反馈。
+class _SmartReplySheet extends ConsumerStatefulWidget {
   final String conversationId;
 
   const _SmartReplySheet({required this.conversationId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SmartReplySheet> createState() => _SmartReplySheetState();
+}
+
+class _SmartReplySheetState extends ConsumerState<_SmartReplySheet> {
+  /// 记录上一帧吸附比例，用于跨档位触觉反馈（去抖）。
+  double _lastExtent = 0.5;
+
+  /// 内容已滚动：标题栏浮现细分隔线（状态响应）。
+  bool _headerElevated = false;
+
+  /// 手柄/标题区向下拖动累计位移（用于甩动关闭判定）。
+  double _dragDelta = 0;
+
+  void _onScrollableNotify(DraggableScrollableNotification n) {
+    // 跨档位（0.5 ↔ 0.9）时给出轻触觉反馈，强化吸附“咔哒”感。
+    if ((_lastExtent - n.extent).abs() > 0.18) {
+      HapticFeedback.selectionClick();
+      _lastExtent = n.extent;
+    }
+  }
+
+  bool _onContentScroll(ScrollNotification n) {
+    final elevate = n.metrics.pixels > 4;
+    if (elevate != _headerElevated) {
+      setState(() => _headerElevated = elevate);
+    }
+    return false;
+  }
+
+  void _onHandleDragStart(DragStartDetails _) => _dragDelta = 0;
+
+  void _onHandleDragUpdate(DragUpdateDetails d) => _dragDelta += d.delta.dy;
+
+  void _onHandleDragEnd(BuildContext ctx, DragEndDetails d) {
+    // 向下累计位移或向下甩动速度超过阈值 → 关闭面板。
+    if (_dragDelta > 64 || d.velocity.pixelsPerSecond.dy > 320) {
+      HapticFeedback.mediumImpact();
+      Navigator.of(ctx).maybePop();
+    }
+    _dragDelta = 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final state = ref.watch(smartReplyProvider(conversationId));
+    final state = ref.watch(smartReplyProvider(widget.conversationId));
 
     final isIdlePolish =
         state is SmartReplyIdle && state.mode == ReplyMode.inputPolish;
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.5,
-      minChildSize: 0.3,
-      maxChildSize: 0.9,
-      expand: false,
-      builder: (ctx, scrollController) => Container(
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerLow,
-          borderRadius: const BorderRadius.vertical(
-            top: Radius.circular(AppSpacing.radiusXl),
+    return NotificationListener<DraggableScrollableNotification>(
+      onNotification: (n) {
+        _onScrollableNotify(n);
+        return false;
+      },
+      child: DraggableScrollableSheet(
+        initialChildSize: 0.5,
+        minChildSize: 0.35,
+        maxChildSize: 0.92,
+        // 吸附式拖拽：松手后缓动落位到大/小档，过渡更顺滑。
+        snap: true,
+        snapSizes: const [0.5, 0.9],
+        snapAnimationDuration: const Duration(milliseconds: 300),
+        expand: false,
+        builder: (ctx, scrollController) => Container(
+          // M3 现代化材质：surfaceContainerHigh + 顶部大圆角 + 柔和投影（状态响应阴影）。
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHigh,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(AppSpacing.radiusXl),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: scheme.shadow.withValues(alpha: 0.25),
+                blurRadius: 24,
+                offset: const Offset(0, -8),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 拖拽手柄 + 标题栏合并为可向下甩动关闭的抓取区（chrome 区不滚动，
+              // 不影响内容区拖拽改大小）。
+              GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onVerticalDragStart: _onHandleDragStart,
+                onVerticalDragUpdate: _onHandleDragUpdate,
+                onVerticalDragEnd: (d) => _onHandleDragEnd(ctx, d),
+                child: Column(
+                  children: [
+                    // 顶部拖拽手柄（更精致的胶囊，带浅色轨道背景）。
+                    Center(
+                      child: Container(
+                        margin: const EdgeInsets.only(
+                          top: AppSpacing.sm,
+                          bottom: AppSpacing.xs,
+                        ),
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: scheme.onSurfaceVariant.withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    // 标题栏：AI 徽标 + 标题/副标题 + 刷新 + 关闭；滚动后浮现分隔线。
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      decoration: BoxDecoration(
+                        border: _headerElevated
+                            ? Border(
+                                bottom: BorderSide(
+                                  color: scheme.outlineVariant
+                                      .withValues(alpha: 0.6),
+                                ),
+                              )
+                            : null,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.xs,
+                      ),
+                      child: Row(
+                        children: [
+                          // AI 徽标（secondaryContainer 胶囊 + spark 图标）。
+                          Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: scheme.secondaryContainer,
+                              borderRadius:
+                                  BorderRadius.circular(AppSpacing.radiusSm),
+                            ),
+                            child: Icon(
+                              Icons.auto_awesome,
+                              size: 18,
+                              color: scheme.onSecondaryContainer,
+                            ),
+                          ),
+                          AppSpacing.gapSm,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'AI 建议',
+                                  style: textTheme.titleMedium?.copyWith(
+                                    color: scheme.onSurface,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  '智能回复 · 一键填入',
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          _RefreshButton(conversationId: widget.conversationId),
+                          _CloseButton(ctx: ctx),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // E2/b9：面板内空草稿润色态提示（不再依赖 bar 的 shrink 隐藏逻辑）。
+              if (isIdlePolish)
+                Container(
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg,
+                    vertical: AppSpacing.sm,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.edit_note,
+                        size: 18,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      AppSpacing.gapSm,
+                      Expanded(
+                        child: Text(
+                          '请先输入…',
+                          style: textTheme.bodyMedium
+                              ?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              // 内容区（面板自身负责滚动容器，内容只渲染态）。
+              Expanded(
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _onContentScroll,
+                  child: SingleChildScrollView(
+                    controller: scrollController,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.lg,
+                    ),
+                    child: SmartReplyContent(
+                        conversationId: widget.conversationId),
+                  ),
+                ),
+              ),
+              // 合规标识区（Block 4）：底部常驻，不随内容滚动；滚动后浮现顶部分隔线。
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                decoration: BoxDecoration(
+                  border: _headerElevated
+                      ? Border(
+                          top: BorderSide(
+                            color: scheme.outlineVariant.withValues(alpha: 0.6),
+                          ),
+                        )
+                      : null,
+                ),
+                child: const SmartReplyAiTag(),
+              ),
+              SizedBox(height: MediaQuery.of(context).padding.bottom),
+            ],
           ),
         ),
-        clipBehavior: Clip.antiAlias,
-        // UX5：标题栏与背景同色，靠间距与轻分隔弱化 chrome，突出候选内容。
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // 顶部拖拽手柄（M3 32×4）。
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.sm),
-              child: Center(
-                child: Container(
-                  width: 32,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: scheme.onSurfaceVariant.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-            ),
-            // 标题栏：标题 + 刷新（加载时旋转/禁用）+ 关闭。
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.xs,
-              ),
-              child: Row(
-                children: [
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-                    child: Text(
-                      'AI 建议',
-                      style: textTheme.titleMedium
-                          ?.copyWith(color: scheme.onSurface),
-                    ),
-                  ),
-                  const Spacer(),
-                  _RefreshButton(conversationId: conversationId),
-                  IconButton(
-                    tooltip: '关闭',
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(ctx).maybePop(),
-                  ),
-                ],
-              ),
-            ),
-            // E2/b9：面板内空草稿润色态提示（不再依赖 bar 的 shrink 隐藏逻辑）。
-            if (isIdlePolish)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.lg,
-                  vertical: AppSpacing.sm,
-                ),
-                child: Text(
-                  '请先输入…',
-                  style: textTheme.bodyMedium
-                      ?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ),
-            // 内容区（面板自身负责滚动容器，内容只渲染态）。
-            Expanded(
-              child: SingleChildScrollView(
-                controller: scrollController,
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                child: SmartReplyContent(conversationId: conversationId),
-              ),
-            ),
-            // 合规标识区（Block 4）：底部常驻，不随内容滚动。
-            const SmartReplyAiTag(),
-            SizedBox(height: MediaQuery.of(context).padding.bottom),
-          ],
-        ),
       ),
+    );
+  }
+}
+
+/// 关闭按钮：圆形浅底 IconButton，点击触发轻触觉反馈。
+class _CloseButton extends StatelessWidget {
+  final BuildContext ctx;
+
+  const _CloseButton({required this.ctx});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: '关闭',
+      style: IconButton.styleFrom(
+        backgroundColor: scheme.surfaceContainerHighest,
+        foregroundColor: scheme.onSurfaceVariant,
+      ),
+      icon: const Icon(Icons.close),
+      onPressed: () {
+        HapticFeedback.lightImpact();
+        Navigator.of(ctx).maybePop();
+      },
     );
   }
 }
@@ -169,12 +344,21 @@ class _RefreshButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
     final state = ref.watch(smartReplyProvider(conversationId));
     final isLoading = state is SmartReplyLoading;
     final notifier = ref.read(smartReplyProvider(conversationId).notifier);
     return IconButton(
       tooltip: '刷新',
-      onPressed: isLoading ? null : notifier.refresh,
+      style: IconButton.styleFrom(
+        foregroundColor: scheme.onSurfaceVariant,
+      ),
+      onPressed: isLoading
+          ? null
+          : () {
+              HapticFeedback.lightImpact();
+              notifier.refresh();
+            },
       icon: isLoading
           ? const _SpinningRefreshIcon()
           : const Icon(Icons.refresh),
