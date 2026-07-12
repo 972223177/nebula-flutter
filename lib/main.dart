@@ -146,11 +146,17 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
     return MaterialApp.router(
       title: 'Nebula Chat',
       debugShowCheckedModeBanner: false,
+      // 不使用 routerConfig：Flutter 断言规定 routerConfig 与 backButtonDispatcher
+      // 互斥（提供 routerConfig 时禁止再提供其他 router 委托）。此处显式展开 GoRouter
+      // 的三个委托 + 自定义 RootBackButtonDispatcher，保留 LoadingBarrierBackDispatcher
+      // 在根页面拦截系统返回键、先关闭 loading 遮罩的能力，行为与原 routerConfig 等价。
+      routeInformationProvider: router.routeInformationProvider,
+      routeInformationParser: router.routeInformationParser,
+      routerDelegate: router.routerDelegate,
       backButtonDispatcher: _backDispatcher,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: ref.watch(themeProvider),
-      routerConfig: router,
       builder: (context, child) {
         return Stack(
           children: [

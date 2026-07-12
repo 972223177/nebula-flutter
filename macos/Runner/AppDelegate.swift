@@ -31,7 +31,7 @@ class AppDelegate: FlutterAppDelegate {
       name: "nebula/lifecycle",
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
-    channel.invokeMethod("requestTerminateCleanup") { _ in
+    channel.invokeMethod("requestTerminateCleanup", arguments: nil) { _ in
       // 无论清理成功或抛错，都必须回复以真正终止进程，避免应用悬挂。
       NSApp.reply(toApplicationShouldTerminate: true)
     }
