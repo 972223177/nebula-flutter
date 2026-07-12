@@ -62,6 +62,9 @@ class _FakeMessageRepository extends MessageRepository {
   _FakeMessageRepository() : super(codec: _FakeCodec());
   bool shouldThrow = false;
   bool callSend = false;
+  /// 首屏同步(初始 pull, cursor==0)是否抛错，用于验证「同步失败非破坏性」。
+  /// 抛错前延迟，确保 Drift watch 已先 emit 出 ChatLoaded（本地消息）。
+  bool initialPullThrows = false;
   /// 是否返回分页历史（默认 false：pull 永远返回空，保留旧用例语义）。
   bool returnsHistory = false;
   /// 记录每次 pull 的 cursor，用于断言 loadMore 的 cursor 取值。
@@ -95,7 +98,13 @@ class _FakeMessageRepository extends MessageRepository {
     CancelToken? cancelToken,
   }) async {
     capturedCursors.add(cursor);
-    // 仅历史分页(非首拉, cursor!=0)且开启失败开关时抛错，避免初始 sync 进入 ChatError。
+    // 首屏同步(cursor==0)抛错：延迟以确保本地消息已先 emit 为 ChatLoaded，
+    // 验证失败后保留本地消息而非降级 ChatError。
+    if (cursor == 0 && initialPullThrows) {
+      await Future.delayed(const Duration(milliseconds: 100));
+      throw Exception('pull 首屏失败');
+    }
+    // 历史分页(非首拉, cursor!=0)且开启失败开关时抛错（验证 loadMoreError）。
     if (cursor != 0 && shouldThrow) throw Exception('pull 失败');
     if (!returnsHistory) {
       return PullMessagesResp(messages: [], hasMore: false);
@@ -429,6 +438,86 @@ void main() {
       expect(errored.isLoadingMore, isFalse);
       // cursor 仍需取最旧消息(1)，不因失败而改变
       expect(repo.capturedCursors, containsAllInOrder([0, 1]));
+    });
+
+    test('首屏同步失败 应保留本地消息并置 syncError（非破坏性）', () async {
+      repo.initialPullThrows = true;
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      // 预置一条本地消息，使 ChatLoaded 已有内容（验证不被整页错误清空）。
+      await db.messagesDao.upsert(const MessageModel(
+        localId: 'local-1',
+        conversationId: testConvId,
+        senderUid: 200,
+        content: '本地缓存消息',
+        status: MessageStatus.delivered,
+        clientTs: 1000,
+        serverTs: 1000,
+      ));
+      c.read(chatNotifierProvider(testConvId));
+
+      // 等待进入 ChatLoaded 且 syncError 被记录（首屏 pull 抛错）。
+      ChatLoaded? failed;
+      for (int i = 0; i < 60; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId));
+        if (s is ChatLoaded && s.syncError != null) {
+          failed = s;
+          break;
+        }
+        if (s is ChatError) fail('同步失败不应降级为整页 ChatError: ${s.message}');
+      }
+      expect(failed, isNotNull, reason: '同步失败应记录 syncError');
+      expect(failed!.messages, isNotEmpty, reason: '应保留本地消息');
+      expect(failed.messages.first.content, equals('本地缓存消息'));
+      expect(failed.syncError, isNotNull);
+    });
+
+    test('retrySync 成功 应清除 syncError 并加载服务端消息', () async {
+      repo.initialPullThrows = true;
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      await db.messagesDao.upsert(const MessageModel(
+        localId: 'local-1',
+        conversationId: testConvId,
+        senderUid: 200,
+        content: '本地缓存消息',
+        status: MessageStatus.delivered,
+        clientTs: 1000,
+        serverTs: 1000,
+      ));
+      c.read(chatNotifierProvider(testConvId));
+
+      // 等到 syncError 出现
+      bool sawError = false;
+      for (int i = 0; i < 60; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId));
+        if (s is ChatLoaded && s.syncError != null) {
+          sawError = true;
+          break;
+        }
+      }
+      expect(sawError, isTrue);
+
+      // 恢复服务端可用，触发重试
+      repo.initialPullThrows = false;
+      repo.returnsHistory = true;
+      c.read(chatNotifierProvider(testConvId).notifier).retrySync();
+
+      // 等待 syncError 清除且服务端消息到位（首屏 20 条）
+      ChatLoaded? recovered;
+      for (int i = 0; i < 80; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId));
+        if (s is ChatLoaded && s.syncError == null && s.messages.length >= 20) {
+          recovered = s;
+          break;
+        }
+      }
+      expect(recovered, isNotNull, reason: '重试后应清除 syncError 并拉到消息');
+      expect(recovered!.syncError, isNull);
+      expect(recovered.messages.length, greaterThanOrEqualTo(20));
     });
 
     test('sendMessage 成功后 conversations 表元数据应更新', () async {

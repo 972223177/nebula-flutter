@@ -46,6 +46,12 @@ class ChatLoaded extends ChatState {
   final int currentUserId;
   final String? sendError;
   final String? loadMoreError;
+  /// 首屏服务端同步错误（非破坏性）：本地消息已展示，仅提示重试。
+  ///
+  /// 与 [loadMoreError] 区分：后者是分页(更旧历史)加载失败。首屏同步失败时
+  /// 不再整体降级为 [ChatError]，而是保留本地消息并展示该错误，避免把已缓存
+  /// 的聊天记录也一并清成错误页（local-first 设计）。
+  final String? syncError;
   final bool isDissolved;
 
   ChatLoaded({
@@ -57,6 +63,7 @@ class ChatLoaded extends ChatState {
     this.currentUserId = 0,
     this.sendError,
     this.loadMoreError,
+    this.syncError,
     this.isDissolved = false,
   });
 
@@ -67,6 +74,7 @@ class ChatLoaded extends ChatState {
     int? currentUserId,
     String? sendError,
     String? loadMoreError,
+    String? syncError,
     bool? isDissolved,
     String? displayTitle,
   }) {
@@ -79,6 +87,7 @@ class ChatLoaded extends ChatState {
       currentUserId: currentUserId ?? this.currentUserId,
       sendError: sendError ?? this.sendError,
       loadMoreError: loadMoreError ?? this.loadMoreError,
+      syncError: syncError ?? this.syncError,
       isDissolved: isDissolved ?? this.isDissolved,
     );
   }
@@ -338,12 +347,47 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     } catch (e) {
       if (token.isCancelled) return;
       final prev = state;
-      state = ChatError(
-        conversationId: conversationId,
-        displayTitle: prev.displayTitle,
-        message: '$e',
-      );
+      // 非破坏性：本地消息已通过 Drift Stream 加载（state 已是 ChatLoaded），
+      // 仅记录同步错误供 UI 提示重试，不把整页降级为 ChatError（local-first）。
+      // 仅当仍处于 ChatLoading（无任何本地消息）时才整体报错。
+      if (prev is ChatLoaded) {
+        state = prev.copyWith(
+          syncError: e is TimeoutException ? '同步超时，点击重试' : '加载失败，点击重试',
+        );
+      } else {
+        state = ChatError(
+          conversationId: conversationId,
+          displayTitle: prev.displayTitle,
+          message: '$e',
+        );
+      }
     }
+  }
+
+  /// 首屏同步失败后的重试：仅当已加载本地消息（[syncError] 场景）时可用，
+  /// 重新向服务端拉取首屏消息并清除错误标记。
+  ///
+  /// 注意：不能直接用 `copyWith(syncError: null)` —— [ChatLoaded.copyWith] 对可空错误
+  /// 字段使用 `?? this` 以便 watch 推送时保留 [sendError]（失败发送的提示需跨消息更新
+  /// 存活），故 null 无法清掉旧值。此处显式重建以将 [syncError] 置空。
+  void retrySync() {
+    final token = cancelToken;
+    if (token.isCancelled) return;
+    final current = state;
+    if (current is! ChatLoaded) return;
+    state = ChatLoaded(
+      conversationId: current.conversationId,
+      messages: current.messages,
+      displayTitle: current.displayTitle,
+      hasMore: current.hasMore,
+      isLoadingMore: current.isLoadingMore,
+      currentUserId: current.currentUserId,
+      sendError: current.sendError,
+      loadMoreError: current.loadMoreError,
+      syncError: null,
+      isDissolved: current.isDissolved,
+    );
+    _syncFromServer(token);
   }
 
   /// 把 `PullMessagesResp` 写库并同步 `hasMore` 字段(Stream 自动推 messages)。

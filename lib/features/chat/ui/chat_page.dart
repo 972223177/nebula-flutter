@@ -238,6 +238,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
         body: Column(
           children: [
             const OomBanner(),
+            if (chat.syncError != null)
+              _ChatSyncErrorBanner(
+                message: chat.syncError!,
+                onRetry: () => ref
+                    .read(chatNotifierProvider(convId).notifier)
+                    .retrySync(),
+              ),
             Expanded(
               child: NebulaListView(
                 // 反向列表(reverse:true)：历史加载位于顶部(更旧消息一侧)，
@@ -327,6 +334,57 @@ class _ChatHistoryLoadIndicator extends StatelessWidget {
     return const Padding(
       padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
       child: Center(child: CircularProgressIndicator()),
+    );
+  }
+}
+
+/// 首屏服务端同步失败的内联重试横幅（非破坏性）。
+///
+/// 本地消息已通过 Drift 加载展示，仅因服务端同步超时/失败而无法刷新最新消息，
+/// 故不整页降级为错误，而是顶部提示并允许重试（local-first）。
+class _ChatSyncErrorBanner extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _ChatSyncErrorBanner({
+    required this.message,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      color: scheme.errorContainer,
+      child: Row(
+        children: [
+          Icon(Icons.cloud_off_outlined, size: 18, color: scheme.onErrorContainer),
+          AppSpacing.gapSm,
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: scheme.onErrorContainer),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh, size: 18),
+            label: const Text('重试'),
+            style: TextButton.styleFrom(
+              foregroundColor: scheme.onErrorContainer,
+              visualDensity: VisualDensity.compact,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
