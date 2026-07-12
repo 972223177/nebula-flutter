@@ -16,6 +16,7 @@ import '../../../features/conversation/providers/conversation_list_provider.dart
 import '../../../features/group/providers/group_notifier.dart';
 import '../../../generated/nebula/conversation/conversation.pb.dart';
 import '../../utils/nebula_logger.dart';
+import '../active_chat_registry.dart';
 import '../local/database_provider.dart';
 import '../server_clock.dart';
 import 'compensate_state.dart';
@@ -27,7 +28,12 @@ import 'grpc_isolate_event.dart';
 /// 串行执行 5 步补拉流程并把结果通过 Notifier 公开方法下发到 UI / Drift：
 ///
 /// 1. 拉取会话列表 → `ConversationListNotifier.onConversationsFetched`
-/// 2. 对每个会话：查 seq + 按 gap 拉消息 → `ChatNotifier.onMessagesPulled`
+///    (同时刷新各会话「消息概要」lastMessagePreview/lastMessageTs，
+///     由 `upsertPreservingUnread` 写库，不依赖步骤 2)
+/// 2. **仅对活跃会话**(已在聊天页打开、注册进 `ActiveChatRegistry` 的)补拉消息：
+///    查 seq + 按 gap 拉消息。非活跃会话不在此全量补拉——其概要已由步骤 1 刷新，
+///    完整历史等用户点进去时由 `ChatNotifier._syncFromServer` 自行 backward 追平
+///    (见 N1：避免断连补偿为几十个会话各发 getSeq + 多轮 pull)
 /// 3. 拉取好友请求 + 好友列表 → `ContactNotifier.onFriendsRefreshed`
 /// 4. 对每个群会话：拉群成员 → `GroupNotifier.onMembersUpdated`
 /// 5. 收尾通知 → `ConversationListNotifier.onCompensationComplete`
@@ -133,11 +139,24 @@ class ReconnectCompensationService {
       errors[ApiMethods.conversationList] = e;
     }
 
-    // 步骤 2: 并发补拉全量会话的消息（HTTP/2 多路复用，5 个一批）
+    // 步骤 2: 仅对「活跃会话」(ActiveChatRegistry 中已打开的) 并发补拉消息。
+    //
+    // 非活跃会话不在此全量补拉:其「消息概要」(lastMessagePreview/lastMessageTs)
+    // 已由步骤 1 的 ConvListResp 刷新;完整历史等用户点进会话时由 ChatNotifier
+    // 的 _syncFromServer 自行 backward 追平。这样断连补偿不再为几十个会话各发
+    // getSeq + 多轮 pull,显著降低带宽与时延(N1)。
     if (convListResp != null) {
+      final activeChats = _container.read(activeChatRegistryProvider);
       final toCompensate = convListResp.conversations
-          .where((c) => c.conversationId.isNotEmpty)
+          .where(
+            (c) =>
+                c.conversationId.isNotEmpty && activeChats.contains(c.conversationId),
+          )
           .toList();
+      _log.info(
+        '步骤 2:对 ${toCompensate.length}/${convListResp.conversations.length} '
+        '个活跃会话补拉消息,其余依赖概要刷新 + 打开时自补',
+      );
 
       var i = 0;
       while (i < toCompensate.length) {
