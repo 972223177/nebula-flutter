@@ -114,4 +114,45 @@ void main() {
         .toList();
     expect(all.last, isNotEmpty);
   });
+
+  test('inputPolish 不同润色风格必须重新生成（缓存键含 polishStyle）', () async {
+    final mgr = FakeModelManager();
+    final svc = SmartReplyService(mgr, FakeOutputFilter());
+    final input = 'hello';
+    final conv = 'c4';
+    final history = [
+      const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '改下这句'),
+    ];
+    // 旧 bug：缓存键不含 polishStyle，formal→concise→friendly 全部命中首条缓存，
+    // 三种风格输出一致。修复后每次切换风格都应触发一次新的 generateStream。
+    await svc
+        .generate(
+          mode: ReplyMode.inputPolish,
+          history: history,
+          currentInput: input,
+          polishStyle: PolishStyle.formal,
+          conversationId: conv,
+        )
+        .toList();
+    await svc
+        .generate(
+          mode: ReplyMode.inputPolish,
+          history: history,
+          currentInput: input,
+          polishStyle: PolishStyle.concise,
+          conversationId: conv,
+        )
+        .toList();
+    await svc
+        .generate(
+          mode: ReplyMode.inputPolish,
+          history: history,
+          currentInput: input,
+          polishStyle: PolishStyle.friendly,
+          conversationId: conv,
+        )
+        .toList();
+    // 三种风格各算一次，共 3 次；若为旧 bug 则仅 1 次（全命中缓存）。
+    expect(mgr.calls, 3);
+  });
 }

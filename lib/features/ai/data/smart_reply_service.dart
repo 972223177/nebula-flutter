@@ -142,8 +142,10 @@ class SmartReplyService {
     PolishStyle? polishStyle,
     required String conversationId,
   }) async* {
-    // 缓存键直接内联 currentInput（稳定入键，不取 hashCode）。
-    final cacheKey = '$mode:${currentInput ?? ''}:$conversationId';
+    // 缓存键含 polishStyle：润色模式下切换风格（formal/concise/friendly）会改变
+    // prompt，必须重新生成而非命中旧缓存，否则三种风格输出完全一致（见 bug 复现）。
+    final cacheKey =
+        '$mode:${polishStyle?.name ?? ''}:${currentInput ?? ''}:$conversationId';
     final cached = _cache[cacheKey];
     final now = DateTime.now().millisecondsSinceEpoch;
     if (cached != null && now - cached.$1 < _cacheTtl.inMilliseconds) {
