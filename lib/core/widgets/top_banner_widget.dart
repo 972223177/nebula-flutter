@@ -141,7 +141,7 @@ class _TopBannerState extends State<TopBanner>
                   onPressed: widget.onDismiss,
                   tooltip: '关闭',
                   style: IconButton.styleFrom(
-                    minimumSize: Size(AppSpacing.fabMiniSize, AppSpacing.fabMiniSize),
+                    minimumSize: const Size(AppSpacing.fabMiniSize, AppSpacing.fabMiniSize),
                     padding: EdgeInsets.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),

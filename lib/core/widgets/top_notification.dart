@@ -37,7 +37,7 @@ final globalNavigatorKeyProvider =
 class TopNotification {
   TopNotification._();
 
-  static final _log = NebulaLogger('TopNotification');
+  static const _log = NebulaLogger('TopNotification');
 
   /// 持有 [ProviderContainer] 以便无需 BuildContext 访问全局 navigatorKey。
   static ProviderContainer? _container;

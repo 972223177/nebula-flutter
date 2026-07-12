@@ -29,7 +29,7 @@ class GroupInfoPage extends ConsumerStatefulWidget {
 }
 
 class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
-  static final _log = NebulaLogger('GroupInfoPage');
+  static const _log = NebulaLogger('GroupInfoPage');
 
   @override
   void initState() {

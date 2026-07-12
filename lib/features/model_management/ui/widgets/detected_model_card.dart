@@ -56,9 +56,9 @@ class DetectedModelCard extends ConsumerWidget {
             ),
             AppSpacing.gapMd,
             if (isDefault)
-              FilledButton.tonal(
+              const FilledButton.tonal(
                 onPressed: null,
-                child: const Text('默认模型'),
+                child: Text('默认模型'),
               )
             else
               TextButton(

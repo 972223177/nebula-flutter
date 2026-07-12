@@ -209,7 +209,7 @@ class _SupportedScaffold extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _SectionHeading('下载模型'),
+                    const _SectionHeading('下载模型'),
                     AppSpacing.gapMd,
                     ModelDownloadCard(
                       modelId: 'minicpm5',
@@ -226,11 +226,11 @@ class _SupportedScaffold extends ConsumerWidget {
                       isRecommended: recommendedId == 'minilm_embed',
                     ),
                     AppSpacing.gapXxl,
-                    _SectionHeading('手动导入'),
+                    const _SectionHeading('手动导入'),
                     AppSpacing.gapMd,
                     const ManualModeGuide(),
                     AppSpacing.gapXxl,
-                    _SectionHeading('已检测到的模型'),
+                    const _SectionHeading('已检测到的模型'),
                     AppSpacing.gapMd,
                     _DetectedSection(scan: scan),
                   ],
