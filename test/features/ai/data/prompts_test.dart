@@ -8,7 +8,7 @@ void main() {
     test('返回 system + 单条 user（助手角色与对话解耦）', () {
       final msgs = SmartReplyPrompts.buildReplyMessages(
         [
-          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '[我方] 在吗'),
+          const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '[我方] 在吗'),
         ],
         null,
       );
@@ -19,9 +19,9 @@ void main() {
 
     test('全量纳入精选上下文（非仅末条），currentInput 作为锚点', () {
       final history = [
-        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '[我方] 周末去爬山吗'),
-        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '[对方] 好啊，几点'),
-        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '[我方] 上午吧'),
+        const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '[我方] 周末去爬山吗'),
+        const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '[对方] 好啊，几点'),
+        const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '[我方] 上午吧'),
       ];
       final msgs = SmartReplyPrompts.buildReplyMessages(history, '上午九点怎么样');
       final userText = msgs[1].content;

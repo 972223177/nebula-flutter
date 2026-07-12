@@ -91,14 +91,14 @@ class _FakeGroupInfoNotifier extends GroupInfoPageNotifier {
   static int loadCount = 0;
 
   @override
-  GroupInfoPageState scopedBuild() => GroupInfoPageReady(
+  GroupInfoPageState scopedBuild() => const GroupInfoPageReady(
         group: GroupModel(
           groupId: 'group:55',
           name: '测试群',
           ownerUid: 1,
           createdAt: 0,
         ),
-        members: const [],
+        members: [],
         currentUserId: 1,
         isOwner: false,
       );

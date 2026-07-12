@@ -101,10 +101,10 @@ void main() {
 
 class _FakeContactListVm extends ContactListPageNotifier {
   @override
-  ContactListPageState scopedBuild() => ContactListPageReady(
-    friends: const [FriendModel(uid: 5, displayName: 'Bob')],
+  ContactListPageState scopedBuild() => const ContactListPageReady(
+    friends: [FriendModel(uid: 5, displayName: 'Bob')],
     groupedFriends: {
-      'B': const [FriendModel(uid: 5, displayName: 'Bob')],
+      'B': [FriendModel(uid: 5, displayName: 'Bob')],
     },
     hasUnreadRequests: false,
   );

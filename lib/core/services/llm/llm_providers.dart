@@ -11,7 +11,7 @@ import '../../../features/ai/providers/model_setup_notifier.dart';
 import '../../../features/model_management/data/repositories/model_storage_repository.dart';
 
 /// 模块级日志器，记录 LLM 引擎/Manager 的 Provider 生命周期。
-final _log = AiSmartReplyLog('LlmProviders');
+final _log = const AiSmartReplyLog('LlmProviders');
 
 /// 平台能力检测器 Provider（懒加载，首次 watch 触发检测，CONTEXT D-03）。
 ///

@@ -23,7 +23,7 @@ import '../../utils/nebula_logger.dart';
 /// | 4 | 16s |
 /// | 5+ | 30s |
 class ReconnectStrategy {
-  static final _log = NebulaLogger('ReconnectStrategy');
+  static final _log = const NebulaLogger('ReconnectStrategy');
 
   // ── 重连计数器 ──
 

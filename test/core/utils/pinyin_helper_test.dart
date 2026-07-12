@@ -6,10 +6,10 @@ void main() {
   group('groupFriendsByPinyin', () {
     test('汉字好友 应按拼音首字母分组', () {
       final friends = [
-        FriendModel(uid: 1, displayName: '张三'),
-        FriendModel(uid: 2, displayName: '李四'),
-        FriendModel(uid: 3, displayName: '王五'),
-        FriendModel(uid: 4, displayName: '赵六'),
+        const FriendModel(uid: 1, displayName: '张三'),
+        const FriendModel(uid: 2, displayName: '李四'),
+        const FriendModel(uid: 3, displayName: '王五'),
+        const FriendModel(uid: 4, displayName: '赵六'),
       ];
 
       final result = groupFriendsByPinyin(friends);
@@ -25,9 +25,9 @@ void main() {
 
     test('英文开头好友 应归入对应字母分组', () {
       final friends = [
-        FriendModel(uid: 1, displayName: 'Alice'),
-        FriendModel(uid: 2, displayName: 'Bob'),
-        FriendModel(uid: 3, displayName: 'Charlie'),
+        const FriendModel(uid: 1, displayName: 'Alice'),
+        const FriendModel(uid: 2, displayName: 'Bob'),
+        const FriendModel(uid: 3, displayName: 'Charlie'),
       ];
 
       final result = groupFriendsByPinyin(friends);
@@ -40,9 +40,9 @@ void main() {
 
     test('非字母非汉字开头 应归入 # 分组', () {
       final friends = [
-        FriendModel(uid: 1, displayName: '123test'),
-        FriendModel(uid: 2, displayName: '@someone'),
-        FriendModel(uid: 3, displayName: '测试'),
+        const FriendModel(uid: 1, displayName: '123test'),
+        const FriendModel(uid: 2, displayName: '@someone'),
+        const FriendModel(uid: 3, displayName: '测试'),
       ];
 
       final result = groupFriendsByPinyin(friends);
@@ -59,9 +59,9 @@ void main() {
 
     test('# 分组应在排序最后', () {
       final friends = [
-        FriendModel(uid: 1, displayName: '123'),
-        FriendModel(uid: 2, displayName: 'Bob'),
-        FriendModel(uid: 3, displayName: 'Alice'),
+        const FriendModel(uid: 1, displayName: '123'),
+        const FriendModel(uid: 2, displayName: 'Bob'),
+        const FriendModel(uid: 3, displayName: 'Alice'),
       ];
 
       final result = groupFriendsByPinyin(friends);
@@ -72,8 +72,8 @@ void main() {
 
     test('分组内好友 应保持原顺序', () {
       final friends = [
-        FriendModel(uid: 1, displayName: '张三'),
-        FriendModel(uid: 2, displayName: '赵六'),
+        const FriendModel(uid: 1, displayName: '张三'),
+        const FriendModel(uid: 2, displayName: '赵六'),
       ];
 
       final result = groupFriendsByPinyin(friends);

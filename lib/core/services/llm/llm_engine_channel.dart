@@ -12,7 +12,7 @@ import '../../../core/utils/ai_smart_reply_log.dart';
 ///
 /// [LlamaEngine] 自行管理后台 Isolate，本类**不**手动 `Isolate.spawn`。
 class LlmEngineChannel {
-  static final _log = AiSmartReplyLog('LlmEngineChannel');
+  static final _log = const AiSmartReplyLog('LlmEngineChannel');
 
   final LlamaEngine _engine;
 

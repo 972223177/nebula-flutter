@@ -32,7 +32,7 @@ void main() {
 
   test('纯 clientTs 排序(模拟乐观消息):最新 clientTs 排首位', () async {
     // 三条消息,seq 全部为 null(乐观状态),仅 clientTs 决定顺序
-    await db.messagesDao.upsert(MessageModel(
+    await db.messagesDao.upsert(const MessageModel(
       localId: 'old',
       conversationId: 'conv-1',
       senderUid: 200,
@@ -40,7 +40,7 @@ void main() {
       status: MessageStatus.sending,
       clientTs: 1000,
     ));
-    await db.messagesDao.upsert(MessageModel(
+    await db.messagesDao.upsert(const MessageModel(
       localId: 'mid',
       conversationId: 'conv-1',
       senderUid: 200,
@@ -48,7 +48,7 @@ void main() {
       status: MessageStatus.sending,
       clientTs: 2000,
     ));
-    await db.messagesDao.upsert(MessageModel(
+    await db.messagesDao.upsert(const MessageModel(
       localId: 'new',
       conversationId: 'conv-1',
       senderUid: 100,
@@ -63,7 +63,7 @@ void main() {
 
   test('seq 回写后位置不变(关键回归点)', () async {
     // 1. 乐观消息:seq=null,clientTs=3000
-    await db.messagesDao.upsert(MessageModel(
+    await db.messagesDao.upsert(const MessageModel(
       localId: 'optimistic',
       conversationId: 'conv-1',
       senderUid: 100,
@@ -72,7 +72,7 @@ void main() {
       clientTs: 3000,
     ));
     // 2. 旧消息(已回写):seq=1,serverTs=1000
-    await db.messagesDao.upsert(MessageModel(
+    await db.messagesDao.upsert(const MessageModel(
       localId: 'historical',
       conversationId: 'conv-1',
       senderUid: 200,
@@ -91,7 +91,7 @@ void main() {
     );
 
     // 3. 模拟服务端回写:seq=2,serverTs=3000(同 clientTs)
-    await db.messagesDao.upsert(MessageModel(
+    await db.messagesDao.upsert(const MessageModel(
       localId: 'optimistic',
       conversationId: 'conv-1',
       senderUid: 100,
@@ -120,7 +120,7 @@ void main() {
 
   test('混合 serverTs/clientTs 排序:以业务时间为准', () async {
     // 历史消息:serverTs=5000,seq=10(比"新"消息的 seq 大很多)
-    await db.messagesDao.upsert(MessageModel(
+    await db.messagesDao.upsert(const MessageModel(
       localId: 'historical',
       conversationId: 'conv-1',
       senderUid: 200,
@@ -131,7 +131,7 @@ void main() {
       seq: 10,
     ));
     // 乐观消息:serverTs=NULL,clientTs=9000(业务时间更新)
-    await db.messagesDao.upsert(MessageModel(
+    await db.messagesDao.upsert(const MessageModel(
       localId: 'optimistic',
       conversationId: 'conv-1',
       senderUid: 100,
@@ -331,7 +331,7 @@ void main() {
 
     test('FTS 触发器:新增消息立即可搜', () async {
       // 触发器应在 INSERT 时同步到 messages_fts,无需手动维护
-      await db.messagesDao.upsert(MessageModel(
+      await db.messagesDao.upsert(const MessageModel(
         localId: 'c-1-msg-new',
         conversationId: 'c-1',
         senderUid: 100,
@@ -356,7 +356,7 @@ void main() {
 
     test('FTS 触发器:更新消息内容后新内容可搜', () async {
       // 原 "Hello world from Alice" → 改为 "Goodbye world"
-      await db.messagesDao.upsert(MessageModel(
+      await db.messagesDao.upsert(const MessageModel(
         localId: 'c-1-msg-1',
         conversationId: 'c-1',
         senderUid: 100,
@@ -382,7 +382,7 @@ void main() {
       // 现有 3 条都含 hello 的:hello world/Hi there hello/hello from the future?
       // 实际只有 c-1-msg-1 (Hello world) + c-1-msg-2 (Hi there, hello)
       // 加一条更新的:
-      await db.messagesDao.upsert(MessageModel(
+      await db.messagesDao.upsert(const MessageModel(
         localId: 'c-1-msg-newer',
         conversationId: 'c-1',
         senderUid: 100,
@@ -398,7 +398,7 @@ void main() {
 
     test('特殊字符:含连字符的查询应被正确 tokenize', () async {
       // seed 一条含 alpha-bravo 的消息(setUp 没这条)
-      await db.messagesDao.upsert(MessageModel(
+      await db.messagesDao.upsert(const MessageModel(
         localId: 'c-1-msg-dash',
         conversationId: 'c-1',
         senderUid: 100,

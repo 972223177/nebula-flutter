@@ -35,7 +35,7 @@ void main() {
   }
 
   testWidgets('好友申请页 圆形操作按钮 应 提供 48x48 触摸目标', (tester) async {
-    final req = FriendRequestModel(
+    final req = const FriendRequestModel(
       requestId: 1,
       fromUid: 10,
       toUid: 2,

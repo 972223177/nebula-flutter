@@ -57,7 +57,7 @@ class ConversationListNotifier extends Notifier<ConversationListState>
     with CancelScope<ConversationListState> {
   StreamSubscription<List<ConversationModel>>? _sub;
   final List<StreamSubscription> _pushSubs = [];
-  static final _log = NebulaLogger('ConversationListNotifier');
+  static final _log = const NebulaLogger('ConversationListNotifier');
 
   /// 已上报过的最大 msgId（按会话），单调递增去重。
   final Map<String, int> _lastReportedRead = {};

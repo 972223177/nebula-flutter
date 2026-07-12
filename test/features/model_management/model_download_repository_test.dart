@@ -201,9 +201,9 @@ void main() {
       expect(
         backoff,
         <Duration>[
-          Duration(seconds: 1),
-          Duration(seconds: 2),
-          Duration(seconds: 4),
+          const Duration(seconds: 1),
+          const Duration(seconds: 2),
+          const Duration(seconds: 4),
         ],
       );
       expect(progress.last, isA<DownloadError>());

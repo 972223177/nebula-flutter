@@ -12,7 +12,7 @@ class _FakePlatformCapability implements PlatformCapability {
   int freeDisk = 0;
 
   @override
-  Future<CapabilityFacts> detect() async => CapabilityFacts(
+  Future<CapabilityFacts> detect() async => const CapabilityFacts(
         availableMemoryBytes: 8 * 1024 * 1024 * 1024,
         totalMemoryBytes: 8 * 1024 * 1024 * 1024,
         gpuBackend: GpuBackend.auto,

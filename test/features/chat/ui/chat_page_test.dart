@@ -159,7 +159,7 @@ List<MessageModel> _fakeMessages(int n) => List.generate(
   ]);
   final widget = UncontrolledProviderScope(
     container: container,
-    child: MaterialApp(
+    child: const MaterialApp(
       home: ChatPage(conversationId: _kConvId),
     ),
   );
@@ -174,7 +174,7 @@ void main() {
   testWidgets('集成：OomBanner + ChatInputBar + AI 图标均在树（内联栏已移除）',
       (tester) async {
     final (container, widget) = _build(
-      SmartReplyUnavailable(null),
+      const SmartReplyUnavailable(null),
     );
     await tester.pumpWidget(widget);
     await tester.pump();
@@ -189,7 +189,7 @@ void main() {
 
   testWidgets('集成：Scaffold.resizeToAvoidBottomInset 为 true（键盘推挤）',
       (tester) async {
-    final (container, widget) = _build(SmartReplyUnavailable(null));
+    final (container, widget) = _build(const SmartReplyUnavailable(null));
     await tester.pumpWidget(widget);
     await tester.pump();
     // 定位 ChatPage 自身的 Scaffold（避免命中其它分支/内部 Scaffold）。
@@ -206,7 +206,7 @@ void main() {
   });
 
   testWidgets('集成：ChatInputBar 渲染 AI 图标按钮', (tester) async {
-    final (container, widget) = _build(SmartReplyUnavailable(null));
+    final (container, widget) = _build(const SmartReplyUnavailable(null));
     await tester.pumpWidget(widget);
     await tester.pump();
     expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
@@ -217,7 +217,7 @@ void main() {
       (tester) async {
     final input = TextEditingController();
     final (container, widget) = _build(
-      SmartReplyReady(
+      const SmartReplyReady(
         [SmartReplyCandidate(text: '在的吗', index: 0)],
         ReplyMode.contextReply,
       ),
@@ -239,7 +239,7 @@ void main() {
 
   testWidgets('分页：isLoadingMore 时顶部显示加载指示', (tester) async {
     final (container, widget) = _build(
-      SmartReplyUnavailable(null),
+      const SmartReplyUnavailable(null),
       chatNotifierFactory: () => FakeChatNotifierPaging(
         _kConvId,
         ChatLoaded(
@@ -278,7 +278,7 @@ void main() {
       ),
     );
     final (container, widget) = _build(
-      SmartReplyUnavailable(null),
+      const SmartReplyUnavailable(null),
       chatNotifierFactory: () => notifier,
     );
     await tester.pumpWidget(widget);
@@ -306,7 +306,7 @@ void main() {
       ),
     );
     final (container, widget) = _build(
-      SmartReplyUnavailable(null),
+      const SmartReplyUnavailable(null),
       chatNotifierFactory: () => notifier,
     );
     await tester.pumpWidget(widget);

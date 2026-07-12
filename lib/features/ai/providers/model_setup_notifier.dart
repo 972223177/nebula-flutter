@@ -56,7 +56,7 @@ class ModelSetupSupported extends ModelSetupState {
 /// 检测（B2 合规：副作用在 ViewModel build() 内完成，页面不触发）。
 /// UI 仅 `ref.watch(modelSetupNotifierProvider)`，不持有 Notifier。
 class ModelSetupNotifier extends Notifier<ModelSetupState> {
-  static final _log = NebulaLogger('ModelSetup');
+  static final _log = const NebulaLogger('ModelSetup');
 
   @override
   ModelSetupState build() {

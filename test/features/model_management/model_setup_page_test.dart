@@ -248,7 +248,7 @@ void main() {
           modelSetupNotifierProvider
               .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
           modelDownloadNotifierProvider.overrideWith2(
-            (id) => _FakeDownloadNotifier(DownloadStatusIdle(), id),
+            (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
           ),
           modelScanNotifierProvider
               .overrideWith(() => _FakeScanNotifier(const ModelScanIdle())),
@@ -296,8 +296,8 @@ void main() {
           modelDownloadNotifierProvider.overrideWith2(
             (id) => _FakeDownloadNotifier(
               id == 'minicpm5'
-                  ? DownloadStatusDownloaded()
-                  : DownloadStatusIdle(),
+                  ? const DownloadStatusDownloaded()
+                  : const DownloadStatusIdle(),
               id,
             ),
           ),
@@ -339,7 +339,7 @@ void main() {
           modelSetupNotifierProvider
               .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
           modelDownloadNotifierProvider.overrideWith2(
-            (id) => _FakeDownloadNotifier(DownloadStatusIdle(), id),
+            (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
           ),
           modelScanNotifierProvider.overrideWith(
             () => _FakeScanNotifier(ModelScanDone(<ScannedModel>[scanned])),
@@ -375,7 +375,7 @@ void main() {
           modelSetupNotifierProvider
               .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
           modelDownloadNotifierProvider.overrideWith2(
-            (id) => _FakeDownloadNotifier(DownloadStatusIdle(), id),
+            (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
           ),
           modelScanNotifierProvider
               .overrideWith(() => _FakeScanNotifier(const ModelScanIdle())),

@@ -119,7 +119,7 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
         // customSelect 不应用 TypeConverter,status 字段读出来是 int,
         // 手动用 MessageStatusConverter 转换
         final statusInt = row.read<int>('status');
-        final status = MessageStatusConverter().fromSql(statusInt);
+        final status = const MessageStatusConverter().fromSql(statusInt);
         return _toModel(Message(
           localId: row.read<String>('local_id'),
           conversationId: row.read<String>('conversation_id'),

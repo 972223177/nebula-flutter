@@ -9,7 +9,7 @@ import '../../../../core/utils/nebula_logger.dart';
 import '../models/model_info.dart';
 
 /// 日志器（模块标识）。
-final _log = NebulaLogger('ModelStorageRepository');
+final _log = const NebulaLogger('ModelStorageRepository');
 
 /// 模型加载异常（下游统一 catch 转 [AppException]）。
 class ModelLoadException implements Exception {

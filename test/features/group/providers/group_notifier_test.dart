@@ -139,7 +139,7 @@ void main() {
       await c.read(groupNotifierProvider.notifier).createGroup('g', [100, 200]);
       // 预置一个成员到 db,模拟 loadGroup 后状态
       await db.groupMembersDao.upsert(
-        GroupMemberModel(
+        const GroupMemberModel(
           uid: 200,
           groupId: 'g-test',
           username: 'bob',
@@ -158,7 +158,7 @@ void main() {
       final c = buildContainer();
       addTearDown(c.dispose);
       // 预置群会话行(conversationId == groupId)与本人成员行,模拟已加入状态
-      await db.conversationsDao.upsert(ConversationModel(
+      await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'g1',
         userId: 100,
         type: 'group',
@@ -166,7 +166,7 @@ void main() {
         lastUpdatedAt: 0,
       ));
       await db.groupMembersDao.upsert(
-        GroupMemberModel(
+        const GroupMemberModel(
           groupId: 'g1',
           uid: 100,
           username: 'me',
@@ -229,7 +229,7 @@ void main() {
     test('loadGroup → group_members 写入 + user_info 跨表传播(覆盖式)', () async {
       // 预置 user_info 行(过期值)
       final userInfoDao = db.userInfoDao;
-      await userInfoDao.upsert(UserInfoModel(
+      await userInfoDao.upsert(const UserInfoModel(
         uid: 1,
         username: 'alice',
         displayName: 'Stale Local',

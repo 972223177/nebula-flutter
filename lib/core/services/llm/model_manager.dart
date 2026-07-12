@@ -61,7 +61,7 @@ final class ModelLoadStatusError extends ModelLoadStatus {
 /// - 引用计数：load 幂等（同 id 不重复 load，仅 ++），计数归零才 dispose。
 /// - 双槽（D-02）：chat / embedding 各自独立计数、状态器与通道。
 class ModelManager {
-  static final _log = AiSmartReplyLog('ModelManager');
+  static final _log = const AiSmartReplyLog('ModelManager');
 
   /// 调试开关：置 [true] 后 [generateStream] 会在推理前打印模型实际接收的
   /// 渲染后 prompt（套用 GGUF chat template）。用于确诊弱模型吐乱码到底是

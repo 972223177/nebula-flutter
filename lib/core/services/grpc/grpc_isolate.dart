@@ -41,7 +41,7 @@ enum _HandshakeState { probing, established, failed }
 
 /// 在独立线程中运行 gRPC 双向流。
 class GrpcIsolate {
-  static final _log = NebulaLogger('GrpcIsolate');
+  static final _log = const NebulaLogger('GrpcIsolate');
   static const int _protocolVersion = 1;
 
   final SendPort _mainSendPort;
@@ -161,8 +161,8 @@ class GrpcIsolate {
       port: cmd.port,
       options: ChannelOptions(
         credentials: kReleaseMode
-            ? ChannelCredentials.secure()
-            : ChannelCredentials.insecure(),
+            ? const ChannelCredentials.secure()
+            : const ChannelCredentials.insecure(),
         keepAlive: ClientKeepAliveOptions(
           pingInterval: Duration(seconds: 30 + _random.nextInt(15)),
           timeout: const Duration(seconds: 10),
@@ -368,7 +368,7 @@ class GrpcIsolate {
       '当前状态: call.isCancelled=${_call?.isCancelled}, requestController.isClosed=${_requestController?.isClosed}',
     );
     _emit(
-      ConnectionStateEvent(
+      const ConnectionStateEvent(
         type: ConnectionStateType.error,
         message: '探测超时：未收到 PONG',
       ),

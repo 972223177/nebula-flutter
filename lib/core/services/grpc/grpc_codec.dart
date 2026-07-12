@@ -21,7 +21,7 @@ import 'grpc_unauthorized_handler.dart';
 ///
 /// Uint8List 可见性边界：Repository 只接触强类型 Proto。
 class GrpcCodec {
-  static final _log = NebulaLogger('GrpcCodec');
+  static final _log = const NebulaLogger('GrpcCodec');
   final GrpcEngine _engine;
 
   /// 脱敏 Proto 文本中的敏感字段（如 password），避免明文写入日志。

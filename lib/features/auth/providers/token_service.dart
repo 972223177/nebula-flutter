@@ -33,7 +33,7 @@ import 'auth_provider.dart';
 /// [establish] 递增 [_refreshGeneration]，让过期 refresh 在 `await` 恢复时自检失效，
 /// 避免层层 boolean flag 守卫。
 class TokenService extends Notifier<void> {
-  static final _log = NebulaLogger('TokenService');
+  static final _log = const NebulaLogger('TokenService');
 
   // ── 并发控制 ──
 

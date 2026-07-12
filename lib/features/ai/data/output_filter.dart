@@ -21,7 +21,7 @@ import '../../../core/utils/ai_smart_reply_log.dart';
 /// 展开），其长度也可能变化。这是"为就地打码而统一归一化"的设计权衡，属预期行为；
 /// 调用方不应假定返回串与输入串逐字符一致。
 class OutputFilter {
-  static final _log = AiSmartReplyLog('OutputFilter');
+  static final _log = const AiSmartReplyLog('OutputFilter');
 
   /// 构造即基于 [initialWords] 构建 AC 自动机（默认空 → 不过滤）。
   OutputFilter({List<String> initialWords = const []}) {

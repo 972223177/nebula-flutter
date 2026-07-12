@@ -34,7 +34,7 @@ const int kMaxPolishInputLength = 4000;
 ///   冻结仅由「刷新」或「关闭面板后重新编辑」解除（b5，原"面板内手动编辑"因键盘收起
 ///   不可达，已统一语义，见 E3）。
 class SmartReplyNotifier extends Notifier<SmartReplyState> {
-  static final _log = AiSmartReplyLog('SmartReply');
+  static final _log = const AiSmartReplyLog('SmartReply');
 
   /// 构造注入会话 id（family 形参）。
   SmartReplyNotifier(this.conversationId);

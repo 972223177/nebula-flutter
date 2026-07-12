@@ -58,7 +58,7 @@ final class ModelProviderError extends ModelProviderState {
 /// （ai_enabled_pref / ai_model_config）、auth 联动（登出强制 unload + reset）。
 /// 不持有推理引擎，加载/卸载委托 [ModelManager]。
 class ModelProvider extends Notifier<ModelProviderState> {
-  static final _log = NebulaLogger('ModelProvider');
+  static final _log = const NebulaLogger('ModelProvider');
 
   late final ModelManager _manager;
   late final ModelStorageRepository _storage;

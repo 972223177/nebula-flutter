@@ -73,7 +73,7 @@ class ContactError extends ContactState {
 // 变化(收申请/已读切换)复用上次结果,避免每次 Stream 推都重算
 // groupFriendsByPinyin(性能项 U5/B2)。
 class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactState> {
-  static final _log = NebulaLogger('ContactNotifier');
+  static final _log = const NebulaLogger('ContactNotifier');
 
   StreamSubscription<List<FriendModel>>? _friendsSub;
   StreamSubscription<List<FriendRequestModel>>? _reqsSub;

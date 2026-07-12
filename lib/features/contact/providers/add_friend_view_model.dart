@@ -60,7 +60,7 @@ class AddFriendPageSearchError extends AddFriendPageState {
 // ==========================================================================
 
 class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<AddFriendPageState> {
-  static final _log = NebulaLogger('AddFriendNotifier');
+  static final _log = const NebulaLogger('AddFriendNotifier');
   Timer? _debounce;
   int _searchGen = 0;
   String? _lastKeyword;

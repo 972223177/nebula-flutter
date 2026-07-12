@@ -40,7 +40,7 @@ class NebulaApp extends ConsumerStatefulWidget {
 }
 
 class _NebulaAppState extends ConsumerState<NebulaApp> {
-  static final _log = NebulaLogger('Bootstrap');
+  static final _log = const NebulaLogger('Bootstrap');
 
   Object? _error;
 

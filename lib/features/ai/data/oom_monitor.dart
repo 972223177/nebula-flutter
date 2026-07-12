@@ -44,7 +44,7 @@ class OomPrecheckException implements Exception {
 /// 取真实可用内存，区别于 [detect] 的总内存口径），不直接耦合 [ModelManager]——
 /// 恢复动作由 OomBanner 的 onRecover 回调经 provider 委托。
 class OomMonitor {
-  static final _log = NebulaLogger('OomMonitor');
+  static final _log = const NebulaLogger('OomMonitor');
 
   final PlatformCapabilityDetector _detector;
 

@@ -19,7 +19,7 @@ const int _minSupportedMemoryBytes = 4 * 1024 * 1024 * 1024; // 4GB
 class PlatformCapabilityDetector {
   CapabilityFacts? _cachedFacts;
 
-  static final _log = NebulaLogger('PlatformCapabilityDetector');
+  static final _log = const NebulaLogger('PlatformCapabilityDetector');
 
   /// 主入口：检测并裁决设备是否支持端侧 LLM 推理。
   ///

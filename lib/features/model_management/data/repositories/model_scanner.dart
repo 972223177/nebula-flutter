@@ -9,7 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../../core/utils/nebula_logger.dart';
 
 /// 日志器（模块标识）。
-final _log = NebulaLogger('ModelScanner');
+final _log = const NebulaLogger('ModelScanner');
 
 /// GGUF 文件魔数（4 字节 ASCII `GGUF`）。
 const List<int> _ggufMagic = <int>[0x47, 0x47, 0x55, 0x46];

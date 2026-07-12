@@ -261,7 +261,7 @@ void main() {
 
     test('getDefaultModelId 无显式默认 应 返回 qwen3', () async {
       final prefs = await _mockPrefs(<String, Object>{});
-      final facts = CapabilityFacts(
+      final facts = const CapabilityFacts(
         availableMemoryBytes: 10 * 1024 * 1024 * 1024,
         totalMemoryBytes: 16 * 1024 * 1024 * 1024,
         gpuBackend: GpuBackend.auto,
@@ -283,7 +283,7 @@ void main() {
 
     test('getDefaultModelId RAM<6GB 应 返回 qwen3', () async {
       final prefs = await _mockPrefs(<String, Object>{});
-      final facts = CapabilityFacts(
+      final facts = const CapabilityFacts(
         availableMemoryBytes: 2 * 1024 * 1024 * 1024,
         totalMemoryBytes: 4 * 1024 * 1024 * 1024,
         gpuBackend: GpuBackend.auto,

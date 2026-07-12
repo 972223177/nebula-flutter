@@ -42,7 +42,7 @@ class DynamicContextSelector {
   /// 构造注入模型管理器、消息 DAO 与内容抽取器。
   DynamicContextSelector(this._manager, this._dao, this._extractor);
 
-  static final _log = AiSmartReplyLog('DynamicContextSelector');
+  static final _log = const AiSmartReplyLog('DynamicContextSelector');
 
   /// embedding 模型惰性加载守卫：保证并发首次触发 [ModelManager.load]
   /// （slot=embedding）时串行化，不重复加载；加载完成（成功/失败）后置位，

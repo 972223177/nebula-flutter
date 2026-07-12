@@ -43,7 +43,7 @@ import 'grpc_isolate_event.dart';
 /// ## 步骤超时
 /// 每个步骤有独立超时保护（[_stepTimeout]），避免某步 hang 导致整个补偿卡死。
 class ReconnectCompensationService {
-  static final _log = NebulaLogger('ReconnectCompensationService');
+  static final _log = const NebulaLogger('ReconnectCompensationService');
 
   /// 每个补偿步骤的硬超时（避免某步 hang 阻塞整个补偿流程）。
   static const Duration _stepTimeout = Duration(seconds: 15);

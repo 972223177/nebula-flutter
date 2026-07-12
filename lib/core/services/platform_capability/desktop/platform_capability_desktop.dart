@@ -7,7 +7,7 @@ import '../../../utils/nebula_logger.dart';
 import '../platform_capability_interface.dart';
 
 /// 桌面平台能力采集器日志器。
-final _log = NebulaLogger('PlatformCapabilityDesktop');
+final _log = const NebulaLogger('PlatformCapabilityDesktop');
 
 /// 桌面平台能力采集（纯 Dart，无 MethodChannel）。
 ///

@@ -25,7 +25,7 @@ import '../grpc/grpc_codec_provider.dart';
 /// 每个 Stream getter 内部使用 lazy 缓存（首次访问时订阅一次并缓存 Stream 引用），
 /// 多次调用同类型 getter 返回相同 Stream 实例。
 class PushEventDispatcher {
-  static final _log = NebulaLogger('PushEventDispatcher');
+  static final _log = const NebulaLogger('PushEventDispatcher');
 
   final GrpcCodec _codec;
 

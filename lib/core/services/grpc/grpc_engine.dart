@@ -33,7 +33,7 @@ import 'reconnect_strategy.dart';
 /// 职责：Isolate 生命周期 + 请求-响应匹配 + 推送分发 + 连接状态广播。
 /// 重连策略委托给 [ReconnectStrategy]，pending 管理委托给 [PendingPool]。
 class GrpcEngine {
-  static final _log = NebulaLogger('GrpcEngine');
+  static final _log = const NebulaLogger('GrpcEngine');
 
   /// 单次请求最大字节数（5 MB），防止恶意或异常大请求撑爆内存。
   static const int _maxRequestBytes = 5 * 1024 * 1024;

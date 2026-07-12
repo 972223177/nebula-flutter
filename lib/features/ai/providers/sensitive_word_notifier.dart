@@ -23,7 +23,7 @@ final sensitiveWordNotifierProvider =
     NotifierProvider<SensitiveWordNotifier, void>(SensitiveWordNotifier.new);
 
 class SensitiveWordNotifier extends Notifier<void> {
-  static final _log = NebulaLogger('SensitiveWordNotifier');
+  static final _log = const NebulaLogger('SensitiveWordNotifier');
 
   @override
   void build() {

@@ -73,7 +73,7 @@ class SmartReplyPrompts {
         .join('\n');
     final userText = transcript.isEmpty ? instruction : '$transcript\n\n$instruction';
     return [
-      LlamaChatMessage.fromText(role: LlamaChatRole.system, text: replySystem),
+      const LlamaChatMessage.fromText(role: LlamaChatRole.system, text: replySystem),
       LlamaChatMessage.fromText(role: LlamaChatRole.user, text: userText),
     ];
   }

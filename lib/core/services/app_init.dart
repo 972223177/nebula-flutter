@@ -42,7 +42,7 @@ class AppStartup {
     required this._container,
     required this._prefs,
     NebulaLogger? logger,
-  }) : _log = logger ?? NebulaLogger('AppStartup');
+  }) : _log = logger ?? const NebulaLogger('AppStartup');
 
   // ── 公开状态 ──
 
@@ -150,7 +150,7 @@ class AppInit {
   static bool _completed = false;
   static SharedPreferences? _prefs;
   static TokenManager? _tokenManager;
-  static final _log = NebulaLogger('AppInit');
+  static final _log = const NebulaLogger('AppInit');
 
   // ── 公开 ──
 

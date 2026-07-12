@@ -555,7 +555,7 @@ void main() {
         // 预先 upsert msgId=50 的消息(模拟本地已持有前 50 条)
         final messagesDao = container.read(messagesDaoProvider);
         await messagesDao.upsertBatch([
-          MessageModel(
+          const MessageModel(
             localId: 'preexisting-50',
             conversationId: 'conv-1',
             senderUid: 100,
@@ -605,7 +605,7 @@ void main() {
         // 本地已持有 msgId=10(超过 serverSeq=5)
         final messagesDao = container.read(messagesDaoProvider);
         await messagesDao.upsertBatch([
-          MessageModel(
+          const MessageModel(
             localId: 'pre-10',
             conversationId: 'conv-1',
             senderUid: 100,

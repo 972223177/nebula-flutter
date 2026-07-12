@@ -36,7 +36,7 @@ void main() {
 
     test('RateLimitException 包含默认重试时长', () {
       const exception = RateLimitException('请求频率超限');
-      expect(exception.retryAfter, equals(Duration(seconds: 30)));
+      expect(exception.retryAfter, equals(const Duration(seconds: 30)));
       expect(exception, isA<AppException>());
     });
 
@@ -45,7 +45,7 @@ void main() {
         '请求频率超限',
         retryAfter: Duration(seconds: 60),
       );
-      expect(exception.retryAfter, equals(Duration(seconds: 60)));
+      expect(exception.retryAfter, equals(const Duration(seconds: 60)));
     });
 
     test('所有异常类型可通过 switch 匹配', () {

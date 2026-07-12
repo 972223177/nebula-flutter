@@ -51,7 +51,7 @@ class LoginNotifier extends Notifier<LoginPageState> with CancelScope<LoginPageS
     } on ServerException catch (e) {
       state = LoginPageError(e.message);
     } catch (e) {
-      state = LoginPageError('登录失败，请稍后重试');
+      state = const LoginPageError('登录失败，请稍后重试');
     }
   }
 }

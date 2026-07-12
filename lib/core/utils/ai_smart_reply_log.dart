@@ -17,7 +17,7 @@ class AiSmartReplyLog {
   /// 统一的日志 tag，所有智能回复相关日志均以此过滤。
   static const String tag = 'AiSmartReply';
 
-  static final NebulaLogger _logger = NebulaLogger(tag);
+  static final NebulaLogger _logger = const NebulaLogger(tag);
 
   /// 使用类的类名，作为每条日志消息的前缀（两空格分隔）。
   final String _source;

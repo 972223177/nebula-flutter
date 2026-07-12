@@ -11,7 +11,7 @@ import '../platform_capability_interface.dart';
 class IosPlatformCapability implements PlatformCapability {
   static const _channel = MethodChannel('com.nebula.flutter/platform_capability');
 
-  static final _log = NebulaLogger('PlatformCapabilityIOS');
+  static final _log = const NebulaLogger('PlatformCapabilityIOS');
 
   /// [detect] 结果缓存：设备级静态事实（GPU + 物理内存），仅采集一次。
   /// [getAvailableMemoryBytes] 复用本缓存，避免 OOM 2s 轮询反复触发全量检测。

@@ -16,7 +16,7 @@ void main() {
     });
 
     test('toCompanion → DAO.upsert → fromDrift 应保持字段一致', () async {
-      final model = MessageModel(
+      final model = const MessageModel(
         localId: 'local-1',
         conversationId: 'conv-1',
         senderUid: 100,
@@ -70,7 +70,7 @@ void main() {
     });
 
     test('copyWith 应不可变更新指定字段', () {
-      final orig = MessageModel(
+      final orig = const MessageModel(
         localId: 'local-1',
         conversationId: 'conv-1',
         senderUid: 100,
@@ -97,7 +97,7 @@ void main() {
     });
 
     test('JSON 兼容 fromJson / toJson 应往返一致', () {
-      final orig = MessageModel(
+      final orig = const MessageModel(
         localId: 'local-1',
         conversationId: 'conv-1',
         senderUid: 100,

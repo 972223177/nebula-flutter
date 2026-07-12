@@ -40,7 +40,7 @@ void main() {
     await db.customSelect('SELECT count(*) FROM group_members').get();
     // 验证表存在 + 可写
     final dao = db.groupMembersDao;
-    await dao.upsert(GroupMemberModel(
+    await dao.upsert(const GroupMemberModel(
       uid: 1,
       groupId: 'g1',
       username: 'alice',
@@ -58,7 +58,7 @@ void main() {
     final dao = db.groupMembersDao;
 
     // 1. insert
-    await dao.upsert(GroupMemberModel(
+    await dao.upsert(const GroupMemberModel(
       uid: 1,
       groupId: 'g1',
       username: 'alice',
@@ -67,7 +67,7 @@ void main() {
       joinedAt: 1000,
       updatedAtMs: 100,
     ));
-    await dao.upsert(GroupMemberModel(
+    await dao.upsert(const GroupMemberModel(
       uid: 2,
       groupId: 'g1',
       username: 'bob',

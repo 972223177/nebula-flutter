@@ -161,7 +161,7 @@ void main() {
         const FriendModel(uid: 2, displayName: 'Bob'),
         userId: '100',
       );
-      await db.friendRequestsDao.upsert(FriendRequestModel(
+      await db.friendRequestsDao.upsert(const FriendRequestModel(
         requestId: 1,
         fromUid: 200,
         toUid: 100,
@@ -232,7 +232,7 @@ void main() {
       await _waitForLoaded(c);
 
       // 直接写一个 PENDING req
-      await db.friendRequestsDao.upsert(FriendRequestModel(
+      await db.friendRequestsDao.upsert(const FriendRequestModel(
         requestId: 1,
         fromUid: 200,
         toUid: 100,
@@ -312,7 +312,7 @@ void main() {
       expect(before, isNotEmpty);
 
       // 仅变更好友请求流（好友源不变），触发 emitState 但不应重算拼音分组。
-      await db.friendRequestsDao.upsert(FriendRequestModel(
+      await db.friendRequestsDao.upsert(const FriendRequestModel(
         requestId: 1,
         fromUid: 200,
         toUid: 100,
@@ -337,7 +337,7 @@ void main() {
       await _waitForLoaded(c);
 
       // 写 PENDING req
-      await db.friendRequestsDao.upsert(FriendRequestModel(
+      await db.friendRequestsDao.upsert(const FriendRequestModel(
         requestId: 1,
         fromUid: 200,
         toUid: 100,

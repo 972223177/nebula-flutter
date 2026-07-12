@@ -140,7 +140,7 @@ class FakeChatNotifier extends ChatNotifier {
   FakeChatNotifier(super.conversationId);
 
   List<MessageModel> _msgs = [
-    MessageModel(
+    const MessageModel(
       localId: 'm1',
       conversationId: 'c1',
       senderUid: 2,
@@ -362,14 +362,14 @@ void main() {
     // 触发新消息：ChatLoaded 追加一条 → 旧 build 不 watch chatNotifier，不重算。
     final chat = c.read(chatNotifierProvider('c1').notifier) as FakeChatNotifier;
     chat.setMessages([
-      MessageModel(
+      const MessageModel(
         localId: 'm1',
         conversationId: 'c1',
         senderUid: 2,
         content: '你好呀',
         clientTs: 1000,
       ),
-      MessageModel(
+      const MessageModel(
         localId: 'm2',
         conversationId: 'c1',
         senderUid: 1,

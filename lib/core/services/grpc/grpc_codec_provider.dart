@@ -35,7 +35,7 @@ final grpcCodecProvider = Provider<GrpcCodec>((ref) {
 ///
 /// 返回 `true` 表示连接成功，`false` 表示连接失败。
 Future<bool> initializeGrpcConnection(ProviderContainer container) async {
-  final log = NebulaLogger('GrpcInit');
+  final log = const NebulaLogger('GrpcInit');
   try {
     final engine = container.read(grpcEngineProvider);
     // waitConnected=true 阻塞直到 HTTP/2 ready + PONG 完成，

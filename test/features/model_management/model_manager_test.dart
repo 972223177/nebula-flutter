@@ -233,7 +233,7 @@ void main() {
         ModelStorageRepository(dir),
       );
       final history = [
-        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+        const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
       ];
 
       final a = manager.generateStream(history).toList();

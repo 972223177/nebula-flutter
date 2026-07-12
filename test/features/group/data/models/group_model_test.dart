@@ -20,7 +20,7 @@ void main() {
     });
 
     test('copyWith 应保持不可变性', () {
-      final model = GroupModel(
+      final model = const GroupModel(
         groupId: 'g1',
         name: 'old',
         ownerUid: 1,
@@ -34,7 +34,7 @@ void main() {
     });
 
     test('copyWith memberCount 应正确更新', () {
-      final model = GroupModel(
+      final model = const GroupModel(
         groupId: 'g1',
         name: 'test',
         ownerUid: 1,
@@ -110,7 +110,7 @@ void main() {
       final members = [mkMember(1, 'alice', 'Alice', 'avatar1')];
       final enriched = await enrichMembersWithUserInfo(
         members,
-        (_) async => UserInfoModel(
+        (_) async => const UserInfoModel(
           uid: 1,
           username: 'alice',
           displayName: 'Alice Updated',
@@ -126,7 +126,7 @@ void main() {
       final members = [mkMember(1, 'alice', 'Alice', 'avatar1')];
       final enriched = await enrichMembersWithUserInfo(
         members,
-        (_) async => UserInfoModel(
+        (_) async => const UserInfoModel(
           uid: 1,
           username: 'alice',
           displayName: null, // 空
@@ -142,7 +142,7 @@ void main() {
       final members = [mkMember(1, 'alice', 'Alice', 'avatar1')];
       final enriched = await enrichMembersWithUserInfo(
         members,
-        (_) async => UserInfoModel(
+        (_) async => const UserInfoModel(
           uid: 1,
           username: 'alice',
           displayName: 'Alice Updated',
@@ -158,7 +158,7 @@ void main() {
       final members = [mkMember(1, 'alice', 'Alice', 'avatar1')];
       final enriched = await enrichMembersWithUserInfo(
         members,
-        (_) async => UserInfoModel(
+        (_) async => const UserInfoModel(
           uid: 1,
           username: 'alice',
           displayName: 'Should Not Apply',
@@ -174,7 +174,7 @@ void main() {
       final members = [mkMember(1, 'alice', 'Alice', 'avatar1')];
       final enriched = await enrichMembersWithUserInfo(
         members,
-        (_) async => UserInfoModel(
+        (_) async => const UserInfoModel(
           uid: 1,
           username: 'alice',
           displayName: 'Alice', // 同 proto
@@ -195,7 +195,7 @@ void main() {
         members,
         (uid) async {
           if (uid == 2) {
-            return UserInfoModel(
+            return const UserInfoModel(
               uid: 2,
               username: 'bob',
               displayName: 'Bob Local',

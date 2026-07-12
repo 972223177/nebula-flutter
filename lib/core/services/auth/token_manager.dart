@@ -45,7 +45,7 @@ final class _TokenCipher {
 /// 使用 SharedPreferences 存储认证 Token，支持 7 天滑动过期检测。
 /// Token 写入时 XOR 加密 + Base64，读取时 Base64 解码 + XOR 解密。
 class TokenManager {
-  static final _log = NebulaLogger('TokenManager');
+  static final _log = const NebulaLogger('TokenManager');
 
   static const String _tokenKey = 'auth_token';
   static const String _tokenSavedAtKey = 'auth_token_saved_at';

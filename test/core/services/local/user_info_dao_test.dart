@@ -21,7 +21,7 @@ void main() {
   tearDown(() async => await db.close());
 
   test('行不存在 → 插入', () async {
-    final inserted = await dao.upsertIfAbsent(UserInfoModel(
+    final inserted = await dao.upsertIfAbsent(const UserInfoModel(
       uid: 1,
       username: 'alice',
       displayName: 'Alice',
@@ -35,14 +35,14 @@ void main() {
   });
 
   test('行已存在 → 跳过不覆盖', () async {
-    await dao.upsert(UserInfoModel(
+    await dao.upsert(const UserInfoModel(
       uid: 1,
       username: 'alice',
       displayName: 'Original',
       avatarUrl: 'avatar-orig',
       updatedAt: 1000,
     ));
-    final inserted = await dao.upsertIfAbsent(UserInfoModel(
+    final inserted = await dao.upsertIfAbsent(const UserInfoModel(
       uid: 1,
       username: 'alice',
       displayName: 'Should Not Apply',
@@ -58,13 +58,13 @@ void main() {
 
   test('upsert vs upsertIfAbsent 语义对比', () async {
     // upsert:覆盖
-    await dao.upsert(UserInfoModel(
+    await dao.upsert(const UserInfoModel(
       uid: 1,
       username: 'alice',
       displayName: 'v1',
       updatedAt: 1000,
     ));
-    await dao.upsert(UserInfoModel(
+    await dao.upsert(const UserInfoModel(
       uid: 1,
       username: 'alice',
       displayName: 'v2',
@@ -73,13 +73,13 @@ void main() {
     expect((await dao.findByUid(1))!.displayName, equals('v2'));
 
     // upsertIfAbsent:不覆盖
-    await dao.upsert(UserInfoModel(
+    await dao.upsert(const UserInfoModel(
       uid: 2,
       username: 'bob',
       displayName: 'v1',
       updatedAt: 1000,
     ));
-    await dao.upsertIfAbsent(UserInfoModel(
+    await dao.upsertIfAbsent(const UserInfoModel(
       uid: 2,
       username: 'bob',
       displayName: 'v2',

@@ -153,7 +153,7 @@ void main() {
       await _waitForLoaded(c);
 
       // 直接写库,Stream 推 state
-      await db.conversationsDao.upsert(ConversationModel(
+      await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'c-new',
         userId: 42,
         type: 'single',
@@ -182,15 +182,15 @@ void main() {
       await _waitForLoaded(c);
 
       // 写 3 条记录:已读旧、已读新、未读新
-      await db.conversationsDao.upsert(ConversationModel(
+      await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'a', userId: 42, type: 'single',
         name: 'A', lastUpdatedAt: 1000, unreadCount: 0,
       ));
-      await db.conversationsDao.upsert(ConversationModel(
+      await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'b', userId: 42, type: 'single',
         name: 'B', lastUpdatedAt: 2000, unreadCount: 0,
       ));
-      await db.conversationsDao.upsert(ConversationModel(
+      await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'c', userId: 42, type: 'single',
         name: 'C', lastUpdatedAt: 3000, unreadCount: 1, // 未读
       ));
@@ -219,7 +219,7 @@ void main() {
 
       // 模拟 push 事件入口:Notifier 内部 _onChatMessage 走 dao.upsert
       // 直接验证 dao.upsert 路径工作
-      await db.conversationsDao.upsert(ConversationModel(
+      await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'c1', userId: 42, type: 'single',
         name: 'Alice', lastUpdatedAt: 9000, unreadCount: 5,
       ));

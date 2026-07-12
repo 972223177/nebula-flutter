@@ -55,7 +55,7 @@ void main() {
   test('generate 发射含 2-3 条候选的流', () async {
     final svc = SmartReplyService(FakeModelManager(), FakeOutputFilter());
     final history = [
-      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '在吗'),
+      const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '在吗'),
     ];
     final all = await svc
         .generate(
@@ -73,7 +73,7 @@ void main() {
     final mgr = FakeModelManager();
     final svc = SmartReplyService(mgr, FakeOutputFilter());
     final history = [
-      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+      const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
     ];
     final args = (
       mode: ReplyMode.contextReply,
@@ -102,7 +102,7 @@ void main() {
     final svc = SmartReplyService(mgr, FakeOutputFilter());
     // 不实际断言 prompt 字符串（私有），仅验证能产出候选且不抛。
     final history = [
-      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '改下这句'),
+      const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '改下这句'),
     ];
     final all = await svc
         .generate(

@@ -11,7 +11,7 @@ import '../../../../core/utils/nebula_logger.dart';
 import '../models/model_info.dart';
 
 /// 日志器（模块标识）。
-final _log = NebulaLogger('ModelDownloadRepository');
+final _log = const NebulaLogger('ModelDownloadRepository');
 
 /// 下载进度密封态。
 ///

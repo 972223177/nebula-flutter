@@ -38,7 +38,7 @@ class ProfileError extends ProfileState {
 ///
 /// 从 [UserInfoDao] 订阅当前登录用户的信息，自动跟随服务端推送更新。
 class ProfileNotifier extends Notifier<ProfileState> {
-  static final _log = NebulaLogger('ProfileNotifier');
+  static final _log = const NebulaLogger('ProfileNotifier');
   StreamSubscription<UserInfoModel?>? _sub;
 
   @override

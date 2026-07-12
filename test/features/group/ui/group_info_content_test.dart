@@ -16,7 +16,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: GroupInfoContent(
-          group: GroupModel(
+          group: const GroupModel(
             groupId: 'group:55',
             name: '测试群',
             ownerUid: 1,
@@ -51,7 +51,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: GroupInfoContent(
-          group: GroupModel(
+          group: const GroupModel(
             groupId: 'group:55',
             name: '测试群',
             ownerUid: 1,
@@ -113,7 +113,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: GroupInfoContent(
-          group: GroupModel(
+          group: const GroupModel(
             groupId: 'group:55',
             name: '测试群',
             ownerUid: 1,

@@ -62,7 +62,7 @@ class AuthRepository {
     final token = response.token;
     // 防御：GrpcCodec 已保证 code=200 才到这里，但不信任空 token（A2）。
     if (token.isEmpty) {
-      throw ServerException('登录失败：服务端未返回有效 token', code: -1);
+      throw const ServerException('登录失败：服务端未返回有效 token', code: -1);
     }
     await _tokenManager.saveToken(token);
     final userId = response.userId.toInt();
@@ -147,7 +147,7 @@ class AuthRepository {
 
     final token = response.token;
     if (token.isEmpty) {
-      throw ServerException('注册失败：服务端未返回有效 token', code: -1);
+      throw const ServerException('注册失败：服务端未返回有效 token', code: -1);
     }
     await _tokenManager.saveToken(token);
     final uid = response.uid.toInt();

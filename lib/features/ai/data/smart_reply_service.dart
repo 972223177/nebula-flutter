@@ -61,7 +61,7 @@ class SmartReplyCandidate {
 /// 依赖 [ModelManager.generateStream]（双槽 chat 槽，内部单推理队列）与
 /// [OutputFilter]（输出后处理）。
 class SmartReplyService {
-  static final _log = AiSmartReplyLog('SmartReplyService');
+  static final _log = const AiSmartReplyLog('SmartReplyService');
 
   static const Duration _cacheTtl = Duration(seconds: 5);
 
