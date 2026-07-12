@@ -51,7 +51,17 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
     WidgetsBinding.instance.addObserver(this);
     _initRecommended();
     // 进入即扫描模型目录，自动识别用户手动放入的 GGUF（无需先点「刷新扫描」）。
-    unawaited(ref.read(modelScanNotifierProvider.notifier).scan());
+    // 必须延迟到首帧构建完成后执行：scan() 首行即同步写入 provider 状态
+    // （ModelScanScanning），在 initState/build 阶段直接写 provider 会触发
+    // Riverpod「Tried to modify a provider while the widget tree was building」。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // 仅当扫描态为空闲时才自动扫描：避免覆盖已预置的扫描结果（如测试预填的
+      // ModelScanDone），也避免对已扫描完成的页面重复触发。
+      if (ref.read(modelScanNotifierProvider) is ModelScanIdle) {
+        unawaited(ref.read(modelScanNotifierProvider.notifier).scan());
+      }
+    });
   }
 
   Future<void> _initRecommended() async {
