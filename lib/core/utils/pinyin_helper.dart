@@ -1,16 +1,18 @@
-import 'package:lpinyin/lpinyin.dart';
-
 import '../../features/contact/data/models/friend_model.dart';
+import 'pinyin_first_char.dart';
 
 /// 拼音分组排序工具。
 ///
 /// 将好友列表按显示名拼音首字母分组（A-Z），非汉字归入 '#'。
+/// 优先复用 [FriendModel.pinyin]（由 DAO 在写入时算好并持久化，性能项 B2），
+/// 仅当该字段缺失（历史脏数据）时回退到运行时计算 [firstPinyinChar]，
+/// 因此好友变更重算分组时不再逐条查表。
 Map<String, List<FriendModel>> groupFriendsByPinyin(
     List<FriendModel> friends) {
   final grouped = <String, List<FriendModel>>{};
 
   for (final friend in friends) {
-    final firstChar = _firstPinyinChar(friend.display);
+    final firstChar = _groupKeyFor(friend);
     grouped.putIfAbsent(firstChar, () => []).add(friend);
   }
 
@@ -27,18 +29,13 @@ Map<String, List<FriendModel>> groupFriendsByPinyin(
   return sorted;
 }
 
-/// 取字符串首字符的拼音首字母（大写），非汉字返回 '#'。
-String _firstPinyinChar(String text) {
-  if (text.isEmpty) return '#';
-  final first = text[0];
-  // 汉字范围：CJK 统一表意文字
-  final rune = first.codeUnitAt(0);
-  if (rune < 0x4E00 || rune > 0x9FFF) {
-    // 非汉字：字母/数字首字母大写，其余返回 '#'
-    if (RegExp(r'^[a-zA-Z]$').hasMatch(first)) return first.toUpperCase();
+/// 取好友的分组键：复用持久化拼音首字母，缺失则回退运行时计算。
+String _groupKeyFor(FriendModel friend) {
+  final stored = friend.pinyin;
+  if (stored != null && stored.isNotEmpty) {
+    final c = stored[0].toUpperCase();
+    if (RegExp(r'^[A-Z]$').hasMatch(c)) return c;
     return '#';
   }
-  final pinyin = PinyinHelper.getShortPinyin(first);
-  if (pinyin.isEmpty) return '#';
-  return pinyin[0].toUpperCase();
+  return firstPinyinChar(friend.display);
 }

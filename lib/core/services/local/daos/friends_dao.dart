@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/tables/friends_table.dart';
+import 'package:nebula_flutter/core/utils/pinyin_first_char.dart';
 import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
 
 part 'friends_dao.g.dart';
@@ -78,13 +79,15 @@ class FriendsDao extends DatabaseAccessor<AppDatabase>
       remark: data.remark,
       status: data.status,
       createdAt: data.createdAt,
+      pinyin: data.pinyin,
     );
   }
 
-  // 简单拼音提取(由 ContactNotifier 02-09 接管完整 lpinyin 计算)
+  // 写入时算一次真实拼音首字母（A-Z 或 '#'）并持久化，分组时直接复用，
+  // 避免每次好友变更都逐条查表（性能项 B2）。结果含 memoization 缓存。
   String? _computePinyin(FriendModel m) {
     final source = m.displayName ?? m.username;
     if (source == null || source.isEmpty) return null;
-    return source.toLowerCase();
+    return firstPinyinChar(source);
   }
 }

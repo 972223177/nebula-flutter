@@ -82,5 +82,18 @@ void main() {
       expect(zGroup[0].display, equals('张三'));
       expect(zGroup[1].display, equals('赵六'));
     });
+
+    test('带 pinyin 字段 应直接复用而忽略 display 重算（B2 复用持久化值）', () {
+      // 存储值与 display 首字母不一致（脏数据/人为场景），分组应跟随存储值，
+      // 验证不再逐条查表、直接复用 friend.pinyin。
+      final friends = [
+        const FriendModel(uid: 1, displayName: '张三', pinyin: 'L'),
+      ];
+
+      final result = groupFriendsByPinyin(friends);
+
+      expect(result.containsKey('L'), isTrue); // 复用 stored 'L'
+      expect(result.containsKey('Z'), isFalse); // 不按 display 重算 'Z'
+    });
   });
 }
