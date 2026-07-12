@@ -137,7 +137,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.widgetWithText(FilledButton, '重试检测'), findsOneWidget);
-      expect(find.widgetWithText(OutlinedButton, '返回'), findsOneWidget);
+      // 返回入口为 AppBar 的 BackButton（图标），非内容区 OutlinedButton。
+      expect(find.byType(BackButton), findsOneWidget);
     });
   });
 }

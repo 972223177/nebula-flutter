@@ -238,6 +238,38 @@ void main() {
   });
 
   group('ModelSetupPage Supported 三区', () {
+    testWidgets('Supported 状态 应 渲染 AppBar 返回按钮（与降级态一致）',
+        (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+
+      await pumpPage(
+        tester,
+        extra: [
+          modelSetupNotifierProvider
+              .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
+          modelDownloadNotifierProvider.overrideWith2(
+            (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
+          ),
+          modelScanNotifierProvider
+              .overrideWith(() => _FakeScanNotifier(const ModelScanIdle())),
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(
+              const ModelProviderReady(
+                aiEnabled: true,
+                defaultModelId: 'minicpm5',
+                downloadedIds: [],
+              ),
+              'minicpm5',
+            ),
+          ),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+        ],
+      );
+
+      // 与降级态对齐：Supported 态也显式提供返回键，避免返回入口跨状态不一致。
+      expect(find.byType(BackButton), findsOneWidget);
+    });
+
     testWidgets('应 渲染 下载模型/手动导入/已检测到模型 三区与两张下载卡片',
         (tester) async {
       final prefs = await SharedPreferences.getInstance();

@@ -177,7 +177,13 @@ class _SupportedScaffold extends ConsumerWidget {
         mini is DownloadStatusDownloaded || qwen is DownloadStatusDownloaded;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('模型设置'), elevation: 0),
+      // 与降级态（ai_page.ModelSetupPage）对齐：显式提供返回键，保证所有状态
+      // 下「返回」都可见，避免 Supported 态仅靠自动推断、根路由下缺失返回入口。
+      appBar: AppBar(
+        leading: const BackButton(),
+        title: const Text('模型设置'),
+        elevation: 0,
+      ),
       body: SafeArea(
         child: Column(
           children: [
