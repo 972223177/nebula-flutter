@@ -10,6 +10,8 @@
 /// 本模块**不感知** state。
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
@@ -23,70 +25,65 @@ import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dar
 
 const _log = NebulaLogger('ConvSyncHandler');
 
-/// 服务端拉取会话列表并写库(初次拉取路径)。
+/// 服务端拉取会话列表并写库(初次拉取 / 手动刷新 / 重连补偿 共用单一入口)。
 ///
-/// 返回 `true` 表示成功,`false` 表示失败。
+/// 返回 [ConvListResp](成功)或 `null`(失败,由 [onError] 上报)。
 ///
-/// [onError] 失败时回调(notifier 用此设置 Error state;Reconnect 流程传 null
-/// ——失败由 service 自身的 errors map 记录,不污染 state)。
+/// [onError] 由各调用方自行决定语义:首屏填 `ConvListError`、重连补偿记
+/// `errors` map。授权失效(1001/110x)已由 GrpcCodec 唯一入口统一处理
+/// (自动刷新 token,刷新失败才登出),此处仅经 [onError] 给出友好文案。
 ///
-/// **注意**:授权失效(1001/110x)已由 GrpcCodec 唯一入口统一处理——
-/// 自动刷新 token,刷新失败才登出跳转。本方法只需在 [onError] 给出友好文案,
-/// 无需自行调用登出逻辑。手动刷新见 [refreshConversations]。
-Future<bool> fetchAndWriteConversations(
+/// ## 并发去重(inflight 守卫)
+/// module 级 [_convListInFlight] 保证「首屏进入会话列表」与「重连补偿步骤 1」
+/// 几乎同时触发时,只发 **1 次** `repo.list()`,两调用方共享同一响应。
+/// 写库([writeConvListResp])与单聊资料刷新([_refreshPeerInfos])均在守卫内
+/// 执行一次(幂等);错误上报由各自 [onError] 负责,成功路径不触发、失败路径
+/// 各自触发,互不干扰。
+Future<ConvListResp?> fetchConversations(
   Ref ref,
   String userId, {
   CancelToken? cancelToken,
-  bool isBackground = false,
   void Function(String message)? onError,
 }) async {
   try {
-    final repo = ref.read(conversationRepositoryProvider);
-    final resp =
-        await repo.list(cancelToken: cancelToken ?? CancelToken());
-    await writeConvListResp(ref, resp, userId);
-    await _refreshPeerInfos(ref, resp, userId);
-    return true;
+    return await _guardedFetchConvList(ref, userId, cancelToken ?? CancelToken());
   } on UnauthorizedException {
-    // 授权失效已交由 GrpcCodec 唯一入口统一处理（自动刷新 → 失败才登出），
-    // 此处仅给出友好文案。
     onError?.call('未授权，请重新登录');
-    return false;
+    return null;
   } catch (e) {
     onError?.call('$e');
-    return false;
+    return null;
   }
 }
 
-/// 服务端拉取会话列表并写库(手动刷新 / 下拉刷新路径)。
+/// 带 inflight 守卫的底层拉取:仅去重 `repo.list()` 这一网络请求。
 ///
-/// 与 [fetchAndWriteConversations] 的区别:
-///   - 授权失效同样由 GrpcCodec 统一处理(自动刷新 → 失败才登出)。本方法
-///     在 [onError] 给出「会话已过期」提示,但刷新成功时用户无感知。
-///   - 冷启动 / 未登录等场景应使用 [fetchAndWriteConversations]。
-///
-/// [cancelToken] 可选传入外部管理的令牌。不传时内部创建独立令牌(不可被外部取消)。
-Future<bool> refreshConversations(
+/// 并发调用时后者直接复用前者的 [Future],两者共享同一响应;写库与单聊资料
+/// 刷新在守卫内执行一次,避免重复 RPC 与重复写库。
+Future<ConvListResp>? _convListInFlight;
+
+Future<ConvListResp> _guardedFetchConvList(
   Ref ref,
-  String userId, {
-  CancelToken? cancelToken,
-  bool isBackground = false,
-  void Function(String message)? onError,
-}) async {
-  try {
-    final repo = ref.read(conversationRepositoryProvider);
-    final resp =
-        await repo.list(cancelToken: cancelToken ?? CancelToken());
-    await writeConvListResp(ref, resp, userId);
-    await _refreshPeerInfos(ref, resp, userId);
-    return true;
-  } on UnauthorizedException {
-    onError?.call('会话已过期，请重新登录');
-    return false;
-  } catch (e) {
-    onError?.call('$e');
-    return false;
-  }
+  String userId,
+  CancelToken token,
+) {
+  if (_convListInFlight != null) return _convListInFlight!;
+  final completer = Completer<ConvListResp>();
+  _convListInFlight = completer.future;
+  (() async {
+    try {
+      final repo = ref.read(conversationRepositoryProvider);
+      final resp = await repo.list(cancelToken: token);
+      await writeConvListResp(ref, resp, userId);
+      await _refreshPeerInfos(ref, resp, userId);
+      completer.complete(resp);
+    } catch (e, st) {
+      completer.completeError(e, st);
+    } finally {
+      _convListInFlight = null;
+    }
+  })();
+  return completer.future;
 }
 
 /// 批量刷新单聊对方资料(N2):一次 [UserInfoService.resolveAll] 覆盖全部 miss 的
@@ -115,8 +112,9 @@ Future<void> _refreshPeerInfos(Ref ref, ConvListResp resp, String userId) async 
 /// 防止服务端拉回时把本地累加的未读清零。
 ///
 /// 复用点:
-///   - [fetchAndWriteConversations] 先 RPC 再调此
-///   - `ReconnectCompensationService` 步 1 已拉好数据时直接传
+///   - [fetchConversations] 先 RPC 再调此(并发时经 inflight 守卫只执行一次)
+///   - `ReconnectCompensationService` 步 1 经 `ConversationListNotifier.fetchAndWrite`
+///     已拉好数据时由 [fetchConversations] 统一写库
 Future<void> writeConvListResp(
   Ref ref,
   ConvListResp resp,

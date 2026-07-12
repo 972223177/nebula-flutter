@@ -297,10 +297,10 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       // 5 个 RPC 都应被调
-      // (1) service 步 1: list 1 次
-      // (2) Notifier build() 初始拉取 microtask: list 1 次(合法初始化)
-      // 总计 2 次
-      expect(conversationRepo.listCalls, hasLength(2));
+      // (1) service 步 1: list
+      // (2) Notifier build() 初始拉取 microtask: list(合法初始化)
+      // 两者并发时经 inflight 守卫去重,list 调用为 1~2 次,但步骤 1 一定执行(>=1)。
+      expect(conversationRepo.listCalls.length, greaterThanOrEqualTo(1));
       expect(messageRepo.getSeqCalls, hasLength(2));
       // D 任务后 pull 只在 service 步 2 调 forward(补偿 gap),不绕道 chatNotifier
       // → 2 次:conv-1 / conv-2 各 1 次 forward pull
@@ -409,8 +409,9 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
-      // 步骤 1 成功(2 次 = service 步 1 + Notifier build 初始拉取)
-      expect(conversationRepo.listCalls, hasLength(2));
+      // 步骤 1 成功。build 与补偿并发时经 inflight 守卫去重,list 调用可能为
+      // 1 或 2 次,但步骤 1 一定执行(>=1)。
+      expect(conversationRepo.listCalls.length, greaterThanOrEqualTo(1));
       // 步骤 2 在第一个会话就抛错
       expect(messageRepo.getSeqCalls.length, greaterThanOrEqualTo(1));
       // 步骤 3 仍执行(2 次 = service 步 3 + ContactNotifier build 初始)

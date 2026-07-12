@@ -27,7 +27,7 @@ import 'grpc_isolate_event.dart';
 /// 在 gRPC 重连成功后由 [GrpcEngine.onReconnectSuccess] 触发，
 /// 串行执行 5 步补拉流程并把结果通过 Notifier 公开方法下发到 UI / Drift：
 ///
-/// 1. 拉取会话列表 → `ConversationListNotifier.onConversationsFetched`
+/// 1. 拉取会话列表 → `ConversationListNotifier.fetchAndWrite`(含 inflight 守卫,与首屏 build 共享同一 RPC)
 ///    (同时刷新各会话「消息概要」lastMessagePreview/lastMessageTs，
 ///     由 `upsertPreservingUnread` 写库，不依赖步骤 2)
 /// 2. **仅对活跃会话**(已在聊天页打开、注册进 `ActiveChatRegistry` 的)补拉消息：
@@ -125,19 +125,15 @@ class ReconnectCompensationService {
     final state = CompensateState(startedAt: serverClock.now());
     final errors = <String, Object>{};
 
-    // 步骤 1: 拉取会话列表
+    // 步骤 1: 拉取会话列表 —— 经 ConversationListNotifier.fetchAndWrite 单一入口。
+    // 该入口含 inflight 守卫,与首屏 build 的拉取并发时共享同一 repo.list(),
+    // 避免「首屏 + 重连」双拉;失败经 onError 记入 errors map(不再直接调 RPC)。
     ConvListResp? convListResp;
-    try {
-      final convRepo = _container.read(conversationRepositoryProvider);
-      convListResp =
-          await convRepo.list().timeout(_stepTimeout);
-      _container
-          .read(conversationListProvider.notifier)
-          .onConversationsFetched(convListResp);
-    } catch (e) {
-      _log.error('步骤 1 conversation/list 失败: $e', error: e);
-      errors[ApiMethods.conversationList] = e;
-    }
+    convListResp = await _container
+        .read(conversationListProvider.notifier)
+        .fetchAndWrite(
+          onError: (m) => errors[ApiMethods.conversationList] = Exception(m),
+        );
 
     // 步骤 2: 仅对「活跃会话」(ActiveChatRegistry 中已打开的) 并发补拉消息。
     //
