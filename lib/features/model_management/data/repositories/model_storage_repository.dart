@@ -131,6 +131,19 @@ class ModelStorageRepository {
     return size == model.sizeBytes;
   }
 
+  /// 模型是否已落盘（正式 `.gguf` 存在且非空）。
+  ///
+  /// 与 [listDownloadedModelIds]（聊天页判断可用性所用）完全同口径——仅以「文件是否
+  /// 存在」为准，**不**校验 `size == [ModelInfo.sizeBytes]`。因为 [ModelInfo.sizeBytes]
+  /// 是写死的估算值，实际 GGUF 大小几乎不可能精确相等，若沿用 [isDuplicate] 的精确
+  /// 大小校验会导致「已下载却显示需下载」的假阴性。完整性由下载流程的 SHA256
+  /// 校验（[verifyAndFinalize]）保证，此处只回答 UI 关心的「文件在不在」。
+  Future<bool> isModelDownloaded(ModelInfo model) async {
+    final file = File(await finalPathFor(model));
+    if (!await file.exists()) return false;
+    return await file.length() > 0;
+  }
+
   /// 正式落盘路径（`{id}.gguf`）。
   Future<String> finalPathFor(ModelInfo model) async =>
       '${(await _dir()).path}/${model.id}.gguf';

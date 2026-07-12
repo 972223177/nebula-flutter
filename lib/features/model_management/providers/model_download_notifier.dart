@@ -142,14 +142,20 @@ class ModelDownloadNotifier extends Notifier<DownloadStatus> {
     _lastReceived = 0;
     _lastTotal = _model.sizeBytes;
 
-    // 去重命中则直接 skipped（isDuplicate 为异步，build 同步返回 idle）。
-    unawaited(_checkDuplicate());
+    // 已落盘则直接置为「已下载完成」（异步检查，build 同步返回 idle）。
+    unawaited(_checkAlreadyDownloaded());
     return const DownloadStatusIdle();
   }
 
-  Future<void> _checkDuplicate() async {
-    if (await _storage.isDuplicate(_model)) {
-      state = const DownloadStatusSkipped();
+  /// 进入卡片时探测模型是否已落盘。
+  ///
+  /// 以「文件是否存在」为准（[ModelStorageRepository.isModelDownloaded]），与聊天页
+  /// 判断可用性所用的 [listDownloadedModelIds] 完全同口径——修复此前用 [isDuplicate]
+  /// 精确大小校验导致「已下载却显示需下载」的假阴性（[ModelInfo.sizeBytes] 为估算值，
+  /// 实际 GGUF 大小几乎不可能相等）。
+  Future<void> _checkAlreadyDownloaded() async {
+    if (await _storage.isModelDownloaded(_model)) {
+      state = const DownloadStatusDownloaded();
     }
   }
 
@@ -158,8 +164,9 @@ class ModelDownloadNotifier extends Notifier<DownloadStatus> {
     _userCanceled = false;
     _paused = false;
 
-    if (await _storage.isDuplicate(_model)) {
-      state = const DownloadStatusSkipped();
+    // 已落盘（与卡片初始态同口径）：无需重复下载，直接置为已下载完成。
+    if (await _storage.isModelDownloaded(_model)) {
+      state = const DownloadStatusDownloaded();
       return;
     }
 

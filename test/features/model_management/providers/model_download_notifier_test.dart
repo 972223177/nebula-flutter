@@ -71,6 +71,49 @@ void main() {
       expect(repo.startInvoked, isTrue);
     });
   });
+
+  group('已落盘识别（与聊天页 listDownloadedModelIds 同口径）', () {
+    test('文件已落盘时 卡片初始态 应 直接为 DownloadStatusDownloaded', () async {
+      final detector = _FakeDetector();
+      final repo = _FakeRepo(Directory.systemTemp);
+      final storage = _FakeStorage()..downloaded = true;
+
+      final container = ProviderContainer(overrides: [
+        platformCapabilityDetectorProvider.overrideWithValue(detector),
+        modelDownloadRepositoryProvider.overrideWithValue(repo),
+        modelStorageRepositoryProvider.overrideWithValue(storage),
+      ]);
+      addTearDown(container.dispose);
+
+      // 首次 read 触发 build → _checkAlreadyDownloaded（异步）。
+      container.read(modelDownloadNotifierProvider('qwen3'));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      final state = container.read(modelDownloadNotifierProvider('qwen3'));
+      expect(state, isA<DownloadStatusDownloaded>());
+    });
+
+    test('文件已落盘时 start 应 短路为 DownloadStatusDownloaded 且不触发下载', () async {
+      final detector = _FakeDetector();
+      final repo = _FakeRepo(Directory.systemTemp);
+      final storage = _FakeStorage()..downloaded = true;
+
+      final container = ProviderContainer(overrides: [
+        platformCapabilityDetectorProvider.overrideWithValue(detector),
+        modelDownloadRepositoryProvider.overrideWithValue(repo),
+        modelStorageRepositoryProvider.overrideWithValue(storage),
+      ]);
+      addTearDown(container.dispose);
+
+      final notifier =
+          container.read(modelDownloadNotifierProvider('qwen3').notifier);
+      await notifier.start();
+
+      final state = container.read(modelDownloadNotifierProvider('qwen3'));
+      expect(state, isA<DownloadStatusDownloaded>());
+      expect(repo.startInvoked, isFalse);
+    });
+  });
 }
 
 /// ── Fakes ────────────────────────────────────────────────────────────────
@@ -92,9 +135,13 @@ class _FakeStorage extends ModelStorageRepository {
   _FakeStorage() : super(Directory.systemTemp);
 
   bool duplicate = false;
+  bool downloaded = false;
 
   @override
   Future<bool> isDuplicate(ModelInfo model) async => duplicate;
+
+  @override
+  Future<bool> isModelDownloaded(ModelInfo model) async => downloaded;
 }
 
 class _FakeRepo extends ModelDownloadRepository {

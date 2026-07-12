@@ -285,4 +285,21 @@ void main() {
     await tester.pump();
     expect(c.text, '在的吗');
   });
+
+  testWidgets('竖屏布局 → 模式切换与候选均正常渲染（无 unbounded 断言）',
+      (tester) async {
+    // 默认测试视口（800x600）为横屏，此处显式切竖屏回归 _Body 竖屏分支。
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      _build(const SmartReplyReady(
+        [SmartReplyCandidate(text: '你好呀', index: 0)],
+        ReplyMode.contextReply,
+      )),
+    );
+    expect(find.text('你好呀'), findsOneWidget);
+    expect(find.text('建议'), findsOneWidget);
+    expect(find.text('润色'), findsOneWidget);
+  });
 }

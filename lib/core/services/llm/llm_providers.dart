@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/ai_smart_reply_log.dart';
-import 'llm_capability.dart';
 import 'llm_engine_channel.dart';
 import 'model_manager.dart';
 import '../platform_capability/platform_capability_detector.dart';
@@ -26,31 +25,6 @@ final platformCapabilityDetectorProvider =
     Provider<PlatformCapabilityDetector>(
   (ref) => PlatformCapabilityDetector(),
 );
-
-/// 设备 LLM 能力状态 Provider（Phase 8 接口占位符）。
-///
-/// **状态架构声明**：本计划不读取 Detector 的任何未定义字段
-/// （Detector 仅有 `_cachedFacts` + `detect()` + `invalidateCache()`，无 `lastResult`）。
-/// 占位实现始终返回 [LlmCapabilityUnknown]，并附文档注释。
-///
-/// **唯一状态源**：页面的三个状态（Unknown/Unsupported/Supported）以
-/// `ModelSetupNotifier`（7-04）为 single source of truth，UI 只
-/// `ref.watch(modelSetupNotifierProvider)`。本 Provider 仅作为 Phase 8 契约占位，
-/// 不在 Phase 7 驱动 UI。
-final llmCapabilityProvider =
-    Provider<LlmCapability>((ref) => const LlmCapabilityUnknown());
-
-/// 从 [LlmCapability] 派生轻量三态枚举，供 UI / Phase 8 ModelProvider 消费。
-///
-/// 签名冻结：`Provider<LlmCapabilityStatus>`。
-final llmCapabilityStatusProvider = Provider<LlmCapabilityStatus>((ref) {
-  final cap = ref.watch(llmCapabilityProvider);
-  return switch (cap) {
-    LlmSupported() => LlmCapabilityStatus.supported,
-    LlmUnsupported() => LlmCapabilityStatus.unsupported,
-    LlmCapabilityUnknown() => LlmCapabilityStatus.unknown,
-  };
-});
 
 // 注：llmEngineChannelProvider 由 INFRA-03（Plan 7-03）定义，此处不重复。
 

@@ -4,13 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
-import '../../../core/services/llm/llm_capability.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/providers.dart';
 import '../../../core/widgets/nebula_sheet.dart';
+import '../../../features/ai/providers/model_setup_notifier.dart';
 import '../../../features/model_management/data/models/model_info.dart';
 import '../../../features/model_management/providers/model_provider.dart';
 import '../../../features/model_management/ui/dialogs/first_auth_dialog.dart';
@@ -43,8 +43,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final aiState = ref.watch(modelProviderProvider);
     final aiEnabled =
         aiState is ModelProviderReady ? aiState.aiEnabled : false;
-    final capStatus = ref.watch(llmCapabilityStatusProvider);
-    final aiSupported = capStatus == LlmCapabilityStatus.supported;
+    // 设备能力以 [modelSetupNotifierProvider] 为唯一真实检测源（SSOT）——它构造即
+    // 异步跑 PlatformCapabilityDetector.detect()。此前误用 llm_providers 的占位
+    // Provider（恒返回 Unknown），导致设置页永远判定「不支持」。
+    final setupState = ref.watch(modelSetupNotifierProvider);
+    final aiSupported = setupState is ModelSetupSupported;
+    final aiChecking =
+        setupState is ModelSetupInitial || setupState is ModelSetupChecking;
     final disableCtx = ref.watch(aiContextPrefProvider);
 
     return Scaffold(
@@ -55,7 +60,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           children: [
             ..._appearanceSection(context, ref, themeMode),
             ..._privacySection(context, ref, approvalMode),
-            ..._aiSection(context, ref, aiEnabled, aiSupported, disableCtx),
+            ..._aiSection(
+                context, ref, aiEnabled, aiSupported, aiChecking, disableCtx),
             ..._debugSection(context, ref),
           ],
         ),
@@ -111,20 +117,34 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   /// 模型信息 subtitle（UI-04）：行1 = `ModelInfo.metaLine`（名称·大小·量化），
-  /// 行2 = 后端·状态。未加载返回「未加载模型」；scope 外 id（自定义导入/不同映射）
-  /// 回退显示原始 id + 后端·状态，避免误显「未加载模型」（评审回填 MEDIUM-4）。
-  String _modelInfoText(ModelManager mgr) {
+  /// 行2 = 后端·状态。scope 外 id（自定义导入/不同映射）回退显示原始 id + 后端·状态，
+  /// 避免误显「未加载模型」（评审回填 MEDIUM-4）。
+  ///
+  /// **未加载时的诚实回退**：`ModelManager` 的加载是聊天页首次推理时的懒加载，
+  /// 设置页未点过推理时 `loadedModelId` 恒为 null。此时若已有下载好的 chat 模型，
+  /// 应展示「已下载 · 待加载」而非笼统「未加载模型」，与聊天页「已就绪可用」一致。
+  String _modelInfoText(ModelManager mgr, ModelProviderState aiState) {
     final id = mgr.loadedModelId;
     final statusLabel = _modelStatusLabel(mgr.status.value);
-    if (id == null) return '未加载模型';
-    final info = kModelScopeModels.where((m) => m.id == id).firstOrNull;
-    if (info == null) {
+    if (id != null) {
+      final info = kModelScopeModels.where((m) => m.id == id).firstOrNull;
       final backend = mgr.loadedBackend ?? '—';
-      return '$id\n$backend · $statusLabel';
+      final line1 = info?.metaLine ?? id;
+      return '$line1\n$backend · $statusLabel';
     }
-    final line1 = info.metaLine;
-    final backend = mgr.loadedBackend ?? '—';
-    return '$line1\n$backend · $statusLabel';
+    // 未加载：回退到已下载的默认（或首个）chat 模型信息。
+    final downloadedChat = aiState is ModelProviderReady
+        ? kModelScopeModels.where(
+            (m) => !m.isEmbedding && aiState.downloadedIds.contains(m.id))
+        : const Iterable<ModelInfo>.empty();
+    if (downloadedChat.isEmpty) return '未加载模型';
+    final defaultId =
+        aiState is ModelProviderReady ? aiState.defaultModelId : null;
+    final info = downloadedChat.firstWhere(
+      (m) => m.id == defaultId,
+      orElse: () => downloadedChat.first,
+    );
+    return '${info.metaLine}\n已下载 · 待加载';
   }
 
   /// 模型加载状态文案（两条分支共用，避免重复 switch）。
@@ -252,18 +272,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     WidgetRef ref,
     bool aiEnabled,
     bool aiSupported,
+    bool aiChecking,
     bool disableCtx,
   ) {
     final scheme = Theme.of(context).colorScheme;
+    // 三态文案：检测中不误报「不支持」，避免检测尚未落定时的错误灰化提示。
+    final aiSubtitle = aiSupported
+        ? '在设备本地运行，不上传消息'
+        : (aiChecking ? '正在检测设备能力…' : '当前设备不支持 AI 推理');
     return [
       _sectionTitle(context, 'AI'),
       SwitchListTile(
         key: const Key('aiEnabledSwitch'),
         secondary: Icon(Icons.auto_awesome, color: scheme.onSurfaceVariant),
         title: const Text('AI 智能回复'),
-        subtitle: Text(
-          aiSupported ? '在设备本地运行，不上传消息' : '当前设备不支持 AI 推理',
-        ),
+        subtitle: Text(aiSubtitle),
         activeThumbColor: scheme.primary,
         value: aiEnabled,
         onChanged: aiSupported ? (v) => _onAiToggle(context, ref, v) : null,
@@ -281,7 +304,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ListTile(
         leading: Icon(Icons.memory, color: scheme.onSurfaceVariant),
         title: const Text('模型信息'),
-        subtitle: Text(_modelInfoText(ref.watch(modelManagerProvider))),
+        subtitle: Text(_modelInfoText(
+          ref.watch(modelManagerProvider),
+          ref.watch(modelProviderProvider),
+        )),
       ),
       const Divider(height: 1),
       ListTile(

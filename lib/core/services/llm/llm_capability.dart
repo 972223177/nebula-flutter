@@ -32,15 +32,3 @@ class LlmUnsupported extends LlmCapability {
 class LlmCapabilityUnknown extends LlmCapability {
   const LlmCapabilityUnknown();
 }
-
-/// [LlmCapability] 三态的轻量枚举，供 `llmCapabilityStatusProvider` 派生使用。
-enum LlmCapabilityStatus {
-  /// 已确认支持。
-  supported,
-
-  /// 已确认不支持。
-  unsupported,
-
-  /// 尚未探测。
-  unknown,
-}

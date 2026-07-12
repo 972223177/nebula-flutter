@@ -3,11 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:nebula_flutter/core/services/llm/llm_capability.dart';
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
+import 'package:nebula_flutter/features/ai/providers/model_setup_notifier.dart';
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
@@ -38,6 +38,14 @@ class FakeModelManager extends ModelManager {
         );
 }
 
+/// 设备能力检测源假实现：直接返回固定态，跳过父类 build() 的真实 detect() kickoff。
+class FakeModelSetupNotifier extends ModelSetupNotifier {
+  FakeModelSetupNotifier(this._state);
+  final ModelSetupState _state;
+  @override
+  ModelSetupState build() => _state;
+}
+
 class FakeModelProvider extends ModelProvider {
   @override
   ModelProviderState build() =>
@@ -53,6 +61,27 @@ class FakeModelProvider extends ModelProvider {
       aiEnabled: false,
       defaultModelId: null,
       downloadedIds: [],
+    );
+  }
+}
+
+/// 已下载 chat 模型（qwen3）的 ModelProvider 假实现，验证「已下载·待加载」回退文案。
+class FakeModelProviderDownloaded extends ModelProvider {
+  @override
+  ModelProviderState build() => const ModelProviderReady(
+        aiEnabled: false,
+        defaultModelId: 'qwen3',
+        downloadedIds: ['qwen3'],
+      );
+
+  @override
+  Future<void> disableAi() async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setBool('ai_enabled_pref', false);
+    state = const ModelProviderReady(
+      aiEnabled: false,
+      defaultModelId: 'qwen3',
+      downloadedIds: ['qwen3'],
     );
   }
 }
@@ -93,16 +122,24 @@ class FakePrivacyNotifier extends PrivacyNotifier {
 
 Future<ProviderScope> _scope({
   bool supported = false,
+  ModelSetupState? setupState,
   ModelManager? modelManager,
+  ModelProvider? modelProvider,
 }) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
+  // 设备能力以 modelSetupNotifierProvider 为 SSOT（与设置页生产代码一致，替换原本
+  // 误用的占位 Provider）。supported 切换 Supported/Unsupported
+  // 两套态；检测中用例直接用 setupState 直传。
+  final setup = setupState ??
+      (supported
+          ? const ModelSetupSupported()
+          : const ModelSetupUnsupported('测试设备不支持'));
   return ProviderScope(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
-      llmCapabilityStatusProvider
-          .overrideWithValue(supported ? LlmCapabilityStatus.supported : LlmCapabilityStatus.unknown),
-      modelProviderProvider.overrideWith(() => FakeModelProvider()),
+      modelSetupNotifierProvider.overrideWith(() => FakeModelSetupNotifier(setup)),
+      modelProviderProvider.overrideWith(() => modelProvider ?? FakeModelProvider()),
       privacyNotifierProvider.overrideWith(() => FakePrivacyNotifier()),
       modelManagerProvider.overrideWithValue(modelManager ?? FakeModelManager()),
     ],
@@ -168,6 +205,22 @@ void main() {
     ));
     expect(find.textContaining('custom_model'), findsOneWidget);
     expect(find.text('未加载模型'), findsNothing);
+  });
+
+  testWidgets('设备能力检测中时 应 显示"正在检测设备能力…"且开关置灰', (tester) async {
+    await tester.pumpWidget(await _scope(setupState: const ModelSetupChecking()));
+    expect(find.text('正在检测设备能力…'), findsOneWidget);
+    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
+    expect(tile.onChanged, isNull);
+  });
+
+  testWidgets('模型信息条目（已下载未加载）：subtitle 含 已下载·待加载', (tester) async {
+    await tester.pumpWidget(await _scope(
+      supported: true,
+      modelManager: FakeModelManager(),
+      modelProvider: FakeModelProviderDownloaded(),
+    ));
+    expect(find.textContaining('已下载 · 待加载'), findsOneWidget);
   });
 
   testWidgets('设备不支持时 AI 开关置灰（SwitchListTile.onChanged 为 null）', (tester) async {

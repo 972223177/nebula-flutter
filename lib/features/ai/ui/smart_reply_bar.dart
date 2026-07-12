@@ -80,9 +80,15 @@ class _Body extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            mode,
+            // mode 必须包 Expanded：否则作为 Row 的非 flex 子项会拿到无限宽约束，
+            // 导致内部 _ModeSegmented 的 Row(Expanded tab) 报 unbounded 布局错误。
+            Expanded(
+              flex: 1,
+              child: mode,
+            ),
             AppSpacing.gapXl,
             Expanded(
+              flex: 2,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
