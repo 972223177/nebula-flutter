@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/route_paths.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/notice_box.dart';
@@ -180,7 +182,17 @@ class _SupportedScaffold extends ConsumerWidget {
       // 与降级态（ai_page.ModelSetupPage）对齐：显式提供返回键，保证所有状态
       // 下「返回」都可见，避免 Supported 态仅靠自动推断、根路由下缺失返回入口。
       appBar: AppBar(
-        leading: const BackButton(),
+        // 与降级态对齐：显式提供返回键。优先 pop，根路由（无上一页）下改跳首页，
+        // 避免返回键可见却点了无反应。
+        leading: BackButton(
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(RoutePaths.conversations);
+            }
+          },
+        ),
         title: const Text('模型设置'),
         elevation: 0,
       ),

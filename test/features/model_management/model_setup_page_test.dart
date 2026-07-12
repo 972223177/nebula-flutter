@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:nebula_flutter/core/constants/route_paths.dart';
 
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
@@ -158,6 +161,55 @@ Future<void> pumpDialog(WidgetTester tester, Widget dialog,
     ProviderScope(
       overrides: extra,
       child: MaterialApp(home: dialog),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// 首页探针：仅用于验证根路由下返回键兜底跳转到 /conversations。
+class _HomeProbe extends StatelessWidget {
+  const _HomeProbe();
+
+  @override
+  Widget build(BuildContext context) =>
+      const Scaffold(body: Center(child: Text('CONVERSATIONS_HOME')));
+}
+
+/// 以 [RoutePaths.modelSetup] 为根路由渲染整页（无上一页，canPop=false 兜底场景）。
+Future<void> pumpAtRoot(WidgetTester tester,
+    {required ModelSetupState setupState, List<Override> extra = const []}) async {
+  final router = GoRouter(
+    initialLocation: RoutePaths.modelSetup,
+    routes: [
+      GoRoute(
+        path: RoutePaths.modelSetup,
+        builder: (_, _) => const ModelSetupPage(),
+      ),
+      GoRoute(
+        path: RoutePaths.conversations,
+        builder: (_, _) => const _HomeProbe(),
+      ),
+    ],
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: <Override>[
+        modelSetupNotifierProvider.overrideWith(
+          () => _FakeSetupNotifier(setupState),
+        ),
+        modelProviderProvider.overrideWith(
+          () => _FakeModelProvider(
+            const ModelProviderReady(
+              aiEnabled: true,
+              defaultModelId: 'minicpm5',
+              downloadedIds: [],
+            ),
+            'minicpm5',
+          ),
+        ),
+        ...extra,
+      ],
+      child: MaterialApp.router(routerConfig: router),
     ),
   );
   await tester.pumpAndSettle();
@@ -486,6 +538,48 @@ void main() {
       expect(find.text('大文件内存风险提示'), findsOneWidget);
       expect(find.textContaining('大于 2GB 的模型文件在加载时会占用大量内存'),
           findsOneWidget);
+    });
+  });
+
+  group('ModelSetupPage 返回键根路由兜底', () {
+    testWidgets('Supported 状态 根路由下 点击返回 应 跳首页（canPop=false 兜底）',
+        (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      await pumpAtRoot(
+        tester,
+        setupState: const ModelSetupSupported(),
+        extra: [
+          modelDownloadNotifierProvider.overrideWith2(
+            (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
+          ),
+          modelScanNotifierProvider
+              .overrideWith(() => _FakeScanNotifier(const ModelScanIdle())),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+        ],
+      );
+
+      // 根路由：无上一页，返回键仍可见。
+      expect(find.byType(BackButton), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      // 兜底跳首页，而非无效 pop。
+      expect(find.text('CONVERSATIONS_HOME'), findsOneWidget);
+    });
+
+    testWidgets('Unsupported 状态 根路由下 点击返回 应 跳首页（降级态 onBack 兜底）',
+        (tester) async {
+      await pumpAtRoot(
+        tester,
+        setupState: const ModelSetupUnsupported('缺少 NPU 加速单元'),
+      );
+
+      expect(find.byType(BackButton), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      // 降级态（ai_page.ModelSetupPage）onBack 同样兜底跳首页。
+      expect(find.text('CONVERSATIONS_HOME'), findsOneWidget);
     });
   });
 }

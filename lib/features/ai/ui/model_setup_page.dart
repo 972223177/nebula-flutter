@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/route_paths.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../providers/model_setup_notifier.dart';
@@ -22,8 +23,15 @@ class ModelSetupPage extends ConsumerWidget {
     final state = ref.watch(modelSetupNotifierProvider);
     final notifier = ref.read(modelSetupNotifierProvider.notifier);
 
-    // 纯 UI 导航返回（W2 合规）：返回不触发任何业务状态变更。
-    void onBack() => context.pop();
+    // 纯 UI 导航返回（W2 合规）：优先 pop（被 push 进入时回上一页）；
+    // 根路由（无上一页）下 pop 无效，改跳首页，保证返回键始终可走。
+    void onBack() {
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go(RoutePaths.conversations);
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(
