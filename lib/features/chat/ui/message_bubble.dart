@@ -35,71 +35,78 @@ class MessageBubble extends StatelessWidget {
         ? scheme.primaryContainer
         : scheme.outlineVariant.withValues(alpha: 0.3);
 
-    return Padding(
-      // M3: 12dp 水平 / 4dp 垂直
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.xs,
-      ),
-      child: Column(
-        crossAxisAlignment: alignment,
-        children: [
-          GestureDetector(
-            onLongPress: () => _showMenu(context),
-            child: Container(
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.of(context).size.width * 0.75,
-              ),
-              // M3: 16dp 水平 / 12dp 垂直
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.md,
-              ),
-              decoration: BoxDecoration(
-                color: bgColor,
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(AppSpacing.radiusLg),
-                  topRight: const Radius.circular(AppSpacing.radiusLg),
-                  bottomLeft: Radius.circular(
-                    isMine ? AppSpacing.radiusLg : AppSpacing.xs,
-                  ),
-                  bottomRight: Radius.circular(
-                    isMine ? AppSpacing.xs : AppSpacing.radiusLg,
-                  ),
-                ),
-                border: Border.all(color: borderColor, width: 0.5),
-              ),
-              child: Text(
-                message.content,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: textColor,
-                  height: 1.4,
-                ),
-              ),
-            ),
+    // 气泡最大宽度取父约束的 75%：因列表无横向 padding，此处
+    // constraints.maxWidth 即全屏宽，等价于原 0.75×屏宽（逐像素一致）。
+    // 改用容器相对值后：① 键盘弹起/旋转不再触发 MediaQuery 依赖重建；
+    // ② 分屏/窄容器下自适应（性能审查 U3）。
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final maxBubbleWidth = constraints.maxWidth * 0.75;
+        return Padding(
+          // M3: 12dp 水平 / 4dp 垂直
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.xs,
           ),
-          const SizedBox(height: AppSpacing.xs),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          child: Column(
+            crossAxisAlignment: alignment,
             children: [
-              Text(
-                _formatTime(message.clientTs),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
+              GestureDetector(
+                onLongPress: () => _showMenu(context),
+                child: Container(
+                  constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+                  // M3: 16dp 水平 / 12dp 垂直
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg,
+                    vertical: AppSpacing.md,
+                  ),
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: BorderRadius.only(
+                      topLeft: const Radius.circular(AppSpacing.radiusLg),
+                      topRight: const Radius.circular(AppSpacing.radiusLg),
+                      bottomLeft: Radius.circular(
+                        isMine ? AppSpacing.radiusLg : AppSpacing.xs,
+                      ),
+                      bottomRight: Radius.circular(
+                        isMine ? AppSpacing.xs : AppSpacing.radiusLg,
+                      ),
+                    ),
+                    border: Border.all(color: borderColor, width: 0.5),
+                  ),
+                  child: Text(
+                    message.content,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: textColor,
+                      height: 1.4,
+                    ),
+                  ),
                 ),
               ),
-              if (isMine) ...[
-                AppSpacing.gapXs,
-                MessageStatusIcon(
-                  localId: message.localId,
-                  status: message.status,
-                  onRetry: onRetry,
-                ),
-              ],
+              const SizedBox(height: AppSpacing.xs),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _formatTime(message.clientTs),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (isMine) ...[
+                    AppSpacing.gapXs,
+                    MessageStatusIcon(
+                      localId: message.localId,
+                      status: message.status,
+                      onRetry: onRetry,
+                    ),
+                  ],
+                ],
+              ),
             ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
