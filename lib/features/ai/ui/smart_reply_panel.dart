@@ -174,7 +174,7 @@ class _SmartReplySheetState extends ConsumerState<_SmartReplySheet> {
                         height: 4,
                         decoration: BoxDecoration(
                           color: scheme.onSurfaceVariant.withValues(alpha: 0.35),
-                          borderRadius: BorderRadius.circular(2),
+                          borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
                         ),
                       ),
                     ),

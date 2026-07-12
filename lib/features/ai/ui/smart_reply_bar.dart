@@ -74,31 +74,39 @@ class _Body extends StatelessWidget {
       _ => const SizedBox.shrink(),
     };
 
-    if (orientation == Orientation.landscape) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // mode 必须包 Expanded：否则作为 Row 的非 flex 子项会拿到无限宽约束，
-            // 导致内部 _ModeSegmented 的 Row(Expanded tab) 报 unbounded 布局错误。
-            Expanded(
-              flex: 1,
-              child: mode,
+    return orientation == Orientation.landscape
+        ? _buildLandscape(mode: mode, content: content)
+        : _buildPortrait(mode: mode, content: content);
+  }
+
+  /// 横屏：模式段与内容左右分栏（mode 必须包 Expanded，否则其内部
+  /// `Row(Expanded tab)` 会因无限宽约束报 unbounded 布局错误）。
+  Widget _buildLandscape({
+    required Widget mode,
+    required Widget content,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(flex: 1, child: mode),
+          AppSpacing.gapXl,
+          Expanded(
+            flex: 2,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [content, _ElapsedChip(elapsed: state.elapsed)],
             ),
-            AppSpacing.gapXl,
-            Expanded(
-              flex: 2,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [content, _ElapsedChip(elapsed: state.elapsed)],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 竖屏：模式段在上、内容在下。
+  Widget _buildPortrait({required Widget mode, required Widget content}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Column(

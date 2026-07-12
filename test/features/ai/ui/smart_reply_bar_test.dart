@@ -93,6 +93,21 @@ class _FakeDetector extends PlatformCapabilityDetector {
   Future<int> getAvailableMemoryBytes() async => 8 * 1024 * 1024 * 1024;
 }
 
+/// 可变 state 的假 Notifier（用于 AnimatedSize 态切换断言）。
+class _MutableSmartReplyNotifier extends SmartReplyNotifier {
+  _MutableSmartReplyNotifier(this._current, super.conversationId);
+
+  SmartReplyState _current;
+
+  @override
+  SmartReplyState build() => _current;
+
+  void update(SmartReplyState next) {
+    _current = next;
+    state = next;
+  }
+}
+
 const _kConversationId = 'c1';
 
 Widget _build(SmartReplyState state,
@@ -106,6 +121,25 @@ Widget _build(SmartReplyState state,
       modelManagerProvider.overrideWithValue(
         modelManager ?? FakeModelManagerNoEmbed(),
       ),
+      chatNotifierProvider(_kConversationId)
+          .overrideWith(() => FakeChatNotifier(_kConversationId)),
+      aiContextPrefProvider.overrideWith(() => FakeAiContextNotifier(false)),
+      if (inputController != null)
+        chatInputControllerProvider(_kConversationId).overrideWithValue(inputController),
+    ],
+    child: const MaterialApp(
+      home: Scaffold(body: SmartReplyContent(conversationId: _kConversationId)),
+    ),
+  );
+}
+
+/// 用可变 Notifier 构建 [SmartReplyContent]（用于 AnimatedSize 态切换断言）。
+Widget _buildNotifier(_MutableSmartReplyNotifier notifier,
+    {TextEditingController? inputController}) {
+  return ProviderScope(
+    overrides: [
+      smartReplyProvider.overrideWith2((id) => notifier),
+      modelManagerProvider.overrideWithValue(FakeModelManagerNoEmbed()),
       chatNotifierProvider(_kConversationId)
           .overrideWith(() => FakeChatNotifier(_kConversationId)),
       aiContextPrefProvider.overrideWith(() => FakeAiContextNotifier(false)),
@@ -301,5 +335,34 @@ void main() {
     expect(find.text('你好呀'), findsOneWidget);
     expect(find.text('建议'), findsOneWidget);
     expect(find.text('润色'), findsOneWidget);
+  });
+
+  testWidgets('五态切换 应 触发 AnimatedSize 收缩（候选 3 条 → Idle 隐藏）',
+      (tester) async {
+    final notifier = _MutableSmartReplyNotifier(
+      const SmartReplyReady(
+        [
+          SmartReplyCandidate(text: '回复一', index: 0),
+          SmartReplyCandidate(text: '回复二', index: 1),
+          SmartReplyCandidate(text: '回复三', index: 2),
+        ],
+        ReplyMode.contextReply,
+      ),
+      _kConversationId,
+    );
+    await tester.pumpWidget(_buildNotifier(notifier));
+    await tester.pumpAndSettle();
+
+    // AnimatedSize 包裹内容体，候选态高度 > 0。
+    expect(find.byType(AnimatedSize), findsWidgets);
+    final sizeWithCandidates = tester.getSize(find.byType(AnimatedSize));
+    expect(sizeWithCandidates.height, greaterThan(0));
+
+    // 切到 Idle（内容体返回 SizedBox.shrink）→ 等待 200ms 动画收缩至 0。
+    notifier.update(const SmartReplyIdle(ReplyMode.contextReply));
+    await tester.pumpAndSettle();
+
+    final sizeIdle = tester.getSize(find.byType(AnimatedSize));
+    expect(sizeIdle.height, equals(0));
   });
 }

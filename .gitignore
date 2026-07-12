@@ -82,3 +82,4 @@ generated-images/
 design-explorer/
 docs/interaction-design-audit.md
 PERFORMANCE_REVIEW.md
+lib/features/ai_assistant/data/tool_handlers/api_keys.dart
