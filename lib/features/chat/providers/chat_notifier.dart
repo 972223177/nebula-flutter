@@ -390,15 +390,26 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     _syncFromServer(token);
   }
 
+  /// 把服务端 pull 回来的 proto 消息转 Domain 并按 `msgId` 去重。
+  ///
+  /// 命中本地已存在行时复用其 `localId`、沿用其当前状态(避免重复气泡与已读
+  /// 回退为 `sent`)；未命中才走 [MessageModel.fromProto] 生成新 `localId`。
+  Future<List<MessageModel>> _dedupPulled(List<dynamic> protos) async {
+    if (protos.isEmpty) return const [];
+    final dao = ref.read(messagesDaoProvider);
+    final msgIds =
+        protos.map<int>((m) => m.msgId?.toInt() ?? 0).where((id) => id > 0);
+    final existing = await dao.findExistingByMsgIds(conversationId, msgIds);
+    return mapPulledMessages(protos, existing);
+  }
+
   /// 把 `PullMessagesResp` 写库并同步 `hasMore` 字段(Stream 自动推 messages)。
   ///
   /// `_syncFromServer` 与 `onMessagesPulled` 共用——前者先 RPC 再调此,
   /// 后者直接传入补偿流程已拉到的数据。
   Future<void> _writeMessagesToDb(PullMessagesResp resp) async {
     final dao = ref.read(messagesDaoProvider);
-    final newMsgs = resp.messages
-        .map((m) => MessageModel.fromProto(m, status: MessageStatus.sent))
-        .toList();
+    final newMsgs = await _dedupPulled(resp.messages);
     await dao.upsertBatch(newMsgs);
 
     // 更新 hasMore:Stream 不会自动更新这个字段,
@@ -507,9 +518,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
       if (token.isCancelled) return;
       final dao = ref.read(messagesDaoProvider);
-      final newMsgs = resp.messages
-          .map((m) => MessageModel.fromProto(m, status: MessageStatus.sent))
-          .toList();
+      final newMsgs = await _dedupPulled(resp.messages);
       // 批量 upsert,Stream 推 UI
       await dao.upsertBatch(newMsgs);
 

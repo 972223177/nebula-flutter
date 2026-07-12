@@ -4,6 +4,25 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 
+/// 模拟服务端 `ChatMessage` proto（[MessageModel.fromProto] 动态读取这些字段）。
+class _FakeProto {
+  _FakeProto({
+    required this.msgId,
+    required this.conversationId,
+    required this.senderUid,
+    required this.content,
+  });
+  final dynamic msgId;
+  final String conversationId;
+  final dynamic senderUid;
+  final String content;
+  // 以下为 fromProto 动态读取的字段，测试桩默认 null（走 fromProto 默认值）。
+  dynamic messageType;
+  dynamic clientTs;
+  dynamic serverTs;
+  dynamic receiverUid;
+}
+
 /// 验证 `MessagesDao.watchByConversation` 排序行为。
 ///
 /// 排序契约:`sortKey DESC, localId ASC`
@@ -410,6 +429,81 @@ void main() {
       // escapeFtsQuery 把 "alpha-bravo" → "\"alpha-bravo\""(FTS5 短语引用)
       final results = await db.messagesDao.searchByContent('alpha-bravo');
       expect(results, hasLength(1));
+    });
+  });
+
+  group('findExistingByMsgIds 与 pull 去重', () {
+    test('命中已存在 msgId 返回原 localId 与当前状态', () async {
+      await db.messagesDao.upsert(const MessageModel(
+        localId: 'orig',
+        msgId: 10,
+        conversationId: 'conv-1',
+        senderUid: 100,
+        content: 'hi',
+        status: MessageStatus.read,
+        clientTs: 1000,
+        serverTs: 1000,
+      ));
+
+      final map = await db.messagesDao.findExistingByMsgIds('conv-1', [10]);
+      expect(map, hasLength(1));
+      expect(map[10]?.localId, equals('orig'));
+      expect(map[10]?.status, equals(MessageStatus.read));
+    });
+
+    test('未命中(未知 msgId / 空列表 / msgId≤0)返回空', () async {
+      await db.messagesDao.upsert(const MessageModel(
+        localId: 'orig',
+        msgId: 10,
+        conversationId: 'conv-1',
+        senderUid: 100,
+        content: 'hi',
+        status: MessageStatus.sent,
+        clientTs: 1000,
+        serverTs: 1000,
+      ));
+
+      expect(await db.messagesDao.findExistingByMsgIds('conv-1', [999]), isEmpty);
+      expect(await db.messagesDao.findExistingByMsgIds('conv-1', []), isEmpty);
+      expect(await db.messagesDao.findExistingByMsgIds('conv-1', [0]), isEmpty);
+    });
+
+    test('pull 回已存在 msgId 的消息不重复落库且沿用原状态', () async {
+      // 1. 本地已有一条(自己发的乐观消息被服务端确认,状态 read)
+      await db.messagesDao.upsert(const MessageModel(
+        localId: 'orig',
+        msgId: 10,
+        conversationId: 'conv-1',
+        senderUid: 100,
+        content: 'hi',
+        status: MessageStatus.read,
+        clientTs: 1000,
+        serverTs: 1000,
+      ));
+
+      // 2. 模拟服务端 pull 回同一条(msgId=10,pull 路径默认 status=sent)
+      final existing =
+          await db.messagesDao.findExistingByMsgIds('conv-1', [10]);
+      final pulled = mapPulledMessages(
+        [
+          _FakeProto(
+            msgId: 10,
+            conversationId: 'conv-1',
+            senderUid: 100,
+            content: 'hi',
+          ),
+        ],
+        existing,
+      );
+      await db.messagesDao.upsertBatch(pulled);
+
+      // 3. 断言:仍只有一行,复用原 localId、沿用 read 状态(不回退为 sent)
+      final rows = await db.messagesDao
+          .watchByConversation('conv-1', userId: '100')
+          .first;
+      expect(rows, hasLength(1), reason: '不应产生重复气泡');
+      expect(rows.first.localId, equals('orig'));
+      expect(rows.first.status, equals(MessageStatus.read));
     });
   });
 

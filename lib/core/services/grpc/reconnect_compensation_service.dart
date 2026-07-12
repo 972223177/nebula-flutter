@@ -292,11 +292,14 @@ class ReconnectCompensationService {
       // 直接写库(绕开 chatNotifier):SSOT 原则,补偿数据应直接入 Drift,
       // 不触发 chatNotifier build(否则会再调 _syncFromServer 拉一次 backward,
       // 与本次 forward 重复)。Stream 推 UI 自然反映。
-      await messagesDao.upsertBatch(
-        pullResp.messages
-            .map((m) => MessageModel.fromProto(m, status: MessageStatus.sent))
-            .toList(),
-      );
+      // 按 msgId 去重:命中本地已存在行复用其 localId + 沿用当前状态,
+      // 避免重连补偿把已落库消息再拉一遍造成重复气泡(见 mapPulledMessages)。
+      final msgIds = pullResp.messages
+          .map((m) => m.msgId.toInt())
+          .where((id) => id > 0);
+      final existing = await messagesDao.findExistingByMsgIds(convId, msgIds);
+      final models = mapPulledMessages(pullResp.messages, existing);
+      await messagesDao.upsertBatch(models);
 
       // 用最新 max(msgId) 作下一轮 cursor
       final newMax = await messagesDao.getMaxMsgId(convId);

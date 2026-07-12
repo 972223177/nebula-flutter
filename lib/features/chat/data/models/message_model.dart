@@ -211,3 +211,30 @@ class MessageModel {
         'seq': seq,
       };
 }
+
+/// pull 去重映射结果：`msgId` → 本地已存在行的 `(localId, status)`。
+///
+/// 由 [MessagesDao.findExistingByMsgIds] 提供，供 [mapPulledMessages] 复用
+/// 原 `localId` 与状态，避免同一条消息因 PK 不同而重复落库。
+typedef PulledMsgDedup = Map<int, ({String localId, MessageStatus status})>;
+
+/// 把服务端 pull 回来的多条消息转 Domain 模型，并按 `msgId` 去重。
+///
+/// [existingByMsgId] 命中本地已存在行时复用其 `localId`、沿用其当前状态
+/// （避免重复气泡与已读回退为 `sent`）；未命中才生成新 `localId`。
+///
+/// 两个 pull 落库点（chatNotifier 同步 / 重连补偿）共用，保证去重逻辑一致。
+List<MessageModel> mapPulledMessages(
+  List<dynamic> protos,
+  PulledMsgDedup existingByMsgId,
+) {
+  return protos.map((m) {
+    final msgId = m.msgId?.toInt() ?? 0;
+    final hit = msgId > 0 ? existingByMsgId[msgId] : null;
+    return MessageModel.fromProto(
+      m,
+      localId: hit?.localId,
+      status: hit?.status ?? MessageStatus.sent,
+    );
+  }).toList();
+}

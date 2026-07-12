@@ -197,6 +197,50 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     return row?.read(maxExpr) ?? 0;
   }
 
+  /// 按 msgId 批量查本地映射（pull 去重用）。
+  ///
+  /// 服务端返回的 `ChatMessage` 不含 `clientMessageId`，无法关联本地乐观消息的
+  /// `localId`；但每条消息有全局唯一的 `msgId`。pull 落库前先用本方法把已存在
+  /// `msgId` 映射回原 `localId` 与其当前状态，传给 [MessageModel.fromProto]，
+  /// 这样：
+  ///   - 复用原 PK(`localId`) 覆盖，避免同一条消息因 PK 不同而重复落库
+  ///     （表现为两条重叠气泡）；
+  ///   - 沿用原状态，避免已读(`read`)消息被 pull 回落成 `sent` 单勾的视觉回退。
+  ///
+  /// 返回 `msgId → (localId, status)`；[msgIds] 中不存在于本地或 ≤0 的不在返回内。
+  Future<Map<int, ({String localId, MessageStatus status})>>
+      findExistingByMsgIds(
+    String conversationId,
+    Iterable<int> msgIds,
+  ) async {
+    final ids = msgIds.where((id) => id > 0).toList(growable: false);
+    if (ids.isEmpty) return const {};
+    final rows = await (selectOnly(messages)
+          ..addColumns([
+            messages.msgId,
+            messages.localId,
+            messages.status,
+          ])
+          ..where(
+            messages.conversationId.equals(conversationId) &
+                messages.msgId.isIn(ids),
+          ))
+        .get();
+    final map = <int, ({String localId, MessageStatus status})>{};
+    for (final row in rows) {
+      final msgId = row.read<int>(messages.msgId);
+      if (msgId == null) continue;
+      final status = const MessageStatusConverter().fromSql(
+        row.read<int>(messages.status) ?? MessageStatus.sending.index,
+      );
+      map[msgId] = (
+        localId: row.read<String>(messages.localId) ?? '',
+        status: status,
+      );
+    }
+    return map;
+  }
+
   /// 清空某会话所有消息
   Future<int> deleteByConversation(String conversationId) {
     return (delete(messages)
