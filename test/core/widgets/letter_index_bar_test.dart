@@ -60,7 +60,7 @@ void main() {
           ),
         ),
       );
-      // 26 个字母 item 均分渲染，不溢出（FittedBox 自适应）。
+      // 26 个字母 item 均分渲染，不溢出。
       expect(find.text('A'), findsOneWidget);
       expect(find.text('Z'), findsOneWidget);
       expect(tester.takeException(), isNull);

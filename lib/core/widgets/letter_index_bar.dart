@@ -40,9 +40,7 @@ class LetterIndexBar extends StatelessWidget {
               return SizedBox(
                 width: 28,
                 height: itemH,
-                // 字母在多/少时高度自适应，FittedBox 保证文字不溢出且完整可见。
-                child: FittedBox(
-                  fit: BoxFit.contain,
+                child: Center(
                   child: Text(
                     l,
                     style: theme.textTheme.labelSmall?.copyWith(
