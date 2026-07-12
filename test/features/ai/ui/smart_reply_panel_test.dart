@@ -254,4 +254,22 @@ void main() {
     expect(find.text('回复一'), findsNothing);
     expect(find.text('AI 建议'), findsNothing);
   });
+
+  testWidgets('点击遮罩(面板外空白区)：dismiss 面板并触发 closePanel',
+      (tester) async {
+    final container = _makeContainer();
+    container.read(chatInputControllerProvider(_kConvId)).text = '在吗';
+    container.listen(smartReplyProvider(_kConvId), (_, _) {});
+    await tester.pumpWidget(_app(container));
+    await tester.tap(find.byKey(const Key('openPanel')));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('AI 建议'), findsOneWidget);
+
+    // 点击面板外顶部空白区（遮罩）→ 面板收起，标题不再可见。
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    expect(find.text('AI 建议'), findsNothing);
+    expect(find.text('回复一'), findsNothing);
+  });
 }

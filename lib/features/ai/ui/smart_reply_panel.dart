@@ -28,14 +28,27 @@ void showSmartReplyPanel(BuildContext context,
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,
+    isDismissible: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black54,
-    builder: (ctx) => Align(
-      alignment: Alignment.bottomCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: kPanelMaxWidth),
-        child: _SmartReplySheet(conversationId: conversationId),
-      ),
+    builder: (ctx) => Stack(
+      children: [
+        // 背景遮罩：点击面板外空白区（顶部/两侧）dismiss，
+        // 与 DraggableScrollableSheet 的拖拽/滚动互不干扰。
+        Positioned.fill(
+          child: GestureDetector(
+            onTap: () => Navigator.of(ctx).maybePop(),
+            behavior: HitTestBehavior.opaque,
+          ),
+        ),
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: kPanelMaxWidth),
+            child: _SmartReplySheet(conversationId: conversationId),
+          ),
+        ),
+      ],
     ),
   ).whenComplete(() {
     container
