@@ -71,20 +71,20 @@ void main() {
       expect(unsupported.reason, contains('内存不足'));
     });
 
-    test('RAM=8GB 且 GPU 不可用 应 返回 Unsupported（Metal GPU 或 Android Vulkan）',
-        () {
+    test('RAM=8GB 且无 GPU 加速(CPU 后端兜底) 应 返回 Supported(cpu)', () {
       final facts = _facts(
         availableMemoryBytes: 8 * _oneGb,
         totalMemoryBytes: 8 * _oneGb,
         isGpuAvailable: false,
-        platform: 'ios',
+        gpuBackend: GpuBackend.cpu,
+        platform: 'android',
       );
 
       final result = evaluateCapability(facts);
 
-      expect(result, isA<LlmUnsupported>());
-      final unsupported = result as LlmUnsupported;
-      expect(unsupported.reason, contains('Metal GPU 或 Android Vulkan'));
+      expect(result, isA<LlmSupported>());
+      final supported = result as LlmSupported;
+      expect(supported.gpuType, equals(GpuBackend.cpu));
     });
 
     test('RAM=8GB 且 GPU 可用 应 返回 Supported', () {
@@ -171,6 +171,25 @@ void main() {
       expect(caught, isA<OomPrecheckException>());
       expect((caught as OomPrecheckException).message, contains('MB'));
       monitor.dispose();
+    });
+  });
+
+  group('gpuBackendFromDisplayName 显示名→枚举映射', () {
+    test('Metal/Vulkan/CPU 应 映射为对应枚举', () {
+      expect(CapabilityFacts.gpuBackendFromDisplayName('Metal'), GpuBackend.metal);
+      expect(CapabilityFacts.gpuBackendFromDisplayName('Vulkan'), GpuBackend.vulkan);
+      expect(CapabilityFacts.gpuBackendFromDisplayName('CPU'), GpuBackend.cpu);
+    });
+
+    test('大小写不敏感 CUDA/OpenCL/HIP/BLAS', () {
+      expect(CapabilityFacts.gpuBackendFromDisplayName('cuda'), GpuBackend.cuda);
+      expect(CapabilityFacts.gpuBackendFromDisplayName('OPENCL'), GpuBackend.opencl);
+      expect(CapabilityFacts.gpuBackendFromDisplayName('Hip'), GpuBackend.hip);
+      expect(CapabilityFacts.gpuBackendFromDisplayName('blas'), GpuBackend.blas);
+    });
+
+    test('未知值 应 回退 auto（引擎自动选择，不冒然判 CPU）', () {
+      expect(CapabilityFacts.gpuBackendFromDisplayName('UnknownXXX'), GpuBackend.auto);
     });
   });
 }

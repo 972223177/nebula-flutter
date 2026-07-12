@@ -325,7 +325,9 @@ void main() {
         tester,
         extra: [
           modelSetupNotifierProvider
-              .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
+              .overrideWith(
+                () => _FakeSetupNotifier(const ModelSetupSupported(GpuBackend.cpu)),
+              ),
           modelDownloadNotifierProvider.overrideWith2(
             (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
           ),
@@ -357,7 +359,9 @@ void main() {
         tester,
         extra: [
           modelSetupNotifierProvider
-              .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
+              .overrideWith(
+                () => _FakeSetupNotifier(const ModelSetupSupported(GpuBackend.cpu)),
+              ),
           modelDownloadNotifierProvider.overrideWith2(
             (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
           ),
@@ -403,7 +407,9 @@ void main() {
         tester,
         extra: [
           modelSetupNotifierProvider
-              .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
+              .overrideWith(
+                () => _FakeSetupNotifier(const ModelSetupSupported(GpuBackend.cpu)),
+              ),
           modelDownloadNotifierProvider.overrideWith2(
             (id) => _FakeDownloadNotifier(
               id == 'minicpm5'
@@ -448,7 +454,9 @@ void main() {
         tester,
         extra: [
           modelSetupNotifierProvider
-              .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
+              .overrideWith(
+                () => _FakeSetupNotifier(const ModelSetupSupported(GpuBackend.cpu)),
+              ),
           modelDownloadNotifierProvider.overrideWith2(
             (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
           ),
@@ -484,7 +492,9 @@ void main() {
         tester,
         extra: [
           modelSetupNotifierProvider
-              .overrideWith(() => _FakeSetupNotifier(const ModelSetupSupported())),
+              .overrideWith(
+                () => _FakeSetupNotifier(const ModelSetupSupported(GpuBackend.cpu)),
+              ),
           modelDownloadNotifierProvider.overrideWith2(
             (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
           ),
@@ -574,7 +584,7 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       await pumpAtRoot(
         tester,
-        setupState: const ModelSetupSupported(),
+        setupState: const ModelSetupSupported(GpuBackend.cpu),
         extra: [
           modelDownloadNotifierProvider.overrideWith2(
             (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
@@ -607,6 +617,106 @@ void main() {
 
       // 降级态（_DegradeBody）onBack 同样兜底跳首页。
       expect(find.text('CONVERSATIONS_HOME'), findsOneWidget);
+    });
+  });
+
+  group('ModelSetupPage 运行模式提示', () {
+    testWidgets('CPU 模式 应 渲染 性能较慢提示（warning）', (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+
+      await pumpPage(
+        tester,
+        extra: [
+          modelSetupNotifierProvider.overrideWith(
+            () => _FakeSetupNotifier(const ModelSetupSupported(GpuBackend.cpu)),
+          ),
+          modelDownloadNotifierProvider.overrideWith2(
+            (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
+          ),
+          modelScanNotifierProvider
+              .overrideWith(() => _FakeScanNotifier(const ModelScanIdle())),
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(
+              const ModelProviderReady(
+                aiEnabled: true,
+                defaultModelId: 'minicpm5',
+                downloadedIds: [],
+              ),
+              'minicpm5',
+            ),
+          ),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+        ],
+      );
+
+      // CPU 降级模式：诚实告知用户推理速度较慢但可用。
+      expect(find.textContaining('当前以 CPU 模式运行'), findsOneWidget);
+    });
+
+    testWidgets('GPU 加速模式 应 渲染 加速已启用提示（success）', (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+
+      await pumpPage(
+        tester,
+        extra: [
+          modelSetupNotifierProvider.overrideWith(
+            () => _FakeSetupNotifier(const ModelSetupSupported(GpuBackend.vulkan)),
+          ),
+          modelDownloadNotifierProvider.overrideWith2(
+            (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
+          ),
+          modelScanNotifierProvider
+              .overrideWith(() => _FakeScanNotifier(const ModelScanIdle())),
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(
+              const ModelProviderReady(
+                aiEnabled: true,
+                defaultModelId: 'minicpm5',
+                downloadedIds: [],
+              ),
+              'minicpm5',
+            ),
+          ),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+        ],
+      );
+
+      // GPU 加速模式：提示已启用、性能更佳。
+      expect(find.textContaining('GPU 加速已启用'), findsOneWidget);
+    });
+
+    testWidgets('auto 后端 应 渲染 中性「已就绪」提示（info）', (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+
+      await pumpPage(
+        tester,
+        extra: [
+          modelSetupNotifierProvider.overrideWith(
+            () => _FakeSetupNotifier(const ModelSetupSupported(GpuBackend.auto)),
+          ),
+          modelDownloadNotifierProvider.overrideWith2(
+            (id) => _FakeDownloadNotifier(const DownloadStatusIdle(), id),
+          ),
+          modelScanNotifierProvider
+              .overrideWith(() => _FakeScanNotifier(const ModelScanIdle())),
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(
+              const ModelProviderReady(
+                aiEnabled: true,
+                defaultModelId: 'minicpm5',
+                downloadedIds: [],
+              ),
+              'minicpm5',
+            ),
+          ),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+        ],
+      );
+
+      // auto 后端：引擎将自动选后端，不应误报为 GPU 加速，也不应报 CPU 较慢。
+      expect(find.textContaining('引擎将自动选择最优后端'), findsOneWidget);
+      expect(find.textContaining('当前以 CPU 模式运行'), findsNothing);
+      expect(find.textContaining('GPU 加速已启用'), findsNothing);
     });
   });
 }

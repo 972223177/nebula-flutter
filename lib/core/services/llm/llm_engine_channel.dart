@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:llamadart/llamadart.dart';
 
 import '../../../core/utils/ai_smart_reply_log.dart';
+import '../platform_capability/platform_capability_interface.dart';
 
 /// LLM 推理通道薄封装层。
 ///
@@ -15,6 +16,11 @@ class LlmEngineChannel {
   static final _log = const AiSmartReplyLog('LlmEngineChannel');
 
   final LlamaEngine _engine;
+
+  /// 模型加载后引擎真实选中的后端（如 metal/vulkan/cpu）。
+  /// 由 [load] 在加载成功后回写；未加载或获取失败时保持 null，
+  /// 由上层（[ModelManager]）回退到能力探测的预测值。
+  GpuBackend? _loadedBackend;
 
   /// 创建推理通道，底层使用 [LlamaBackend] 平台无关推理后端。
   LlmEngineChannel() : _engine = LlamaEngine(LlamaBackend());
@@ -37,6 +43,16 @@ class LlmEngineChannel {
         ),
       );
       _log.info('模型加载完成 (${sw.elapsedMilliseconds}ms)');
+      // 加载完成后回写引擎真实选中的后端（如 Metal/Vulkan/CPU），供运行模式提示
+      // 与设置页展示真实情况——此前只能依赖能力探测的预测值（桌面恒为 auto）。
+      // getBackendName 在加载失败时不一定有效，故置于此处（成功后）并以 try 兜底，
+      // 异常时置 null，由上层回退预测值。
+      try {
+        _loadedBackend =
+            CapabilityFacts.gpuBackendFromDisplayName(await _engine.getBackendName());
+      } catch (_) {
+        _loadedBackend = null;
+      }
     } catch (e, st) {
       _log.error('模型加载失败', error: e, stackTrace: st);
       rethrow;
@@ -153,9 +169,13 @@ class LlmEngineChannel {
   /// 引擎是否已加载模型并就绪。
   bool get isReady => _engine.isReady;
 
+  /// 模型加载后引擎真实选中的后端（如 metal/vulkan/cpu），未加载或获取失败时 null。
+  GpuBackend? get loadedBackend => _loadedBackend;
+
   /// 释放底层原生资源（GPU/内存），必须显式调用（AI-SPEC Pitfall 2）。
   Future<void> dispose() {
     _log.info('释放 LLM 引擎原生资源');
+    _loadedBackend = null;
     return _engine.dispose();
   }
 

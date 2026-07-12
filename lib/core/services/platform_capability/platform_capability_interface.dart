@@ -85,7 +85,7 @@ class CapabilityFacts {
         GpuBackend.auto => 'auto',
       };
 
-  /// 从字符串解析 [GpuBackend]（未知值回退为 [GpuBackend.cpu]）。
+  /// 从字符串解析 [GpuBackend]（未知值回退为 [GpuBackend.auto]）。
   static GpuBackend _gpuBackendFromString(String value) => switch (value) {
         'metal' => GpuBackend.metal,
         'vulkan' => GpuBackend.vulkan,
@@ -96,4 +96,12 @@ class CapabilityFacts {
         'hip' => GpuBackend.hip,
         _ => GpuBackend.auto,
       };
+
+  /// 将 llamadart 加载后实际返回的显示名（如 'Metal'/'Vulkan'/'CPU'/'CUDA'）
+  /// 映射回 [GpuBackend]。大小写不敏感，未知值回退为 [GpuBackend.auto]
+  /// （引擎自动选择，不冒然判定为 CPU）。
+  ///
+  /// 用于模型加载完成后回写「引擎真实选中后端」，取代能力探测阶段的预测值。
+  static GpuBackend gpuBackendFromDisplayName(String displayName) =>
+      _gpuBackendFromString(displayName.toLowerCase());
 }

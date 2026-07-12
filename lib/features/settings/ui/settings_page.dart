@@ -183,7 +183,7 @@ String _modelInfoText(ModelManager mgr, ModelProviderState aiState) {
   final statusLabel = _modelStatusLabel(mgr.status.value);
   if (id != null) {
     final info = kModelScopeModels.where((m) => m.id == id).firstOrNull;
-    final backend = mgr.loadedBackend ?? '—';
+    final backend = mgr.loadedBackend?.name ?? '—';
     final line1 = info?.metaLine ?? id;
     return '$line1\n$backend · $statusLabel';
   }

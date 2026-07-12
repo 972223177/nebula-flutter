@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:llamadart/llamadart.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/services/llm/llm_providers.dart';
@@ -178,7 +179,8 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
         elevation: 0,
       ),
       body: switch (setupState) {
-        ModelSetupSupported() => _SupportedBody(recommendedId: _recommendedId),
+        ModelSetupSupported(:final gpuType) =>
+          _SupportedBody(recommendedId: _recommendedId, gpuType: gpuType),
         _ => const _DegradeBody(),
       },
     );
@@ -189,9 +191,10 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
 ///
 /// 仅渲染 body；AppBar 与返回键由 [ModelSetupPage] 统一提供。
 class _SupportedBody extends ConsumerWidget {
-  const _SupportedBody({this.recommendedId});
+  const _SupportedBody({this.recommendedId, required this.gpuType});
 
   final String? recommendedId;
+  final GpuBackend gpuType;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -210,6 +213,37 @@ class _SupportedBody extends ConsumerWidget {
     // 打通「下载完成 → 回聊天」闭环。
     final chatModelReady =
         mini is DownloadStatusDownloaded || qwen is DownloadStatusDownloaded;
+
+    // 运行模式提示：优先用模型已加载后的引擎真实后端（loadedBackend），
+    // 未加载时回退到能力探测的预测值 gpuType。CPU 降级模式告知用户性能较慢；
+    // 明确 GPU 后端提示已启用；auto/blas 等不确定后端归为中性「已就绪」，
+    // 避免把引擎自动选择误报为 GPU（根因修复：加载前只能预测）。
+    final effectiveGpuType = ref.watch(modelManagerProvider).loadedBackend ?? gpuType;
+    final backendNotice = switch (effectiveGpuType) {
+      GpuBackend.cpu => const NoticeBox(
+          type: NoticeType.warning,
+          variant: NoticeVariant.block,
+          icon: Icons.memory,
+          message: '当前以 CPU 模式运行，端侧推理速度较慢，但可正常使用。',
+        ),
+      GpuBackend.metal ||
+      GpuBackend.vulkan ||
+      GpuBackend.cuda ||
+      GpuBackend.opencl ||
+      GpuBackend.hip =>
+        const NoticeBox(
+          type: NoticeType.success,
+          variant: NoticeVariant.block,
+          icon: Icons.flash_on,
+          message: 'GPU 加速已启用，端侧推理性能更佳。',
+        ),
+      _ => const NoticeBox(
+          type: NoticeType.info,
+          variant: NoticeVariant.block,
+          icon: Icons.auto_awesome,
+          message: '端侧推理已就绪，引擎将自动选择最优后端（GPU 或 CPU）。',
+        ),
+    };
 
     return SafeArea(
       child: Column(
@@ -242,6 +276,8 @@ class _SupportedBody extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  backendNotice,
+                  AppSpacing.gapMd,
                   const _SectionHeading('下载模型'),
                   AppSpacing.gapMd,
                   ModelDownloadCard(

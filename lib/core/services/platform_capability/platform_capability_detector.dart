@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:llamadart/llamadart.dart';
 
 import '../../utils/nebula_logger.dart';
 import '../llm/llm_capability.dart';
@@ -102,8 +103,12 @@ class PlatformCapabilityDetector {
 ///
 /// 门槛（err toward unavailable）：
 /// 1. 可用内存 < 4GB → Unsupported（含具体 GB 说明）
-/// 2. 无 GPU 加速后端 → Unsupported
-/// 3. 全部满足 → Supported(gpuType, totalRamMB)
+/// 2. 其余情况一律 Supported：端侧推理至少有 CPU 后端兜底
+///    （arm64 构建内置 7 个 libggml-cpu-* 变体，覆盖 armv8.0~armv9.2，
+///    ggml 在缺 Metal/Vulkan 时自动回退 CPU）。GPU（Metal/Vulkan）仅作为
+///    加速项，不再作为硬性门槛，避免把不支持 Vulkan 1.1 的机型错误挡在门外。
+/// 3. Supported(gpuType, totalRamMB)：gpuType 反映实际运行后端
+///    （GPU 加速为 vulkan/metal，否则为 cpu 降级模式）。
 LlmCapability evaluateCapability(CapabilityFacts facts) {
   // 内存门槛：以可用内存保守估计（err toward unavailable）。
   if (facts.availableMemoryBytes < _minSupportedMemoryBytes) {
@@ -113,13 +118,12 @@ LlmCapability evaluateCapability(CapabilityFacts facts) {
     );
   }
 
-  // 需要 Metal GPU 或 Android Vulkan 1.1+。
-  if (!facts.isGpuAvailable) {
-    return const LlmUnsupported('需要 Metal GPU 或 Android Vulkan 1.1+');
-  }
-
+  // CPU 后端始终内置，端侧推理在任意 arm64 设备均可运行（仅性能降级）。
+  // 因此不再以「无 GPU 加速」判为 Unsupported；仅据实际可用后端标记运行模式，
+  // 业务层可据此向用户提示「CPU 模式（性能较慢）」。
+  final backend = facts.isGpuAvailable ? facts.gpuBackend : GpuBackend.cpu;
   return LlmSupported(
-    facts.gpuBackend,
+    backend,
     facts.totalMemoryBytes ~/ (1024 * 1024),
   );
 }

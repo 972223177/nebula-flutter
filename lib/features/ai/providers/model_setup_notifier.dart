@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:llamadart/llamadart.dart';
 
 import '../../../core/services/llm/llm_capability.dart';
 import '../../../core/services/llm/llm_providers.dart';
@@ -46,7 +47,11 @@ class ModelSetupUnavailable extends ModelSetupState {
 
 /// 设备支持端侧推理（Phase 8 填充完整模型设置 UI）。
 class ModelSetupSupported extends ModelSetupState {
-  const ModelSetupSupported();
+  /// 实际运行后端：GPU 加速为 vulkan/metal，否则为 cpu 降级模式。
+  /// 供支持页据以提示「CPU 模式性能较慢」。
+  final GpuBackend gpuType;
+
+  const ModelSetupSupported(this.gpuType);
 }
 
 /// 模型设置页 Notifier（页面级，autoDispose）。
@@ -90,10 +95,10 @@ class ModelSetupNotifier extends Notifier<ModelSetupState> {
         case LlmUnsupported(:final reason):
           _log.info('设备不支持端侧推理: $reason');
           state = ModelSetupUnsupported(reason);
-        case LlmSupported():
+        case LlmSupported(:final gpuType):
           // 能力通过 → 进一步 probe 原生运行时是否可加载（CONTEXT D-04）。
-          _log.info('设备支持端侧推理，进一步 probe 原生运行时');
-          await _probeNativeRuntime();
+          _log.info('设备支持端侧推理（运行后端: $gpuType），进一步 probe 原生运行时');
+          await _probeNativeRuntime(gpuType);
         case LlmCapabilityUnknown():
           // 兜底：detect() 理论必返回 Supported/Unsupported；
           // 若返回 Unknown，诚实标记为 Unavailable（不静默，亦不无限轮询）。
@@ -112,14 +117,14 @@ class ModelSetupNotifier extends Notifier<ModelSetupState> {
   /// 无模型是 Phase 8 模型管理页的**正常初始态**——该页在 [ModelSetupSupported]
   /// 下展示下载入口，由用户下载/导入模型；模型加载是后续 [ModelManager] 的独立
   /// 流程，不在此门控。若原生库缺失导致引擎构造失败，则诚实标记 [ModelSetupUnavailable]。
-  Future<void> _probeNativeRuntime() async {
+  Future<void> _probeNativeRuntime(GpuBackend gpuType) async {
     try {
       // 仅确认原生库已正确链接：ref.read 触发引擎构造，构造失败会被 catch 捕获；
       // 能到达此处即引擎就绪。是否「已加载模型」不在此门控——无模型是 Phase 8
       // 模型管理页的正常初始态，由下载 UI 负责补充。
       ref.read(llmEngineChannelProvider);
       _log.info('原生运行时 probe: Supported (引擎就绪，等待模型下载/加载)');
-      state = const ModelSetupSupported();
+      state = ModelSetupSupported(gpuType);
     } catch (e) {
       _log.warning('原生运行时 probe 失败: $e');
       state = ModelSetupUnavailable('llamadart 原生运行时加载失败：$e');

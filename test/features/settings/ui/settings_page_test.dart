@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:llamadart/llamadart.dart';
 
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
@@ -91,7 +92,7 @@ class FakeModelManagerLoaded extends FakeModelManager {
   @override
   String? get loadedModelId => 'minicpm5';
   @override
-  String? get loadedBackend => 'Metal';
+  GpuBackend? get loadedBackend => GpuBackend.metal;
   @override
   ValueNotifier<ModelLoadStatus> get status =>
       ValueNotifier<ModelLoadStatus>(const ModelLoadStatusReady());
@@ -104,7 +105,7 @@ class FakeModelManagerCustomId extends FakeModelManager {
   @override
   String? get loadedModelId => customId;
   @override
-  String? get loadedBackend => 'Metal';
+  GpuBackend? get loadedBackend => GpuBackend.metal;
   @override
   ValueNotifier<ModelLoadStatus> get status =>
       ValueNotifier<ModelLoadStatus>(const ModelLoadStatusReady());
@@ -133,7 +134,7 @@ Future<ProviderScope> _scope({
   // 两套态；检测中用例直接用 setupState 直传。
   final setup = setupState ??
       (supported
-          ? const ModelSetupSupported()
+          ? const ModelSetupSupported(GpuBackend.cpu)
           : const ModelSetupUnsupported('测试设备不支持'));
   return ProviderScope(
     overrides: [
@@ -195,7 +196,7 @@ void main() {
     expect(find.text('模型信息'), findsOneWidget);
     final meta = kModelScopeModels.firstWhere((m) => m.id == 'minicpm5').metaLine;
     expect(find.textContaining(meta), findsOneWidget);
-    expect(find.textContaining('Metal · 已就绪'), findsOneWidget);
+    expect(find.textContaining('metal · 已就绪'), findsOneWidget);
   });
 
   testWidgets('模型信息条目（scope 外 id）：回退显示原始 id 而非"未加载模型"', (tester) async {
