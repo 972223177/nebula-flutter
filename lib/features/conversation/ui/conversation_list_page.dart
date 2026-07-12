@@ -6,9 +6,11 @@ import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
+import '../../model_management/providers/model_provider.dart';
 import '../providers/conversation_list_provider.dart';
 import '../providers/swipe_dragging_provider.dart';
 import '../../../core/widgets/swipe_action_registry.dart';
+import '../../ai_assistant/ui/widgets/ai_assistant_entry_tile.dart';
 import 'conversation_tile.dart';
 
 /// 会话列表页（纯 UI）。
@@ -50,18 +52,32 @@ class ConversationListPage extends ConsumerWidget {
               return false;
             },
             child: ListView.builder(
-              // 拖拽侧滑期间禁用列表纵向滚动，避免与横向拖拽在手势竞技场争抢
-              // （斜向滑动展开不稳 / 已展开仍可纵向滚产生抖动，见 1.10）。
               physics: dragging
                   ? const NeverScrollableScrollPhysics()
                   : null,
-              itemCount: conversations.length,
+              itemCount: conversations.length + 1, // +1: AI 助手条目
               itemBuilder: (context, index) {
-                final conv = conversations[index];
+                // AI 助手虚拟条目（永远第 1 条）
+                if (index == 0) {
+                  final aiAvailable = ref.watch(aiChatAvailableProvider);
+                  if (!aiAvailable) return const SizedBox.shrink();
+                  return AiAssistantEntryTile(
+                    onTap: () {
+                      final modelState = ref.read(modelProviderProvider);
+                      final hasModel = modelState is ModelProviderReady
+                          && modelState.downloadedIds.any((id) => id != 'minilm_embed');
+                      if (!hasModel) {
+                        context.push(RoutePaths.modelSetup);
+                      } else {
+                        context.push(RoutePaths.aiAssistant);
+                      }
+                    },
+                  );
+                }
+                final conv = conversations[index - 1];
                 return ConversationTile(
                   key: ValueKey(conv.conversationId),
                   conversation: conv,
-                  // 标题由 ChatPage 自 SSOT(conversations 表)派生,无需经路由透传
                   onTap: () => context.push(
                     '${RoutePaths.conversations}/${conv.conversationId}',
                   ),

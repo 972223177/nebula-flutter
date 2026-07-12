@@ -1,0 +1,253 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/app_spacing.dart';
+import '../data/models/ai_chat_state.dart';
+import '../data/models/ai_message.dart';
+import '../providers/ai_assistant_notifier.dart';
+import '../providers/character_role_provider.dart';
+import 'widgets/ai_input_bar.dart';
+import 'widgets/ai_message_bubble.dart';
+import 'widgets/character_picker.dart';
+import 'widgets/model_loading_overlay.dart';
+import 'widgets/scroll_to_bottom_button.dart';
+import 'widgets/user_message_bubble.dart';
+import 'widgets/welcome_view.dart';
+
+/// Nebula AI 助手主页面。
+class AiAssistantPage extends ConsumerStatefulWidget {
+  const AiAssistantPage({super.key});
+
+  @override
+  ConsumerState<AiAssistantPage> createState() => _AiAssistantPageState();
+}
+
+class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
+  final _scrollController = ScrollController();
+  bool _showScrollButton = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final show = _scrollController.offset <
+        _scrollController.position.maxScrollExtent - 50;
+    if (show != _showScrollButton) {
+      setState(() => _showScrollButton = show);
+    }
+  }
+
+  void _scrollToBottom() {
+    _scrollController.animateTo(
+      0,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(aiAssistantNotifierProvider);
+    final notifier = ref.read(aiAssistantNotifierProvider.notifier);
+    final scheme = Theme.of(context).colorScheme;
+
+    // 监听状态切换触觉反馈
+    ref.listen(aiAssistantNotifierProvider, (prev, next) {
+      if (prev is AiGenerating && next is AiReady) {
+        HapticFeedback.lightImpact();
+      }
+    });
+
+    return Scaffold(
+      resizeToAvoidBottomInset: true,
+      backgroundColor: scheme.surface,
+      appBar: AppBar(
+        title: const Text('Nebula 助手'),
+        backgroundColor: scheme.surface,
+        scrolledUnderElevation: 0,
+        shape: Border(
+          bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
+        ),
+        actions: [
+          if (state is AiReady && state.messages.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.delete_outline),
+              tooltip: '清空聊天',
+              onPressed: () => _confirmClear(notifier),
+            ),
+          IconButton(
+            icon: const Icon(Icons.tune),
+            tooltip: '选择角色',
+            onPressed: () => _showCharacterPicker(),
+          ),
+        ],
+      ),
+      body: Stack(
+        children: [
+          // 消息内容
+          switch (state) {
+            AiRestoring() => const Center(child: CircularProgressIndicator()),
+            AiModelLoading() => _buildMessagesOrWelcome(state),
+            AiWelcome() || AiReady() || AiGenerating() || AiError() =>
+              _buildMessagesOrWelcome(state),
+          },
+
+          // 倒到底部按钮
+          ScrollToBottomButton(
+            visible: _showScrollButton,
+            onTap: _scrollToBottom,
+          ),
+
+          // 模型加载遮罩
+          if (state is AiModelLoading)
+            ModelLoadingOverlay(
+              message: state.message,
+              isError: false,
+            ),
+          if (state is AiError)
+            ModelLoadingOverlay(
+              message: state.errorMessage,
+              isError: true,
+              onRetry: () => ref.invalidate(aiAssistantNotifierProvider),
+            ),
+        ],
+      ),
+      bottomSheet: AiInputBar(
+        disabled: state is AiGenerating || state is AiModelLoading,
+        onSend: (text) async {
+          await notifier.sendMessage(text);
+          _scrollToBottom();
+        },
+        onStop: state is AiGenerating
+            ? () => notifier.stopGeneration()
+            : null,
+      ),
+    );
+  }
+
+  Widget _buildMessagesOrWelcome(AiChatState state) {
+    final notifier = ref.read(aiAssistantNotifierProvider.notifier);
+    final character = ref.watch(currentCharacterProvider);
+
+    if (state is AiWelcome) {
+      return WelcomeView(
+        emoji: character.icon,
+        title: 'Nebula 助手',
+        subtitle: '我是你的 AI 聊天伙伴',
+        questions: state.suggestedQuestions,
+        onQuestionTap: (q) async {
+          await notifier.sendMessage(q);
+          _scrollToBottom();
+        },
+      );
+    }
+
+    final messages = switch (state) {
+      AiReady(:final messages) => messages,
+      AiGenerating(:final messages) => messages,
+      AiError(:final messages) => messages,
+      _ => <AiMessage>[],
+    };
+
+    if (messages.isEmpty) return const SizedBox.shrink();
+
+    return ListView.builder(
+      controller: _scrollController,
+      reverse: true,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      itemCount: messages.length,
+      itemBuilder: (context, index) {
+        final msg = messages[index];
+        final isLastAssistant = index == messages.length - 1 &&
+            msg.role == AiMessageRole.assistant;
+
+        return _buildMessageTile(
+          msg,
+          character.icon,
+          isLastAssistant && state is AiGenerating,
+          state is AiReady && msg.role == AiMessageRole.assistant,
+          notifier,
+        );
+      },
+    );
+  }
+
+  Widget _buildMessageTile(
+    AiMessage msg,
+    String roleIcon,
+    bool isGenerating,
+    bool showActions,
+    AiAssistantNotifier notifier,
+  ) {
+    switch (msg.role) {
+      case AiMessageRole.user:
+        return UserMessageBubble(content: msg.content);
+      case AiMessageRole.assistant:
+        return AiMessageBubble(
+          content: msg.content,
+          roleIcon: roleIcon,
+          isGenerating: isGenerating,
+          showActions: showActions,
+          onCopy: () {},
+          onRegenerate: showActions ? () => notifier.regenerate() : null,
+        );
+      case AiMessageRole.system:
+        return const SizedBox.shrink();
+    }
+  }
+
+  void _confirmClear(AiAssistantNotifier notifier) {
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('清空聊天记录'),
+        content: const Text('确定清空与 Nebula 助手的所有聊天记录吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              minimumSize: const Size(64, 40),
+            ),
+            onPressed: () {
+              Navigator.of(context).pop();
+              notifier.clearHistory();
+            },
+            child: const Text('确定清空'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showCharacterPicker() {
+    final characters = ref.read(characterListProvider);
+    final currentId = ref.read(currentCharacterProvider).id;
+    final notifier = ref.read(aiAssistantNotifierProvider.notifier);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => CharacterPicker(
+        characters: characters,
+        currentId: currentId,
+        onSelect: (role) => notifier.selectCharacter(role),
+      ),
+    );
+  }
+}

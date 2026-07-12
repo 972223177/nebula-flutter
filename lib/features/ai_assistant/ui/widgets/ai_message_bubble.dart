@@ -1,0 +1,173 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
+
+import '../../../../core/theme/app_spacing.dart';
+
+/// AI 消息气泡（左对齐，Markdown 渲染）。
+class AiMessageBubble extends StatefulWidget {
+  final String content;
+  final bool isGenerating;
+  final bool showActions;
+  final String roleIcon;
+  final VoidCallback? onCopy;
+  final VoidCallback? onRegenerate;
+
+  const AiMessageBubble({
+    super.key,
+    required this.content,
+    this.isGenerating = false,
+    this.showActions = false,
+    this.roleIcon = '🤖',
+    this.onCopy,
+    this.onRegenerate,
+  });
+
+  @override
+  State<AiMessageBubble> createState() => _AiMessageBubbleState();
+}
+
+class _AiMessageBubbleState extends State<AiMessageBubble>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _cursorAnim;
+  bool _cursorVisible = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _cursorAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 500),
+    )..repeat(reverse: true);
+    _cursorAnim.addListener(() {
+      if (mounted) setState(() => _cursorVisible = _cursorAnim.value > 0.5);
+    });
+  }
+
+  @override
+  void dispose() {
+    _cursorAnim.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 头像
+          Padding(
+            padding: const EdgeInsets.only(left: AppSpacing.lg),
+            child: CircleAvatar(
+              radius: 14,
+              backgroundColor: scheme.primaryContainer,
+              child: Text(widget.roleIcon, style: const TextStyle(fontSize: 14)),
+            ),
+          ),
+          AppSpacing.gapSm,
+          // 气泡
+          Flexible(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 280),
+              margin: const EdgeInsets.only(right: AppSpacing.xxl),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.md,
+              ),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(AppSpacing.radiusMd),
+                  topRight: Radius.circular(AppSpacing.radiusMd),
+                  bottomRight: Radius.circular(AppSpacing.radiusMd),
+                  bottomLeft: Radius.circular(AppSpacing.radiusXs),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  MarkdownBody(
+                    selectable: true,
+                    data: widget.content + (widget.isGenerating && _cursorVisible ? ' ▌' : ''),
+                    styleSheet: MarkdownStyleSheet(
+                      p: theme.textTheme.bodyLarge?.copyWith(
+                        color: scheme.onSurface,
+                      ),
+                      code: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.primary,
+                        backgroundColor: scheme.surfaceContainerHighest,
+                      ),
+                      codeblockDecoration: BoxDecoration(
+                        color: scheme.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                      ),
+                    ),
+                  ),
+                  if (widget.showActions) ...[
+                    AppSpacing.gapXs,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _ActionButton(
+                          icon: Icons.copy,
+                          label: '复制',
+                          color: scheme.onSurfaceVariant,
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(text: widget.content));
+                            HapticFeedback.lightImpact();
+                          },
+                        ),
+                        AppSpacing.gapXs,
+                        if (widget.onRegenerate != null)
+                          _ActionButton(
+                            icon: Icons.refresh,
+                            label: '重新生成',
+                            color: scheme.onSurfaceVariant,
+                            onTap: widget.onRegenerate!,
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _ActionButton({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TextButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 16, color: color),
+      label: Text(label, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color)),
+      style: TextButton.styleFrom(
+        minimumSize: const Size(0, 32),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+      ),
+    );
+  }
+}

@@ -1,0 +1,185 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../../core/theme/app_spacing.dart';
+import '../data/models/character_role.dart';
+import '../providers/character_role_provider.dart';
+
+/// 自定义角色创建/编辑页。
+class CharacterCreatePage extends ConsumerStatefulWidget {
+  final CharacterRole? editRole; // null = 创建模式
+
+  const CharacterCreatePage({super.key, this.editRole});
+
+  @override
+  ConsumerState<CharacterCreatePage> createState() => _CharacterCreatePageState();
+}
+
+class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _descCtrl;
+  late final TextEditingController _promptCtrl;
+  String _selectedEmoji = '🤖';
+  bool _valid = false;
+
+  static const _emojis = [
+    '🤖', '🥶', '📚', '💫', '😏', '🤗', '😎', '🧐',
+    '🥳', '😇', '🤓', '🦊', '🐱', '🐶', '🦄', '🐼',
+    '🌟', '🔥', '💡', '🎯',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.editRole?.name ?? '');
+    _descCtrl = TextEditingController(text: widget.editRole?.description ?? '');
+    _promptCtrl = TextEditingController(text: widget.editRole?.systemPrompt ?? '');
+    if (widget.editRole != null) {
+      _selectedEmoji = widget.editRole!.icon;
+    }
+    _nameCtrl.addListener(_validate);
+    _promptCtrl.addListener(_validate);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _descCtrl.dispose();
+    _promptCtrl.dispose();
+    super.dispose();
+  }
+
+  void _validate() {
+    final valid = _nameCtrl.text.trim().isNotEmpty &&
+        _promptCtrl.text.trim().isNotEmpty &&
+        _nameCtrl.text.length <= 10 &&
+        _promptCtrl.text.length <= 2000;
+    if (valid != _valid) setState(() => _valid = valid);
+  }
+
+  Future<void> _save() async {
+    final role = CharacterRole(
+      id: widget.editRole?.id ?? const Uuid().v4(),
+      name: _sanitize(_nameCtrl.text.trim()),
+      icon: _selectedEmoji,
+      description: _sanitize(_descCtrl.text.trim()),
+      systemPrompt: _sanitizePrompt(_promptCtrl.text.trim()),
+      isBuiltin: false,
+    );
+
+    final repo = ref.read(characterRoleRepoProvider);
+    if (widget.editRole != null) {
+      await repo.update(role);
+    } else {
+      await repo.addCustom(role);
+    }
+    if (mounted) Navigator.of(context).pop(true);
+  }
+
+  String _sanitize(String text) {
+    if (text.length > 10) text = text.substring(0, 10);
+    return text;
+  }
+
+  String _sanitizePrompt(String prompt) {
+    if (prompt.length > 2000) prompt = prompt.substring(0, 2000);
+    return prompt
+        .replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]'), '')
+        .replaceAll(RegExp(r'</\s*\w+\s*>'), '');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isEdit = widget.editRole != null;
+
+    return Scaffold(
+      backgroundColor: scheme.surface,
+      appBar: AppBar(
+        title: Text(isEdit ? '编辑角色' : '创建角色'),
+        backgroundColor: scheme.surface,
+        actions: [
+          TextButton(
+            onPressed: _valid ? _save : null,
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Emoji 选择
+            Text('图标', style: Theme.of(context).textTheme.titleSmall),
+            AppSpacing.gapSm,
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: _emojis.map((e) {
+                final selected = e == _selectedEmoji;
+                return GestureDetector(
+                  onTap: () => setState(() => _selectedEmoji = e),
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: selected ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                    ),
+                    child: Center(child: Text(e, style: const TextStyle(fontSize: 24))),
+                  ),
+                );
+              }).toList(),
+            ),
+            AppSpacing.gapMd,
+
+            // 名称
+            TextField(
+              controller: _nameCtrl,
+              maxLength: 10,
+              decoration: const InputDecoration(
+                labelText: '名称（必填）',
+                hintText: '如：知心姐姐',
+                counterText: '',
+              ),
+            ),
+            AppSpacing.gapSm,
+
+            // 描述
+            TextField(
+              controller: _descCtrl,
+              maxLength: 30,
+              decoration: const InputDecoration(
+                labelText: '描述（选填）',
+                hintText: '一句话介绍角色风格',
+              ),
+            ),
+            AppSpacing.gapMd,
+
+            // System Prompt
+            Text('System Prompt（必填，≤2000 字）',
+                style: Theme.of(context).textTheme.titleSmall),
+            AppSpacing.gapSm,
+            TextField(
+              controller: _promptCtrl,
+              maxLines: 6,
+              maxLength: 2000,
+              decoration: const InputDecoration(
+                hintText: '''
+【人设】
+...
+
+【说话方式】
+- ...
+- ...''',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

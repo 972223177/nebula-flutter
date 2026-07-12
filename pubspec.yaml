@@ -55,6 +55,7 @@ dependencies:
   # ---------- UI 增强 ----------
   cached_network_image: ^3.4.1    # 头像/图片缓存
   shimmer: ^3.0.0                 # 骨架屏加载效果
+  flutter_markdown: ^0.7.6        # Markdown 渲染（AI 助手回复）
   flutter_slidable: ^4.0.3        # 滑动操作
   easy_refresh: ^3.5.1            # 下拉刷新 + 上拉加载（Material 风格 header/footer）
 
