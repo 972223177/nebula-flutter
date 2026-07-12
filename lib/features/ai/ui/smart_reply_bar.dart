@@ -339,7 +339,10 @@ class _CandidateList extends ConsumerWidget {
             child: InkWell(
               borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
               // UX4：整卡可点保证最小触摸目标 48dp。
-              onTap: () => notifier.applyCandidate(c.text),
+              onTap: () {
+                notifier.applyCandidate(c.text);
+                Navigator.of(context).maybePop();
+              },
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Padding(
