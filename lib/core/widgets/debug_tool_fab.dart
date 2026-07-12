@@ -97,7 +97,6 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
       duration: const Duration(milliseconds: 300),
       vsync: this,
     );
-    _animController.addListener(() => setState(() {}));
     _resetIdleTimer();
   }
 
@@ -270,9 +269,15 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
       _FabState.dragging => 0.9,
     };
 
-    return Positioned(
-      left: _left + _collapseOffset,
-      top: _top,
+    // 动画仅驱动 left 偏移（_collapseOffset），其余子树（手势/图标）帧间稳定；
+    // 用 AnimatedBuilder 收敛逐帧重建，避免 addListener+setState 整组件重建。
+    return AnimatedBuilder(
+      animation: _animController,
+      builder: (_, child) => Positioned(
+        left: _left + _collapseOffset,
+        top: _top,
+        child: child!,
+      ),
       child: GestureDetector(
         // ── 拖拽 ──
         onPanStart: (_) {

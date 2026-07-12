@@ -62,10 +62,9 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
 
   void _onCtrlChanged() {
     if (_disposed) return;
-    // 同步给 controller（用于滚动收起时检测）
+    // 进度同步给 SwipeActionController（用于滚动收起检测）；
+    // 不再 setState，逐帧重建收敛到 build 内的 AnimatedBuilder。
     _controller?.progress = _ctrl?.value ?? 0;
-    // 触发 UI 重建，让 SwipeLayer 的 progress 参数变化
-    if (mounted) setState(() {});
   }
 
   @override
@@ -217,22 +216,28 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
       },
     );
 
-    return SwipeLayer(
-      // 受控组件：父级传入 progress 与手势回调，不再持有 State
-      progress: _ctrl?.value ?? 0,
-      onDragUpdate: _setFromDrag,
-      onDragStart: () {
-        // 拖拽开始：禁用父列表滚动，避免与纵向滚动在手势竞技场争抢（1.10）。
-        ref.read(swipeDraggingProvider.notifier).setDragging(true);
-        final ctl = _controller;
-        if (ctl != null) SwipeActionRegistry.setCurrent(ctl);
-      },
-      onDragEnd: () {
-        ref.read(swipeDraggingProvider.notifier).setDragging(false);
-        _endDrag();
-      },
-      action: action,
-      actionWidth: _actionWidth,
+    // 动画每帧仅重建 SwipeLayer 叶子（progress 驱动），
+    // 静态 tile（头像/文字/未读胶囊）作为 child 在帧间引用稳定、不重建。
+    return AnimatedBuilder(
+      animation: _ctrl!,
+      builder: (_, child) => SwipeLayer(
+        // 受控组件：父级传入 progress 与手势回调，不再持有 State
+        progress: _ctrl!.value,
+        onDragUpdate: _setFromDrag,
+        onDragStart: () {
+          // 拖拽开始：禁用父列表滚动，避免与纵向滚动在手势竞技场争抢（1.10）。
+          ref.read(swipeDraggingProvider.notifier).setDragging(true);
+          final ctl = _controller;
+          if (ctl != null) SwipeActionRegistry.setCurrent(ctl);
+        },
+        onDragEnd: () {
+          ref.read(swipeDraggingProvider.notifier).setDragging(false);
+          _endDrag();
+        },
+        action: action,
+        actionWidth: _actionWidth,
+        child: child!,
+      ),
       child: tile,
     );
   }
