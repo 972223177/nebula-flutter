@@ -16,20 +16,21 @@ import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 /// 不连真引擎,仅拦截 userBatchGet 返回构造好的响应,并记录调用次数。
 class _FakeCodec extends GrpcCodec {
   _FakeCodec()
-      : super(
+    : super(
+        _FakeEngine(),
+        unauthorizedHandler: GrpcUnauthorizedHandler(
           _FakeEngine(),
-          unauthorizedHandler: GrpcUnauthorizedHandler(
-            _FakeEngine(),
-            refresh: () async {},
-            getToken: () => null,
-          ),
-        );
+          refresh: () async {},
+          getToken: () => null,
+        ),
+      );
 
   int userBatchGetCalls = 0;
   final Map<int, UserBrief> userMap = {};
 
   @override
-  Future<R> sendRequest<T extends GeneratedMessage, R extends GeneratedMessage>({
+  Future<R>
+  sendRequest<T extends GeneratedMessage, R extends GeneratedMessage>({
     required String method,
     required T request,
     required R Function(List<int>) fromBuffer,
@@ -39,15 +40,20 @@ class _FakeCodec extends GrpcCodec {
   }) async {
     if (method == ApiMethods.userBatchGet) {
       userBatchGetCalls++;
-      final uids = (request as BatchIdRequest).uids.map((u) => u.toInt()).toList();
+      final uids = (request as BatchIdRequest).uids
+          .map((u) => u.toInt())
+          .toList();
       final users = uids
-          .map((uid) => userMap[uid] ??
-              UserBrief(
-                uid: Int64(uid),
-                username: 'u$uid',
-                displayName: 'Name$uid',
-                avatarUrl: 'http://a/$uid',
-              ))
+          .map(
+            (uid) =>
+                userMap[uid] ??
+                UserBrief(
+                  uid: Int64(uid),
+                  username: 'u$uid',
+                  displayName: 'Name$uid',
+                  avatarUrl: 'http://a/$uid',
+                ),
+          )
           .toList();
       // ignore: unnecessary_cast
       return BatchGetUserResp(users: users) as R;
@@ -60,7 +66,8 @@ class _FakeEngine extends GrpcEngine {
   _FakeEngine() : super(getToken: () => null);
 }
 
-UserInfoService _buildService(AppDatabase db, _FakeCodec codec) => UserInfoService(
+UserInfoService _buildService(AppDatabase db, _FakeCodec codec) =>
+    UserInfoService(
       codec: codec,
       userInfoDao: db.userInfoDao,
       clock: serverClock,
@@ -90,14 +97,17 @@ void main() {
 
       // 二次 resolve:updatedAt 为当前时间,在 TTL 内,应命中本地
       final second = await service.resolve(1);
-      expect(codec.userBatchGetCalls, equals(1),
-          reason: '二次命中不应再发网络');
+      expect(codec.userBatchGetCalls, equals(1), reason: '二次命中不应再发网络');
       expect(second?.uid, equals(1));
     });
 
     test('resolveAll 多个 uid → 仅 1 次网络请求并全部返回', () async {
       final map = await service.resolveAll([1, 2, 3]);
-      expect(codec.userBatchGetCalls, equals(1), reason: '应合并为 1 次 userBatchGet');
+      expect(
+        codec.userBatchGetCalls,
+        equals(1),
+        reason: '应合并为 1 次 userBatchGet',
+      );
       expect(map.keys.toSet(), equals({1, 2, 3}));
       expect(map[2]?.displayName, equals('Name2'));
     });
@@ -115,7 +125,7 @@ void main() {
     test('TTL 过期 → resolve 重新拉取网络', () async {
       // 预置一条很旧的记录(updatedAt=0),视为过期
       await db.userInfoDao.upsert(
-        UserInfoModel(uid: 7, username: 'old', updatedAt: 0),
+        const UserInfoModel(uid: 7, username: 'old', updatedAt: 0),
       );
       final m = await service.resolve(7);
       expect(codec.userBatchGetCalls, equals(1), reason: '过期应重新拉取');
