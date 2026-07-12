@@ -68,14 +68,28 @@ class SmartReplyService {
   /// 缓存容量上限（LRU 淘汰阈值），防止单例 App 级生命周期内无限增长。
   static const int _cacheMaxEntries = 50;
 
-  /// grammar 总开关：弱模型 + CJK 场景下，[true] 用白名单 grammar 约束结构；
-  /// grammar 是「采样层硬约束」，弱模型绕不开——一旦关闭，退化输出（如 qwen3 在
-  /// 润色 prompt 上偶发的 `@` 重复）会直接穿透 [_validate] 被判为乱码，最终触发
-  /// 原文回退（表现为「只能输出最初文本、不选效果也全是乱码」）。
+  /// grammar 总开关。
+  ///
+  /// ## 当前为 [false]：禁用 grammar
+  /// 启用 grammar（[true]）会在推理采样阶段走 llama.cpp 的 GBNF 约束采样器
+  /// （`llama_grammar_accept_token`）。当前打包的 llama.cpp 在本机推理时，对
+  /// [_polishGrammar]/[_replyGrammar] 中**多字节 CJK 字符类**做字节级掩码时
+  /// 触发原生 `abort`（SIGABRT），直接令 App 整体崩溃（chat 页任何一次 AI 生成
+  /// 必崩）。该崩溃发生在原生层、Dart 无法 catch，故暂以 [false] 关闭，由
+  /// [_validate] + [_filterCandidates] + 原文回退 三层承担质量兜底。
+  ///
+  /// ## 重新启用前的必要条件
+  /// 不能直接恢复 [true]。需在原生层确认 llama.cpp 版本对「多字节字符类的 GBNF
+  /// 范围/字节掩码」兼容（或改用纯 ASCII 结构标签 + 自由文本内容、由 [_validate]
+  /// 兜底），并通过真机/模拟器实推理验证不再 abort 后，方可重新打开。
+  ///
+  /// 设计意图说明（供恢复时参考）：grammar 是「采样层硬约束」，弱模型绕不开——
+  /// 一旦关闭，退化输出（如 qwen3 在润色 prompt 上偶发的 `@` 重复）会直接穿透
+  /// [_validate] 被判为乱码，最终触发原文回退（表现为「只能输出最初文本」）。
   /// 历史上的 mojibake 根因（否定字符类 `[^<]+` 在中文多字节上的字节级掩码）已由
-  /// CJK 白名单 [(_polishGrammar)/(_replyGrammar)] 修复，故此处恢复为 [true] 才是
-  /// 设计预期态；置 [false] 仅用于临时 A/B 定位，不应作为常驻值。
-  static const bool _useGrammar = true;
+  /// CJK 白名单 [(_polishGrammar)/(_replyGrammar)] 修复，但多字节字符类的字节掩码
+  /// 在原生层仍不稳定，故当前关闭。
+  static const bool _useGrammar = false;
 
   /// 润色模式 grammar：强制单条文本包裹于 `<R>...</R>`。
   ///
