@@ -15,12 +15,10 @@
 /// 不持有 state,handler 内通过 [Ref] 读 dao / repo。
 library;
 
-import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/active_chat_registry.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/services/user_info_service.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/utils/string_utils.dart';
@@ -30,7 +28,6 @@ import 'package:nebula_flutter/features/conversation/data/models/conversation_mo
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
-import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 
 const _log = NebulaLogger('ConversationPushHandler');
 
@@ -116,7 +113,7 @@ Future<void> handleChatMessage(Ref ref, ChatMessage msg, String userId) async {
 /// 单聊会话 conversationId 格式为 "private:uid1:uid2"(兼容 "uid1_uid2"),
 /// 提取非当前用户的 uid 并从 friends 表查显示名。
 ///
-/// 非好友(陌生人场景):调 user/batchGet 查 displayName,再 fallback 格式化 uid。
+/// 非好友(陌生人场景):走 UserInfoService 查 displayName,再 fallback 格式化 uid。
 Future<String?> _resolvePeerName(
   Ref ref,
   String conversationId,
@@ -133,22 +130,13 @@ Future<String?> _resolvePeerName(
   final friend = await friendsDao.findByUid(currentUserId.toString(), peerUid);
   if (isNonEmpty(friend?.display)) return friend!.display;
 
-  // 2. 非好友:调 user/batchGet 查 displayName
+  // 2. 非好友:走 UserInfoService(local-first + TTL + 写回缓存)
   try {
-    final codec = ref.read(grpcCodecProvider);
-    final resp = await codec.sendRequest<BatchIdRequest, BatchGetUserResp>(
-      method: ApiMethods.userBatchGet,
-      request: BatchIdRequest(uids: [Int64(peerUid)]),
-      fromBuffer: BatchGetUserResp.fromBuffer,
-    );
-    if (resp.users.isNotEmpty) {
-      final display = resp.users.first.displayName;
-      if (isNonEmpty(display)) return display;
-      final username = resp.users.first.username;
-      if (isNonEmpty(username)) return username;
-    }
+    final info = await ref.read(userInfoServiceProvider).resolve(peerUid);
+    final display = info?.display;
+    if (isNonEmpty(display)) return display;
   } catch (e) {
-    _log.debug('批量查询用户信息失败: $e');
+    _log.debug('查询用户信息失败: $e');
   }
 
   // 3. 最终 fallback:格式化 uid 为可读占位（uid < 4 位时避免 RangeError）

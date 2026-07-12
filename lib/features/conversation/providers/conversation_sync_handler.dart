@@ -14,7 +14,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/services/user_info_service.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
@@ -43,6 +45,7 @@ Future<bool> fetchAndWriteConversations(
     final resp =
         await repo.list(cancelToken: cancelToken ?? CancelToken());
     await writeConvListResp(ref, resp, userId);
+    await _refreshPeerInfos(ref, resp, userId);
     return true;
   } on UnauthorizedException {
     // 授权失效已交由 GrpcCodec 唯一入口统一处理（自动刷新 → 失败才登出），
@@ -75,6 +78,7 @@ Future<bool> refreshConversations(
     final resp =
         await repo.list(cancelToken: cancelToken ?? CancelToken());
     await writeConvListResp(ref, resp, userId);
+    await _refreshPeerInfos(ref, resp, userId);
     return true;
   } on UnauthorizedException {
     onError?.call('会话已过期，请重新登录');
@@ -82,6 +86,26 @@ Future<bool> refreshConversations(
   } catch (e) {
     onError?.call('$e');
     return false;
+  }
+}
+
+/// 批量刷新单聊对方资料(N2):一次 [UserInfoService.resolveAll] 覆盖全部 miss 的
+/// peer,消除"每条会话各发一次单条 userBatchGet"的问题。网络失败仅告警忽略,
+/// 不阻断列表同步主流程。
+Future<void> _refreshPeerInfos(Ref ref, ConvListResp resp, String userId) async {
+  final currentUserId = int.tryParse(userId) ?? 0;
+  final peers = <int>{};
+  for (final pb in resp.conversations) {
+    if (pb.type != 'single') continue;
+    final peer =
+        ConversationIdUtils.extractPeerUid(pb.conversationId, currentUserId);
+    if (peer != null) peers.add(peer);
+  }
+  if (peers.isEmpty) return;
+  try {
+    await ref.read(userInfoServiceProvider).resolveAll(peers.toList());
+  } catch (e) {
+    _log.warning('批量刷新单聊对方资料失败(忽略): $e');
   }
 }
 

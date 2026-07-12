@@ -8,6 +8,7 @@ import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
+import 'package:nebula_flutter/core/services/user_info_service.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
@@ -307,6 +308,16 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       if (token.isCancelled) return;
       await _clearConversationUnread();
       if (token.isCancelled) return;
+      // 进入单聊:刷新对方资料(local-first + TTL + 写回),保证昵称/头像新鲜(N2)
+      final myUid = int.tryParse(_userId) ?? 0;
+      final peerUid = ConversationIdUtils.extractPeerUid(conversationId, myUid);
+      if (peerUid != null) {
+        try {
+          await ref.read(userInfoServiceProvider).refresh(peerUid);
+        } catch (e) {
+          _log.debug('进入会话刷新对方资料失败(忽略): $e');
+        }
+      }
       // 进入会话：委派 ConversationListNotifier（全局生命周期）上报最新已读水位。
       // 守卫：极快退出会话（container 已释放）时跳过，避免访问已卸载的 notifier。
       if (token.isCancelled) return;
