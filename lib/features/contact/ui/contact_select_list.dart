@@ -65,6 +65,7 @@ class _ContactSelectListState extends State<ContactSelectList> {
 
   /// 把分组 Map 展平为单一序列，并同步计算每个字母分组的 scroll 偏移量。
   void _rebuild() {
+    _sectionOffsets.clear(); // 清掉已消失分组的残留偏移，避免字母跳转错位
     final rows = <_Row>[];
     double offset = 0;
     for (final entry in widget.groupedFriends.entries) {
@@ -123,10 +124,16 @@ class _ContactSelectListState extends State<ContactSelectList> {
           itemBuilder: (context, index) {
             final row = _rows[index];
             if (row.isHeader) {
-              return _SectionHeader(letter: row.letter!);
+              // 稳定 key：_rows 重建时 Flutter 按 key 复用元素，未变分组头不重绘。
+              return _SectionHeader(
+                key: ValueKey('header:${row.letter}'),
+                letter: row.letter!,
+              );
             }
             final f = row.friend!;
+            // 稳定 key（uid）：好友增删/重排时仅受影响项重建，其余 tile 复用。
             return _FriendTile(
+              key: ValueKey('friend:${f.uid}'),
               friend: f,
               isChecked: widget.selectedUids.contains(f.uid),
               showCheckbox: isSelectMode,
@@ -156,7 +163,7 @@ class _ContactSelectListState extends State<ContactSelectList> {
 
 class _SectionHeader extends StatelessWidget {
   final String letter;
-  const _SectionHeader({required this.letter});
+  const _SectionHeader({super.key, required this.letter});
 
   @override
   Widget build(BuildContext context) {
@@ -194,6 +201,7 @@ class _FriendTile extends StatelessWidget {
   final void Function(FriendModel friend)? onTap;
 
   const _FriendTile({
+    super.key,
     required this.friend,
     required this.isChecked,
     required this.showCheckbox,

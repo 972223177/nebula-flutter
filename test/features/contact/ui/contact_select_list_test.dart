@@ -73,4 +73,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(toggled, 1);
   });
+
+  testWidgets('好友选择列表 应 为好友 tile 与分组头分配稳定 key', (tester) async {
+    await pumpList(tester);
+    // 好友 tile 以 uid 为 key —— 好友增删/重排时仅受影响项重建(U5 收窄重建)。
+    expect(find.byKey(const ValueKey('friend:1')), findsOneWidget); // Alice
+    expect(find.byKey(const ValueKey('friend:2')), findsOneWidget); // Andy
+    expect(find.byKey(const ValueKey('friend:3')), findsOneWidget); // Bob
+    // 分组头以 letter 为 key。
+    expect(find.byKey(const ValueKey('header:A')), findsOneWidget);
+    expect(find.byKey(const ValueKey('header:B')), findsOneWidget);
+  });
 }

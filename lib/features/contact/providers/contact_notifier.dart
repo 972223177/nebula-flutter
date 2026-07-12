@@ -67,9 +67,11 @@ class ContactError extends ContactState {
 // 重建,但测试中发现 StreamProvider 内部 stream 不触发 Notifier rebuild
 // (watcher 引用计数 + microtask 调度问题)。回退到显式 listen + 实例字段
 // 缓存,这是项目其他 Notifier 的统一模式,行为可预测且测试稳定。
-// 内存副本(latestFriends/latestReqs)是性能必要的——避免每次 Stream 推都
-// 重新计算 groupFriendsByPinyin。Drift 仍是唯一真相源(写路径 SSOT 严格
-// 遵守),Notifier 内的副本仅作为"已推送给 UI 的数据快照"用于 pinyin 分组。
+// 内存副本(latestFriends/latestReqs)是性能必要的——Drift 仍是唯一真相源
+// (写路径 SSOT 严格遵守),Notifier 内的副本仅作为"已推送给 UI 的数据快照"。
+// 拼音分组经 _groupedCache 缓存:仅好友流(_friendsSub)变化时重算,请求流
+// 变化(收申请/已读切换)复用上次结果,避免每次 Stream 推都重算
+// groupFriendsByPinyin(性能项 U5/B2)。
 class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactState> {
   static final _log = NebulaLogger('ContactNotifier');
 
@@ -79,6 +81,9 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
   // 红点:实例字段保存 session 内的"已读"标记,build() 首次执行时
   // 重置为 false 避免循环依赖(Stream 推 state 时读取该字段)。
   bool _sessionRead = false;
+  // 拼音分组缓存：仅在好友流变化时由 _friendsSub 重算，请求流变化复用，
+  // 避免每次推送都重算 groupFriendsByPinyin（性能项 U5/B2）。
+  Map<String, List<FriendModel>> _groupedCache = const {};
   late final _pushHandler = ContactPushHandler(
     ref: ref,
     getUserId: () => _userId,
@@ -124,6 +129,8 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     final userId = userIdInt.toString();
     final friendsDao = ref.watch(friendsDaoProvider);
     final reqsDao = ref.watch(friendRequestsDaoProvider);
+    // 新会话/重订阅：清空上一次分组缓存，待好友流重新推入后重算。
+    _groupedCache = const {};
 
     // 缓存最新 friends / reqs 给 _composeState 合并
     List<FriendModel> latestFriends = [];
@@ -137,13 +144,14 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
         friends: latestFriends,
         incomingRequests: latestReqs,
         hasUnreadRequests: !_sessionRead && latestReqs.isNotEmpty,
-        groupedFriends: groupFriendsByPinyin(latestFriends),
+        groupedFriends: _groupedCache,
       );
     }
 
     // 唯一 state 写入点:Stream 回调
     _friendsSub = friendsDao.watchAll(userId).listen((friends) {
       latestFriends = friends;
+      _groupedCache = groupFriendsByPinyin(friends); // 仅好友流变化才重算拼音
       emitState();
     });
 
