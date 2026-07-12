@@ -17,6 +17,7 @@ import 'package:nebula_flutter/features/chat/providers/chat_push_handler.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
+import 'package:nebula_flutter/core/utils/list_content_equality.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:uuid/uuid.dart';
 
@@ -89,31 +90,20 @@ class ChatError extends ChatState {
   ChatError({required this.conversationId, required this.displayTitle, required this.message});
 }
 
-// 消息列表内容相等判定(B1 短路用)。
+// 消息渲染相关字段判等(供 listContentEqualsAsync 跨 isolate 比较用)。
 ///
 /// 仅比对影响渲染的字段(localId/msgId/senderUid/content/messageType/status/
-/// sortKey),比全字段 [listEquals] 更贴合"是否需重建"语义;且对最常见的
-/// "单条新增/删除"走 `长度不等 → 直接 false` 的 O(1) 短路,避免整列表 O(n) 扫描。
-///
-/// 注意:Drift 每次 emit 都产出全新的 [MessageModel] 实例(默认 identity 相等),
-/// 故不能依赖 [listEquals]/[identical] 元素比较,必须按字段逐元素比对。
-bool _messagesContentEquals(List<MessageModel> a, List<MessageModel> b) {
-  if (identical(a, b)) return true;
-  if (a.length != b.length) return false;
-  for (int i = 0; i < a.length; i++) {
-    final x = a[i];
-    final y = b[i];
-    if (x.localId != y.localId ||
-        x.msgId != y.msgId ||
-        x.senderUid != y.senderUid ||
-        x.content != y.content ||
-        x.messageType != y.messageType ||
-        x.status != y.status ||
-        x.sortKey != y.sortKey) {
-      return false;
-    }
-  }
-  return true;
+/// sortKey),比全字段 [listEquals] 更贴合"是否需重建"语义。必须是顶层函数
+/// 才能跨 isolate 发送(Drift 每次 emit 产出全新 [MessageModel] 实例,故不能
+/// 依赖元素 identity 比较)。
+bool _messageContentEquals(MessageModel a, MessageModel b) {
+  return a.localId == b.localId &&
+      a.msgId == b.msgId &&
+      a.senderUid == b.senderUid &&
+      a.content == b.content &&
+      a.messageType == b.messageType &&
+      a.status == b.status &&
+      a.sortKey == b.sortKey;
 }
 
 // ==========================================================================
@@ -131,6 +121,8 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   static final _log = const NebulaLogger('ChatNotifier');
   static const _uuid = Uuid();
   StreamSubscription<List<MessageModel>>? _sub;
+  /// 比对请求的单调序号:丢弃过期异步比对结果,避免乱序 emit 覆盖最新 state。
+  int _emitSeq = 0;
   final List<StreamSubscription> _pushSubs = [];
   /// state 未就绪时到达的 DELIVERY_ACK msgId，等 ChatLoaded 后回放。
   final List<int> _pendingAcks = [];
@@ -208,10 +200,10 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         final prev = state;
         if (prev is ChatLoaded) {
           // B1 短路:Drift 的 watch 在 messages 表任意行变更时都会对本会话查询重发,
-          // 其他会话写库会导致本会话收到"内容未变"的新列表。内容相等则跳过 state=,
-          // 避免无关推送造成的整树 build 重入(单条消息不应触发整列表 copyWith 重建)。
-          if (_messagesContentEquals(prev.messages, msgs)) return;
-          state = prev.copyWith(messages: msgs);
+          // 其他会话写库会导致本会话收到"内容未变"的新列表。逐元素比对放到后台
+          // isolate(长列表不在主 isolate 做 O(n) 比较),内容相等则跳过 state=,
+          // 避免无关推送造成的整树 build 重入(单条消息不应触发整列表重建)。
+          _maybeUpdateMessages(prev, msgs, token);
         } else {
           state = ChatLoaded(
             conversationId: conversationId,
@@ -319,6 +311,36 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     });
 
     return ChatLoading(conversationId: conversationId, displayTitle: title);
+  }
+
+  /// 后台比对 [msgs] 与 [prev.messages],仅内容不同才 copyWith 更新 state(B1)。
+  ///
+  /// 逐元素比对经 [listContentEqualsAsync] 落到后台 isolate,长列表不阻塞主
+  /// 线程;用单调 [_emitSeq] 丢弃过期异步结果,避免乱序 emit 覆盖最新 state。
+  ///
+  /// 注意:比对用的旧列表在 emit 时捕获([prev.messages]),但写回时基于**当前**
+  /// state 的 hasMore/isLoadingMore 等字段 copyWith,避免异步返回后用过期
+  /// [prev] 覆盖同期由 loadMore/_writeMessagesToDb 设置的这些字段。
+  void _maybeUpdateMessages(
+    ChatLoaded prev,
+    List<MessageModel> msgs,
+    CancelToken token,
+  ) {
+    final seq = ++_emitSeq;
+    final oldMessages = prev.messages;
+    Future(() async {
+      final same = await listContentEqualsAsync(
+        oldMessages,
+        msgs,
+        equals: _messageContentEquals,
+      );
+      if (token.isCancelled || seq != _emitSeq) return;
+      if (same) return; // 内容未变 → 短路,跳过 state=
+      final current = state;
+      if (current is ChatLoaded) {
+        state = current.copyWith(messages: msgs);
+      }
+    });
   }
 
   // ─── 初始/分页拉取 ───
