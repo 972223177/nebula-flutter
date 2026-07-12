@@ -7,7 +7,6 @@ import 'package:llamadart/llamadart.dart';
 
 import '../../../core/utils/ai_smart_reply_log.dart';
 import '../platform_capability/platform_capability_detector.dart';
-import '../platform_capability/platform_capability_interface.dart';
 import '../../../features/model_management/data/models/model_info.dart';
 import '../../../features/model_management/data/repositories/model_storage_repository.dart';
 import 'llm_engine_channel.dart';
@@ -63,6 +62,20 @@ final class ModelLoadStatusError extends ModelLoadStatus {
 class ModelManager {
   static final _log = const AiSmartReplyLog('ModelManager');
 
+  /// 是否仍有已加载且未释放的原生引擎（chat/embedding 任一槽）。
+  ///
+  /// 供进程退出前的「终止清理」握手（main.dart 的 MethodChannel）判定是否需要
+  /// dispose 原生引擎：仅当仍有存活引擎（Metal 设备全局注册表残留资源集）时才需
+  /// 清理，避免 llama.cpp 静态析构在退出时命中 `GGML_ASSERT([rsets->data count] == 0)`
+  /// 触发 SIGABRT（上游 llama.cpp#17869）。
+  ///
+  /// 该标志随各卸载路径精确翻转：任一槽加载成功置 true；[unload]/[unloadChat]/
+  /// [forceUnload]/[dispose] 将对应引擎释放后置 false（全部释放则 false）。
+  /// 关键约束：llamadart 的 `LlamaEngine.dispose()` 不会清空 `_sendPort`，已退出的
+  /// worker isolate 再次 dispose 会挂在 `rp.first`；故退出清理只能调用一次，必须靠
+  /// 此标志避免重复 dispose 导致退出握手永不回复、应用悬挂。
+  static bool didLoadModel = false;
+
   /// 调试开关：置 [true] 后 [generateStream] 会在推理前打印模型实际接收的
   /// 渲染后 prompt（套用 GGUF chat template）。用于确诊弱模型吐乱码到底是
   /// 「grammar 把模型带崩」还是「chat template 没套对」。默认关闭，零开销。
@@ -83,7 +96,7 @@ class ModelManager {
       ValueNotifier(const ModelLoadStatusLoading());
   int _chatRef = 0;
   String? _chatLoadedId;
-  String? _chatBackend;
+  GpuBackend? _chatBackend;
   int? _chatLoadedSizeBytes;
   Completer<void>? _chatInflight;
   /// 当前推理的底层流订阅（用于外部取消，如面板关闭时停止原生推理）。
@@ -180,16 +193,22 @@ class ModelManager {
       final sw = Stopwatch()..start();
       await channel.load(path, contextSize: contextSize);
       _log.info('引擎加载完成 (${sw.elapsedMilliseconds}ms)');
+      // 加载后回写引擎真实选中的后端：真实优先，获取不到时回退到能力预测值
+      // facts.gpuBackend（修正此前恒用预测值、桌面误显 auto 的偏差）。
+      final actualBackend = channel.loadedBackend;
       if (isChat) {
         _chatLoadedId = model.id;
         _chatLoadedSizeBytes = model.sizeBytes;
-        _chatBackend = CapabilityFacts.gpuBackendToString(facts.gpuBackend);
+        _chatBackend = actualBackend ?? facts.gpuBackend;
         _chatRef++;
       } else {
         _embedLoadedId = model.id;
         _embedLoadedSizeBytes = model.sizeBytes;
         _embedRef++;
       }
+      // 任一槽加载成功即置位：退出清理需 dispose 原生引擎，避免 llama.cpp
+      // Metal 设备全局注册表残留资源集在进程退出时触发 GGML_ASSERT 崩溃。
+      didLoadModel = true;
       if (isChat) {
         _log.info(
           '聊天模型加载就绪: id=${model.id} backend=$_chatBackend '
@@ -253,15 +272,26 @@ class ModelManager {
       _embedLoadedSizeBytes = null;
       _embedStatus.value = const ModelLoadStatusLoading();
     }
+    // 卸载后仍有存活引擎才需退出清理；双槽皆空则无需（避免重复 dispose 悬挂）。
+    didLoadModel = _chatLoadedId != null || _embedLoadedId != null;
   }
 
-  /// 强制卸载（auth 登出调用）：双槽引用计数归零 + dispose + 复位。
+  /// 强制卸载（auth 登出 / 进程退出清理调用）：双槽引用计数归零 + dispose + 复位。
+  ///
+  /// 按各槽加载态守卫 dispose：若某槽已通过 [unloadChat]/[unload] 提前释放
+  /// （如切换默认模型只卸 chat 而保留 embedding），则该槽 `id` 已置空，此处跳过其
+  /// dispose，避免对**已退出 worker isolate** 的引擎再次 `LlamaEngine.dispose()`
+  /// 挂在 `rp.first` 导致进程悬挂（llamadart 不会清空 `_sendPort`）。
   Future<void> forceUnload() async {
     _log.info('forceUnload: 登出强制卸载 chat+embedding 双槽');
     _chatRef = 0;
     _embedRef = 0;
-    await _channel.dispose();
-    await _embedChannel.dispose();
+    if (_chatLoadedId != null) {
+      await _channel.dispose();
+    }
+    if (_embedLoadedId != null) {
+      await _embedChannel.dispose();
+    }
     _chatLoadedId = null;
     _chatBackend = null;
     _chatLoadedSizeBytes = null;
@@ -272,6 +302,8 @@ class ModelManager {
     _embedLoadedId = null;
     _embedLoadedSizeBytes = null;
     _chatStatus.value = const ModelLoadStatusLoading();
+    // 双槽已强制释放：退出清理无需再次 dispose（防重复 dispose 悬挂）。
+    didLoadModel = false;
     _embedStatus.value = const ModelLoadStatusLoading();
   }
 
@@ -293,6 +325,8 @@ class ModelManager {
     _chatController = null;
     _chatCancelRequested = true;
     _chatStatus.value = const ModelLoadStatusLoading();
+    // embedding 槽仍可能常驻：仅当其也卸载时退出清理才无需再 dispose。
+    didLoadModel = _embedLoadedId != null;
     _log.info('chat 槽已卸载（等待按新默认模型重载）');
   }
 
@@ -494,12 +528,15 @@ class ModelManager {
   /// 当前已加载聊天模型的 id（未加载为 null）。
   String? get loadedModelId => _chatLoadedId;
 
-  /// 当前已加载聊天模型的 GPU 后端字符串（如 'metal'/'vulkan'/'cpu'，未加载为 null）。
-  String? get loadedBackend => _chatBackend;
+  /// 当前已加载聊天模型的真实运行后端（如 metal/vulkan/cpu），未加载为 null。
+  /// 由 [load] 在加载完成后据引擎实际选中后端回写，比能力探测预测值更准。
+  GpuBackend? get loadedBackend => _chatBackend;
 
   /// 释放资源（Provider onDispose 调用）：关闭双槽状态器并 dispose 已加载通道。
   void dispose() {
     _disposed = true;
+    // 资源已释放：后续进程退出无需再走终止清理握手。
+    didLoadModel = false;
     if (_chatLoadedId != null) {
       unawaited(_channel.dispose());
     }

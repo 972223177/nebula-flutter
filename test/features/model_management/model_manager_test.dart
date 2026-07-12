@@ -62,6 +62,13 @@ class FakeLlmEngineChannel extends LlmEngineChannel {
   }
 }
 
+/// 加载后声称引擎真实选中 [GpuBackend.metal] 的 Fake 通道，
+/// 用于验证 [ModelManager] 加载后回写「真实后端」而非能力预测值。
+class _FakeChannelMetalBackend extends FakeLlmEngineChannel {
+  @override
+  GpuBackend? get loadedBackend => GpuBackend.metal;
+}
+
 /// 记录底层 streamChat 调用与订阅存活状态的 Fake 通道（用于取消竞态验证）。
 ///
 /// [streamChat] 返回永不 emit/close 的 [Stream]（模拟原生死锁挂起），
@@ -160,6 +167,43 @@ void main() {
       expect(channel.loadCalls, 1);
       expect(manager.status.value, isA<ModelLoadStatusReady>());
     });
+
+    test('加载成功 应 回写 引擎真实后端（真实优先于预测值）', () async {
+      final dir = await Directory.systemTemp.createTemp('mm_backend_');
+      final model = _model('m', 688 * 1024 * 1024);
+      await File('${dir.path}/m.gguf').writeAsBytes([0]);
+      final channel = _FakeChannelMetalBackend();
+      final manager = ModelManager(
+        channel,
+        FakeLlmEngineChannel(),
+        FakeDetector(),
+        ModelStorageRepository(dir),
+      );
+
+      await manager.load(model, slot: ModelSlot.chat);
+
+      // 引擎声称实际选中 Metal → 应回写为 metal，而非能力预测值 auto。
+      expect(manager.loadedBackend, GpuBackend.metal);
+    });
+
+    test('通道未暴露后端 应 回退 到能力预测值', () async {
+      final dir = await Directory.systemTemp.createTemp('mm_backend_fb_');
+      final model = _model('m', 688 * 1024 * 1024);
+      await File('${dir.path}/m.gguf').writeAsBytes([0]);
+      // FakeLlmEngineChannel 不实现 loadedBackend（真实通道才有）→ 应回退预测值。
+      final channel = FakeLlmEngineChannel();
+      final manager = ModelManager(
+        channel,
+        FakeLlmEngineChannel(),
+        FakeDetector(),
+        ModelStorageRepository(dir),
+      );
+
+      await manager.load(model, slot: ModelSlot.chat);
+
+      // FakeDetector 的 gpuBackend 默认 auto → 回退为 auto。
+      expect(manager.loadedBackend, GpuBackend.auto);
+    });
   });
 
   group('ModelManager 引用计数', () {
@@ -219,6 +263,47 @@ void main() {
       expect(channel.disposeCalls, 1);
       expect(manager.isReady, isFalse);
       expect(manager.status.value, isA<ModelLoadStatusLoading>());
+    });
+
+    test(
+        'forceUnload 在 unloadChat 之后 应 仅 dispose 仍存活的 embedding 槽'
+        '（不重复 dispose 已释放的 chat 通道）', () async {
+      final dir = await Directory.systemTemp.createTemp('mm_force_partial_');
+      final chatModel = _model('m', 688 * 1024 * 1024);
+      final embedModel = const ModelInfo(
+        id: 'e',
+        name: 'e',
+        sizeBytes: 24 * 1024 * 1024,
+        quant: 'Q8_0',
+        url: 'https://example.com/e.gguf',
+        isEmbedding: true,
+      );
+      await File('${dir.path}/m.gguf').writeAsBytes([0]);
+      await File('${dir.path}/e.gguf').writeAsBytes([0]);
+      final chatChannel = FakeLlmEngineChannel();
+      final embedChannel = FakeLlmEngineChannel();
+      final manager = ModelManager(
+        chatChannel,
+        embedChannel,
+        FakeDetector(),
+        ModelStorageRepository(dir),
+      );
+
+      await manager.load(chatModel, slot: ModelSlot.chat);
+      await manager.load(embedModel, slot: ModelSlot.embedding);
+      // 切换默认模型：仅卸 chat 槽（保留 embedding 常驻），chat 通道已 dispose 一次。
+      await manager.unloadChat();
+      expect(chatChannel.disposeCalls, 1);
+
+      // 进程退出清理：forceUnload 不得对已释放的 chat 通道再次 dispose，
+      // 否则会挂在 LlamaEngine.dispose 的 rp.first 导致退出握手永不回复、进程悬挂。
+      await manager.forceUnload();
+
+      expect(chatChannel.disposeCalls, 1,
+          reason: 'chat 槽已提前释放，forceUnload 不应重复 dispose');
+      expect(embedChannel.disposeCalls, 1,
+          reason: 'embedding 槽仍存活，forceUnload 应释放一次');
+      expect(ModelManager.didLoadModel, isFalse);
     });
   });
 
