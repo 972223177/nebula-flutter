@@ -90,21 +90,21 @@ class ChatError extends ChatState {
   ChatError({required this.conversationId, required this.displayTitle, required this.message});
 }
 
-// 消息渲染相关字段判等(供 listContentEqualsAsync 跨 isolate 比较用)。
+// 消息渲染相关字段投影(供 listContentEqualsAsync 后台比对用)。
 ///
-/// 仅比对影响渲染的字段(localId/msgId/senderUid/content/messageType/status/
-/// sortKey),比全字段 [listEquals] 更贴合"是否需重建"语义。必须是顶层函数
-/// 才能跨 isolate 发送(Drift 每次 emit 产出全新 [MessageModel] 实例,故不能
-/// 依赖元素 identity 比较)。
-bool _messageContentEquals(MessageModel a, MessageModel b) {
-  return a.localId == b.localId &&
-      a.msgId == b.msgId &&
-      a.senderUid == b.senderUid &&
-      a.content == b.content &&
-      a.messageType == b.messageType &&
-      a.status == b.status &&
-      a.sortKey == b.sortKey;
-}
+/// 仅投影影响渲染的字段(localId/msgId/senderUid/content/messageType/status/
+/// sortKey),比全字段 [listEquals] 更贴合"是否需重建"语义。枚举用 `.index` 投影
+/// 为 int,保证能安全跨 isolate 发送(Drift 每次 emit 产出全新 [MessageModel]
+/// 实例,故不能依赖元素 identity 比较)。
+List<Object?> _messageKeys(MessageModel m) => [
+      m.localId,
+      m.msgId,
+      m.senderUid,
+      m.content,
+      m.messageType,
+      m.status.index,
+      m.sortKey,
+    ];
 
 // ==========================================================================
 // Notifier — SSOT 写法
@@ -332,7 +332,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       final same = await listContentEqualsAsync(
         oldMessages,
         msgs,
-        equals: _messageContentEquals,
+        project: _messageKeys,
       );
       if (token.isCancelled || seq != _emitSeq) return;
       if (same) return; // 内容未变 → 短路,跳过 state=
