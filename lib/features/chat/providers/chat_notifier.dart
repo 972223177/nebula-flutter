@@ -308,16 +308,9 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       if (token.isCancelled) return;
       await _clearConversationUnread();
       if (token.isCancelled) return;
-      // 进入单聊:刷新对方资料(local-first + TTL + 写回),保证昵称/头像新鲜(N2)
-      final myUid = int.tryParse(_userId) ?? 0;
-      final peerUid = ConversationIdUtils.extractPeerUid(conversationId, myUid);
-      if (peerUid != null) {
-        try {
-          await ref.read(userInfoServiceProvider).refresh(peerUid);
-        } catch (e) {
-          _log.debug('进入会话刷新对方资料失败(忽略): $e');
-        }
-      }
+      // 进入单聊:后台刷新对方资料(local-first + TTL + 写回),保证昵称/头像新鲜(N2)。
+      // 采用 fire-and-forget:不阻塞聊天页加载,资料落库后由 Drift Stream 推到 UI。
+      _refreshPeerProfile(conversationId);
       // 进入会话：委派 ConversationListNotifier（全局生命周期）上报最新已读水位。
       // 守卫：极快退出会话（container 已释放）时跳过，避免访问已卸载的 notifier。
       if (token.isCancelled) return;
@@ -423,6 +416,23 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     } catch (e) {
       _log.debug('清除会话未读失败: $e');
     }
+  }
+
+  /// 进入单聊时后台刷新对方资料(N2)。fire-and-forget:不阻塞聊天页加载,
+  /// 资料落库后由 Drift Stream 推到 UI 自动刷新昵称/头像。网络失败仅告警。
+  void _refreshPeerProfile(String conversationId) {
+    final myUid = int.tryParse(_userId) ?? 0;
+    final peerUid = ConversationIdUtils.extractPeerUid(conversationId, myUid);
+    if (peerUid == null) return;
+    unawaited(
+      ref
+          .read(userInfoServiceProvider)
+          .refresh(peerUid)
+          .then<dynamic>(
+            (_) {},
+            onError: (e) => _log.debug('进入会话刷新对方资料失败(忽略): $e'),
+          ),
+    );
   }
 
   // ─── 分页加载 ───

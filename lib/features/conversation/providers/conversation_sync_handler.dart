@@ -75,7 +75,8 @@ Future<ConvListResp> _guardedFetchConvList(
       final repo = ref.read(conversationRepositoryProvider);
       final resp = await repo.list(cancelToken: token);
       await writeConvListResp(ref, resp, userId);
-      await _refreshPeerInfos(ref, resp, userId);
+      // 后台批量刷新单聊对方资料(N2),不阻塞列表同步主流程与调用方等待
+      unawaited(_refreshPeerInfos(ref, resp, userId));
       completer.complete(resp);
     } catch (e, st) {
       completer.completeError(e, st);

@@ -14,7 +14,7 @@ import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 ///
 /// 三层策略：local-first + TTL 刷新 + 批量聚合 + 写回缓存。
 /// - local-first：先查 [UserInfoDao]（已落地：自己/群成员/好友/曾解析过的 peer）
-/// - TTL：[UserInfoModel.updatedAt] 在 [ttl] 内直接返回，过期则重新拉取
+/// - TTL：[UserInfoModel.updatedAt] 在 [ttl]（5 分钟）内直接返回，过期则重新拉取
 /// - 批量：[resolveAll] 一次性拉取所有 miss 的 uid，避免 N 次单条 `userBatchGet`
 /// - 写回：网络结果 [UserInfoDao.upsertBatch] 落库，使 [UserInfoDao] 成为用户资料 SSOT
 ///
@@ -28,7 +28,7 @@ class UserInfoService {
   static final _log = const NebulaLogger('UserInfoService');
 
   /// 缓存新鲜度阈值：超过则视为过期并重新拉取。
-  static const ttl = Duration(minutes: 30);
+  static const ttl = Duration(minutes: 5);
 
   final GrpcCodec _codec;
   final UserInfoDao _userInfoDao;
