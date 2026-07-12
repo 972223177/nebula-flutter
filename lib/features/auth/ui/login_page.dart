@@ -68,6 +68,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        // 若有上层路由（如 RegisterPage），PopScope 的 canPop: false 可能错误拦截了
+        // 针对上层路由的 pop 事件，此时应委托 GoRouter 执行真正的 pop
+        final goRouter = GoRouter.of(context);
+        if (goRouter.canPop()) {
+          goRouter.pop();
+          return;
+        }
+        // 已是栈底，执行双击退出逻辑
         final now = DateTime.now();
         if (_lastBackPress == null ||
             now.difference(_lastBackPress!) > const Duration(seconds: 2)) {
