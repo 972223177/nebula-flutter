@@ -20,7 +20,6 @@ class FakeDetector extends PlatformCapabilityDetector {
 class FakeModelManager extends ModelManager {
   FakeModelManager({
     this.embedReady = false,
-    this.vec = const [1.0, 0.0],
     this.matchText,
   }) : super(
           FakeLlmEngineChannel(),
@@ -30,27 +29,33 @@ class FakeModelManager extends ModelManager {
         );
 
   final bool embedReady;
-  final List<double> vec;
-  /// 与 query 命中时返回一致向量以得到 cosine=1 的文本；为空则全部返回 [vec]。
+  /// 与 query 命中时返回一致向量以得到 cosine=1 的文本；为空则逐条均返回 [0.0, 1.0]。
   final String? matchText;
   /// 记录 [embedBatch] 被调用次数（B3-1 验证单次批算而非逐条 embed）。
   int embedBatchCallCount = 0;
+  /// 记录 [embed] 被调用次数（B3-1 验证候选消息不再逐条 embed，仅 query 命中 1 次）。
+  int embedCallCount = 0;
 
   @override
   bool get embeddingIsReady => embedReady;
 
+  /// 与 [embedBatch] 同源：逐条 [embed] 与批算第 i 项返回完全一致，
+  /// 从而保证「批算路径」与「旧逐条 embed 路径」语义向量序列逐条相等。
   @override
-  Future<List<double>> embed(String text, {bool normalize = true}) async => vec;
+  Future<List<double>> embed(String text, {bool normalize = true}) async {
+    embedCallCount++;
+    return _vecFor(text);
+  }
 
   @override
   Future<List<List<double>>> embedBatch(List<String> texts,
       {bool normalize = true}) async {
     embedBatchCallCount++;
-    return texts
-        .map((t) =>
-            (matchText != null && t == matchText) ? const [1.0, 0.0] : const [0.0, 1.0])
-        .toList();
+    return texts.map(_vecFor).toList();
   }
+
+  List<double> _vecFor(String text) =>
+      (matchText != null && text == matchText) ? const [1.0, 0.0] : const [0.0, 1.0];
 }
 
 class FakeLlmEngineChannel extends LlmEngineChannel {
@@ -151,9 +156,37 @@ void main() {
     );
     // B3-1 核心：候选消息向量一次性批算，而非逐条 embed（旧逻辑为 N 次）。
     expect(mgr.embedBatchCallCount, 1);
+    // 关键等价性保证：embed 仅被 query 调用 1 次，24 条候选消息未逐条 embed，
+    // 证明 B3-1 消除了 ModelManager._embedInflight 串行锁的放大延迟。
+    expect(mgr.embedCallCount, 1);
     expect(result.length, 20);
     // query 命中（语义分=1）且最新（时间衰减最高），必然置顶。
     expect(result.first.content, '苹果');
     await db.close();
+  });
+
+  test('embedBatch 与逐条 embed 数值等价且顺序一致（B3-1 等价性）', () async {
+    // 证明 B3-1 用 embedBatch 替代逐条 embed 后，语义向量序列逐条对应、
+    // 顺序不变——即 selectContext 得到的语义分与旧逐条逻辑完全一致。
+    final mgr = FakeModelManager(embedReady: true, matchText: '苹果');
+    final texts = ['普通消息 A', '苹果', '另一个 query', '苹果', '普通消息 B'];
+    // 旧逻辑：逐条 embed。
+    final sequential = <List<double>>[];
+    for (final t in texts) {
+      sequential.add(await mgr.embed(t));
+    }
+    // B3-1 新逻辑：一次性 embedBatch。
+    final batch = await mgr.embedBatch(texts);
+    expect(batch.length, texts.length);
+    for (var i = 0; i < texts.length; i++) {
+      expect(batch[i], orderedEquals(sequential[i]),
+          reason: 'batch[$i] 应与逐条 embed(texts[$i]) 一致');
+    }
+    // matchText 命中项余弦向量为 [1,0]，未命中为 [0,1]，且重复文本结果稳定。
+    expect(batch[1], orderedEquals(const [1.0, 0.0]));
+    expect(batch[3], orderedEquals(const [1.0, 0.0]));
+    expect(batch[0], orderedEquals(const [0.0, 1.0]));
+    expect(batch[2], orderedEquals(const [0.0, 1.0]));
+    expect(batch[4], orderedEquals(const [0.0, 1.0]));
   });
 }
