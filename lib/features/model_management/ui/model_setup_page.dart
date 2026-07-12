@@ -11,7 +11,6 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/notice_box.dart';
 import '../../../core/utils/providers.dart';
 import '../../../features/ai/providers/model_setup_notifier.dart';
-import '../../../features/ai/ui/model_setup_page.dart' as ai_page;
 import '../data/models/model_info.dart';
 import '../data/repositories/model_scanner.dart';
 import 'dialogs/download_confirm_dialogs.dart';
@@ -22,11 +21,14 @@ import 'widgets/detected_model_card.dart';
 import 'widgets/manual_mode_guide.dart';
 import 'widgets/model_download_card.dart';
 
-/// 模型设置页（Phase 8，扩展 Phase 7 `ModelSetupSupported` 态）。
+/// 模型设置页（Phase 7 降级态 + Phase 8 Supported 三区 UI 合并为单一页面）。
 ///
-/// 非支持态（Unsupported/Unavailable/Checking）复用 Phase 7 渲染（[ai_page.ModelSetupPage]），
-/// 仅 `ModelSetupSupported` 展开完整三区 UI。纯 `ref.watch`：所有副作用经 Notifier
-/// 派发；iOS 进后台自动暂停下载，返回前台自动恢复。
+/// 依据 [modelSetupNotifierProvider] 分流：
+/// - `ModelSetupSupported` → [_SupportedBody] 完整三区 UI（下载/导入/检测）
+///   + iOS 前后台下载生命周期；
+/// - 其余态（Initial/Checking/Unsupported/Unavailable）→ [_DegradeBody] 诚实降级说明。
+/// AppBar 与返回键由本页统一提供（根路由下兜底跳首页）；首次授权弹窗、推荐模型
+/// 等副作用经 Notifier 派发。
 class ModelSetupPage extends ConsumerStatefulWidget {
   const ModelSetupPage({super.key});
 
@@ -146,17 +148,34 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
 
     _maybeShowFirstAuth(setupState);
 
-    return switch (setupState) {
-      ModelSetupSupported() =>
-        _SupportedScaffold(recommendedId: _recommendedId),
-      _ => const ai_page.ModelSetupPage(),
-    };
+    // 统一返回逻辑：可 pop 则回上一页，根路由（无上一页）兜底跳首页。
+    void onBack() {
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go(RoutePaths.conversations);
+      }
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        leading: BackButton(onPressed: onBack),
+        title: const Text('模型设置'),
+        elevation: 0,
+      ),
+      body: switch (setupState) {
+        ModelSetupSupported() => _SupportedBody(recommendedId: _recommendedId),
+        _ => const _DegradeBody(),
+      },
+    );
   }
 }
 
-/// `ModelSetupSupported` 态完整三区布局 + iOS 前台提示条。
-class _SupportedScaffold extends ConsumerWidget {
-  const _SupportedScaffold({this.recommendedId});
+/// `ModelSetupSupported` 态完整三区布局 + iOS 前台提示条（含「返回聊天」引导横幅）。
+///
+/// 仅渲染 body；AppBar 与返回键由 [ModelSetupPage] 统一提供。
+class _SupportedBody extends ConsumerWidget {
+  const _SupportedBody({this.recommendedId});
 
   final String? recommendedId;
 
@@ -178,84 +197,241 @@ class _SupportedScaffold extends ConsumerWidget {
     final chatModelReady =
         mini is DownloadStatusDownloaded || qwen is DownloadStatusDownloaded;
 
-    return Scaffold(
-      // 与降级态（ai_page.ModelSetupPage）对齐：显式提供返回键，保证所有状态
-      // 下「返回」都可见，避免 Supported 态仅靠自动推断、根路由下缺失返回入口。
-      appBar: AppBar(
-        // 与降级态对齐：显式提供返回键。优先 pop，根路由（无上一页）下改跳首页，
-        // 避免返回键可见却点了无反应。
-        leading: BackButton(
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go(RoutePaths.conversations);
-            }
-          },
-        ),
-        title: const Text('模型设置'),
-        elevation: 0,
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (showHint)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                color: scheme.surfaceContainer,
-                child: Text(
-                  '请保持 App 前台，下载将在进入后台时自动暂停。',
-                  style: textTheme.bodySmall
-                      ?.copyWith(color: scheme.onSurfaceVariant),
-                ),
+    return SafeArea(
+      child: Column(
+        children: [
+          if (showHint)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
               ),
-            if (chatModelReady)
-              const NoticeBox(
-                type: NoticeType.success,
-                variant: NoticeVariant.banner,
-                icon: Icons.check_circle_outline,
-                message: '模型已就绪，返回聊天页即可使用 AI 建议',
-              ),
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: AppSpacing.pageHorizontal,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const _SectionHeading('下载模型'),
-                    AppSpacing.gapMd,
-                    ModelDownloadCard(
-                      modelId: 'minicpm5',
-                      isRecommended: recommendedId == 'minicpm5',
-                    ),
-                    AppSpacing.gapMd,
-                    ModelDownloadCard(
-                      modelId: 'qwen3',
-                      isRecommended: recommendedId == 'qwen3',
-                    ),
-                    AppSpacing.gapMd,
-                    _BundledEmbeddingCard(
-                      modelId: 'minilm_embed',
-                      isRecommended: recommendedId == 'minilm_embed',
-                    ),
-                    AppSpacing.gapXxl,
-                    const _SectionHeading('手动导入'),
-                    AppSpacing.gapMd,
-                    const ManualModeGuide(),
-                    AppSpacing.gapXxl,
-                    const _SectionHeading('已检测到的模型'),
-                    AppSpacing.gapMd,
-                    _DetectedSection(scan: scan),
-                  ],
-                ),
+              color: scheme.surfaceContainer,
+              child: Text(
+                '请保持 App 前台，下载将在进入后台时自动暂停。',
+                style: textTheme.bodySmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ),
-          ],
+          if (chatModelReady)
+            const NoticeBox(
+              type: NoticeType.success,
+              variant: NoticeVariant.banner,
+              icon: Icons.check_circle_outline,
+              message: '模型已就绪，返回聊天页即可使用 AI 建议',
+            ),
+          Expanded(
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: AppSpacing.pageHorizontal,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const _SectionHeading('下载模型'),
+                  AppSpacing.gapMd,
+                  ModelDownloadCard(
+                    modelId: 'minicpm5',
+                    isRecommended: recommendedId == 'minicpm5',
+                  ),
+                  AppSpacing.gapMd,
+                  ModelDownloadCard(
+                    modelId: 'qwen3',
+                    isRecommended: recommendedId == 'qwen3',
+                  ),
+                  AppSpacing.gapMd,
+                  _BundledEmbeddingCard(
+                    modelId: 'minilm_embed',
+                    isRecommended: recommendedId == 'minilm_embed',
+                  ),
+                  AppSpacing.gapXxl,
+                  const _SectionHeading('手动导入'),
+                  AppSpacing.gapMd,
+                  const ManualModeGuide(),
+                  AppSpacing.gapXxl,
+                  const _SectionHeading('已检测到的模型'),
+                  AppSpacing.gapMd,
+                  _DetectedSection(scan: scan),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 非支持态（Initial/Checking/Unsupported/Unavailable）诚实降级说明体。
+///
+/// 与 [_SupportedBody] 共享 [ModelSetupPage] 的 AppBar/返回键；本 widget 仅渲染内容。
+class _DegradeBody extends ConsumerWidget {
+  const _DegradeBody();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(modelSetupNotifierProvider);
+    final notifier = ref.read(modelSetupNotifierProvider.notifier);
+
+    return switch (state) {
+      ModelSetupInitial() || ModelSetupChecking() =>
+        const SafeArea(child: Center(child: CircularProgressIndicator())),
+      ModelSetupUnsupported(:final reason) => _UnsupportedView(reason: reason),
+      // 降级体仅在非 Supported 态被渲染，此处为不可达兜底。
+      ModelSetupSupported() => const SizedBox.shrink(),
+      ModelSetupUnavailable(:final errorDetail) => _UnavailableView(
+          errorDetail: errorDetail,
+          onRetry: notifier.retry,
+        ),
+    };
+  }
+}
+
+/// 设备不支持分支（UI-SPEC Page 1）。
+class _UnsupportedView extends StatelessWidget {
+  final String reason;
+
+  const _UnsupportedView({required this.reason});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final textTheme = theme.textTheme;
+    final scheme = theme.colorScheme;
+
+    return SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: AppSpacing.pageHorizontal,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.device_unknown,
+                  size: 64,
+                  color: scheme.primary,
+                ),
+                AppSpacing.gapXxl,
+                Text(
+                  '您的设备暂不支持 AI 功能',
+                  style: textTheme.titleLarge,
+                  textAlign: TextAlign.center,
+                ),
+                AppSpacing.gapLg,
+                Text(
+                  '您的设备暂不支持此功能：$reason',
+                  style: textTheme.bodyMedium,
+                  textAlign: TextAlign.center,
+                ),
+                AppSpacing.gapLg,
+                Text(
+                  'AI 功能在设备本地运行，无需联网即可使用。当前设备不满足最低运行条件，后续版本可能支持更多设备。',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 推理引擎不可用分支（UI-SPEC Page 2）。
+class _UnavailableView extends StatelessWidget {
+  final String errorDetail;
+  final Future<void> Function() onRetry;
+
+  const _UnavailableView({
+    required this.errorDetail,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final textTheme = theme.textTheme;
+    final scheme = theme.colorScheme;
+
+    return SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: AppSpacing.pageHorizontal,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 64,
+                  color: scheme.primary,
+                ),
+                AppSpacing.gapXxl,
+                Text(
+                  'AI 功能暂时不可用',
+                  style: textTheme.titleLarge,
+                  textAlign: TextAlign.center,
+                ),
+                AppSpacing.gapLg,
+                Text(
+                  'AI 推理引擎加载失败，或设备上暂无可用模型文件。',
+                  style: textTheme.bodyMedium,
+                  textAlign: TextAlign.center,
+                ),
+                AppSpacing.gapLg,
+                // 错误详情 Card（errorContainer 背景，radiusMd，md/lg 内边距）。
+                Card(
+                  color: scheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.lg,
+                      AppSpacing.md,
+                      AppSpacing.lg,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.error_outline,
+                          color: scheme.error,
+                          size: 20,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            errorDetail,
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: scheme.onErrorContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                AppSpacing.gapLg,
+                Text(
+                  '请检查网络连接后重试，或前往设置查看支持的设备要求。',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                AppSpacing.gapXl,
+                FilledButton(
+                  onPressed: onRetry,
+                  child: const Text('重试检测'),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

@@ -231,7 +231,7 @@ void main() {
   // 预置 ai_enabled_pref，避免 Supported 态自动弹出 FirstAuthDialog 干扰断言。
   SharedPreferences.setMockInitialValues(const {'ai_enabled_pref': true});
 
-  group('ModelSetupPage 降级态（复用 Phase 7 渲染）', () {
+  group('ModelSetupPage 降级态（_DegradeBody）', () {
     testWidgets('Unsupported 状态 应 渲染 设备不支持说明与原因', (tester) async {
       await pumpPage(
         tester,
@@ -286,6 +286,33 @@ void main() {
         findsOneWidget,
       );
       expect(find.widgetWithText(FilledButton, '重试检测'), findsOneWidget);
+    });
+
+    testWidgets('Checking 状态 应 渲染 加载指示器', (tester) async {
+      // 注意：加载指示器是无限动画，不能用 pumpAndSettle（会超时），仅 pump 一次。
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            modelSetupNotifierProvider.overrideWith(
+              () => _FakeSetupNotifier(const ModelSetupChecking()),
+            ),
+            modelProviderProvider.overrideWith(
+              () => _FakeModelProvider(
+                const ModelProviderReady(
+                  aiEnabled: true,
+                  defaultModelId: 'minicpm5',
+                  downloadedIds: [],
+                ),
+                'minicpm5',
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: ModelSetupPage()),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(CircularProgressIndicator), findsWidgets);
     });
   });
 
@@ -578,7 +605,7 @@ void main() {
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
-      // 降级态（ai_page.ModelSetupPage）onBack 同样兜底跳首页。
+      // 降级态（_DegradeBody）onBack 同样兜底跳首页。
       expect(find.text('CONVERSATIONS_HOME'), findsOneWidget);
     });
   });
