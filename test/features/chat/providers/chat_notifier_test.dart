@@ -226,7 +226,7 @@ void main() {
       await _waitForLoaded(c);
 
       // 直接写库,Stream 推 state
-      await db.messagesDao.upsert(MessageModel(
+      await db.messagesDao.upsert(const MessageModel(
         localId: 'm1',
         conversationId: testConvId,
         senderUid: 200,
@@ -289,6 +289,52 @@ void main() {
         }
       }
       fail('sendMessage FAILED 未在 750ms 内反映到 state');
+    });
+
+    test('其他会话写库导致本会话查询重发 内容未变 应短路跳过 state(B1)', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(chatNotifierProvider(testConvId));
+      await _waitForLoaded(c);
+
+      // 写一条本会话消息
+      await db.messagesDao.upsert(const MessageModel(
+        localId: 'm1',
+        conversationId: testConvId,
+        senderUid: 200,
+        content: 'hello',
+        status: MessageStatus.delivered,
+        clientTs: 1000,
+        serverTs: 1000,
+      ));
+      ChatLoaded? s0;
+      for (int i = 0; i < 20; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+        if (s.messages.isNotEmpty) {
+          s0 = s;
+          break;
+        }
+      }
+      expect(s0, isNotNull, reason: '本会话消息应已反映到 state');
+
+      // 其他会话写库 → Drift 对本会话 watchByConversation 重发(内容相同)
+      await db.messagesDao.upsert(const MessageModel(
+        localId: 'other-1',
+        conversationId: 'conv-other',
+        senderUid: 200,
+        content: 'from other',
+        status: MessageStatus.delivered,
+        clientTs: 2000,
+        serverTs: 2000,
+      ));
+      // 等待可能的重发
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final s1 = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+      // 内容未变 → 短路跳过 state=,B1:单条消息不应触发整列表重建
+      expect(identical(s0, s1), isTrue,
+          reason: '其他会话写库导致的本会话查询重发,内容未变应被短路跳过 state');
+      expect(s1.messages.length, equals(1));
     });
 
     test('sendMessage 空字符串 应静默丢弃(不调 repo 不写 db)', () async {
@@ -388,7 +434,7 @@ void main() {
     test('sendMessage 成功后 conversations 表元数据应更新', () async {
       // 预置 conversations 行(模拟"进入 chat 前的会话元数据")
       await db.conversationsDao.upsert(
-        ConversationModel(
+        const ConversationModel(
           conversationId: testConvId,
           userId: 100,
           type: 'single',
