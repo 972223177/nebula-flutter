@@ -51,11 +51,14 @@ class GroupInfoContent extends StatelessWidget {
       showDesktopButton: false, // AppBar 已有刷新按钮
       onRefresh: onRefresh,
       isEmpty: false,
-      child: ListView(
+      // 统一滚动容器：外层 CustomScrollView + 内层 SliverList 承载成员列表，
+      // 取代原先「外层 ListView + 内层 ListView(shrinkWrap)」的双滚动容器，
+      // 避免内层 shrinkWrap 强制测量全部子项造成的布局抖动（U4）。
+      child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-            // 群基本信息
-            Padding(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Column(
                 children: [
@@ -81,9 +84,10 @@ class GroupInfoContent extends StatelessWidget {
                 ],
               ),
             ),
-            const Divider(),
-            // 成员列表标题
-            Padding(
+          ),
+          const SliverToBoxAdapter(child: Divider()),
+          SliverToBoxAdapter(
+            child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.lg,
                 vertical: AppSpacing.sm,
@@ -95,25 +99,25 @@ class GroupInfoContent extends StatelessWidget {
                 ),
               ),
             ),
-            // 成员列表
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: members.length,
-              itemBuilder: (context, index) {
-                final m = members[index];
-                return GroupMemberTile(
-                  member: m,
-                  isCurrentUser: m.uid == currentUserId,
-                  onKick: isOwner && m.uid != currentUserId && !isOperating
-                      ? () => onKick(m.uid, m.display)
-                      : null,
-                );
-              },
-            ),
-            const Divider(),
-            // 操作按钮
-            Padding(
+          ),
+          // 成员列表：SliverList.builder（等价于 ListView.builder 的懒构建，
+          // 与外层 CustomScrollView 共享同一滚动上下文，无需 NeverScrollableScrollPhysics）。
+          SliverList.builder(
+            itemCount: members.length,
+            itemBuilder: (context, index) {
+              final m = members[index];
+              return GroupMemberTile(
+                member: m,
+                isCurrentUser: m.uid == currentUserId,
+                onKick: isOwner && m.uid != currentUserId && !isOperating
+                    ? () => onKick(m.uid, m.display)
+                    : null,
+              );
+            },
+          ),
+          const SliverToBoxAdapter(child: Divider()),
+          SliverToBoxAdapter(
+            child: Padding(
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Column(
                 children: [
@@ -151,8 +155,9 @@ class GroupInfoContent extends StatelessWidget {
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
+      ),
     );
   }
 }
