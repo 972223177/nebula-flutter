@@ -238,33 +238,32 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
 
     // 好友请求(只 upsert PENDING/ACCEPTED/REJECTED,跳过临时状态)
     // 注意:FriendRequestItem proto 不含 toUid(toUid = 当前用户,即 userId)
-    for (final r in reqResp.requests) {
-      await reqsDao.upsert(FriendRequestModel(
-        requestId: r.requestId.toInt(),
-        fromUid: r.fromUid.toInt(),
-        toUid: userId,
-        fromUsername: r.fromUsername,
-        fromAvatar: r.fromAvatar,
-        message: r.message,
-        status: r.status,
-        createdAt: r.createdAt.toInt(),
-      ));
-    }
+    // 批量 upsert:把 N 条逐条 IO 合并为单事务(性能项 B4)。
+    await reqsDao.upsertBatch(reqResp.requests.map((r) => FriendRequestModel(
+          requestId: r.requestId.toInt(),
+          fromUid: r.fromUid.toInt(),
+          toUid: userId,
+          fromUsername: r.fromUsername,
+          fromAvatar: r.fromAvatar,
+          message: r.message,
+          status: r.status,
+          createdAt: r.createdAt.toInt(),
+        )).toList(growable: false));
 
-    // 好友列表
-    for (final f in friendsResp.friends) {
-      await friendsDao.upsert(
-        FriendModel(
-          uid: f.uid.toInt(),
-          username: f.username,
-          displayName: f.displayName,
-          avatarUrl: f.avatarUrl,
-          status: 'active',
-          createdAt: f.createdAt.toInt(),
-        ),
-        userId: userIdStr,
-      );
-    }
+    // 好友列表(批量 upsert,同上)
+    await friendsDao.upsertBatch(
+      friendsResp.friends
+          .map((f) => FriendModel(
+                uid: f.uid.toInt(),
+                username: f.username,
+                displayName: f.displayName,
+                avatarUrl: f.avatarUrl,
+                status: 'active',
+                createdAt: f.createdAt.toInt(),
+              ))
+          .toList(growable: false),
+      userId: userIdStr,
+    );
   }
 
   // ─── 页面级刷新：每次进入页面 / 下拉刷新时强制拉取最新 ───
@@ -296,19 +295,17 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
       if (token.isCancelled) return;
       final reqsDao = ref.read(friendRequestsDaoProvider);
       final userId = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
-      for (final r in reqResp.requests) {
-        if (token.isCancelled) return;
-        await reqsDao.upsert(FriendRequestModel(
-          requestId: r.requestId.toInt(),
-          fromUid: r.fromUid.toInt(),
-          toUid: userId,
-          fromUsername: r.fromUsername,
-          fromAvatar: r.fromAvatar,
-          message: r.message,
-          status: r.status,
-          createdAt: r.createdAt.toInt(),
-        ));
-      }
+      // 批量 upsert:把 N 条逐条 IO 合并为单事务(性能项 B4)
+      await reqsDao.upsertBatch(reqResp.requests.map((r) => FriendRequestModel(
+            requestId: r.requestId.toInt(),
+            fromUid: r.fromUid.toInt(),
+            toUid: userId,
+            fromUsername: r.fromUsername,
+            fromAvatar: r.fromAvatar,
+            message: r.message,
+            status: r.status,
+            createdAt: r.createdAt.toInt(),
+          )).toList(growable: false));
     } catch (e) {
       // 失败时保留缓存，仅打日志（页面有兜底 UI）
       if (!token.isCancelled) {

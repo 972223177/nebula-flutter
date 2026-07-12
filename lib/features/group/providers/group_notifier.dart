@@ -131,18 +131,17 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
 
       // 跨表传播:把每个成员的元数据 upsert 到 user_info 表,
       // 后续 chat/contact 路径查"对方名字"时(走 UserInfoDao.findByUid)直接命中。
+      // 批量 upsert:把 N 条逐条 IO 合并为单事务(性能项 B4)。
       if (resp.members.isNotEmpty) {
         final userInfoDao = ref.read(userInfoDaoProvider);
         final now = serverClock.nowMs();
-        for (final m in resp.members) {
-          await userInfoDao.upsert(UserInfoModel(
-            uid: m.uid.toInt(),
-            username: m.username,
-            displayName: m.displayName.isEmpty ? null : m.displayName,
-            avatarUrl: m.avatarUrl.isEmpty ? null : m.avatarUrl,
-            updatedAt: now,
-          ));
-        }
+        await userInfoDao.upsertBatch(resp.members.map((m) => UserInfoModel(
+              uid: m.uid.toInt(),
+              username: m.username,
+              displayName: m.displayName.isEmpty ? null : m.displayName,
+              avatarUrl: m.avatarUrl.isEmpty ? null : m.avatarUrl,
+              updatedAt: now,
+            )).toList(growable: false));
       }
 
       // 群元数据(从 conversations 表取 — SSOT 化)

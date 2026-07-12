@@ -474,10 +474,12 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     if (stuck.isEmpty) return;
     if (token.isCancelled) return;
     _log.info('恢复 ${stuck.length} 条进程中断的 sending 消息为 failed');
-    for (final msg in stuck) {
-      if (token.isCancelled) return;
-      await dao.upsert(msg.copyWith(status: MessageStatus.failed));
-    }
+    // 批量 upsert:把 N 条逐条 IO 合并为单事务(性能项 B4)
+    await dao.upsertBatch(
+      stuck.map((m) => m.copyWith(status: MessageStatus.failed)).toList(
+        growable: false,
+      ),
+    );
   }
 
   /// 重试发送失败/中断的消息。

@@ -35,6 +35,20 @@ class UserInfoDao extends DatabaseAccessor<AppDatabase>
     return into(userInfos).insertOnConflictUpdate(_toCompanion(model));
   }
 
+  /// 批量 upsert(群成员列表拉取/同步用,避免 N 次单条 IO — 性能项 B4)。
+  ///
+  /// 在单个事务内一次性写入,语义与 [upsert] 完全一致(只更新 companion 提供的
+  /// 列,绝不丢列),仅把 N 次 IO 合并为 1 次。
+  Future<void> upsertBatch(List<UserInfoModel> models) {
+    return batch((b) {
+      b.insertAll(
+        userInfos,
+        models.map(_toCompanion),
+        mode: InsertMode.insertOrReplace,
+      );
+    });
+  }
+
   /// 仅在行不存在时插入（不覆盖已有数据）。
   ///
   /// **使用场景**:群成员惰性 upsert 路径,本地可能已有"比服务端缓存新"的

@@ -34,6 +34,23 @@ class FriendsDao extends DatabaseAccessor<AppDatabase>
         .insertOnConflictUpdate(_toCompanion(model, userId: userId));
   }
 
+  /// 批量 upsert(列表拉取/同步用,避免 N 次单条 IO — 性能项 B4)。
+  ///
+  /// 在单个事务内一次性写入,语义与 [upsert] 完全一致(只更新 companion 提供的
+  /// 列,绝不丢列),仅把 N 次 IO 合并为 1 次。
+  Future<void> upsertBatch(
+    List<FriendModel> models, {
+    required String userId,
+  }) {
+    return batch((b) {
+      b.insertAll(
+        friends,
+        models.map((m) => _toCompanion(m, userId: userId)),
+        mode: InsertMode.insertOrReplace,
+      );
+    });
+  }
+
   /// 删除好友
   Future<int> deleteById(int uid, {required String userId}) {
     return (delete(friends)

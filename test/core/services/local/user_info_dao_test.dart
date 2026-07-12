@@ -87,4 +87,21 @@ void main() {
     ));
     expect((await dao.findByUid(2))!.displayName, equals('v1'));
   });
+
+  group('upsertBatch (性能项 B4)', () {
+    test('一次性写入 N 条用户资料', () async {
+      await dao.upsertBatch([
+        const UserInfoModel(uid: 10, username: 'x', displayName: 'X', updatedAt: 1),
+        const UserInfoModel(uid: 11, username: 'y', displayName: 'Y', updatedAt: 2),
+      ]);
+      expect((await dao.findByUid(10))!.displayName, equals('X'));
+      expect((await dao.findByUid(11))!.displayName, equals('Y'));
+    });
+
+    test('复合 PK 冲突时按 PK 更新(覆盖 displayName)', () async {
+      await dao.upsertBatch([const UserInfoModel(uid: 10, username: 'x', displayName: 'X1', updatedAt: 1)]);
+      await dao.upsertBatch([const UserInfoModel(uid: 10, username: 'x', displayName: 'X2', updatedAt: 2)]);
+      expect((await dao.findByUid(10))!.displayName, equals('X2'));
+    });
+  });
 }
