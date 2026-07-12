@@ -173,25 +173,36 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                               context.push(RoutePaths.privacyPolicy),
                         ),
                         AppSpacing.gapMd,
-                        Tooltip(
-                          // 仅未勾选协议时提示禁用原因，已勾选则不显示
-                          message: _agreed
-                              ? null
-                              : '请先阅读并同意《用户协议》与《隐私政策》',
-                          child: FilledButton(
-                            onPressed: isLoading || !_agreed ? null : _onLogin,
-                            // 移除显式 padding: 沿用全局主题
-                            child: isLoading
-                                ? SizedBox(
-                                    height: 20,
-                                    width: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: scheme.onPrimary,
-                                    ),
-                                  )
-                                : const Text('登录'),
-                          ),
+                        Builder(
+                          builder: (context) {
+                            // 未勾选协议时按钮禁用，用 Tooltip 提示禁用原因；
+                            // 本 SDK 的 Tooltip 无 enabled 参数，且断言要求
+                            // message/richMessage 二选一非空，故不能用 message:null
+                            // 「关闭」它（勾选切换时会触发断言崩溃）。这里改为：
+                            // 仅未勾选时用 Tooltip 包裹按钮，已勾选则直接返回按钮，
+                            // 交互效果与原来一致（禁用时长按提示、启用时无提示）。
+                            final button = FilledButton(
+                              onPressed: isLoading || !_agreed ? null : _onLogin,
+                              // 移除显式 padding: 沿用全局主题
+                              child: isLoading
+                                  ? SizedBox(
+                                      height: 20,
+                                      width: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: scheme.onPrimary,
+                                      ),
+                                    )
+                                  : const Text('登录'),
+                            );
+                            return _agreed
+                                ? button
+                                : Tooltip(
+                                    message:
+                                        '请先阅读并同意《用户协议》与《隐私政策》',
+                                    child: button,
+                                  );
+                          },
                         ),
                         AppSpacing.gapLg,
                         TextButton(

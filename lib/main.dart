@@ -103,11 +103,14 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
   }
 
   Widget _buildSplashPage() {
-    // 跟随系统亮度：暗色模式下用深色底，避免蓝色闪屏跳暗色主题的视觉冲突
+    // 跟随系统亮度：直接使用对应主题的背景色（surface），不显示品牌色，
+    // 亮/暗模式下均为各自主题的 background 底色。
     final brightness = MediaQuery.platformBrightnessOf(context);
-    final isDark = brightness == Brightness.dark;
-    final bgColor = isDark ? const Color(0xFF1a1a2e) : _brandColor;
-    final fgColor = isDark ? Colors.white70 : Colors.white;
+    final scheme = brightness == Brightness.dark
+        ? AppTheme.dark.colorScheme
+        : AppTheme.light.colorScheme;
+    final bgColor = scheme.surface;
+    final fgColor = scheme.onSurface;
 
     return Directionality(
       textDirection: TextDirection.ltr,
