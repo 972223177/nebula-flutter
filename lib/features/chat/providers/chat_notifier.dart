@@ -90,7 +90,7 @@ class ChatError extends ChatState {
   ChatError({required this.conversationId, required this.displayTitle, required this.message});
 }
 
-// 消息渲染相关字段投影(供 listContentEqualsAsync 后台比对用)。
+// 消息渲染相关字段投影(供 .distinctContent 后台比对去重用)。
 ///
 /// 仅投影影响渲染的字段(localId/msgId/senderUid/content/messageType/status/
 /// sortKey),比全字段 [listEquals] 更贴合"是否需重建"语义。枚举用 `.index` 投影
@@ -121,8 +121,6 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   static final _log = const NebulaLogger('ChatNotifier');
   static const _uuid = Uuid();
   StreamSubscription<List<MessageModel>>? _sub;
-  /// 比对请求的单调序号:丢弃过期异步比对结果,避免乱序 emit 覆盖最新 state。
-  int _emitSeq = 0;
   final List<StreamSubscription> _pushSubs = [];
   /// state 未就绪时到达的 DELIVERY_ACK msgId，等 ChatLoaded 后回放。
   final List<int> _pendingAcks = [];
@@ -194,16 +192,21 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
     // 唯一 state 写入点:Stream 回调
     // 若已有 ChatLoaded（后续 push），用 copyWith 保留 hasMore/isLoadingMore 等字段。
-    _sub = dao.watchByConversation(conversationId, userId: _userId).listen(
+    // 去重网关:Drift 的 watch 在 messages 表任意行变更时都会对本会话查询重发,
+    // 其他会话写库会导致本会话收到"内容未变"的新列表。.distinctContent 把逐元素
+    // 比对(经 compute 落到后台 isolate)嵌入数据流,仅在内容真正变化时向下游推,
+    // 消费者只管 copyWith/update,避免无关推送造成的整树 build 重入。首条必推
+    // (ChatLoading → ChatLoaded),后续仅在消息内容变化时才重建列表。
+    _sub = dao.watchByConversation(conversationId, userId: _userId)
+        .distinctContent(_messageKeys)
+        .listen(
       (msgs) {
         if (token.isCancelled) return;
         final prev = state;
         if (prev is ChatLoaded) {
-          // B1 短路:Drift 的 watch 在 messages 表任意行变更时都会对本会话查询重发,
-          // 其他会话写库会导致本会话收到"内容未变"的新列表。逐元素比对放到后台
-          // isolate(长列表不在主 isolate 做 O(n) 比较),内容相等则跳过 state=,
-          // 避免无关推送造成的整树 build 重入(单条消息不应触发整列表重建)。
-          _maybeUpdateMessages(prev, msgs, token);
+          // 用"当前" state 的 hasMore/isLoadingMore 等字段 copyWith,避免用过期
+          // 快照覆盖同期由 loadMore/_writeMessagesToDb 设置的这些字段。
+          state = prev.copyWith(messages: msgs);
         } else {
           state = ChatLoaded(
             conversationId: conversationId,
@@ -311,36 +314,6 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     });
 
     return ChatLoading(conversationId: conversationId, displayTitle: title);
-  }
-
-  /// 后台比对 [msgs] 与 [prev.messages],仅内容不同才 copyWith 更新 state(B1)。
-  ///
-  /// 逐元素比对经 [listContentEqualsAsync] 落到后台 isolate,长列表不阻塞主
-  /// 线程;用单调 [_emitSeq] 丢弃过期异步结果,避免乱序 emit 覆盖最新 state。
-  ///
-  /// 注意:比对用的旧列表在 emit 时捕获([prev.messages]),但写回时基于**当前**
-  /// state 的 hasMore/isLoadingMore 等字段 copyWith,避免异步返回后用过期
-  /// [prev] 覆盖同期由 loadMore/_writeMessagesToDb 设置的这些字段。
-  void _maybeUpdateMessages(
-    ChatLoaded prev,
-    List<MessageModel> msgs,
-    CancelToken token,
-  ) {
-    final seq = ++_emitSeq;
-    final oldMessages = prev.messages;
-    Future(() async {
-      final same = await listContentEqualsAsync(
-        oldMessages,
-        msgs,
-        project: _messageKeys,
-      );
-      if (token.isCancelled || seq != _emitSeq) return;
-      if (same) return; // 内容未变 → 短路,跳过 state=
-      final current = state;
-      if (current is ChatLoaded) {
-        state = current.copyWith(messages: msgs);
-      }
-    });
   }
 
   // ─── 初始/分页拉取 ───

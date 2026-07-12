@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show compute;
 
 /// 列表内容相等判定(通用,供 Riverpod Notifier 的 state 短路复用)。
@@ -67,4 +69,93 @@ bool _keysEqual(List<Object?> a, List<Object?> b) {
     if (a[i] != b[i]) return false;
   }
   return true;
+}
+
+// ==========================================================================
+// 数据流去重操作符 — 把"列表内容去重"嵌进数据流,发生在源 → 消费者之间
+// ==========================================================================
+//
+// 背景:Drift 的表级 `watch` 在"无关行变更"时会对本查询重发内容相同的列表
+// (如聊天会话收到新消息 → bump messages 表 → 会话列表 watchAll 重发相同会话)。
+// 此前每个 Notifier 在 stream 回调里手写 [listContentEqualsAsync] 比对 + 单调
+// 序号防乱序,样板重复且易漏。这里把去重做成一个可复用的流操作符,消费者只管
+// `state = ...`,去重在真正进入 state 之前就完成。
+//
+// 行为:
+// - 首次发射(此前无基线)总是向下游推送;
+// - 长度不同 → 必变,直接发射(主线程 O(1) 短路,省一次后台 compute 开销);
+// - 长度相等 → 投影键经官方 [compute] 落到后台 worker 逐元素比对,相同则丢弃;
+// - 按到达顺序**串行**处理,杜绝并发 compute 导致的乱序 emit 覆盖最新数据。
+//
+// 约定(同 [listContentEqualsAsync]):[project] 把元素投影为基础可发送键(枚举
+// 用 `.index`/`.name`),闭包不跨 isolate,后台只比对纯数据键。
+
+/// 把列表内容去重嵌入 [Stream<List<T>>]:仅当两次发射之间投影内容发生变化时才
+/// 向下游推送,否则丢弃本次发射。
+extension DistinctContentStream<T> on Stream<List<T>> {
+  Stream<List<T>> distinctContent(KeyProjector<T> project) {
+    return DistinctContentTransformer<T>(project).bind(this);
+  }
+}
+
+class DistinctContentTransformer<T> extends StreamTransformerBase<List<T>, List<T>> {
+  final KeyProjector<T> _project;
+
+  DistinctContentTransformer(this._project);
+
+  @override
+  Stream<List<T>> bind(Stream<List<T>> stream) {
+    late final StreamController<List<T>> controller;
+    late final StreamSubscription<List<T>> subscription;
+
+    // 上一次已向下游发出(或接收)的投影键,用于内容比对。
+    List<List<Object?>>? lastKeys;
+    // 串行化处理链:保证 compute 比对按发射顺序完成,杜绝乱序 emit。
+    Future<void>? chain;
+    var closed = false;
+
+    void onData(List<T> data) {
+      // 投影在主线程完成(闭包不跨 isolate);键为纯数据,可安全发送到后台线程。
+      final newKeys = data.map(_project).toList(growable: false);
+      // 串行链接:下一个事件的处理必须等待上一个 emit 完成(compute 是异步的)。
+      chain = (chain ?? Future<void>.value()).then((_) async {
+        if (closed) return;
+        final changed = lastKeys == null ||
+            lastKeys!.length != newKeys.length ||
+            !await compute(_compareKeys, (newKeys, lastKeys!));
+        if (closed) return;
+        // 无论是否变化,都更新基线为最新快照(内容相同则等价,无需区分)。
+        lastKeys = newKeys;
+        if (changed) controller.add(data);
+      }).catchError((Object e, StackTrace st) {
+        if (!closed) controller.addError(e, st);
+      });
+    }
+
+    controller = StreamController<List<T>>(
+      onListen: () {
+        subscription = stream.listen(
+          onData,
+          onError: (Object e, StackTrace st) => controller.addError(e, st),
+          onDone: () {
+            // 等待串行处理链排空后再关闭,避免丢失最后一个"在途 compute 尚未 add"
+            // 的事件(stream 已完成但最后一条的异步比对可能仍未完成)。
+            (chain ?? Future<void>.value()).whenComplete(() {
+              if (!closed) {
+                closed = true;
+                controller.close();
+              }
+            });
+          },
+        );
+      },
+      onCancel: () {
+        closed = true;
+        subscription.cancel();
+      },
+      onPause: () => subscription.pause(),
+      onResume: () => subscription.resume(),
+    );
+    return controller.stream;
+  }
 }

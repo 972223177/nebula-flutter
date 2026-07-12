@@ -14,6 +14,7 @@ import 'package:nebula_flutter/features/conversation/providers/conversation_push
 import 'package:nebula_flutter/features/conversation/providers/conversation_sync_handler.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
+import 'package:nebula_flutter/core/utils/list_content_equality.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 
@@ -38,6 +39,23 @@ class ConvListError extends ConversationListState {
   final String message;
   const ConvListError({required this.message});
 }
+
+// 会话渲染相关字段投影(供 .distinctContent 去重用)。
+//
+// 仅投影影响列表展示的字段(conversationId/type/name/avatarUrl/lastMessagePreview/
+// lastMessageTs/unreadCount/lastUpdatedAt)。未读变更、新消息预览、会话名都在此范围;
+// createdAt/lastReadMsgId 不投影(不影响列表展示)。字段均为基础可发送类型,可直接
+// 跨 isolate。去重网关让"幂等重写相同元数据/重连补偿重拉"不再触发整列表重建。
+List<Object?> _convKeys(ConversationModel c) => [
+      c.conversationId,
+      c.type,
+      c.name,
+      c.avatarUrl,
+      c.lastMessagePreview,
+      c.lastMessageTs,
+      c.unreadCount,
+      c.lastUpdatedAt,
+    ];
 
 // ==========================================================================
 // Notifier — 瘦身后只负责 state + stream 订阅 + 协调 handler
@@ -97,7 +115,9 @@ class ConversationListNotifier extends Notifier<ConversationListState>
 
     // 唯一 state 写入点:Stream 回调
     // DAO watchAll 已保证未读优先 + lastUpdatedAt DESC 输出,无需内存重排。
-    _sub = dao.watchAll(userId).listen((convs) {
+    // 去重网关:.distinctContent 把"内容未变重发"丢弃在进 state 之前(如重连补偿
+    // 重写相同元数据、refresh 拉到相同内容),避免无谓的整列表重建。
+    _sub = dao.watchAll(userId).distinctContent(_convKeys).listen((convs) {
       if (cancelToken.isCancelled) return;
       state = ConvListLoaded(conversations: convs);
     });

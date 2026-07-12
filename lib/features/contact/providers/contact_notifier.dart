@@ -7,6 +7,7 @@ import '../../../core/services/grpc/cancel_scope.dart';
 import '../../../core/services/grpc/cancel_token.dart';
 import '../../../core/services/local/database_provider.dart';
 import '../../../core/services/push/push_event_dispatcher.dart';
+import '../../../core/utils/list_content_equality.dart';
 import '../../../core/utils/nebula_logger.dart';
 import '../../../core/utils/pinyin_helper.dart';
 import '../../../features/auth/providers/auth_provider.dart';
@@ -50,6 +51,21 @@ class ContactError extends ContactState {
   final String message;
   const ContactError({required this.message});
 }
+
+// 好友渲染相关字段投影(供 .distinctContent 去重用)。
+//
+// 仅投影影响展示/分组的字段(uid/username/displayName/avatarUrl/remark/status)。
+// 好友流内容未变(如重连补偿重写相同好友)时,去重网关丢弃本次发射,跳过昂贵的
+// groupFriendsByPinyin 重算(性能项 U5/B2)。createdAt 不投影(不影响展示)。字段均为
+// 基础可发送类型,可直接跨 isolate。
+List<Object?> _friendKeys(FriendModel f) => [
+      f.uid,
+      f.username,
+      f.displayName,
+      f.avatarUrl,
+      f.remark,
+      f.status,
+    ];
 
 // ==========================================================================
 // Notifier — SSOT 写法（重构后）
@@ -149,11 +165,15 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     }
 
     // 唯一 state 写入点:Stream 回调
-    _friendsSub = friendsDao.watchAll(userId).listen((friends) {
-      latestFriends = friends;
-      _groupedCache = groupFriendsByPinyin(friends); // 仅好友流变化才重算拼音
-      emitState();
-    });
+    // 去重网关:.distinctContent 在进 emitState 之前丢弃"内容未变重发"(如重连补偿
+    // 重写相同好友),从而跳过昂贵的 groupFriendsByPinyin 重算(性能项 U5/B2)。
+    _friendsSub = friendsDao.watchAll(userId).distinctContent(_friendKeys).listen(
+      (friends) {
+        latestFriends = friends;
+        _groupedCache = groupFriendsByPinyin(friends); // 仅好友内容变化才重算拼音
+        emitState();
+      },
+    );
 
     _reqsSub = reqsDao.watchPending(userIdInt).listen((reqs) {
       latestReqs = reqs;
