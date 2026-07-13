@@ -104,21 +104,15 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       _followStreamingIfNeeded();
     });
 
-    // 底部输入栏放在 body Column 底部而非 bottomNavigationBar：
-    // bottomNavigationBar 不参与 resizeToAvoidBottomInset 的键盘避让，
-    // 手机端键盘弹出时输入栏会被完全盖住。Column + Expanded 确保 body 与
-    // 输入栏一起被键盘推到上方。
-    final bottomBar = _buildBottomBar(state, notifier);
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: scheme.surface,
       appBar: _buildAppBar(state, notifier, scheme),
-      body: Column(
-        children: [
-          Expanded(child: _buildBody(state)),
-          ?bottomBar,
-        ],
-      ),
+      body: _buildBody(state),
+      // 底部输入栏改用 bottomNavigationBar（占据 Scaffold 底部独立行，
+      // body 高度自动减去输入栏高度），而非 bottomSheet（覆盖在 body 之上
+      // 会与 ListView 最后一条消息视觉重叠）。
+      bottomNavigationBar: _buildBottomBar(state, notifier),
     );
   }
 
