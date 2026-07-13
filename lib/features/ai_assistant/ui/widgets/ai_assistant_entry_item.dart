@@ -19,9 +19,7 @@ class AiAssistantEntryItem extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final aiAvailable = ref.watch(aiChatAvailableProvider);
-    if (!aiAvailable) return const SizedBox(width: 0, height: 0);
-
+    // 始终显示 AI 助手条目。无已下载 LLM 时点击引导至模型设置页下载。
     return AiAssistantEntryTile(
       onTap: () {
         final modelState = ref.read(modelProviderProvider);
