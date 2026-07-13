@@ -3,10 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/top_notification.dart';
 import '../data/models/ai_chat_state.dart';
 import '../data/models/ai_message.dart';
 import '../data/models/character_role.dart';
 import '../providers/ai_assistant_notifier.dart';
+import '../providers/ai_assistant_partial_text_provider.dart';
 import '../providers/character_role_provider.dart';
 import 'character_create_page.dart';
 import 'widgets/ai_input_bar.dart';
@@ -29,6 +31,10 @@ class AiAssistantPage extends ConsumerStatefulWidget {
 class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   final _scrollController = ScrollController();
   bool _showScrollButton = false;
+
+  /// 流式跟随阈值：用户距底部 ≤ 此值（reverse 列表 offset 0 = 底部）即视为
+  /// 「在底部」，生成内容增长时保持跟随；超出则不抢占用户上滑查看历史的滚动位置。
+  static const double _followThreshold = 50.0;
 
   @override
   void initState() {
@@ -59,6 +65,20 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     );
   }
 
+  /// 流式生成期间跟随最新内容。
+  ///
+  /// reverse 列表的「底部」对应 offset 0。仅当用户已贴近底部（offset ≤
+  /// [_followThreshold]）时才 `jumpTo(0)` 钉住最新内容；若用户已上滑查看历史
+  /// （offset 超出阈值），则不抢占其滚动位置，让其自行阅读。
+  ///
+  /// 通过 `ref.listen` 订阅 partialText 触发，不会重建整个 ListView。
+  void _followStreamingIfNeeded() {
+    if (!_scrollController.hasClients) return;
+    if (_scrollController.offset <= _followThreshold) {
+      _scrollController.jumpTo(0);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(aiAssistantNotifierProvider);
@@ -70,6 +90,13 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       if (prev is AiGenerating && next is AiReady) {
         HapticFeedback.lightImpact();
       }
+    });
+
+    // 流式跟随：订阅 partialText（不触发 ListView 整体 rebuild，保留 H2 优化）。
+    // 每个流式 chunk 到达时，若用户已在底部附近则把视图钉在最新内容处，
+    // 避免 AI 生成过程中内容滚动出视野；用户主动上滑时不抢占其位置。
+    ref.listen(aiAssistantPartialTextProvider, (_, next) {
+      _followStreamingIfNeeded();
     });
 
     return Scaffold(
@@ -133,8 +160,14 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
           : AiInputBar(
               disabled: state is AiGenerating,
               onSend: (text) async {
-                await notifier.sendMessage(text);
-                _scrollToBottom();
+                try {
+                  await notifier.sendMessage(text);
+                  _scrollToBottom();
+                } on Object catch (e) {
+                  // 模型加载失败等会经 AiError overlay 展示，此处仅兜底真正的异常
+                  // （如外部路由/持久化 I/O 抛错），给出统一顶部错误反馈。
+                  TopNotification.showError('发送失败: $e');
+                }
               },
               onStop: state is AiGenerating
                   ? () => notifier.stopGeneration()
@@ -154,8 +187,12 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
         subtitle: '我是你的 AI 聊天伙伴',
         questions: state.suggestedQuestions,
         onQuestionTap: (q) async {
-          await notifier.sendMessage(q);
-          _scrollToBottom();
+          try {
+            await notifier.sendMessage(q);
+            _scrollToBottom();
+          }           on Object catch (e) {
+            TopNotification.showError('发送失败: $e');
+          }
         },
       );
     }
