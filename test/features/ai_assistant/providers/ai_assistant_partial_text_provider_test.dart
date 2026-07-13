@@ -55,7 +55,7 @@ void main() {
       var rebuildCount = 0;
       container.listen(
         aiAssistantPartialTextProvider,
-        (_, __) => rebuildCount++,
+        (_, _) => rebuildCount++,
         fireImmediately: false,
       );
 
