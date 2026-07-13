@@ -246,14 +246,20 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     // 避免其占据 list index（SizedBox.shrink 虽零高度，但属无用元素）。
     final messages = rawMessages
         .where((m) => m.role != AiMessageRole.system)
+        .toList()
+        // 反转：DAO 按 createdAt ASC 存储（旧→新），而以下 reverse: true 的
+        // ListView 要求 index 0（视觉底）为最新消息。不反转时最旧消息出现在
+        // 视觉底部，整个顺序颠倒。
+        .reversed
         .toList();
 
     if (messages.isEmpty) return const SizedBox.shrink();
 
-    // H2 优化：当 state 是 AiGenerating 时，最后一个 item 用独立
-    // StreamingMessageBubble 替代普通 AiMessageBubble。
-    // 该 bubble 只 watch partialText provider — 流式 chunk 不触发整个
-    // ListView 整体 rebuild。
+    // H2 优化：生成态用独立的 StreamingMessageBubble（只 watch partialText
+    // provider），流式 chunk 不触发 ListView 整体 rebuild。
+    //
+    // reverse: true 时 index 0 = 视觉底部（新内容生成的位置），故流式气泡
+    // 也应放在 index 0；普通消息从 index 1 起向后排列。
     final isGenerating = state is AiGenerating;
     final streamingExtra = isGenerating ? 1 : 0;
 
@@ -263,18 +269,21 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       // reverse 列表里 padding.top 实际渲染在 ListView「视觉底」，
       // padding.bottom 渲染在「视觉顶」。给视觉底留出足够间距，
-      // 避免最后一条消息（reverse 后是 index 0）紧贴输入框上沿。
+      // 避免最新消息（index 0）紧贴输入框上沿。
       padding: const EdgeInsets.only(
         top: AppSpacing.lg,
         bottom: AppSpacing.sm,
       ),
       itemCount: messages.length + streamingExtra,
       itemBuilder: (context, index) {
-        // 最后一个 item（仅 generating 时）：独立的 streaming bubble
-        if (isGenerating && index == messages.length) {
+        // 流式气泡在视觉底部（index 0 = reverse 列表的底部，新内容生成处）。
+        if (isGenerating && index == 0) {
           return StreamingMessageBubble(roleIcon: character.icon);
         }
-        final msg = messages[index];
+        // 有流式气泡占 index 0 时，消息索引 = index - 1；
+        // 无流式气泡时消息索引 = index。
+        final msgIndex = isGenerating ? index - 1 : index;
+        final msg = messages[msgIndex];
 
         return _buildMessageTile(
           msg,
