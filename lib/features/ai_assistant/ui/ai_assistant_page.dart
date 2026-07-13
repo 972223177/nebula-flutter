@@ -109,7 +109,10 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       backgroundColor: scheme.surface,
       appBar: _buildAppBar(state, notifier, scheme),
       body: _buildBody(state),
-      bottomSheet: _buildBottomSheet(state, notifier),
+      // 底部输入栏改用 bottomNavigationBar（占据 Scaffold 底部独立行，
+      // body 高度自动减去输入栏高度），而非 bottomSheet（覆盖在 body 之上
+      // 会与 ListView 最后一条消息视觉重叠）。
+      bottomNavigationBar: _buildBottomBar(state, notifier),
     );
   }
 
@@ -183,26 +186,31 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
 
   /// 底部输入栏：模型加载/错误态返回 null（错误遮罩的「重试」是唯一出口），
   /// 避免错误态下渲染可发送输入栏误导用户。
-  Widget? _buildBottomSheet(AiChatState state, AiAssistantNotifier notifier) =>
-      (state is AiModelLoading || state is AiError)
-          ? null
-          : AiInputBar(
-              disabled: state is AiGenerating,
-              onSend: (text) async {
-                try {
-                  await notifier.sendMessage(text);
-                  _scrollToBottom();
-                } on Object catch (e) {
-                  // sendMessage 内部已吞掉推理流异常；此处兜底临界区 A/B 中逃逸的
-                  // 真实 I/O 异常（外部路由/持久化），避免未捕获异常导致崩溃，
-                  // 给出统一顶部错误反馈。
-                  TopNotification.showError('发送失败: $e');
-                }
-              },
-              onStop: state is AiGenerating
-                  ? () => notifier.stopGeneration()
-                  : null,
-            );
+  ///
+  /// 通过 `SafeArea(top: false)` 包裹，避免底部安全区（iOS Home Indicator）
+  /// 与 ListView 重叠；top: false 是因为上方的 AppBar 已处理顶部安全区。
+  Widget? _buildBottomBar(AiChatState state, AiAssistantNotifier notifier) {
+    if (state is AiModelLoading || state is AiError) return null;
+    return SafeArea(
+      top: false,
+      child: AiInputBar(
+        disabled: state is AiGenerating,
+        onSend: (text) async {
+          try {
+            await notifier.sendMessage(text);
+            _scrollToBottom();
+          } on Object catch (e) {
+            // sendMessage 内部已吞掉推理流异常；此处兜底临界区 A/B 中逃逸的
+            // 真实 I/O 异常（外部路由/持久化），避免未捕获异常导致崩溃，
+            // 给出统一顶部错误反馈。
+            TopNotification.showError('发送失败: $e');
+          }
+        },
+        onStop:
+            state is AiGenerating ? () => notifier.stopGeneration() : null,
+      ),
+    );
+  }
 
   Widget _buildMessagesOrWelcome(AiChatState state) {
     final notifier = ref.read(aiAssistantNotifierProvider.notifier);
@@ -253,7 +261,13 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       controller: _scrollController,
       reverse: true,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      // reverse 列表里 padding.top 实际渲染在 ListView「视觉底」，
+      // padding.bottom 渲染在「视觉顶」。给视觉底留出足够间距，
+      // 避免最后一条消息（reverse 后是 index 0）紧贴输入框上沿。
+      padding: const EdgeInsets.only(
+        top: AppSpacing.lg,
+        bottom: AppSpacing.sm,
+      ),
       itemCount: messages.length + streamingExtra,
       itemBuilder: (context, index) {
         // 最后一个 item（仅 generating 时）：独立的 streaming bubble

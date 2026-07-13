@@ -50,18 +50,19 @@ class _AiInputBarState extends State<AiInputBar> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final bottom = MediaQuery.of(context).padding.bottom;
 
+    // bottom 安全区由外层 SafeArea(top: false) 处理，此处不再读取
+    // MediaQuery.padding.bottom，避免与 SafeArea 重复计算导致底部过高留白。
     return Container(
       decoration: BoxDecoration(
         color: scheme.surface,
         border: Border(top: BorderSide(color: scheme.outlineVariant, width: 0.5)),
       ),
-      padding: EdgeInsets.only(
+      padding: const EdgeInsets.only(
         left: AppSpacing.lg,
         right: AppSpacing.sm,
         top: AppSpacing.sm,
-        bottom: bottom + AppSpacing.sm,
+        bottom: AppSpacing.sm,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
