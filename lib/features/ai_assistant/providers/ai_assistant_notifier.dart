@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
+import '../../../core/services/local/database_provider.dart';
 import '../../../core/utils/providers.dart';
 import '../../model_management/data/models/model_info.dart'; // kModelScopeModels
 import '../../model_management/providers/model_provider.dart';
@@ -53,7 +54,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     final manager = ref.watch(modelManagerProvider);
     final dio = Dio();
 
-    _historyRepo = AiChatHistoryRepo();
+    _historyRepo = AiChatHistoryRepo(ref.watch(aiAssistantMessagesDaoProvider));
     _characterRepo = CharacterRoleRepo();
     _contextBuilder = LlmContextBuilder();
     _sanitizer = InputSanitizer();
@@ -73,15 +74,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       manager.status.removeListener(_onChatStatusChanged);
       ref.read(modelManagerProvider).cancelChat();
       _lock.dispose();
-      final s = state;
-      final msgs = s is AiReady
-          ? s.messages
-          : s is AiGenerating
-              ? s.messages
-              : null;
-      if (msgs != null) {
-        _historyRepo.saveAll(msgs);
-      }
+      _historyRepo.dispose();
     });
 
     Future.microtask(() => _init(prefs, manager));

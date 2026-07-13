@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'daos/ai_assistant_messages_dao.dart';
 import 'daos/conversations_dao.dart';
 import 'daos/friend_requests_dao.dart';
 import 'daos/friends_dao.dart';
@@ -13,7 +14,7 @@ import 'database.dart';
 /// 不在 main.dart 中手动创建 `AppDatabase()`，避免多引用导致的 dispose 顺序问题。
 final appDatabaseProvider = Provider<AppDatabase>((ref) => AppDatabase());
 
-/// 6 个 DAO Provider — Notifier 通过 ref.watch 注入
+/// 7 个 DAO Provider — Notifier 通过 ref.watch 注入
 final conversationsDaoProvider = Provider<ConversationsDao>(
   (ref) => ref.watch(appDatabaseProvider).conversationsDao,
 );
@@ -37,4 +38,11 @@ final userInfoDaoProvider = Provider<UserInfoDao>(
 /// 群成员 DAO Provider(Phase 7 群信息完整 SSOT)。
 final groupMembersDaoProvider = Provider<GroupMembersDao>(
   (ref) => ref.watch(appDatabaseProvider).groupMembersDao,
+);
+
+/// AI 助手消息 DAO Provider（review 报告 H1 修复后引入）。
+///
+/// AI 助手消息改用 Drift 持久化：每条独立 INSERT，无全表序列化开销。
+final aiAssistantMessagesDaoProvider = Provider<AiAssistantMessagesDao>(
+  (ref) => ref.watch(appDatabaseProvider).aiAssistantMessagesDao,
 );
