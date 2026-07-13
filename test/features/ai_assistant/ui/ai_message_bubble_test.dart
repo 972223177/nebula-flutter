@@ -62,23 +62,29 @@ void main() {
   });
 
   group('GeneratingMarkdownBody', () {
+    /// 从渲染树查找光标的 Opacity widget。
+    double _cursorOpacity(WidgetTester tester) {
+      final opacity = tester.elementList(find.byType(Opacity)).last.widget as Opacity;
+      return opacity.opacity;
+    }
+
     testWidgets('应 在可见相位显示光标、翻转后隐藏', (tester) async {
       await tester.pumpWidget(_wrap(GeneratingMarkdownBody(
         content: '生成中',
         styleSheet: MarkdownStyleSheet(),
       )));
 
-      // 初始相位 value=0 → 光标隐藏
+      // 初始相位 value=0 → 光标隐藏（opacity=0，但文本始终存在占据宽度）
       await tester.pump();
-      expect(_hasCursor(tester), isFalse);
+      expect(_cursorOpacity(tester), 0.0);
 
-      // 推进越过 0.5 → 光标可见
+      // 推进越过 0.5 → 光标可见（opacity=1）
       await tester.pump(const Duration(milliseconds: 250));
-      expect(_hasCursor(tester), isTrue);
+      expect(_cursorOpacity(tester), 1.0);
 
       // 推进到反向低相位（value 再次 < 0.5）→ 光标隐藏
       await tester.pump(const Duration(milliseconds: 500));
-      expect(_hasCursor(tester), isFalse);
+      expect(_cursorOpacity(tester), 0.0);
     });
 
     testWidgets('dispose 应 释放 AnimationController 不泄漏', (tester) async {

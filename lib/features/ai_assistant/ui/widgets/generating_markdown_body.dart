@@ -77,9 +77,14 @@ class _BlinkingCursorState extends State<_BlinkingCursor>
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      _visible ? ' ▌' : '',
-      style: const TextStyle(height: 1.2),
+    // 用 Opacity 而非条件渲染（_visible ? ' ▌' : ''），
+    // 使光标始终占据相同宽度，避免气泡随闪烁抖动。
+    return Opacity(
+      opacity: _visible ? 1.0 : 0.0,
+      child: const Text(
+        ' ▌',
+        style: TextStyle(height: 1.2),
+      ),
     );
   }
 }
