@@ -125,11 +125,15 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       ),
       body: Stack(
         children: [
-          // 消息内容
+          // 消息内容：除恢复态外，其余五态均交由 _buildMessagesOrWelcome 渲染。
+          // 合并为同一 || 链，保留 sealed 穷尽检查（避免用 _ 默认分支绕过）。
           switch (state) {
             AiRestoring() => const Center(child: CircularProgressIndicator()),
-            AiModelLoading() => _buildMessagesOrWelcome(state),
-            AiWelcome() || AiReady() || AiGenerating() || AiError() =>
+            AiModelLoading() ||
+                AiWelcome() ||
+                AiReady() ||
+                AiGenerating() ||
+                AiError() =>
               _buildMessagesOrWelcome(state),
           },
 
@@ -164,8 +168,9 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
                   await notifier.sendMessage(text);
                   _scrollToBottom();
                 } on Object catch (e) {
-                  // 模型加载失败等会经 AiError overlay 展示，此处仅兜底真正的异常
-                  // （如外部路由/持久化 I/O 抛错），给出统一顶部错误反馈。
+                  // sendMessage 内部已吞掉推理流异常；此处兜底临界区 A/B 中逃逸的
+                  // 真实 I/O 异常（外部路由/持久化），避免未捕获异常导致崩溃，
+                  // 给出统一顶部错误反馈。
                   TopNotification.showError('发送失败: $e');
                 }
               },
@@ -190,7 +195,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
           try {
             await notifier.sendMessage(q);
             _scrollToBottom();
-          }           on Object catch (e) {
+          } on Object catch (e) {
             TopNotification.showError('发送失败: $e');
           }
         },
