@@ -316,4 +316,29 @@ void main() {
       expect(users.length, 1);
     });
   });
+
+  group('推荐问题回退（R1）', () {
+    test('未知角色 id 应 回退到 builtin_default 的推荐问题（3 条）', () {
+      expect(
+        suggestedQuestionsFor('unknown_role_xyz'),
+        ['今天天气怎么样？', '给我讲个笑话', '推荐一部电影吧'],
+        reason: 'R1：未知 id 回退到 builtin_default，而非旧的单条硬编码',
+      );
+    });
+
+    test('已知角色 id 应 命中 _suggestedQuestions 对应条目', () {
+      expect(
+        suggestedQuestionsFor('builtin_gentle'),
+        ['最近很焦虑', '给我推荐一本书吧'],
+        reason: 'R1：已知 id 命中对应条目',
+      );
+    });
+
+    test('builtin_default 自身应 返回其默认三条', () {
+      expect(
+        suggestedQuestionsFor('builtin_default'),
+        ['今天天气怎么样？', '给我讲个笑话', '推荐一部电影吧'],
+      );
+    });
+  });
 }

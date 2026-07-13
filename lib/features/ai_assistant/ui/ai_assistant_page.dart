@@ -95,6 +95,9 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     // 流式跟随：订阅 partialText（不触发 ListView 整体 rebuild，保留 H2 优化）。
     // 每个流式 chunk 到达时，若用户已在底部附近则把视图钉在最新内容处，
     // 避免 AI 生成过程中内容滚动出视野；用户主动上滑时不抢占其位置。
+    // 注：partialText 为流式文本持有者（非 ViewModel provider），此处监听仅驱动
+    // 本 Widget 持有的 ScrollController（纯视图级滚动副作用），不涉及业务逻辑，
+    // 属「Widget 内 ref.listen 监听非 ViewModel provider」禁用项的视图级例外。
     ref.listen(aiAssistantPartialTextProvider, (_, next) {
       _followStreamingIfNeeded();
     });
@@ -102,7 +105,19 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: scheme.surface,
-      appBar: AppBar(
+      appBar: _buildAppBar(state, notifier, scheme),
+      body: _buildBody(state),
+      bottomSheet: _buildBottomSheet(state, notifier),
+    );
+  }
+
+  /// 顶部栏：就绪态且有历史消息时展示「清空聊天」入口，始终展示「选择角色」。
+  PreferredSizeWidget _buildAppBar(
+    AiChatState state,
+    AiAssistantNotifier notifier,
+    ColorScheme scheme,
+  ) =>
+      AppBar(
         title: const Text('Nebula 助手'),
         backgroundColor: scheme.surface,
         scrolledUnderElevation: 0,
@@ -122,8 +137,14 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
             onPressed: () => _showCharacterPicker(),
           ),
         ],
-      ),
-      body: Stack(
+      );
+
+  /// 主体：消息/欢迎视图 + 倒到底部按钮 + 模型加载/错误遮罩。
+  ///
+  /// 提取为私有方法而非新建 Widget 类：本页随 [aiAssistantNotifierProvider]
+  /// 变化整体重跑 build，方法提取不改变重建范围，零性能回归；H2 的
+  /// partialText 隔离（ListView 不随流式 chunk 重建）保持不变。
+  Widget _buildBody(AiChatState state) => Stack(
         children: [
           // 消息内容：除恢复态外，其余五态均交由 _buildMessagesOrWelcome 渲染。
           // 合并为同一 || 链，保留 sealed 穷尽检查（避免用 _ 默认分支绕过）。
@@ -156,10 +177,12 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
               onRetry: () => ref.invalidate(aiAssistantNotifierProvider),
             ),
         ],
-      ),
-      // 模型加载/错误态下不渲染输入栏：错误遮罩已提供「重试」出口，
-      // 此时输入栏无存在意义，且错误态下仍渲染会误导用户以为可继续发送。
-      bottomSheet: (state is AiModelLoading || state is AiError)
+      );
+
+  /// 底部输入栏：模型加载/错误态返回 null（错误遮罩的「重试」是唯一出口），
+  /// 避免错误态下渲染可发送输入栏误导用户。
+  Widget? _buildBottomSheet(AiChatState state, AiAssistantNotifier notifier) =>
+      (state is AiModelLoading || state is AiError)
           ? null
           : AiInputBar(
               disabled: state is AiGenerating,
@@ -177,9 +200,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
               onStop: state is AiGenerating
                   ? () => notifier.stopGeneration()
                   : null,
-            ),
-    );
-  }
+            );
 
   Widget _buildMessagesOrWelcome(AiChatState state) {
     final notifier = ref.read(aiAssistantNotifierProvider.notifier);
@@ -202,12 +223,18 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       );
     }
 
-    final messages = switch (state) {
+    final rawMessages = switch (state) {
       AiReady(:final messages) => messages,
       AiGenerating(:final messages) => messages,
       AiError(:final messages) => messages,
       _ => <AiMessage>[],
     };
+
+    // system 角色消息（上下文压缩摘要）不可见，渲染前过滤，
+    // 避免其占据 list index（SizedBox.shrink 虽零高度，但属无用元素）。
+    final messages = rawMessages
+        .where((m) => m.role != AiMessageRole.system)
+        .toList();
 
     if (messages.isEmpty) return const SizedBox.shrink();
 
