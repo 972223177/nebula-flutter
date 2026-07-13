@@ -33,28 +33,50 @@ class AiMessageBubble extends StatefulWidget {
 
 class _AiMessageBubbleState extends State<AiMessageBubble>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _cursorAnim;
+  AnimationController? _cursorAnim;
   bool _cursorVisible = true;
 
   @override
   void initState() {
     super.initState();
+    // 惰性创建：仅正在生成（需要光标）的气泡才持有并运行 ticker，
+    // 避免列表里每个气泡都空转一个 AnimationController。
+    if (widget.isGenerating) _startCursor();
+  }
+
+  void _startCursor() {
     _cursorAnim = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: _kCursorBlinkMs),
     )..repeat(reverse: true);
     // 仅在闪烁相位翻转时 setState（每周期 2 次），而非每帧 60fps 全量重建。
-    _cursorAnim.addListener(() {
-      final visible = _cursorAnim.value > 0.5;
+    _cursorAnim!.addListener(() {
+      final visible = _cursorAnim!.value > 0.5;
       if (visible != _cursorVisible && mounted) {
         setState(() => _cursorVisible = visible);
       }
     });
   }
 
+  void _stopCursor() {
+    _cursorAnim?.dispose();
+    _cursorAnim = null;
+    _cursorVisible = true;
+  }
+
+  @override
+  void didUpdateWidget(covariant AiMessageBubble oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isGenerating && _cursorAnim == null) {
+      _startCursor();
+    } else if (!widget.isGenerating && _cursorAnim != null) {
+      _stopCursor();
+    }
+  }
+
   @override
   void dispose() {
-    _cursorAnim.dispose();
+    _cursorAnim?.dispose();
     super.dispose();
   }
 
