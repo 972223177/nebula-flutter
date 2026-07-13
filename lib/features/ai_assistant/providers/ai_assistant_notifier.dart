@@ -373,15 +373,11 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     final manager = ref.read(modelManagerProvider);
     if (manager.isReady) return;
 
-    final s = manager.status.value;
-    if (s is ModelLoadStatusLoading) {
-      // 等待其他模块加载：每个 tick 检查 disposed，避免长延时后还跑
-      for (var i = 0; i < 60 && !manager.isReady && !_disposed; i++) {
-        await Future.delayed(const Duration(milliseconds: 500));
-        if (manager.status.value is ModelLoadStatusError) break;
-      }
-      if (_disposed) return;
-    }
+    // 其他模块正加载 chat 槽时，复用其加载过程（await 在途完成，
+    // 取代原先 500ms×60 的轮询空转）。空闲态（默认 Loading，无在途）会立即返回，
+    // 由下方自行 load，不再浪费 30s。
+    await manager.whenChatReady();
+    if (_disposed) return;
     if (manager.isReady) return;
 
     for (var attempt = 0; attempt < 2; attempt++) {

@@ -99,6 +99,8 @@ class ModelManager {
   GpuBackend? _chatBackend;
   int? _chatLoadedSizeBytes;
   Completer<void>? _chatInflight;
+  /// 在途加载完成信号，供 [whenChatReady] 复用（替代 30s 轮询等待其他模块加载）。
+  Completer<void>? _chatLoadCompleter;
   /// 当前推理的底层流订阅（用于外部取消，如面板关闭时停止原生推理）。
   StreamSubscription<String>? _chatSub;
   /// 当前推理的 StreamController（用于外部关闭以通知上游 await for 结束）。
@@ -117,6 +119,8 @@ class ModelManager {
   String? _embedLoadedId;
   int? _embedLoadedSizeBytes;
   Completer<void>? _embedInflight;
+  /// 在途加载完成信号（embedding 槽），语义同 [_chatLoadCompleter]。
+  Completer<void>? _embedLoadCompleter;
 
   /// 资源是否已释放（Provider onDispose 调用 [dispose] 后置位），
   /// 避免 [load] 在途时 dispose 后仍写已销毁的 [ValueNotifier] 抛 FlutterError。
@@ -155,6 +159,14 @@ class ModelManager {
       }
     }
     status.value = const ModelLoadStatusLoading();
+    // 标记在途加载：供 [whenChatReady] 复用，使并发等待方直接 await 本加载，
+    // 而非轮询 [status]（默认态即 [ModelLoadStatusLoading]，轮询会空转最多 30s）。
+    final loadCompleter = Completer<void>();
+    if (isChat) {
+      _chatLoadCompleter = loadCompleter;
+    } else {
+      _embedLoadCompleter = loadCompleter;
+    }
     _log.info('开始加载模型: id=${model.id} slot=$slot contextSize=$contextSize');
     try {
       // 内存预检前置：先判定可用内存是否足够，避免内存不足时仍先拷贝内置资源。
@@ -222,12 +234,36 @@ class ModelManager {
         );
       }
       // 在途加载期间 dispose() 已执行则跳过状态写入（避免写已销毁 ValueNotifier）。
-      if (_disposed) return;
+      if (_disposed) {
+        // 仍须完成在途信号，避免等待方永久挂起。
+        loadCompleter.complete();
+        return;
+      }
       status.value = const ModelLoadStatusReady();
+      // 加载完成：清空在途标记并通知等待方。
+      if (isChat) {
+        _chatLoadCompleter = null;
+      } else {
+        _embedLoadCompleter = null;
+      }
+      loadCompleter.complete();
     } catch (e) {
       _log.warning('模型加载失败: $e');
-      if (_disposed) return;
+      if (_disposed) {
+        // 失败且已 dispose：仍完成在途信号（正常完成，等待方重新判定 isReady），
+        // 不抛错以避免无人监听时成为未捕获异步异常。
+        loadCompleter.complete();
+        return;
+      }
       status.value = ModelLoadStatusError('$e');
+      if (isChat) {
+        _chatLoadCompleter = null;
+      } else {
+        _embedLoadCompleter = null;
+      }
+      // 正常完成（非 completeError）：等待方重新判定 isReady 决定自行加载，
+      // 同时避免无人监听时产生未捕获异步异常。
+      loadCompleter.complete();
       rethrow;
     }
   }
@@ -296,11 +332,13 @@ class ModelManager {
     _chatBackend = null;
     _chatLoadedSizeBytes = null;
     _chatInflight = null;
+    _chatLoadCompleter = null;
     _chatSub = null;
     _chatController = null;
     _chatCancelRequested = true;
     _embedLoadedId = null;
     _embedLoadedSizeBytes = null;
+    _embedLoadCompleter = null;
     _chatStatus.value = const ModelLoadStatusLoading();
     // 双槽已强制释放：退出清理无需再次 dispose（防重复 dispose 悬挂）。
     didLoadModel = false;
@@ -321,6 +359,7 @@ class ModelManager {
     _chatBackend = null;
     _chatLoadedSizeBytes = null;
     _chatInflight = null;
+    _chatLoadCompleter = null;
     _chatSub = null;
     _chatController = null;
     _chatCancelRequested = true;
@@ -524,6 +563,36 @@ class ModelManager {
 
   /// 引擎是否已加载聊天模型并就绪。
   bool get isReady => _channel.isReady;
+
+  /// 等待 chat 槽进入可用态（就绪或失败），供多模块并发触发加载时，
+  /// 后到者直接复用先到者的加载过程，而非轮询 [status]（默认态即
+  /// [ModelLoadStatusLoading]，轮询会空转最多 30s）。
+  ///
+  /// - 已就绪：[Future.value] 立即返回；
+  /// - 有未完成的在途加载：返回该加载的 [Completer.future]，随其成功/失败一并完成；
+  /// - 空闲未加载（默认态）：立即返回，交由调用方自行 [load]。
+  ///
+  /// 在途加载失败时**不向外抛错**（内部吞掉），由调用方重新判定 [isReady] 决定
+  /// 是否自行加载，与原轮询 `break` 后 fall-through 语义一致。
+  Future<void> whenChatReady() async {
+    if (isReady) return;
+    final c = _chatLoadCompleter;
+    if (c != null && !c.isCompleted) {
+      // 复用先到者的加载；[load] 总是正常完成本 completer（失败亦如此），
+      // 等待方返回后自行重新判定 [isReady]。
+      await c.future;
+    }
+  }
+
+  /// 等待 embedding 槽进入可用态，语义同 [whenChatReady]（供并发加载复用，
+  /// 避免轮询 [embedStatus]）。失败同样不向外抛，由调用方重新判定 [embeddingIsReady]。
+  Future<void> whenEmbedReady() async {
+    if (embeddingIsReady) return;
+    final c = _embedLoadCompleter;
+    if (c != null && !c.isCompleted) {
+      await c.future;
+    }
+  }
 
   /// 当前已加载聊天模型的 id（未加载为 null）。
   String? get loadedModelId => _chatLoadedId;

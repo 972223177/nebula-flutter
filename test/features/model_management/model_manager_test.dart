@@ -94,6 +94,27 @@ class _HangSpyChannel extends LlmEngineChannel {
   }
 }
 
+/// 加载时故意延迟的 Fake 通道（模拟真实模型加载耗时，验证 [whenChatReady] 复用在途）。
+class _SlowLoadChannel extends FakeLlmEngineChannel {
+  _SlowLoadChannel(this.delay);
+  final Duration delay;
+  @override
+  Future<void> load(String modelPath, {int contextSize = 2048}) async {
+    loadCalls++;
+    await Future.delayed(delay);
+    ready = true;
+  }
+}
+
+/// 加载必失败的 Fake 通道（验证 [whenChatReady] 在途失败不向外抛错）。
+class _FailLoadChannel extends FakeLlmEngineChannel {
+  @override
+  Future<void> load(String modelPath, {int contextSize = 2048}) async {
+    loadCalls++;
+    throw Exception('boom');
+  }
+}
+
 /// 注入可用内存的 Fake 检测器。
 class FakeDetector extends PlatformCapabilityDetector {
   CapabilityFacts facts = const CapabilityFacts(
@@ -363,6 +384,80 @@ void main() {
       expect(channel.created.every((c) => !c.hasListener), isTrue);
       sub1.cancel();
       sub2.cancel();
+    });
+  });
+
+  group('ModelManager whenChatReady 复用在途加载', () {
+    test('空闲未加载 应 立即返回（不阻塞，交由调用方自行 load）', () async {
+      final dir = await Directory.systemTemp.createTemp('mm_when_idle_');
+      final manager = ModelManager(
+        FakeLlmEngineChannel(),
+        FakeLlmEngineChannel(),
+        FakeDetector(),
+        ModelStorageRepository(dir),
+      );
+      // 默认未加载、无在途加载 → whenChatReady 立即返回，不再 30s 轮询。
+      await manager.whenChatReady();
+      expect(manager.isReady, isFalse);
+    });
+
+    test('在途加载进行中 应 复用并随加载成功完成', () async {
+      final dir = await Directory.systemTemp.createTemp('mm_when_inflight_');
+      final model = _model('m', 688 * 1024 * 1024);
+      await File('${dir.path}/m.gguf').writeAsBytes([0]);
+      final channel = _SlowLoadChannel(const Duration(milliseconds: 50));
+      final manager = ModelManager(
+        channel,
+        FakeLlmEngineChannel(),
+        FakeDetector(),
+        ModelStorageRepository(dir),
+      );
+      // 模拟其他模块先触发加载（不 await），本模块随后等待其完成。
+      final loadFuture = manager.load(model, slot: ModelSlot.chat);
+      await manager.whenChatReady();
+      await loadFuture;
+
+      expect(manager.isReady, isTrue,
+          reason: 'whenChatReady 应复用先到者的加载而非自行轮询');
+    });
+
+    test('在途加载失败 应 不向外抛错且由调用方重新判定 isReady', () async {
+      final dir = await Directory.systemTemp.createTemp('mm_when_fail_');
+      final model = _model('m', 688 * 1024 * 1024);
+      await File('${dir.path}/m.gguf').writeAsBytes([0]);
+      final channel = _FailLoadChannel();
+      final manager = ModelManager(
+        channel,
+        FakeLlmEngineChannel(),
+        FakeDetector(),
+        ModelStorageRepository(dir),
+      );
+      final loadFuture =
+          manager.load(model, slot: ModelSlot.chat).catchError((_) {});
+      // whenChatReady 不应把在途失败抛给等待方（交由调用方重新判定 isReady）。
+      await manager.whenChatReady();
+      await loadFuture;
+
+      expect(manager.isReady, isFalse);
+      expect(manager.status.value, isA<ModelLoadStatusError>());
+    });
+
+    test('已就绪 应 立即返回', () async {
+      final dir = await Directory.systemTemp.createTemp('mm_when_ready_');
+      final model = _model('m', 688 * 1024 * 1024);
+      await File('${dir.path}/m.gguf').writeAsBytes([0]);
+      final channel = FakeLlmEngineChannel();
+      final manager = ModelManager(
+        channel,
+        FakeLlmEngineChannel(),
+        FakeDetector(),
+        ModelStorageRepository(dir),
+      );
+      await manager.load(model, slot: ModelSlot.chat);
+
+      await manager.whenChatReady();
+
+      expect(manager.isReady, isTrue);
     });
   });
 }
