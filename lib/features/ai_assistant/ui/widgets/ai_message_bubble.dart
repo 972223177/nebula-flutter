@@ -3,13 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
 import '../../../../core/theme/app_spacing.dart';
+import 'generating_markdown_body.dart';
 
-/// 生成态打字光标的闪烁半周期（毫秒）。
-/// 原 500ms 偏慢，调快让打字光标更跟手（reverse 模式下全周期为该值 ×2）。
-const _kCursorBlinkMs = 400;
-
-/// AI 消息气泡（左对齐，Markdown 渲染）。
-class AiMessageBubble extends StatefulWidget {
+/// AI 消息气泡（左对齐，Markdown 渲染）。纯展示组件，不含动画逻辑；
+/// 生成态光标由 [GeneratingMarkdownBody] 独立持有。
+class AiMessageBubble extends StatelessWidget {
   final String content;
   final bool isGenerating;
   final bool showActions;
@@ -28,59 +26,6 @@ class AiMessageBubble extends StatefulWidget {
   });
 
   @override
-  State<AiMessageBubble> createState() => _AiMessageBubbleState();
-}
-
-class _AiMessageBubbleState extends State<AiMessageBubble>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _cursorAnim;
-  bool _cursorVisible = true;
-
-  @override
-  void initState() {
-    super.initState();
-    // 惰性创建：仅正在生成（需要光标）的气泡才持有并运行 ticker，
-    // 避免列表里每个气泡都空转一个 AnimationController。
-    if (widget.isGenerating) _startCursor();
-  }
-
-  void _startCursor() {
-    _cursorAnim = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: _kCursorBlinkMs),
-    )..repeat(reverse: true);
-    // 仅在闪烁相位翻转时 setState（每周期 2 次），而非每帧 60fps 全量重建。
-    _cursorAnim!.addListener(() {
-      final visible = _cursorAnim!.value > 0.5;
-      if (visible != _cursorVisible && mounted) {
-        setState(() => _cursorVisible = visible);
-      }
-    });
-  }
-
-  void _stopCursor() {
-    _cursorAnim?.dispose();
-    _cursorAnim = null;
-    _cursorVisible = true;
-  }
-
-  @override
-  void didUpdateWidget(covariant AiMessageBubble oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.isGenerating && _cursorAnim == null) {
-      _startCursor();
-    } else if (!widget.isGenerating && _cursorAnim != null) {
-      _stopCursor();
-    }
-  }
-
-  @override
-  void dispose() {
-    _cursorAnim?.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -96,7 +41,7 @@ class _AiMessageBubbleState extends State<AiMessageBubble>
             child: CircleAvatar(
               radius: 14,
               backgroundColor: scheme.primaryContainer,
-              child: Text(widget.roleIcon, style: const TextStyle(fontSize: 14)),
+              child: Text(roleIcon, style: const TextStyle(fontSize: 14)),
             ),
           ),
           AppSpacing.gapSm,
@@ -122,25 +67,8 @@ class _AiMessageBubbleState extends State<AiMessageBubble>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  MarkdownBody(
-                    selectable: true,
-                    data: widget.content +
-                        (widget.isGenerating && _cursorVisible ? ' ▌' : ''),
-                    styleSheet: MarkdownStyleSheet(
-                      p: theme.textTheme.bodyLarge?.copyWith(
-                        color: scheme.onSurface,
-                      ),
-                      code: theme.textTheme.bodyMedium?.copyWith(
-                        color: scheme.primary,
-                        backgroundColor: scheme.surfaceContainerHighest,
-                      ),
-                      codeblockDecoration: BoxDecoration(
-                        color: scheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-                      ),
-                    ),
-                  ),
-                  if (widget.showActions) ...[
+                  _messageContent(theme, scheme),
+                  if (showActions) ...[
                     AppSpacing.gapXs,
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
@@ -151,17 +79,17 @@ class _AiMessageBubbleState extends State<AiMessageBubble>
                           label: '复制',
                           color: scheme.onSurfaceVariant,
                           onTap: () {
-                            Clipboard.setData(ClipboardData(text: widget.content));
+                            Clipboard.setData(ClipboardData(text: content));
                             HapticFeedback.lightImpact();
                           },
                         ),
                         AppSpacing.gapXs,
-                        if (widget.onRegenerate != null)
+                        if (onRegenerate != null)
                           _ActionButton(
                             icon: Icons.refresh,
                             label: '重新生成',
                             color: scheme.onSurfaceVariant,
-                            onTap: widget.onRegenerate!,
+                            onTap: onRegenerate!,
                           ),
                       ],
                     ),
@@ -172,6 +100,31 @@ class _AiMessageBubbleState extends State<AiMessageBubble>
           ),
         ],
       ),
+    );
+  }
+
+  /// 消息正文：生成态用 [GeneratingMarkdownBody]（自带光标动画），
+  /// 否则用纯 [MarkdownBody]。styleSheet 在此集中构建，两分支共用。
+  Widget _messageContent(ThemeData theme, ColorScheme scheme) {
+    final styleSheet = MarkdownStyleSheet(
+      p: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
+      code: theme.textTheme.bodyMedium?.copyWith(
+        color: scheme.primary,
+        backgroundColor: scheme.surfaceContainerHighest,
+      ),
+      codeblockDecoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+      ),
+    );
+
+    if (isGenerating) {
+      return GeneratingMarkdownBody(content: content, styleSheet: styleSheet);
+    }
+    return MarkdownBody(
+      selectable: true,
+      data: content,
+      styleSheet: styleSheet,
     );
   }
 }

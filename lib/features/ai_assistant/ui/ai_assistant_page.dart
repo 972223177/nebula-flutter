@@ -184,13 +184,10 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
           return StreamingMessageBubble(roleIcon: character.icon);
         }
         final msg = messages[index];
-        final isLastAssistant = index == messages.length - 1 &&
-            msg.role == AiMessageRole.assistant;
 
         return _buildMessageTile(
           msg,
           character.icon,
-          isLastAssistant && isGenerating,
           state is AiReady && msg.role == AiMessageRole.assistant,
           notifier,
         );
@@ -201,7 +198,6 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   Widget _buildMessageTile(
     AiMessage msg,
     String roleIcon,
-    bool isGenerating,
     bool showActions,
     AiAssistantNotifier notifier,
   ) {
@@ -212,7 +208,6 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
         return AiMessageBubble(
           content: msg.content,
           roleIcon: roleIcon,
-          isGenerating: isGenerating,
           showActions: showActions,
           onCopy: () {},
           onRegenerate: showActions ? () => notifier.regenerate() : null,
