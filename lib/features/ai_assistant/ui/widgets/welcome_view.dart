@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../router/route_observer.dart';
 
 /// 欢迎页：角色 emoji + 标题 + 推荐问题 chip。
 class WelcomeView extends StatelessWidget {
@@ -63,28 +65,43 @@ class WelcomeView extends StatelessWidget {
 }
 
 /// 带浮动动画的 emoji 容器。
-class _FloatingEmoji extends StatefulWidget {
+class _FloatingEmoji extends ConsumerStatefulWidget {
   final String emoji;
   const _FloatingEmoji({required this.emoji});
 
   @override
-  State<_FloatingEmoji> createState() => _FloatingEmojiState();
+  ConsumerState<_FloatingEmoji> createState() => _FloatingEmojiState();
 }
 
-class _FloatingEmojiState extends State<_FloatingEmoji>
-    with SingleTickerProviderStateMixin {
+class _FloatingEmojiState extends ConsumerState<_FloatingEmoji>
+    with SingleTickerProviderStateMixin, RouteAware {
   late final _anim = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 3000),
   );
 
+  // 在 didChangeDependencies 中捕获，避免 dispose 时通过 ref 访问（已卸载不安全）。
+  RouteObserver<ModalRoute<void>>? _observer;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // 与可见性联动：仅在 TickerMode 启用（页面可见）时驱动无限浮动动画；
-    // 页面被其它路由遮盖 / 所在层不可见时 TickerMode 关闭，停止 controller，
-    // 避免其持续 repeat 空转浪费资源（M7）。
-    // didChangeDependencies 会在 TickerMode 变化时被重新调用，从而自动恢复/暂停。
+    // 订阅所在路由的栈顶状态：被其它路由遮盖（didPushNext）时暂停，
+    // 遮盖路由弹出（didPopNext）时恢复。
+    final route = ModalRoute.of(context);
+    if (route is ModalRoute<void>) {
+      final observer = ref.read(routeObserverProvider);
+      observer.subscribe(this, route);
+      _observer = observer;
+    }
+    _syncAnimation();
+  }
+
+  /// 与可见性（TickerMode）+ 路由栈顶状态联动：仅在页面可见且处于栈顶时
+  /// 驱动无限浮动动画；被遮盖 / 不可见时停止 controller，避免其持续 repeat
+  /// 空转浪费资源（M7）。
+  /// didChangeDependencies 会在 TickerMode 变化时被重新调用，从而自动恢复/暂停。
+  void _syncAnimation() {
     if (TickerMode.valuesOf(context).enabled) {
       if (!_anim.isAnimating) _anim.repeat(reverse: true);
     } else {
@@ -93,7 +110,14 @@ class _FloatingEmojiState extends State<_FloatingEmoji>
   }
 
   @override
+  void didPushNext() => _anim.stop();
+
+  @override
+  void didPopNext() => _syncAnimation();
+
+  @override
   void dispose() {
+    _observer?.unsubscribe(this);
     _anim.dispose();
     super.dispose();
   }

@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -24,6 +25,7 @@ import '../features/settings/ui/ip_config_page.dart';
 import '../features/settings/ui/log_viewer_page.dart';
 import '../features/settings/ui/settings_page.dart';
 import 'auth_guard.dart';
+import 'route_observer.dart';
 
 /// GoRouter 配置。
 ///
@@ -36,6 +38,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     initialLocation: RoutePaths.conversations,
     refreshListenable: authListenable,
     redirect: (context, state) => AuthGuard.redirect(ref, state),
+    observers: <NavigatorObserver>[ref.watch(routeObserverProvider)],
     routes: [
       GoRoute(
         path: RoutePaths.login,

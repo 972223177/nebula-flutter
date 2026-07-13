@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/welcome_view.dart';
+import 'package:nebula_flutter/router/route_observer.dart';
 
-Widget _wrap(Widget child, {required bool tickerEnabled}) => MaterialApp(
-      home: Scaffold(
-        body: TickerMode(
-          enabled: tickerEnabled,
-          child: child,
+Widget _wrap(Widget child, {required bool tickerEnabled}) => ProviderScope(
+      child: MaterialApp(
+        home: Scaffold(
+          body: TickerMode(
+            enabled: tickerEnabled,
+            child: child,
+          ),
         ),
       ),
     );
@@ -49,6 +53,37 @@ void main() {
 
       // TickerMode 变化会触发 didChangeDependencies 重新评估并 repeat。
       await tester.pumpWidget(_wrap(_view(), tickerEnabled: true));
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isTrue);
+    });
+
+    testWidgets('被其它路由遮盖时应暂停动画，弹出后恢复（RouteAware）',
+        (tester) async {
+      final observer = RouteObserver<ModalRoute<void>>();
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [routeObserverProvider.overrideWithValue(observer)],
+          child: MaterialApp(
+            navigatorKey: navKey,
+            navigatorObservers: [observer],
+            home: Scaffold(body: _view()),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isTrue);
+
+      // 推一个覆盖路由（遮盖 AI 助手页），触发 didPushNext → stop。
+      // ignore: unawaited_futures
+      navKey.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // 弹出覆盖路由，AI 助手页回到栈顶，触发 didPopNext → 恢复动画。
+      navKey.currentState!.pop();
       await tester.pump();
       expect(tester.binding.hasScheduledFrame, isTrue);
     });
