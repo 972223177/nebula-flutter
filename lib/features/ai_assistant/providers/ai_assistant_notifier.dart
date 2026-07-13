@@ -103,6 +103,14 @@ Future<ModelInfo> resolveChatModelInfo(Ref ref, String id) async {
   );
 }
 
+/// AI 助手模块共享的 [Dio] 单例（P3 修复）。
+///
+/// 旧实现在 [build] 每次打开页面 `final dio = Dio()`，但 `onDispose`
+/// 仅 `cancelChat`/`_lock.dispose`，从不 `dio.close()`，多次进页会累积
+/// 未释放的 HttpClient 连接池。提升为模块级单例后，整页生命周期只创建
+/// 一次，随 App 进程释放，不再泄漏。
+final Dio _sharedDio = Dio();
+
 class AiAssistantNotifier extends Notifier<AiChatState> {
   late final AiChatHistoryRepo _historyRepo;
   late final CharacterRoleRepo _characterRepo;
@@ -123,7 +131,8 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   AiChatState build() {
     final prefs = ref.watch(sharedPreferencesProvider);
     final manager = ref.watch(modelManagerProvider);
-    final dio = Dio();
+    // P3：复用模块级 [_sharedDio] 单例，避免每次进页新建连接池。
+    final dio = _sharedDio;
 
     _historyRepo = AiChatHistoryRepo(ref.watch(aiAssistantMessagesDaoProvider));
     _characterRepo = CharacterRoleRepo();
