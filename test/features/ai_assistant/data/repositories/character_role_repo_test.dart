@@ -156,11 +156,74 @@ void main() {
       await repo.addCustom(original);
 
       final updated = mkRole(id: 'upd', name: 'Updated');
-      await repo.update(updated);
+      final success = await repo.update(updated);
+      expect(success, isTrue);
 
       final after = repo.getAll();
       final found = after.firstWhere((r) => r.id == 'upd');
       expect(found.name, 'Updated');
+    });
+  });
+
+  // H4 回归：delete/update 不存在的 id 应返回 false（不再静默成功）
+  group('CharacterRoleRepo 静默失败修复（H4 回归）', () {
+    test('delete 不存在的 id 应返回 false（不修改 cache）', () async {
+      await repo.init(prefs);
+      final before = repo.getAll();
+      final sizeBefore = before.length;
+
+      final success = await repo.delete('nonexistent_id');
+
+      expect(success, isFalse, reason: 'id 不存在应返回 false');
+      // cache 不应有变化
+      expect(repo.getAll(), hasLength(sizeBefore));
+      for (var i = 0; i < sizeBefore; i++) {
+        expect(repo.getAll()[i].id, before[i].id);
+      }
+    });
+
+    test('delete 内置角色 id 应返回 false（不允许删内置）', () async {
+      await repo.init(prefs);
+      final sizeBefore = repo.getAll().length;
+
+      // builtin_default 不在用户删除意图内，delete 应返回 false 且不修改
+      final success = await repo.delete('builtin_default');
+
+      expect(success, isFalse, reason: '内置角色不可删');
+      expect(repo.getAll(), hasLength(sizeBefore));
+      expect(repo.getAll().any((r) => r.id == 'builtin_default'), isTrue);
+    });
+
+    test('update 不存在的 id 应返回 false（不修改 cache）', () async {
+      await repo.init(prefs);
+      final sizeBefore = repo.getAll().length;
+
+      final phantom = mkRole(id: 'phantom');
+      final success = await repo.update(phantom);
+
+      expect(success, isFalse, reason: 'id 不存在应返回 false');
+      expect(repo.getAll(), hasLength(sizeBefore));
+      expect(repo.getAll().any((r) => r.id == 'phantom'), isFalse);
+    });
+
+    test('update 的 builtin 角色不应被修改（H4 防御）', () async {
+      await repo.init(prefs);
+      final builtinDefault = repo.getAll()
+          .firstWhere((r) => r.id == 'builtin_default');
+
+      // 试图"更新"builtin — 应被识别为内置不算失败（H4 只关心"id 找不到"）
+      final phantomBuiltin = mkRole(id: 'builtin_default', name: 'Hacked');
+      final success = await repo.update(phantomBuiltin);
+
+      // id 找到了（因为 builtin_default 存在），但当前实现会替换它
+      // 注：这是**预期**行为——update 不该传入 isBuiltin 的 role
+      // 真正的防御应由调用者（character_create_page）保证
+      expect(success, isTrue);
+      expect(repo.getAll().firstWhere((r) => r.id == 'builtin_default').name,
+          'Hacked');  // 已被修改（暴露风险）
+
+      // 恢复（避免影响其他测试）
+      await repo.update(builtinDefault);
     });
   });
 

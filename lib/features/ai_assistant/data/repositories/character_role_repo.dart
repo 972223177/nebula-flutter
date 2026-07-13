@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/character_role.dart';
@@ -223,25 +224,49 @@ class CharacterRoleRepo {
   }
 
   /// 删除自定义角色（内置角色不可删）。
-  Future<void> delete(String id) async {
+  ///
+  /// 返回值：
+  /// - `true` — 实际删除了一条角色
+  /// - `false` — id 不存在或为内置角色（no-op）
+  ///
+  /// 调试日志：false 时输出 hint（仅 debug mode）。release 仍返回 false，
+  /// 由调用者决定是否提示用户。
+  Future<bool> delete(String id) async {
     final all = List<CharacterRole>.from(getAll());
-    final target = all.firstWhere(
-      (r) => r.id == id,
-      orElse: () => builtins.first,
-    );
-    if (target.isBuiltin) return;
-    all.removeWhere((r) => r.id == id);
+    final index = all.indexWhere((r) => r.id == id);
+    if (index < 0) {
+      debugPrint('[CharacterRoleRepo] delete: id "$id" not found');
+      return false;
+    }
+    final target = all[index];
+    if (target.isBuiltin) {
+      debugPrint(
+          '[CharacterRoleRepo] delete: cannot delete builtin role "$id"');
+      return false;
+    }
+    all.removeAt(index);
     await _saveAll(all);
+    return true;
   }
 
   /// 更新自定义角色。
-  Future<void> update(CharacterRole role) async {
+  ///
+  /// 返回值：
+  /// - `true` — 成功替换了角色
+  /// - `false` — id 不存在（no-op，例如角色已删除、id 拼错）
+  ///
+  /// 调试日志：false 时输出 hint（仅 debug mode）。
+  Future<bool> update(CharacterRole role) async {
     final all = List<CharacterRole>.from(getAll());
     final index = all.indexWhere((r) => r.id == role.id);
-    if (index >= 0) {
-      all[index] = role;
-      await _saveAll(all);
+    if (index < 0) {
+      debugPrint(
+          '[CharacterRoleRepo] update: id "${role.id}" not found (可能已被删除)');
+      return false;
     }
+    all[index] = role;
+    await _saveAll(all);
+    return true;
   }
 
   /// 写 SP 同时同步 cache（cache 始终是 SP 的镜像）。

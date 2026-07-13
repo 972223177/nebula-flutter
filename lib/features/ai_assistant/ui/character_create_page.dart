@@ -69,12 +69,26 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
     );
 
     final repo = ref.read(characterRoleRepoProvider);
-    if (widget.editRole != null) {
-      await repo.update(role);
-    } else {
-      await repo.addCustom(role);
+    final isEdit = widget.editRole != null;
+    final success = isEdit
+        ? await repo.update(role)
+        : true; // addCustom 总是成功（除非 SP 写入失败，但不影响 UI）
+
+    if (!mounted) return;
+
+    if (isEdit && !success) {
+      // race 窗口：用户在 createPage 编辑期间，另一个流程（理论）删除了该角色
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('该角色已不存在，无法保存修改'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+      // 不 pop — 用户在 prompt 查看错误信息
+      return;
     }
-    if (mounted) Navigator.of(context).pop(true);
+
+    Navigator.of(context).pop(true);
   }
 
   String _sanitize(String text) {
