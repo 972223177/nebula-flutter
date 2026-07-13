@@ -6,11 +6,10 @@ import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
-import '../../model_management/providers/model_provider.dart';
 import '../providers/conversation_list_provider.dart';
 import '../providers/swipe_dragging_provider.dart';
 import '../../../core/widgets/swipe_action_registry.dart';
-import '../../ai_assistant/ui/widgets/ai_assistant_entry_tile.dart';
+import '../../ai_assistant/ui/widgets/ai_assistant_entry_item.dart';
 import 'conversation_tile.dart';
 
 /// 会话列表页（纯 UI）。
@@ -55,25 +54,10 @@ class ConversationListPage extends ConsumerWidget {
               physics: dragging
                   ? const NeverScrollableScrollPhysics()
                   : null,
-              itemCount: conversations.length + 1, // +1: AI 助手条目
+              itemCount: conversations.length + 1, // +1: AI 助手虚拟条目
               itemBuilder: (context, index) {
-                // AI 助手虚拟条目（永远第 1 条）
-                if (index == 0) {
-                  final aiAvailable = ref.watch(aiChatAvailableProvider);
-                  if (!aiAvailable) return const SizedBox.shrink();
-                  return AiAssistantEntryTile(
-                    onTap: () {
-                      final modelState = ref.read(modelProviderProvider);
-                      final hasModel = modelState is ModelProviderReady
-                          && modelState.downloadedIds.any((id) => id != 'minilm_embed');
-                      if (!hasModel) {
-                        context.push(RoutePaths.modelSetup);
-                      } else {
-                        context.push(RoutePaths.aiAssistant);
-                      }
-                    },
-                  );
-                }
+                // AI 助手虚拟条目（永远第 1 条），可用性由 AiAssistantEntryItem 内部 watch
+                if (index == 0) return const AiAssistantEntryItem();
                 final conv = conversations[index - 1];
                 return ConversationTile(
                   key: ValueKey(conv.conversationId),
