@@ -1,0 +1,249 @@
+import 'dart:async';
+
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:llamadart/llamadart.dart';
+import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/ai_message.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/repositories/ai_chat_history_repo.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/repositories/character_role_repo.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_partial_text_provider.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// ── Fakes（不引入 mockito，手动 Fake） ──
+
+class FakeLlmEngineChannel extends LlmEngineChannel {
+  @override
+  bool get isReady => true;
+}
+
+class FakeDetector extends PlatformCapabilityDetector {
+  @override
+  Future<int> getAvailableMemoryBytes() async => 8 * 1024 * 1024 * 1024;
+}
+
+/// 可控 generate 的 Fake ModelManager。
+///
+/// - [autoClose] true → add 若干 chunk 后延迟关闭（模拟「推理自然结束」）；
+/// - [autoClose] false → 流保持打开（模拟「推理进行中」，等待外部 cancel）；
+/// - [cancelCalled] 记录 [cancelChat] 是否被调用（验证 B 核心：中断真正打断流）；
+/// - [generateStreamCalls] 记录推理发起次数（验证并发 send 互斥）。
+class FakeModelManager extends ModelManager {
+  FakeModelManager()
+      : super(
+          FakeLlmEngineChannel(),
+          FakeLlmEngineChannel(),
+          FakeDetector(),
+          ModelStorageRepository(),
+        );
+
+  final ValueNotifier<ModelLoadStatus> _st =
+      ValueNotifier<ModelLoadStatus>(const ModelLoadStatusReady());
+  @override
+  ValueNotifier<ModelLoadStatus> get status => _st;
+  @override
+  bool get isReady => true;
+  @override
+  String? get loadedModelId => 'minicpm5';
+
+  int generateStreamCalls = 0;
+  bool cancelCalled = false;
+  bool autoClose = true;
+  StreamController<String>? _controller;
+
+  @override
+  Stream<String> generateStream(
+    List<LlamaChatMessage> history, {
+    int maxTokens = 256,
+    double temp = 0.4,
+    double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
+  }) {
+    generateStreamCalls++;
+    // 在 listener 注册（即 _runInference 的 await for 建立）之后再投 chunk，
+    // 否则 add 发生在 listen 之前，chunk 会丢失，partial 永远为空。
+    final ctrl = StreamController<String>();
+    ctrl.onListen = () {
+      ctrl.add('你好');
+      ctrl.add('，世界');
+      if (autoClose) {
+        Future.delayed(const Duration(milliseconds: 10), () {
+          if (!ctrl.isClosed) ctrl.close();
+        });
+      }
+    };
+    _controller = ctrl;
+    return ctrl.stream;
+  }
+
+  @override
+  void cancelChat() {
+    cancelCalled = true;
+    _controller?.close();
+    _controller = null;
+  }
+
+  @override
+  void dispose() {}
+}
+
+AiChatHistoryRepo _repo(ProviderContainer c) =>
+    AiChatHistoryRepo(c.read(aiAssistantMessagesDaoProvider));
+
+void main() {
+  late ProviderContainer container;
+  late SharedPreferences prefs;
+  late FakeModelManager fakeManager;
+  late ProviderSubscription<AiAssistantNotifier> sub;
+  late ProviderSubscription<String> partialSub;
+
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+  });
+
+  setUp(() {
+    fakeManager = FakeModelManager();
+    final db = AppDatabase(NativeDatabase.memory());
+    container = ProviderContainer(overrides: [
+      modelManagerProvider.overrideWithValue(fakeManager),
+      aiAssistantMessagesDaoProvider
+          .overrideWithValue(db.aiAssistantMessagesDao),
+      sharedPreferencesProvider.overrideWithValue(prefs),
+    ]);
+    // 保持 autoDispose notifier 活跃：必须 listen .notifier 子 provider。
+    // 若只 listen 父 value provider，.notifier 子 provider 在一次 read 后会被
+    // autoDispose 回收，导致 fire-and-forget 测试中 notifier 被误 dispose。
+    sub = container.listen(aiAssistantNotifierProvider.notifier, (_, _) {});
+    // 模拟 UI 行为：UI 用 watch 持续持有 partial provider，使其不被 autoDispose 回收。
+    // 否则 _runInference 两次 chunk 写入之间 partial 会被回收重置为 ''，
+    // 导致 stop/selectCharacter 读取 partial 时拿到空串而漏存。
+    partialSub =
+        container.listen(aiAssistantPartialTextProvider, (_, _) {});
+  });
+
+  tearDown(() {
+    partialSub.close();
+    sub.close();
+    container.dispose();
+  });
+
+  /// 等待 build 后的 `_init` microtask 完成（state 离开 AiRestoring）。
+  Future<void> waitReady(ProviderContainer c) async {
+    for (var i = 0; i < 200; i++) {
+      if (c.read(aiAssistantNotifierProvider) is! AiRestoring) return;
+      await Future.delayed(Duration.zero);
+    }
+  }
+
+  /// 等待进入生成态（固定延时，让临界区 A + 首个流式 chunk 完成）。
+  /// 不用轮询 read：fire-and-forget 期间轮询 c.read 会触发 autoDispose
+  /// 在推理尚未结束时回收 notifier，导致后续 sendMessage 遇到已 disposed 的 lock。
+  Future<void> waitGenerating(ProviderContainer c) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+  }
+
+  group('AiAssistantNotifier 锁重构（B）', () {
+    test('正常 sendMessage 应落库一条 assistant 消息且不调用 cancel', () async {
+      final notifier = sub.read();
+      await waitReady(container);
+
+      await notifier.sendMessage('你好');
+
+      // B 之前：整个流程持锁，cancel 不可达；正常完成路径同样不应 cancel。
+      expect(fakeManager.cancelCalled, isFalse);
+      expect(container.read(aiAssistantNotifierProvider), isA<AiReady>());
+      final msgs = await _repo(container).loadAll();
+      final assistants = msgs.where((m) => m.role == AiMessageRole.assistant);
+      expect(assistants.length, 1);
+      expect(assistants.first.content, '你好，世界');
+    });
+
+    test('生成中 stopGeneration 应真正 cancel 且不重复落库', () async {
+      fakeManager.autoClose = false;
+      final notifier = sub.read();
+      await waitReady(container);
+
+      final sendFut = notifier.sendMessage('你好');
+      await waitGenerating(container);
+      await notifier.stopGeneration();
+      await sendFut;
+
+      // B 核心：stop 在锁外立即 cancelChat，真正打断进行中的推理流。
+      expect(fakeManager.cancelCalled, isTrue);
+      expect(container.read(aiAssistantNotifierProvider), isA<AiReady>());
+      final msgs = await _repo(container).loadAll();
+      final assistants = msgs.where((m) => m.role == AiMessageRole.assistant);
+      expect(assistants.length, 1); // 不重复（中断落库一次，收尾临界区跳过）
+      expect(assistants.first.content, '你好，世界'); // 纯 partial，无中断标注
+    });
+
+    test('生成中 selectCharacter 应保存 partial（M6 修复）且不丢失', () async {
+      fakeManager.autoClose = false;
+      final notifier = sub.read();
+      await waitReady(container);
+
+      final sendFut = notifier.sendMessage('你好');
+      await waitGenerating(container);
+
+      final cool =
+          CharacterRoleRepo.builtins.firstWhere((r) => r.id == 'builtin_cool');
+      await notifier.selectCharacter(cool);
+      await sendFut;
+
+      expect(fakeManager.cancelCalled, isTrue);
+      final msgs = await _repo(container).loadAll();
+      final assistants = msgs.where((m) => m.role == AiMessageRole.assistant);
+      expect(assistants.length, 1); // 不重复
+      expect(assistants.first.content, contains('你好，世界'));
+      expect(
+        assistants.first.content,
+        contains('[已切换角色，回复中断]'),
+      ); // M6：partial 未丢失
+    });
+
+    test('生成中 clearHistory 应 cancel 并丢弃 partial（历史清空）', () async {
+      fakeManager.autoClose = false;
+      final notifier = sub.read();
+      await waitReady(container);
+
+      final sendFut = notifier.sendMessage('你好');
+      await waitGenerating(container);
+
+      await notifier.clearHistory();
+      await sendFut;
+
+      expect(fakeManager.cancelCalled, isTrue);
+      expect(container.read(aiAssistantNotifierProvider), isA<AiWelcome>());
+      final msgs = await _repo(container).loadAll();
+      // 用户消息被 clear 移除，partial 按清空语义丢弃
+      expect(msgs.isEmpty, isTrue);
+    });
+
+    test('并发 sendMessage：第二个被生成态挡住，仅一次推理', () async {
+      fakeManager.autoClose = true;
+      final notifier = sub.read();
+      await waitReady(container);
+
+      final f1 = notifier.sendMessage('第一条');
+      final f2 = notifier.sendMessage('第二条');
+      await Future.wait([f1, f2]);
+
+      // 第二个 send 进入临界区 A 时已是 AiGenerating，应被挡住
+      expect(fakeManager.generateStreamCalls, 1);
+      expect(container.read(aiAssistantNotifierProvider), isA<AiReady>());
+    });
+  });
+}

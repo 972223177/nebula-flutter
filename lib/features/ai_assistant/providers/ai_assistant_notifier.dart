@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -49,6 +48,12 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   final _lock = AsyncLock();
   bool _disposed = false;
 
+  /// 活跃生成代际 ID。每次进入推理前递增；中断操作（stop/selectCharacter/
+  /// clearHistory）置 [_generationAborted] 标记当前代际被中止，使已取消的
+  /// 推理在收尾临界区跳过重复落库（详见 B 锁重构修复）。
+  int _genSeq = 0;
+  bool _generationAborted = false;
+
   @override
   AiChatState build() {
     final prefs = ref.watch(sharedPreferencesProvider);
@@ -73,7 +78,9 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     ref.onDispose(() {
       _disposed = true;
       manager.status.removeListener(_onChatStatusChanged);
-      ref.read(modelManagerProvider).cancelChat();
+      // 注意：onDispose 属于 Riverpod life-cycle，内部禁止 ref.read；
+      // 复用 build 中已 watch 的 manager 引用，避免违规断言。
+      manager.cancelChat();
       _lock.dispose();
       // _historyRepo 无需显式 dispose（DB 即 SSOT，无 cache/Stream 资源）
     });
@@ -87,13 +94,6 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   void _setState(AiChatState newState) {
     if (_disposed) return;
     state = newState;
-  }
-
-  /// 调试日志（仅 debug mode 输出）
-  void _debugSkip(String op) {
-    if (kDebugMode) {
-      debugPrint('[AiAssistantNotifier] $op skipped: notifier disposed');
-    }
   }
 
   void _onChatStatusChanged() {
@@ -147,46 +147,77 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   // ── 公共方法 ──
 
   Future<void> sendMessage(String rawText) async {
-    await _lock.synchronized(() => _sendMessageInternal(rawText));
+    await _sendMessageInternal(rawText);
   }
 
+  /// 发送消息并驱动一次完整推理流程。
+  ///
+  /// ## 锁设计（B 锁重构）
+  ///
+  /// 临界区拆分为三段，关键点是**推理的流式等待不持 `_lock`**：
+  /// - 临界区 A（持锁）：校验 + 加载模型 + 外部路由 + 追加 user + 进入生成态；
+  /// - 推理等待（**不持锁**）：`generateStream` 的流式 await 释放 `_lock`，
+  ///   使 stop/selectCharacter/clearHistory 能插队调用 `cancelChat()` 真正打断；
+  /// - 临界区 B（持锁）：落库 assistant 消息 + 清空 partial + 收尾 setState + 压缩。
+  ///
+  /// 代际令牌 [_genSeq] + [_generationAborted] 保证：若推理被外部中止，
+  /// 收尾临界区 B 跳过落库，避免与中断方的 partial 保存重复写入。
   Future<void> _sendMessageInternal(String rawText) async {
-    if (_disposed) return;
-    if (state is AiGenerating || state is AiModelLoading) return;
+    // ── 临界区 A：准备（持锁，但不含长 await 推理） ──
+    String? weatherResult;
+    var entered = false;
+    await _lock.synchronized(() async {
+      if (_disposed) return;
+      if (state is AiGenerating || state is AiModelLoading) return;
+      final text = _sanitizer.validate(rawText);
 
-    final text = _sanitizer.validate(rawText);
+      await _ensureChatLoaded();
+      if (_disposed) return;
+      if (state is AiError) return;
 
-    await _ensureChatLoaded();
-    if (_disposed) return;
-    if (state is AiError) return;
+      weatherResult = await _externalRouter.route(text);
+      if (_disposed) return;
 
-    final weatherResult = await _externalRouter.route(text);
-    if (_disposed) {
-      _debugSkip('sendMessage after weather route');
-      return;
-    }
+      final userMsg = AiMessage.create(role: AiMessageRole.user, content: text);
+      await _historyRepo.append(userMsg);
+      // 接受 userMsg 已持久化；dispose 期间不会进入推理
+      if (_disposed) return;
 
-    final userMsg = AiMessage.create(role: AiMessageRole.user, content: text);
-    await _historyRepo.append(userMsg);
-    // 接受 userMsg 已持久化；dispose 期间不会进入 inference
-    if (_disposed) return;
+      final messages = await _historyRepo.loadAll();
+      if (_disposed) return;
+      _setState(AiGenerating(messages: messages));
+      entered = true;
+    });
+    if (!entered || _disposed) return;
 
-    final messages = await _historyRepo.loadAll();
-    if (_disposed) return;
-    _setState(AiGenerating(messages: messages));
-    if (_disposed) return;
+    // 开启新一轮生成代际（推理等待不持锁，允许中断插队）
+    final myGen = ++_genSeq;
+    _generationAborted = false;
 
     final character = _characterRepo.getCurrent();
+    final messages = await _historyRepo.loadAll();
+    if (_disposed) return;
     final context = _contextBuilder.buildContext(
       messages: messages,
       character: character,
       injectedContent: weatherResult,
     );
 
+    // ── 推理等待（不持锁）：可被中断操作插队 cancel ──
+    String? result;
     try {
-      final result = await _runInference(context);
-      if (_disposed) return;
-      if (result.isNotEmpty) {
+      result = await _runInference(context);
+    } on Object {
+      // 流异常：以 partialText 兜底（正常路径下 _runInference 已吞异常返回 buffer）
+      result = ref.read(aiAssistantPartialTextProvider);
+    }
+
+    // ── 临界区 B：落库 + 收尾（持锁） ──
+    await _lock.synchronized(() async {
+      // 代际已被外部中止（stop/selectCharacter/clearHistory 已落库）→ 跳过，避免重复
+      if (_generationAborted || myGen != _genSeq || _disposed) return;
+
+      if (result != null && result.isNotEmpty) {
         final assistantMsg = AiMessage.create(
           role: AiMessageRole.assistant,
           content: result,
@@ -194,73 +225,68 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
         await _historyRepo.append(assistantMsg);
         if (_disposed) return;
       }
-    } on Object {
-      // 流中断：保留已 streamed 的部分
-      final partial = ref.read(aiAssistantPartialTextProvider);
-      if (partial.isNotEmpty) {
-        await _historyRepo.append(AiMessage.create(
-          role: AiMessageRole.assistant,
-          content: '$partial\n\n[回复中断]',
-        ));
-        if (_disposed) return;
-      }
-    }
+      // 清空 partialText provider（流结束）
+      ref.read(aiAssistantPartialTextProvider.notifier).set('');
+      _setState(AiReady(messages: await _historyRepo.loadAll()));
+      if (_disposed) return;
 
-    if (_disposed) return;
-    // 清空 partialText provider（流结束）
-    ref.read(aiAssistantPartialTextProvider.notifier).set('');
-    _setState(AiReady(messages: await _historyRepo.loadAll()));
-    if (_disposed) return;
-
-    // 在 _lock.synchronized 内执行压缩+持久化，与其他写操作串行化。
-    // 这样 compressor 不会与 clearHistory / regenerate / deleteMessage 等
-    // 并发，避免"用户清空后 compressor 又把压缩列表写回"的 race。
-    unawaited(_lock.synchronized(() async {
-      if (_disposed) return;
-      final messages = await _historyRepo.loadAll();
-      if (_disposed) return;
-      final compressed = await _compressor.compressIfNeeded(
-        messages: messages,
-        maxTokens: character.maxTokens,
-        systemPromptTokens:
-            _contextBuilder.buildSystemPrompt(character).length ~/ 3,
-      );
-      if (_disposed) return;
-      // 仅在长度变化时才写回（无变化则不触发 Stream）
-      if (compressed.length != messages.length) {
-        await _historyRepo.saveAll(compressed);
+      // 压缩+持久化（持锁，与其他写操作串行化）。
+      // 这样 compressor 不会与 clearHistory / regenerate / deleteMessage 等
+      // 并发，避免"用户清空后 compressor 又把压缩列表写回"的 race。
+      unawaited(_lock.synchronized(() async {
         if (_disposed) return;
-        final updated = await _historyRepo.loadAll();
+        final messages = await _historyRepo.loadAll();
         if (_disposed) return;
-        // 仅在仍在 AiReady 时刷新（避免覆盖 AiGenerating 等）
-        if (state is AiReady) {
-          _setState(AiReady(messages: updated));
+        final compressed = await _compressor.compressIfNeeded(
+          messages: messages,
+          maxTokens: character.maxTokens,
+          systemPromptTokens:
+              _contextBuilder.buildSystemPrompt(character).length ~/ 3,
+        );
+        if (_disposed) return;
+        // 仅在长度变化时才写回（无变化则不触发 Stream）
+        if (compressed.length != messages.length) {
+          await _historyRepo.saveAll(compressed);
+          if (_disposed) return;
+          final updated = await _historyRepo.loadAll();
+          if (_disposed) return;
+          // 仅在仍在 AiReady 时刷新（避免覆盖 AiGenerating 等）
+          if (state is AiReady) {
+            _setState(AiReady(messages: updated));
+          }
         }
-      }
-    }));
+      }));
+    });
   }
 
   Future<void> stopGeneration() async {
+    // B 修复核心：先（锁外、同步）打断底层推理流。
+    // 原实现整个方法在 _lock 内，被正在进行的推理 await 卡住，cancelChat 永远排不上。
+    // 注意：_generationAborted 必须在 cancelChat **之前**（锁外）置位——
+    // 否则在途的临界区 B 若先于本锁体拿到 _lock，会读到未置位的标记而重复落库。
+    if (state is AiGenerating) {
+      _generationAborted = true;
+      ref.read(modelManagerProvider).cancelChat();
+    }
     await _lock.synchronized(() async {
       if (_disposed) return;
-      ref.read(modelManagerProvider).cancelChat();
+      if (state is! AiGenerating) return; // 已被自然结束或其他路径处理
       final partial = ref.read(aiAssistantPartialTextProvider);
       if (partial.isNotEmpty) {
         await _historyRepo.append(AiMessage.create(
           role: AiMessageRole.assistant,
           content: partial,
         ));
-        if (_disposed) return;
       }
-      if (!_disposed) {
-        // 清空 partialText provider
-        ref.read(aiAssistantPartialTextProvider.notifier).state = '';
-        _setState(AiReady(messages: await _historyRepo.loadAll()));
-      }
+      // 清空 partialText provider
+      ref.read(aiAssistantPartialTextProvider.notifier).state = '';
+      _setState(AiReady(messages: await _historyRepo.loadAll()));
     });
   }
 
   Future<void> regenerate() async {
+    // 计算截断点 + saveAll 持锁；_sendMessageInternal 内部另持锁，故截断后释放再调
+    String? lastUserContent;
     await _lock.synchronized(() async {
       if (_disposed) return;
       final messages = await _historyRepo.loadAll();
@@ -270,16 +296,17 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       final truncated = messages.sublist(0, idx + 1);
 
       // 关键守卫：在做破坏性 truncate 之前再一次确认未 dispose。
-      // 防止 saveAll 后 dispose，导致 inference 不发生但数据已截断。
       if (_disposed) return;
 
       await _historyRepo.saveAll(truncated);
       // ⚠️ 此处若 dispose：truncate 已发生但 inference 不会跑。
       // 接受此结果（下次打开看到 truncated 状态，user 可重新触发）。
       if (_disposed) return;
-
-      await _sendMessageInternal(truncated.last.content);
+      lastUserContent = truncated.last.content;
     });
+    if (_disposed || lastUserContent == null) return;
+
+    await _sendMessageInternal(lastUserContent!);
   }
 
   Future<void> deleteMessage(String id) async {
@@ -308,10 +335,16 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   }
 
   Future<void> clearHistory() async {
+    // B 修复核心：先（锁外、同步）打断底层推理流。
+    if (state is AiGenerating) {
+      _generationAborted = true;
+      ref.read(modelManagerProvider).cancelChat();
+    }
     await _lock.synchronized(() async {
       if (_disposed) return;
       if (state is AiGenerating) {
-        ref.read(modelManagerProvider).cancelChat();
+        // 清空语义：丢弃正在生成的 partial
+        ref.read(aiAssistantPartialTextProvider.notifier).state = '';
       }
       await _historyRepo.clear();
       if (_disposed) return;
@@ -326,10 +359,23 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   }
 
   Future<void> selectCharacter(CharacterRole role) async {
+    // B 修复核心：先（锁外、同步）打断底层推理流。
+    if (state is AiGenerating) {
+      _generationAborted = true;
+      ref.read(modelManagerProvider).cancelChat();
+    }
     await _lock.synchronized(() async {
       if (_disposed) return;
+      // M6 修复：若在生成中切换角色，先保存 partial 再换（避免丢失）
       if (state is AiGenerating) {
-        ref.read(modelManagerProvider).cancelChat();
+        final partial = ref.read(aiAssistantPartialTextProvider);
+        if (partial.isNotEmpty) {
+          await _historyRepo.append(AiMessage.create(
+            role: AiMessageRole.assistant,
+            content: '$partial\n\n[已切换角色，回复中断]',
+          ));
+        }
+        ref.read(aiAssistantPartialTextProvider.notifier).state = '';
       }
       await _characterRepo.setCurrent(role.id);
       // setCurrent 已持久化；此后再 dispose 时角色不会回滚（接受）
