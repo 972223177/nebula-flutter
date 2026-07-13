@@ -41,13 +41,22 @@ import 'ai_assistant_partial_text_provider.dart';
 /// - dispose 期间已 truncate 的历史（regenerate/selectCharacter）不会被回滚
 /// - 这些情况下 UI 已经不可用，data persistence 优先保证下次访问的一致性
 
+/// 角色推荐问题集。提到顶层 const，供顶层函数 [suggestedQuestionsFor] 直接访问
+/// （类成员无法被顶层函数引用）。
+const Map<String, List<String>> _suggestedQuestions = {
+  'builtin_default': ['今天天气怎么样？', '给我讲个笑话', '推荐一部电影吧'],
+  'builtin_cool': ['今天好无聊', '你觉得人生的意义是什么？'],
+  'builtin_gentle': ['最近很焦虑', '给我推荐一本书吧'],
+  'builtin_energetic': ['今天好开心！', '给我打打气吧'],
+  'builtin_sarcastic': ['今天好无聊', '我觉得自己好失败'],
+};
+
 /// 取角色对应的推荐问题；未配置该角色时回退到通用默认 [builtin_default]，
 /// 避免欢迎态在多处硬编码单条回退问题（R1）。
 ///
 /// 提取为同库顶层函数（非私有），便于单测直接覆盖回退分支。
 List<String> suggestedQuestionsFor(String id) =>
-    AiAssistantNotifier._suggestedQuestions[id] ??
-    AiAssistantNotifier._suggestedQuestions['builtin_default']!;
+    _suggestedQuestions[id] ?? _suggestedQuestions['builtin_default']!;
 
 class AiAssistantNotifier extends Notifier<AiChatState> {
   late final AiChatHistoryRepo _historyRepo;
