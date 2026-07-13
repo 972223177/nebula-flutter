@@ -10,15 +10,21 @@ class ExternalServiceRouter {
   final WeatherToolHandler weather;
   final InputSanitizer sanitizer;
   final void Function()? onWeatherStart;
+  final void Function()? onWeatherFail;
 
   ExternalServiceRouter({
     required this.weather,
     required this.sanitizer,
     this.onWeatherStart,
+    this.onWeatherFail,
   });
 
   /// 检测输入类型并路由到对应 handler。
-  /// 返回 null 表示走正常 LLM 推理（无天气意图或城市不可解析）。
+  /// 返回 null 表示走正常 LLM 推理（无天气意图或城市不可解析或查询失败）。
+  ///
+  /// 注意：天气意图已识别且城市可解析，但 [WeatherToolHandler.query] 因网络/
+  /// API 故障返回 null 时，视为「查询失败」——此时通过 [onWeatherFail] 通知
+  /// 上层给出反馈（U2），再由调用方回退到普通 LLM 推理，而非静默吞掉。
   Future<String?> route(String text) async {
     final intent = sanitizer.parseWeatherIntent(text);
     if (!intent.isWeatherQuery) return null;
@@ -29,6 +35,7 @@ class ExternalServiceRouter {
 
     onWeatherStart?.call();
     final result = await weather.query(city);
+    if (result == null) onWeatherFail?.call();
     return result;
   }
 }

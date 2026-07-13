@@ -64,5 +64,20 @@ void main() {
       expect(started, isTrue);
       expect(result, isNull);
     });
+
+    test('天气意图但查询失败（返回 null）时应触发 onWeatherFail（U2）', () async {
+      var failed = false;
+      final router = ExternalServiceRouter(
+        weather: _FakeWeatherHandler(result: null),
+        sanitizer: InputSanitizer(),
+        onWeatherFail: () => failed = true,
+      );
+
+      final result = await router.route('上海天气怎么样');
+
+      // U2：查询失败不再静默——通过 onWeatherFail 通知上层给出反馈。
+      expect(failed, isTrue);
+      expect(result, isNull);
+    });
   });
 }

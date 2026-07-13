@@ -374,6 +374,12 @@ class ModelManager {
   /// 进入时若已有在途推理则 await 其完成，否则置队列锁，待本流被消费完毕后
   /// 释放锁。delegate 到 [LlmEngineChannel.streamChat]。
   ///
+  /// ⚠️ 跨模块共享：本 [ModelManager] 为全局单例，AI 助手
+  /// （[AiAssistantNotifier]）与智能回复（[SmartReplyNotifier]）共用**同一条**
+  /// chat 推理队列。两者若同时发起聊天推理，后到者会被迫 await 前者完成，
+  /// 表现为一方「生成卡住」。调用方 UI 应避免同时触发两条聊天生成
+  /// （例如不要在智能回复流式输出未结束时跳转 AI 助手并立即发送）。
+  ///
   /// 使用 [StreamController] 而非 `async*` 以支持外部取消：当面板关闭时，
   /// [cancelChat] 可直接取消底层订阅，避免 `.timeout(30s)` 在取消后仍触发
   /// （Bug #generateStream-cancel-timeout）。
