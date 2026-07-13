@@ -12,7 +12,6 @@ class AiMessageBubble extends StatelessWidget {
   final bool isGenerating;
   final bool showActions;
   final String roleIcon;
-  final VoidCallback? onCopy;
   final VoidCallback? onRegenerate;
 
   const AiMessageBubble({
@@ -21,7 +20,6 @@ class AiMessageBubble extends StatelessWidget {
     this.isGenerating = false,
     this.showActions = false,
     this.roleIcon = '🤖',
-    this.onCopy,
     this.onRegenerate,
   });
 

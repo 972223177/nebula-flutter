@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -213,6 +215,8 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
         subtitle: '我是你的 AI 聊天伙伴',
         questions: state.suggestedQuestions,
         onQuestionTap: (q) async {
+          // U4：欢迎页问题点击与输入栏发送对称地给触觉反馈，避免交互割裂。
+          HapticFeedback.lightImpact();
           try {
             await notifier.sendMessage(q);
             _scrollToBottom();
@@ -282,8 +286,14 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
           content: msg.content,
           roleIcon: roleIcon,
           showActions: showActions,
-          onCopy: () {},
-          onRegenerate: showActions ? () => notifier.regenerate() : null,
+          onRegenerate: showActions
+              ? () {
+                  // U3：重新生成前先滚到底部，确保新的流式气泡立即可见
+                  // （生成态 partialText 监听仅在已贴近底部时跟随，此处主动兜底）。
+                  _scrollToBottom();
+                  unawaited(notifier.regenerate());
+                }
+              : null,
         );
       case AiMessageRole.system:
         return const SizedBox.shrink();
@@ -317,6 +327,16 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     );
   }
 
+  /// 角色数据发生增删改后，失效「角色列表 / 当前角色」Provider，
+  /// 使欢迎页头像、生成气泡头像、角色选择面板即时刷新（C2 / P4）。
+  ///
+  /// 这两个 Provider 依赖 [characterRoleRepoProvider] 的内存缓存，repo 实例不变，
+  /// 故 CRUD 后必须显式失效重算，否则要重启 App 才能看到更新。
+  void _refreshCharacterProviders() {
+    ref.invalidate(characterListProvider);
+    ref.invalidate(currentCharacterProvider);
+  }
+
   void _showCharacterPicker() {
     final characters = ref.read(characterListProvider);
     final currentId = ref.read(currentCharacterProvider).id;
@@ -338,6 +358,8 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
           );
           if (created != null && mounted) {
             await notifier.selectCharacter(created);
+            // C2：新建角色后刷新列表与当前角色（切到新角色）。
+            _refreshCharacterProviders();
           }
         },
         // 编辑：关闭面板 → 跳编辑页 → 若编辑的是当前角色则重新选中以应用新 prompt。
@@ -352,6 +374,8 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
             if (ref.read(currentCharacterProvider).id == role.id) {
               await notifier.selectCharacter(updated);
             }
+            // C2：编辑角色后刷新列表（名称/图标/prompt 变化需即时可见）。
+            _refreshCharacterProviders();
           }
         },
         // 删除：关闭面板 → 确认 → 删除；若删的是当前角色则回退默认（getCurrent 找不到 id 会回退 builtins.first）。
@@ -368,6 +392,8 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
           if (ref.read(currentCharacterProvider).id == role.id) {
             await notifier.selectCharacter(repo.getCurrent());
           }
+          // C2：删除角色后刷新列表与当前角色（失效后重新选中才生效）。
+          _refreshCharacterProviders();
         },
       ),
     );
