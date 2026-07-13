@@ -269,23 +269,32 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     );
 
     // ── 推理等待（不持锁）：可被中断操作插队 cancel ──
+    // 首轮正常流式推理（推 partialText）。完成后再检查回答开头是否含
+    // [WEATHER:城市名] 标记——LLM 自主判断需天气数据时触发 Agent Skill。
     String? result;
     try {
-      result = await _runInference(context, maxTokens: character.maxTokens);
+      result = await _runInference(
+        context,
+        maxTokens: character.maxTokens,
+        streamToUI: true,
+      );
     } on Object {
-      // 流异常：以 partialText 兜底（正常路径下 _runInference 已吞异常返回 buffer）
       result = ref.read(aiAssistantPartialTextProvider);
     }
 
-    // ── Agent Skill：LLM 主动触发天气查询 ──
-    // LLM 在回答末尾添加 [WEATHER:城市名] 标记时，查询真实天气并重新生成。
+    // ── Agent Skill：LLM 自主触发天气查询 ──
+    // 标记在回答开头：[WEATHER:北京] ...
     if (result != null && result.isNotEmpty) {
-      final weatherMarker = RegExp(r'\[WEATHER:([^\]]+)\]').firstMatch(result);
+      final weatherMarker =
+          RegExp(r'^\[WEATHER:([^\]]+)\]').firstMatch(result);
       if (weatherMarker != null) {
         final city = weatherMarker.group(1)!;
-        // 清除标记（LLM 不应展示标记本身）
         result = result.replaceAll(weatherMarker.group(0)!, '').trim();
-        // 查询真实天气（锁外网络调用，不阻塞下一条 sendMessage）
+        // 清除 partialText 中的标记残余（替换为无标记版本，用户看到简短闪烁后
+        // 被第二轮推理的新流式内容覆盖）
+        ref.read(aiAssistantPartialTextProvider.notifier).set(result);
+
+        // 查询和风天气（锁外网络调用，不阻塞下一条 sendMessage）
         final weatherHandler = WeatherToolHandler(_sharedDio);
         final weatherData = await weatherHandler.query(city).timeout(
           const Duration(seconds: 15),
@@ -299,9 +308,13 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
             character: character,
             injectedContent: weatherData,
           );
+          // 第二轮推理携带真实天气数据，流式推到 UI 覆盖旧内容
           try {
-            final newResult =
-                await _runInference(newContext, maxTokens: character.maxTokens);
+            final newResult = await _runInference(
+              newContext,
+              maxTokens: character.maxTokens,
+              streamToUI: true,
+            );
             if (newResult.isNotEmpty && !_disposed) {
               result = newResult;
             }
@@ -610,6 +623,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   Future<String> _runInference(
     List<LlamaChatMessage> context, {
     required int maxTokens,
+    bool streamToUI = true,
   }) async {
     if (_disposed) return '';
     final manager = ref.read(modelManagerProvider);
@@ -617,12 +631,14 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     try {
       await for (final chunk
           in manager.generateStream(context, maxTokens: maxTokens)) {
-        if (_disposed) break; // dispose 后立即停止流处理
+        if (_disposed) break;
         buffer.write(chunk);
-        // H2 修复：partialText 写入独立 Provider，避免每个 chunk 触发整个
-        // ListView 整体 rebuild（只 rebuild 依赖 partialText 的 streaming bubble）。
-        ref.read(aiAssistantPartialTextProvider.notifier).set(
-            buffer.toString());
+        // 仅 [streamToUI] 时才推 partialText。首轮静默推理（weather skill
+        // 预检）不推，避免用户看到含 [WEATHER:北京] 标记的中间结果。
+        if (streamToUI) {
+          ref.read(aiAssistantPartialTextProvider.notifier).set(
+              buffer.toString());
+        }
       }
     } on Object {
       // 流中断，buffer 已有内容被外部捕获
