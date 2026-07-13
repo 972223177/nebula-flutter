@@ -12,6 +12,7 @@ import 'widgets/ai_message_bubble.dart';
 import 'widgets/character_picker.dart';
 import 'widgets/model_loading_overlay.dart';
 import 'widgets/scroll_to_bottom_button.dart';
+import 'widgets/streaming_message_bubble.dart';
 import 'widgets/user_message_bubble.dart';
 import 'widgets/welcome_view.dart';
 
@@ -162,13 +163,24 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
 
     if (messages.isEmpty) return const SizedBox.shrink();
 
+    // H2 优化：当 state 是 AiGenerating 时，最后一个 item 用独立
+    // StreamingMessageBubble 替代普通 AiMessageBubble。
+    // 该 bubble 只 watch partialText provider — 流式 chunk 不触发整个
+    // ListView 整体 rebuild。
+    final isGenerating = state is AiGenerating;
+    final streamingExtra = isGenerating ? 1 : 0;
+
     return ListView.builder(
       controller: _scrollController,
       reverse: true,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.only(top: AppSpacing.sm),
-      itemCount: messages.length,
+      itemCount: messages.length + streamingExtra,
       itemBuilder: (context, index) {
+        // 最后一个 item（仅 generating 时）：独立的 streaming bubble
+        if (isGenerating && index == messages.length) {
+          return StreamingMessageBubble(roleIcon: character.icon);
+        }
         final msg = messages[index];
         final isLastAssistant = index == messages.length - 1 &&
             msg.role == AiMessageRole.assistant;
@@ -176,7 +188,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
         return _buildMessageTile(
           msg,
           character.icon,
-          isLastAssistant && state is AiGenerating,
+          isLastAssistant && isGenerating,
           state is AiReady && msg.role == AiMessageRole.assistant,
           notifier,
         );

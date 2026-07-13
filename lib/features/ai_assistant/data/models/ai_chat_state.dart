@@ -27,12 +27,13 @@ class AiWelcome extends AiChatState {
 }
 
 /// 推理中（流式输出进行中）。
+///
+/// **partialText 不在此处** — 改由 [aiAssistantPartialTextProvider]
+/// 独立持有（详见 H2 review）。这避免每个流式 chunk 触发 ListView 整体 rebuild。
 class AiGenerating extends AiChatState {
   final List<AiMessage> messages;
-  final String partialText;
   const AiGenerating({
     required this.messages,
-    required this.partialText,
   });
 }
 

@@ -23,6 +23,7 @@ import '../data/services/external_service_router.dart';
 import '../data/services/input_sanitizer.dart';
 import '../data/services/llm_context_builder.dart';
 import '../data/tool_handlers/weather_tool_handler.dart';
+import 'ai_assistant_partial_text_provider.dart';
 
 /// AI 助手 Notifier（页面级 ViewModel，autoDispose）。
 ///
@@ -172,7 +173,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
 
     final messages = await _historyRepo.loadAll();
     if (_disposed) return;
-    _setState(AiGenerating(messages: messages, partialText: ''));
+    _setState(AiGenerating(messages: messages));
     if (_disposed) return;
 
     final character = _characterRepo.getCurrent();
@@ -195,8 +196,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       }
     } on Object {
       // 流中断：保留已 streamed 的部分
-      final s = state;
-      final partial = s is AiGenerating ? s.partialText : '';
+      final partial = ref.read(aiAssistantPartialTextProvider);
       if (partial.isNotEmpty) {
         await _historyRepo.append(AiMessage.create(
           role: AiMessageRole.assistant,
@@ -207,6 +207,8 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     }
 
     if (_disposed) return;
+    // 清空 partialText provider（流结束）
+    ref.read(aiAssistantPartialTextProvider.notifier).set('');
     _setState(AiReady(messages: await _historyRepo.loadAll()));
     if (_disposed) return;
 
@@ -242,8 +244,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     await _lock.synchronized(() async {
       if (_disposed) return;
       ref.read(modelManagerProvider).cancelChat();
-      final s = state;
-      final partial = s is AiGenerating ? s.partialText : '';
+      final partial = ref.read(aiAssistantPartialTextProvider);
       if (partial.isNotEmpty) {
         await _historyRepo.append(AiMessage.create(
           role: AiMessageRole.assistant,
@@ -252,6 +253,8 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
         if (_disposed) return;
       }
       if (!_disposed) {
+        // 清空 partialText provider
+        ref.read(aiAssistantPartialTextProvider.notifier).state = '';
         _setState(AiReady(messages: await _historyRepo.loadAll()));
       }
     });
@@ -425,11 +428,10 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
           in manager.generateStream(context, maxTokens: 512)) {
         if (_disposed) break; // dispose 后立即停止流处理
         buffer.write(chunk);
-        final s = state;
-        if (s is AiGenerating) {
-          _setState(
-              AiGenerating(messages: s.messages, partialText: buffer.toString()));
-        }
+        // H2 修复：partialText 写入独立 Provider，避免每个 chunk 触发整个
+        // ListView 整体 rebuild（只 rebuild 依赖 partialText 的 streaming bubble）。
+        ref.read(aiAssistantPartialTextProvider.notifier).set(
+            buffer.toString());
       }
     } on Object {
       // 流中断，buffer 已有内容被外部捕获
