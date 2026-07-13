@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/utils/ai_assistant_log.dart';
 import '../../../core/widgets/top_notification.dart';
 
 import '../../../core/services/llm/llm_providers.dart';
@@ -114,6 +115,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   late final AiChatHistoryRepo _historyRepo;
   late final CharacterRoleRepo _characterRepo;
   late final LlmContextBuilder _contextBuilder;
+  static final _log = const AiAssistantLog('AiAssistantNotifier');
   late final InputSanitizer _sanitizer;
   late final ContextCompressor _compressor;
   final _lock = AsyncLock();
@@ -230,6 +232,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   /// 代际令牌 [_genSeq] + [_generationAborted] 保证：若推理被外部中止，
   /// 收尾临界区 B 跳过落库，避免与中断方的 partial 保存重复写入。
   Future<void> _sendMessageInternal(String rawText) async {
+    _log.info('sendMessage: text="$rawText"');
     // ── 临界区 A：准备（持锁，含模型加载长 await） ──
     // 注：不再前置预处理天气（旧 ExternalServiceRouter.route），
     // 改为 LLM 通过 [WEATHER:城市名] 标记自主触发天气查询（Agent Skill）。
@@ -245,12 +248,14 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
 
       final userMsg = AiMessage.create(role: AiMessageRole.user, content: text);
       await _historyRepo.append(userMsg);
+      _log.debug('sendMessage: userMsg 已持久化, id=${userMsg.id}');
       // 接受 userMsg 已持久化；dispose 期间不会进入推理
       if (_disposed) return;
 
       final messages = await _historyRepo.loadAll();
       if (_disposed) return;
       _setState(AiGenerating(messages: messages));
+      _log.debug('sendMessage: 进入生成态');
       entered = true;
     });
     if (!entered || _disposed) return;
@@ -281,6 +286,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     } on Object {
       result = ref.read(aiAssistantPartialTextProvider);
     }
+    _log.info('sendMessage: 首轮推理完成, resultLen=${result?.length ?? 0}');
 
     // ── Agent Skill：LLM 自主触发天气查询 ──
     // 标记在回答开头：[WEATHER:北京] ...
@@ -290,6 +296,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       if (weatherMarker != null) {
         final city = weatherMarker.group(1)!;
         result = result.replaceAll(weatherMarker.group(0)!, '').trim();
+        _log.info('sendMessage: 检测到天气标记 city=$city，查询和风...');
         // 清除 partialText 中的标记残余（替换为无标记版本，用户看到简短闪烁后
         // 被第二轮推理的新流式内容覆盖）
         ref.read(aiAssistantPartialTextProvider.notifier).set(result);
@@ -300,6 +307,11 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
           const Duration(seconds: 15),
           onTimeout: () => null,
         );
+        if (weatherData != null && weatherData.isNotEmpty) {
+          _log.info('sendMessage: 天气查询成功, dataLen=${weatherData.length}');
+        } else {
+          _log.warning('sendMessage: 天气查询失败');
+        }
         if (weatherData != null && weatherData.isNotEmpty && !_disposed) {
           final newMessages = await _historyRepo.loadAll();
           if (_disposed) return;
@@ -317,9 +329,10 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
             );
             if (newResult.isNotEmpty && !_disposed) {
               result = newResult;
+              _log.info('sendMessage: 天气推理完成, resultLen=${result.length}');
             }
           } on Object {
-            // 重跑失败则保留去掉标记后的初版 result
+            _log.warning('sendMessage: 天气重跑推理失败');
           }
         }
       }
@@ -628,6 +641,8 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     if (_disposed) return '';
     final manager = ref.read(modelManagerProvider);
     final buffer = StringBuffer();
+    final startMs = DateTime.now().millisecondsSinceEpoch;
+    _log.debug('推理开始: contextLen=${context.length}, maxTokens=$maxTokens, streamToUI=$streamToUI');
     try {
       await for (final chunk
           in manager.generateStream(context, maxTokens: maxTokens)) {
@@ -643,6 +658,8 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     } on Object {
       // 流中断，buffer 已有内容被外部捕获
     }
+    final elapsed = DateTime.now().millisecondsSinceEpoch - startMs;
+    _log.info('流式消费完成: ${buffer.length} chars, ${elapsed}ms, streamToUI=$streamToUI');
     return buffer.toString();
   }
 }
