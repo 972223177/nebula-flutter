@@ -245,5 +245,50 @@ void main() {
       expect(fakeManager.generateStreamCalls, 1);
       expect(container.read(aiAssistantNotifierProvider), isA<AiReady>());
     });
+
+    test('生成中 regenerate 应取消当前生成并从最后用户消息重发（不卡死）',
+        () async {
+      fakeManager.autoClose = false;
+      final notifier = sub.read();
+      await waitReady(container);
+
+      final sendFut = notifier.sendMessage('你好');
+      await waitGenerating(container);
+      // 允许重发的生成自然结束（默认 autoClose）
+      fakeManager.autoClose = true;
+      await notifier.regenerate();
+      await sendFut;
+
+      // 防御性中断：regenerate 取消在途推理
+      expect(fakeManager.cancelCalled, isTrue);
+      expect(container.read(aiAssistantNotifierProvider), isA<AiReady>());
+      final msgs = await _repo(container).loadAll();
+      final assistants = msgs.where((m) => m.role == AiMessageRole.assistant);
+      // 中断的代际未落库，重发成功落库一条
+      expect(assistants.length, 1);
+      expect(assistants.first.content, '你好，世界');
+    });
+
+    test('生成中 deleteMessage 应取消并丢弃 partial（删除目标消息）', () async {
+      fakeManager.autoClose = false;
+      final notifier = sub.read();
+      await waitReady(container);
+
+      final sendFut = notifier.sendMessage('你好');
+      await waitGenerating(container);
+
+      final msgsBefore = await _repo(container).loadAll();
+      final userId =
+          msgsBefore.firstWhere((m) => m.role == AiMessageRole.user).id;
+      await notifier.deleteMessage(userId);
+      await sendFut;
+
+      // 防御性中断：deleteMessage 取消在途推理并丢弃 partial
+      expect(fakeManager.cancelCalled, isTrue);
+      expect(container.read(aiAssistantNotifierProvider), isA<AiWelcome>());
+      final msgs = await _repo(container).loadAll();
+      // 用户消息被删，partial 按中断语义丢弃
+      expect(msgs.isEmpty, isTrue);
+    });
   });
 }

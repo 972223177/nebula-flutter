@@ -255,7 +255,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
             _setState(AiReady(messages: updated));
           }
         }
-      }));
+      }).catchError((_) {}));
     });
   }
 
@@ -285,6 +285,21 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   }
 
   Future<void> regenerate() async {
+    // 防御性中断：与 stop/clear/select 对齐。若正在生成，先取消并等待在途代际
+    // 收尾临界区 B 完成（B 因 _generationAborted 跳过落库，但不会把状态拉回
+    // AiReady），故此处显式拉回，避免下方 _sendMessageInternal 的临界区 A
+    // 因 state 仍为 AiGenerating 而 no-op，最终卡在生成态。
+    // 当前 UI 已在 AiGenerating 隐藏「重新生成」按钮，此举为未来放开时的兜底。
+    if (state is AiGenerating) {
+      _generationAborted = true;
+      ref.read(modelManagerProvider).cancelChat();
+      await _lock.synchronized(() async {
+        if (_disposed) return;
+        // 丢弃正在生成的 partial
+        ref.read(aiAssistantPartialTextProvider.notifier).state = '';
+        _setState(AiReady(messages: await _historyRepo.loadAll()));
+      });
+    }
     // 计算截断点 + saveAll 持锁；_sendMessageInternal 内部另持锁，故截断后释放再调
     String? lastUserContent;
     await _lock.synchronized(() async {
@@ -310,8 +325,18 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   }
 
   Future<void> deleteMessage(String id) async {
+    // 防御性中断：与 stop/clear/select/regenerate 对齐。
+    // 当前 UI 未接线删除消息入口，此举为未来放开时的兜底。
+    if (state is AiGenerating) {
+      _generationAborted = true;
+      ref.read(modelManagerProvider).cancelChat();
+    }
     await _lock.synchronized(() async {
       if (_disposed) return;
+      // 若刚才中断了生成，丢弃残留 partial
+      if (state is AiGenerating) {
+        ref.read(aiAssistantPartialTextProvider.notifier).state = '';
+      }
       final messages = await _historyRepo.loadAll();
       final idx = messages.indexWhere((m) => m.id == id);
       if (idx < 0) return;
