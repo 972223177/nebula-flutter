@@ -76,7 +76,21 @@ class _FloatingEmojiState extends State<_FloatingEmoji>
   late final _anim = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 3000),
-  )..repeat(reverse: true);
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 与可见性联动：仅在 TickerMode 启用（页面可见）时驱动无限浮动动画；
+    // 页面被其它路由遮盖 / 所在层不可见时 TickerMode 关闭，停止 controller，
+    // 避免其持续 repeat 空转浪费资源（M7）。
+    // didChangeDependencies 会在 TickerMode 变化时被重新调用，从而自动恢复/暂停。
+    if (TickerMode.valuesOf(context).enabled) {
+      if (!_anim.isAnimating) _anim.repeat(reverse: true);
+    } else {
+      _anim.stop();
+    }
+  }
 
   @override
   void dispose() {
