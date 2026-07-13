@@ -22,6 +22,9 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
   late final TextEditingController _promptCtrl;
   String _selectedEmoji = '🤖';
   bool _valid = false;
+  // 仅在字段被用户触碰过（输入/失焦）后才展示 errorText，避免全新表单一打开就报红。
+  bool _nameTouched = false;
+  bool _promptTouched = false;
 
   static const _emojis = [
     '🤖', '🥶', '📚', '💫', '😏', '🤗', '😎', '🧐',
@@ -40,6 +43,15 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
     }
     _nameCtrl.addListener(_validate);
     _promptCtrl.addListener(_validate);
+    _validate(); // 预填（编辑模式）时立即纠正 _valid，避免保存按钮误禁用
+  }
+
+  void _markNameTouched() {
+    if (!_nameTouched) setState(() => _nameTouched = true);
+  }
+
+  void _markPromptTouched() {
+    if (!_promptTouched) setState(() => _promptTouched = true);
   }
 
   @override
@@ -160,10 +172,14 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
             TextField(
               controller: _nameCtrl,
               maxLength: 10,
-              decoration: const InputDecoration(
+              onChanged: (_) => _markNameTouched(),
+              decoration: InputDecoration(
                 labelText: '名称（必填）',
                 hintText: '如：知心姐姐',
                 counterText: '',
+                errorText: _nameTouched && _nameCtrl.text.trim().isEmpty
+                    ? '名称不能为空'
+                    : null,
               ),
             ),
             AppSpacing.gapSm,
@@ -187,7 +203,11 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
               controller: _promptCtrl,
               maxLines: 6,
               maxLength: 2000,
-              decoration: const InputDecoration(
+              onChanged: (_) => _markPromptTouched(),
+              decoration: InputDecoration(
+                errorText: _promptTouched && _promptCtrl.text.trim().isEmpty
+                    ? 'System Prompt 不能为空'
+                    : null,
                 hintText: '''
 【人设】
 ...
@@ -195,7 +215,7 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
 【说话方式】
 - ...
 - ...''',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
