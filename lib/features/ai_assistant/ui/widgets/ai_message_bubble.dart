@@ -43,8 +43,12 @@ class _AiMessageBubbleState extends State<AiMessageBubble>
       vsync: this,
       duration: const Duration(milliseconds: _kCursorBlinkMs),
     )..repeat(reverse: true);
+    // 仅在闪烁相位翻转时 setState（每周期 2 次），而非每帧 60fps 全量重建。
     _cursorAnim.addListener(() {
-      if (mounted) setState(() => _cursorVisible = _cursorAnim.value > 0.5);
+      final visible = _cursorAnim.value > 0.5;
+      if (visible != _cursorVisible && mounted) {
+        setState(() => _cursorVisible = visible);
+      }
     });
   }
 
@@ -98,7 +102,8 @@ class _AiMessageBubbleState extends State<AiMessageBubble>
                 children: [
                   MarkdownBody(
                     selectable: true,
-                    data: widget.content + (widget.isGenerating && _cursorVisible ? ' ▌' : ''),
+                    data: widget.content +
+                        (widget.isGenerating && _cursorVisible ? ' ▌' : ''),
                     styleSheet: MarkdownStyleSheet(
                       p: theme.textTheme.bodyLarge?.copyWith(
                         color: scheme.onSurface,
