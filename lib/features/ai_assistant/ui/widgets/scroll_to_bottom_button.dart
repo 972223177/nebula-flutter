@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_spacing.dart';
 
 /// 滚动到底部按钮。当用户上滑查看历史时浮现。
+///
+/// 必须是 [Stack] 的直接子节点（自身根节点为 [Positioned]）。
 class ScrollToBottomButton extends StatelessWidget {
   final VoidCallback onTap;
   final bool visible;
@@ -16,13 +18,16 @@ class ScrollToBottomButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return AnimatedScale(
-      scale: visible ? 1.0 : 0.0,
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOutCubic,
-      child: Positioned(
-        right: AppSpacing.lg,
-        bottom: AppSpacing.lg,
+    // Positioned 必须直接挂在 Stack 下；AnimatedScale 内部会包一层 Transform，
+    // 不能作为 Positioned 的祖先，否则 ParentData 类型不兼容。
+    return Positioned(
+      right: AppSpacing.lg,
+      bottom: AppSpacing.lg,
+      child: AnimatedScale(
+        scale: visible ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.center,
         child: GestureDetector(
           onTap: onTap,
           child: Container(
