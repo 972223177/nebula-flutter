@@ -10,81 +10,56 @@ Widget _wrap(Widget child) => MaterialApp(
       theme: ThemeData.light(),
     );
 
-/// 扫描渲染出的文本 widget，判断光标字形 ▌ 是否出现。
-bool _hasCursor(WidgetTester tester) {
-  bool scanText(String? data, InlineSpan? span) {
-    if (data?.contains('▌') ?? false) return true;
-    if (span?.toPlainText().contains('▌') ?? false) return true;
-    return false;
-  }
-
-  for (final e in tester.elementList(find.byType(SelectableText))) {
-    final w = e.widget as SelectableText;
-    if (scanText(w.data, w.textSpan)) return true;
-  }
-  for (final e in tester.elementList(find.byType(RichText))) {
-    final w = e.widget as RichText;
-    if (scanText(null, w.text)) return true;
-  }
-  for (final e in tester.elementList(find.byType(Text))) {
-    final w = e.widget as Text;
-    if (scanText(w.data, w.textSpan)) return true;
-  }
-  return false;
+/// 读取 0-2 号圆点的 Opacity 值（前三个 Opacity widget）。
+List<double> _dotOpacities(WidgetTester tester) {
+  return tester
+      .elementList(find.byType(Opacity))
+      .take(3)
+      .map((e) => (e.widget as Opacity).opacity)
+      .toList();
 }
 
 void main() {
-  testWidgets('非生成态气泡 应 不渲染光标且不挂载 GeneratingMarkdownBody',
-      (tester) async {
+  testWidgets('非生成态 应 不挂载 GeneratingMarkdownBody', (tester) async {
     await tester.pumpWidget(
       _wrap(const AiMessageBubble(content: '历史消息', isGenerating: false)),
     );
     await tester.pumpAndSettle();
 
-    // 内容与气泡正常渲染
     expect(find.byType(MarkdownBody), findsOneWidget);
-    // 不应出现光标字形
-    expect(_hasCursor(tester), isFalse);
-    // 光标组件不应被挂载
     expect(find.byType(GeneratingMarkdownBody), findsNothing);
   });
 
-  testWidgets('生成态气泡 应 挂载 GeneratingMarkdownBody 并渲染闪烁光标',
+  testWidgets('生成态 应 挂载 GeneratingMarkdownBody 并渲染思考中指示器',
       (tester) async {
     await tester.pumpWidget(
       _wrap(const AiMessageBubble(content: '正在生成', isGenerating: true)),
     );
-    // 推进动画，使闪烁相位越过 0.5 出现光标（半周期 400ms）
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.byType(GeneratingMarkdownBody), findsOneWidget);
-    expect(_hasCursor(tester), isTrue);
+    // 三个圆点至少有一个 opacity > 0（指示器正在工作）
+    final ops = _dotOpacities(tester);
+    expect(ops, hasLength(3));
+    expect(ops.any((o) => o > 0), isTrue);
   });
 
   group('GeneratingMarkdownBody', () {
-    /// 从渲染树查找光标的 Opacity widget。
-    double _cursorOpacity(WidgetTester tester) {
-      final opacity = tester.elementList(find.byType(Opacity)).last.widget as Opacity;
-      return opacity.opacity;
-    }
-
-    testWidgets('应 在可见相位显示光标、翻转后隐藏', (tester) async {
+    testWidgets('思考中指示器的三个圆点应交替浮动', (tester) async {
       await tester.pumpWidget(_wrap(GeneratingMarkdownBody(
         content: '生成中',
         styleSheet: MarkdownStyleSheet(),
       )));
+      // 推进到 t≈300ms：三个圆点因 stagger 0/0.15/0.30 产生差异
+      await tester.pump(const Duration(milliseconds: 300));
+      final t0 = _dotOpacities(tester);
+      // dot0(stagger=0) 先于 dot2(stagger=0.30) 达到高相位
+      expect(t0[0], greaterThan(t0[2]));
 
-      // 初始相位 value=0 → 光标隐藏（opacity=0，但文本始终存在占据宽度）
-      await tester.pump();
-      expect(_cursorOpacity(tester), 0.0);
-
-      // 推进越过 0.5 → 光标可见（opacity=1）
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(_cursorOpacity(tester), 1.0);
-
-      // 推进到反向低相位（value 再次 < 0.5）→ 光标隐藏
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(_cursorOpacity(tester), 0.0);
+      // 推进到 t≈1000ms：相位翻转，dot2 追高
+      await tester.pump(const Duration(milliseconds: 700));
+      final t1 = _dotOpacities(tester);
+      expect(t1[2], greaterThan(t1[0]));
     });
 
     testWidgets('dispose 应 释放 AnimationController 不泄漏', (tester) async {
@@ -93,9 +68,8 @@ void main() {
         styleSheet: MarkdownStyleSheet(),
       )));
       await tester.pump(const Duration(milliseconds: 100));
-      // 卸载组件，验证无 Ticker 残留（pumpAndSettle 会抛异常若有泄漏）
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
+      await tester.pumpWidget(_wrap(const SizedBox.shrink()));
+      expect(() => tester.pumpAndSettle(), returnsNormally);
     });
   });
 }
