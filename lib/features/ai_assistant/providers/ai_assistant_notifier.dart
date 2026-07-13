@@ -131,8 +131,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       if (messages.isEmpty) {
         _setState(AiWelcome(
           characterName: character.name,
-          suggestedQuestions:
-              _suggestedQuestions[character.id] ?? ['今天天气怎么样？'],
+          suggestedQuestions: _suggestedQuestionsFor(character.id),
         ));
       } else {
         _setState(AiReady(messages: messages));
@@ -360,8 +359,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
         final character = _characterRepo.getCurrent();
         _setState(AiWelcome(
           characterName: character.name,
-          suggestedQuestions:
-              _suggestedQuestions[character.id] ?? ['今天天气怎么样？'],
+          suggestedQuestions: _suggestedQuestionsFor(character.id),
         ));
       } else {
         _setState(AiReady(messages: truncated));
@@ -387,8 +385,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       final character = _characterRepo.getCurrent();
       _setState(AiWelcome(
         characterName: character.name,
-        suggestedQuestions:
-            _suggestedQuestions[character.id] ?? ['今天天气怎么样？'],
+          suggestedQuestions: _suggestedQuestionsFor(character.id),
       ));
     });
   }
@@ -438,8 +435,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       if (current.isEmpty) {
         _setState(AiWelcome(
           characterName: role.name,
-          suggestedQuestions:
-              _suggestedQuestions[role.id] ?? ['今天天气怎么样？'],
+          suggestedQuestions: _suggestedQuestionsFor(role.id),
         ));
       } else {
         _setState(AiReady(messages: current));
@@ -523,6 +519,11 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     'builtin_energetic': ['今天好开心！', '给我打打气吧'],
     'builtin_sarcastic': ['今天好无聊', '我觉得自己好失败'],
   };
+
+  /// 取角色对应的推荐问题；未配置该角色时回退到通用默认 [builtin_default]，
+  /// 避免欢迎态在多处硬编码单条回退问题（R1）。
+  static List<String> _suggestedQuestionsFor(String id) =>
+      _suggestedQuestions[id] ?? _suggestedQuestions['builtin_default']!;
 }
 
 /// AI 助手 Notifier Provider（页面级，autoDispose）。
