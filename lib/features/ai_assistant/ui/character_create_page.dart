@@ -70,13 +70,19 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
 
     final repo = ref.read(characterRoleRepoProvider);
     final isEdit = widget.editRole != null;
-    final success = isEdit
-        ? await repo.update(role)
-        : true; // addCustom 总是成功（除非 SP 写入失败，但不影响 UI）
+
+    final bool success;
+    if (isEdit) {
+      success = await repo.update(role);
+    } else {
+      // 创建模式必须落库：原实现漏调 addCustom，导致新建角色无法持久化。
+      await repo.addCustom(role);
+      success = true; // addCustom 仅在 SP 写入失败时无效（不影响 UI）
+    }
 
     if (!mounted) return;
 
-    if (isEdit && !success) {
+    if (!success) {
       // race 窗口：用户在 createPage 编辑期间，另一个流程（理论）删除了该角色
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -88,7 +94,8 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
       return;
     }
 
-    Navigator.of(context).pop(true);
+    // 返回创建/编辑后的角色，便于调用方（角色选择面板）自动切换。
+    Navigator.of(context).pop(role);
   }
 
   String _sanitize(String text) {

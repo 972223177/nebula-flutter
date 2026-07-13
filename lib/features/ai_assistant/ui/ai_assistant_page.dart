@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../data/models/ai_chat_state.dart';
 import '../data/models/ai_message.dart';
+import '../data/models/character_role.dart';
 import '../providers/ai_assistant_notifier.dart';
 import '../providers/character_role_provider.dart';
+import 'character_create_page.dart';
 import 'widgets/ai_input_bar.dart';
 import 'widgets/ai_message_bubble.dart';
 import 'widgets/character_picker.dart';
@@ -251,6 +253,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     final characters = ref.read(characterListProvider);
     final currentId = ref.read(currentCharacterProvider).id;
     final notifier = ref.read(aiAssistantNotifierProvider.notifier);
+    final repo = ref.read(characterRoleRepoProvider);
 
     showModalBottomSheet(
       context: context,
@@ -259,7 +262,76 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
         characters: characters,
         currentId: currentId,
         onSelect: (role) => notifier.selectCharacter(role),
+        // 创建：关闭面板 → 跳创建页 → 成功后切到新角色。
+        onCreateTap: () async {
+          Navigator.of(context).pop();
+          final created = await Navigator.of(context).push<CharacterRole>(
+            MaterialPageRoute(builder: (_) => const CharacterCreatePage()),
+          );
+          if (created != null && mounted) {
+            await notifier.selectCharacter(created);
+          }
+        },
+        // 编辑：关闭面板 → 跳编辑页 → 若编辑的是当前角色则重新选中以应用新 prompt。
+        onEditTap: (role) async {
+          Navigator.of(context).pop();
+          final updated = await Navigator.of(context).push<CharacterRole>(
+            MaterialPageRoute(
+              builder: (_) => CharacterCreatePage(editRole: role),
+            ),
+          );
+          if (updated != null && mounted) {
+            if (ref.read(currentCharacterProvider).id == role.id) {
+              await notifier.selectCharacter(updated);
+            }
+          }
+        },
+        // 删除：关闭面板 → 确认 → 删除；若删的是当前角色则回退默认（getCurrent 找不到 id 会回退 builtins.first）。
+        onDeleteTap: (role) async {
+          Navigator.of(context).pop();
+          final confirmed = await _confirmDelete(role.name);
+          if (confirmed != true || !mounted) return;
+          final ok = await repo.delete(role.id);
+          if (!mounted) return;
+          if (!ok) {
+            _showSnack('删除失败：角色不存在或不可删除');
+            return;
+          }
+          if (ref.read(currentCharacterProvider).id == role.id) {
+            await notifier.selectCharacter(repo.getCurrent());
+          }
+        },
       ),
     );
+  }
+
+  Future<bool?> _confirmDelete(String name) {
+    final scheme = Theme.of(context).colorScheme;
+    return showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('删除角色'),
+        content: Text('确定删除角色「$name」吗？此操作不可撤销。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: scheme.error,
+              foregroundColor: scheme.onError,
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 }
