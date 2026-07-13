@@ -300,7 +300,9 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
         _setState(AiReady(messages: await _historyRepo.loadAll()));
       });
     }
-    // 计算截断点 + saveAll 持锁；_sendMessageInternal 内部另持锁，故截断后释放再调
+    // 计算截断点 + saveAll 持锁；_sendMessageInternal 内部另持锁，故截断后释放再调。
+    // 截断到「最后一条 user 之前」（不含）：该 user 由下方 _sendMessageInternal
+    // 重新 append——避免 regenerate 产生两条重复 user 消息。
     String? lastUserContent;
     await _lock.synchronized(() async {
       if (_disposed) return;
@@ -308,7 +310,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       final idx =
           messages.lastIndexWhere((m) => m.role == AiMessageRole.user);
       if (idx < 0) return;
-      final truncated = messages.sublist(0, idx + 1);
+      final truncated = messages.sublist(0, idx);
 
       // 关键守卫：在做破坏性 truncate 之前再一次确认未 dispose。
       if (_disposed) return;
@@ -317,7 +319,8 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       // ⚠️ 此处若 dispose：truncate 已发生但 inference 不会跑。
       // 接受此结果（下次打开看到 truncated 状态，user 可重新触发）。
       if (_disposed) return;
-      lastUserContent = truncated.last.content;
+      // 重发「最后一条 user」的内容（该 user 已被截断移除，由 _sendMessageInternal 重新写入）
+      lastUserContent = messages[idx].content;
     });
     if (_disposed || lastUserContent == null) return;
 
@@ -327,13 +330,20 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   Future<void> deleteMessage(String id) async {
     // 防御性中断：与 stop/clear/select/regenerate 对齐。
     // 当前 UI 未接线删除消息入口，此举为未来放开时的兜底。
+    // 与 regenerate 对称：中断后先把状态拉回 AiReady（丢弃 partial），
+    // 避免下方删除锁体因 id 不存在提前 return 时，state 卡在 AiGenerating。
     if (state is AiGenerating) {
       _generationAborted = true;
       ref.read(modelManagerProvider).cancelChat();
+      await _lock.synchronized(() async {
+        if (_disposed) return;
+        ref.read(aiAssistantPartialTextProvider.notifier).state = '';
+        _setState(AiReady(messages: await _historyRepo.loadAll()));
+      });
     }
     await _lock.synchronized(() async {
       if (_disposed) return;
-      // 若刚才中断了生成，丢弃残留 partial
+      // 若刚才中断了生成（未走上方对称分支时），丢弃残留 partial
       if (state is AiGenerating) {
         ref.read(aiAssistantPartialTextProvider.notifier).state = '';
       }

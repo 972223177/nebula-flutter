@@ -267,6 +267,10 @@ void main() {
       // 中断的代际未落库，重发成功落库一条
       expect(assistants.length, 1);
       expect(assistants.first.content, '你好，世界');
+      // 语义修复：regenerate 不应产生两条重复 user 消息（仅重发最后一条 user）
+      final users = msgs.where((m) => m.role == AiMessageRole.user);
+      expect(users.length, 1);
+      expect(users.first.content, '你好');
     });
 
     test('生成中 deleteMessage 应取消并丢弃 partial（删除目标消息）', () async {
@@ -289,6 +293,27 @@ void main() {
       final msgs = await _repo(container).loadAll();
       // 用户消息被删，partial 按中断语义丢弃
       expect(msgs.isEmpty, isTrue);
+    });
+
+    test('生成中 deleteMessage 删除不存在 id 应取消且不卡在生成态', () async {
+      fakeManager.autoClose = false;
+      final notifier = sub.read();
+      await waitReady(container);
+
+      final sendFut = notifier.sendMessage('你好');
+      await waitGenerating(container);
+
+      await notifier.deleteMessage('不存在的id');
+      await sendFut;
+
+      // 防御性中断：deleteMessage 取消在途推理
+      expect(fakeManager.cancelCalled, isTrue);
+      // 对称修复：即便 id 不存在导致删除锁体提前 return，state 也不应卡在 AiGenerating
+      expect(container.read(aiAssistantNotifierProvider), isA<AiReady>());
+      final msgs = await _repo(container).loadAll();
+      // 消息未被删除（id 不存在），保留全部
+      final users = msgs.where((m) => m.role == AiMessageRole.user);
+      expect(users.length, 1);
     });
   });
 }
