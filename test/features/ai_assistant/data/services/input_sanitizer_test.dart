@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/weather_intent.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/input_sanitizer.dart';
 
 void main() {
@@ -147,6 +148,93 @@ void main() {
 
     test('不包含城市名应返回空', () {
       expect(sanitizer.extractCity('hello world'), equals(''));
+    });
+  });
+
+  // 回归测试 C3：时间词误命中。
+  // 原 bug：'今天天气怎么样' 被 extractCity 提取为 '今天'，注入到和风 API。
+  // 修复：把时间词加入黑名单，匹配到时返回 '' 让上层走 LLM 推理兜底。
+  group('InputSanitizer.extractCity 时间词黑名单（C3 回归）', () {
+    test('"今天天气怎么样" 不应把"今天"提取为城市', () {
+      expect(sanitizer.extractCity('今天天气怎么样'), equals(''));
+    });
+
+    test('"明天天气如何" 不应把"明天"提取为城市', () {
+      expect(sanitizer.extractCity('明天天气如何'), equals(''));
+    });
+
+    test('"后天天气适合出门吗" 不应把"后天"提取为城市', () {
+      expect(sanitizer.extractCity('后天天气适合出门吗'), equals(''));
+    });
+
+    test('"今天温度多少度" 不应把"今天"提取为城市', () {
+      expect(sanitizer.extractCity('今天温度多少度'), equals(''));
+    });
+
+    test('"今天要带伞吗" 不应把"今天"提取为城市', () {
+      expect(sanitizer.extractCity('今天要带伞吗'), equals(''));
+    });
+
+    test('"北京今天天气怎么样" 应正确识别"北京"', () {
+      expect(sanitizer.extractCity('北京今天天气怎么样'), equals('北京'));
+    });
+
+    test('国家名"中国"不应被当作城市', () {
+      expect(sanitizer.extractCity('中国今天天气怎么样'), equals(''));
+    });
+  });
+
+  // 测试新的 parseWeatherIntent 接口
+  group('InputSanitizer.parseWeatherIntent', () {
+    test('纯天气词无城市应返回 WeatherIntentWithoutCity（city=""）', () {
+      final intent = sanitizer.parseWeatherIntent('今天天气怎么样');
+      expect(intent.isWeatherQuery, isTrue);
+      expect(intent, isA<WeatherIntentWithoutCity>());
+      expect(intent.city, equals(''));
+      expect(intent.when, equals('今天'));
+    });
+
+    test('"北京天气" 应返回 ResolvedWeatherIntent', () {
+      final intent = sanitizer.parseWeatherIntent('北京天气');
+      expect(intent.isWeatherQuery, isTrue);
+      expect(intent, isA<ResolvedWeatherIntent>());
+      final resolved = intent as ResolvedWeatherIntent;
+      expect(resolved.city, equals('北京'));
+    });
+
+    test('"上海明天会下雨吗" 应识别为完整天气意图', () {
+      final intent = sanitizer.parseWeatherIntent('上海明天会下雨吗');
+      expect(intent.isWeatherQuery, isTrue);
+      expect(intent, isA<ResolvedWeatherIntent>());
+      final resolved = intent as ResolvedWeatherIntent;
+      expect(resolved.city, equals('上海'));
+      expect(resolved.when, equals('明天'));
+    });
+
+    test('"后天去杭州西湖玩带伞吗" 应识别为天气意图（虽然有其他实体）', () {
+      final intent = sanitizer.parseWeatherIntent('后天去杭州西湖玩带伞吗');
+      expect(intent.isWeatherQuery, isTrue);
+      expect(intent, isA<ResolvedWeatherIntent>());
+      expect((intent as ResolvedWeatherIntent).city, equals('杭州'));
+      expect(intent.when, equals('后天'));
+    });
+
+    test('包含"心情""天气"情绪化表达应返回 UnknownWeatherIntent', () {
+      final intent = sanitizer.parseWeatherIntent('今天心情像天气一样阴');
+      expect(intent, isA<UnknownWeatherIntent>());
+      expect(intent.isWeatherQuery, isFalse);
+    });
+
+    test('无关输入应返回 UnknownWeatherIntent', () {
+      final intent = sanitizer.parseWeatherIntent('最近在忙什么呢');
+      expect(intent.isWeatherQuery, isFalse);
+    });
+
+    test('ISO 日期 "2026-07-13" 应被识别', () {
+      final intent = sanitizer.parseWeatherIntent('北京2026-07-13天气');
+      final resolved = intent as ResolvedWeatherIntent;
+      expect(resolved.city, equals('北京'));
+      expect(resolved.when, equals('2026-07-13'));
     });
   });
 }
