@@ -12,6 +12,7 @@ import '../../../core/services/llm/model_manager.dart';
 import '../../../core/services/local/database_provider.dart';
 import '../../../core/utils/providers.dart';
 import '../../model_management/data/models/model_info.dart'; // kModelScopeModels
+import '../../model_management/data/repositories/model_scanner.dart';
 import '../../model_management/providers/model_provider.dart';
 import '../data/models/ai_chat_state.dart';
 import '../data/models/ai_message.dart';
@@ -58,6 +59,50 @@ const Map<String, List<String>> _suggestedQuestions = {
 List<String> suggestedQuestionsFor(String id) =>
     _suggestedQuestions[id] ?? _suggestedQuestions['builtin_default']!;
 
+/// 解析 chat 加载用 [ModelInfo]（与 [SmartReplyNotifier] 共享同一套解析规则）。
+///
+/// 三层回退，确保「任意已下载/自定义 GGUF 设为默认」都能被 [ModelManager.load]
+/// 按文件名定位并加载（[ModelManager.finalPathFor] 仅依赖 id 拼路径，
+/// 与下载落盘命名一致）：
+/// 1. [kModelScopeModels] 预置模型直接命中；
+/// 2. [modelScanNotifierProvider] 扫描结果（用户自带 GGUF）取真实
+///    sizeBytes / quant 合成；
+/// 3. 扫描未覆盖时按 `{dir}/{id}.gguf` 实际字节数兜底。
+///
+/// 注：assistant 入口 [aiChatAvailableProvider] 已允许「任意非 embedding 模型可用」，
+/// 故此处解析必须与之一致（而非只查 [kModelScopeModels] 的残缺实现），否则会出现
+/// 「进得去、用不了」的死路（C1）。
+Future<ModelInfo> resolveChatModelInfo(Ref ref, String id) async {
+  for (final m in kModelScopeModels) {
+    if (m.id == id) return m;
+  }
+  final scan = ref.read(modelScanNotifierProvider);
+  if (scan is ModelScanDone) {
+    for (final s in scan.models) {
+      if (s.id == id) {
+        return ModelInfo(
+          id: s.id,
+          name: s.fileName,
+          sizeBytes: s.sizeBytes,
+          quant: s.quant ?? '未知',
+          url: '',
+          isEmbedding: s.isEmbedding,
+        );
+      }
+    }
+  }
+  // 兜底：扫描未覆盖时按真实文件字节数合成（size 仅供内存预检）。
+  final size =
+      await ref.read(modelStorageRepositoryProvider).sizeBytesForId(id);
+  return ModelInfo(
+    id: id,
+    name: id,
+    sizeBytes: size,
+    quant: '未知',
+    url: '',
+  );
+}
+
 class AiAssistantNotifier extends Notifier<AiChatState> {
   late final AiChatHistoryRepo _historyRepo;
   late final CharacterRoleRepo _characterRepo;
@@ -89,6 +134,9 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       weather: WeatherToolHandler(dio),
       sanitizer: _sanitizer,
       onWeatherStart: () => TopNotification.showInfo('正在查询天气…'),
+      // U2：天气查询失败时给出反馈并回退普通对话，避免静默吞掉。
+      onWeatherFail: () =>
+          TopNotification.showInfo('天气查询失败，已切换为普通对话'),
     );
 
     _compressor = ContextCompressor(manager);
@@ -175,15 +223,18 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   /// ## 锁设计（B 锁重构）
   ///
   /// 临界区拆分为三段，关键点是**推理的流式等待不持 `_lock`**：
-  /// - 临界区 A（持锁）：校验 + 加载模型 + 外部路由 + 追加 user + 进入生成态；
+  /// - 临界区 A（持锁，含模型加载）：校验 + 加载模型（首条前 load ~600MB
+  ///   是数秒级长 await，期间持锁；此时输入栏 disabled，阻塞性可接受）
+  ///   + 外部路由 + 追加 user + 进入生成态；
   /// - 推理等待（**不持锁**）：`generateStream` 的流式 await 释放 `_lock`，
   ///   使 stop/selectCharacter/clearHistory 能插队调用 `cancelChat()` 真正打断；
-  /// - 临界区 B（持锁）：落库 assistant 消息 + 清空 partial + 收尾 setState + 压缩。
+  /// - 临界区 B（持锁）：落库 assistant 消息 + 清空 partial + 收尾 setState；
+  ///   **压缩已解耦到锁外**（见下方 P2 注释），不再阻塞下一条发送。
   ///
   /// 代际令牌 [_genSeq] + [_generationAborted] 保证：若推理被外部中止，
   /// 收尾临界区 B 跳过落库，避免与中断方的 partial 保存重复写入。
   Future<void> _sendMessageInternal(String rawText) async {
-    // ── 临界区 A：准备（持锁，但不含长 await 推理） ──
+    // ── 临界区 A：准备（持锁，含模型加载长 await） ──
     String? weatherResult;
     var entered = false;
     await _lock.synchronized(() async {
@@ -226,7 +277,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     // ── 推理等待（不持锁）：可被中断操作插队 cancel ──
     String? result;
     try {
-      result = await _runInference(context);
+      result = await _runInference(context, maxTokens: character.maxTokens);
     } on Object {
       // 流异常：以 partialText 兜底（正常路径下 _runInference 已吞异常返回 buffer）
       result = ref.read(aiAssistantPartialTextProvider);
@@ -244,28 +295,47 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
         );
         await _historyRepo.append(assistantMsg);
         if (_disposed) return;
+      } else {
+        // U1 修复：推理结果为空（模型只吐空白 / 首个 chunk 前被 cancel）
+        // 时不再静默——给出顶部轻提示，避免用户只看到自己的消息而误以为
+        // 「卡住」，且无需为每条正常回复都弹提示（仅空结果触发）。
+        if (!_disposed) {
+          TopNotification.showInfo('助手暂时没有回复，请稍后重试');
+        }
       }
       // 清空 partialText provider（流结束）
       ref.read(aiAssistantPartialTextProvider.notifier).set('');
       _setState(AiReady(messages: await _historyRepo.loadAll()));
       if (_disposed) return;
 
-      // 压缩+持久化（持锁，与其他写操作串行化）。
-      // 这样 compressor 不会与 clearHistory / regenerate / deleteMessage 等
-      // 并发，避免"用户清空后 compressor 又把压缩列表写回"的 race。
-      unawaited(_lock.synchronized(() async {
+      // ── 压缩解耦（P2 修复） ──
+      // 旧实现把「LLM 摘要（慢，数秒）+ saveAll」整体包在嵌套 _lock 内；
+      // 该嵌套锁在外层临界区 B 释放后才拿到锁并持锁跑摘要，导致下一条
+      // sendMessage 的临界区 A 必须等压缩结束才能获取 _lock，输入栏虽已可点
+      // 却要干等数秒。
+      // 现改为：摘要（慢）在锁外跑，仅 saveAll（快）进锁，且以「锁内重新
+      // 读取的当前消息集合」与压缩快照比对一致才写回——避免并发清空/删除/
+      // 重生成后把旧快照写回（等价原嵌套锁的互斥语义，但不阻塞下一条）。
+      unawaited(() async {
         if (_disposed) return;
-        final messages = await _historyRepo.loadAll();
+        final snapshot = await _historyRepo.loadAll();
         if (_disposed) return;
         final compressed = await _compressor.compressIfNeeded(
-          messages: messages,
+          messages: snapshot,
           maxTokens: character.maxTokens,
           systemPromptTokens:
               _contextBuilder.buildSystemPrompt(character).length ~/ 3,
         );
         if (_disposed) return;
-        // 仅在长度变化时才写回（无变化则不触发 Stream）
-        if (compressed.length != messages.length) {
+        // 无需压缩：长度未变，直接结束（不进锁，零开销）。
+        if (compressed.length == snapshot.length) return;
+        await _lock.synchronized(() async {
+          if (_disposed) return;
+          final current = await _historyRepo.loadAll();
+          if (_disposed) return;
+          // race 防护：仅当「当前消息集合」与压缩快照一致时才写回；
+          // 期间若被清空/删除/重生成，current 已变化，跳过写回避免覆盖。
+          if (!_sameMessageSet(current, snapshot)) return;
           await _historyRepo.saveAll(compressed);
           if (_disposed) return;
           final updated = await _historyRepo.loadAll();
@@ -274,8 +344,8 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
           if (state is AiReady) {
             _setState(AiReady(messages: updated));
           }
-        }
-      }).catchError((_) {}));
+        }).catchError((_) {});
+      }());
     });
   }
 
@@ -363,14 +433,15 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     }
     await _lock.synchronized(() async {
       if (_disposed) return;
-      // 若刚才中断了生成（未走上方对称分支时），丢弃残留 partial
-      if (state is AiGenerating) {
-        ref.read(aiAssistantPartialTextProvider.notifier).state = '';
-      }
       final messages = await _historyRepo.loadAll();
       final idx = messages.indexWhere((m) => m.id == id);
       if (idx < 0) return;
-      final truncated = messages.sublist(0, idx);
+      // C4：系统摘要行（上下文压缩产物）不可被删除，删除它会使上下文
+      // 连续性断裂、后续推理丧失摘要上下文。其余消息才允许删除。
+      if (messages[idx].role == AiMessageRole.system) return;
+      // C4：单条删除——仅移除目标消息，保留其前后历史。
+      // 修正原 `sublist(0, idx)` 误删目标及之后所有消息的截断语义。
+      final truncated = List<AiMessage>.from(messages)..removeAt(idx);
 
       if (_disposed) return;
       await _historyRepo.saveAll(truncated);
@@ -478,6 +549,9 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     if (_disposed) return;
     if (manager.isReady) return;
 
+    // 当前角色决定加载窗口（KV cache）与生成上限（X2：统一以 character.maxTokens
+    // 为准，避免底层加载窗口仍是 2048 而与角色阈值语义不一致）。
+    final character = _characterRepo.getCurrent();
     for (var attempt = 0; attempt < 2; attempt++) {
       if (_disposed) return;
       try {
@@ -486,15 +560,14 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
         final id =
             await ref.read(modelProviderProvider.notifier).getDefaultModelId();
         if (_disposed) return;
-        final model = _findModelById(id);
-        if (model == null) {
-          _setState(const AiError(
-            messages: [],
-            errorMessage: '未找到模型，请先在模型管理中下载',
-          ));
-          return;
-        }
-        await manager.load(model, slot: ModelSlot.chat, contextSize: 2048);
+        // C1/X2：解析覆盖「预置 + 扫描自定义 GGUF + 文件名兜底」三层，
+        // 不存在「自定义默认模型找不到」的死路（旧 _findModelById 仅查预置）。
+        final model = await resolveChatModelInfo(ref, id);
+        await manager.load(
+          model,
+          slot: ModelSlot.chat,
+          contextSize: character.maxTokens,
+        );
         return;
       } on Object catch (e) {
         if (attempt == 1 && !_disposed) {
@@ -505,21 +578,16 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     }
   }
 
-  /// 从已知模型列表中查找。
-  ModelInfo? _findModelById(String id) {
-    for (final model in kModelScopeModels) {
-      if (model.id == id) return model;
-    }
-    return null;
-  }
-
-  Future<String> _runInference(List<LlamaChatMessage> context) async {
+  Future<String> _runInference(
+    List<LlamaChatMessage> context, {
+    required int maxTokens,
+  }) async {
     if (_disposed) return '';
     final manager = ref.read(modelManagerProvider);
     final buffer = StringBuffer();
     try {
       await for (final chunk
-          in manager.generateStream(context, maxTokens: 512)) {
+          in manager.generateStream(context, maxTokens: maxTokens)) {
         if (_disposed) break; // dispose 后立即停止流处理
         buffer.write(chunk);
         // H2 修复：partialText 写入独立 Provider，避免每个 chunk 触发整个
@@ -533,6 +601,17 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     return buffer.toString();
   }
 }
+
+  /// 比较两个消息列表是否为同一「消息集合」（id 顺序无关、数量一致）。
+  ///
+  /// 用于压缩写回的 race 防护：仅当当前消息集合与压缩快照一致时，
+  /// 才把压缩结果写回，避免并发清空/删除/重生成后把旧快照覆盖回去。
+  bool _sameMessageSet(List<AiMessage> a, List<AiMessage> b) {
+    if (a.length != b.length) return false;
+    final aIds = a.map((m) => m.id).toSet();
+    final bIds = b.map((m) => m.id).toSet();
+    return aIds.difference(bIds).isEmpty;
+  }
 
 /// AI 助手 Notifier Provider（页面级，autoDispose）。
 final aiAssistantNotifierProvider =

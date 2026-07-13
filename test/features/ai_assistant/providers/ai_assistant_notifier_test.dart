@@ -317,6 +317,59 @@ void main() {
     });
   });
 
+  group('deleteMessage 单条删除语义（C4）', () {
+    test('deleteMessage 应单条删除目标消息并保留前后历史', () async {
+      fakeManager.autoClose = true;
+      final notifier = sub.read();
+      await waitReady(container);
+
+      await notifier.sendMessage('第一条');
+      final afterFirst = await _repo(container).loadAll();
+      final a1Id = afterFirst
+          .firstWhere((m) => m.role == AiMessageRole.assistant)
+          .id;
+
+      await notifier.sendMessage('第二条');
+      final before = await _repo(container).loadAll();
+      // [u1, a1, u2, a2]
+      expect(before.where((m) => m.role == AiMessageRole.assistant).length, 2);
+
+      // 非生成态：直接进入删除锁体做单条删除
+      await notifier.deleteMessage(a1Id);
+
+      final after = await _repo(container).loadAll();
+      // C4 修复：仅删 a1，其余 u1/u2/a2 保留（不再截断其后消息）。
+      final assistants = after.where((m) => m.role == AiMessageRole.assistant);
+      expect(assistants.length, 1);
+      expect(assistants.first.id, isNot(a1Id));
+      expect(after.where((m) => m.role == AiMessageRole.user).length, 2);
+      expect(container.read(aiAssistantNotifierProvider), isA<AiReady>());
+    });
+
+    test('deleteMessage 不应删除 system 摘要行', () async {
+      final notifier = sub.read();
+      await waitReady(container);
+
+      await notifier.sendMessage('你好');
+      final repo = _repo(container);
+      // 模拟上下文压缩产物：在列表最前注入一条 system 摘要行。
+      final systemMsg =
+          AiMessage.create(role: AiMessageRole.system, content: '前文摘要');
+      final existing = await repo.loadAll();
+      await repo.saveAll([systemMsg, ...existing]);
+
+      await notifier.deleteMessage(systemMsg.id);
+
+      final after = await repo.loadAll();
+      // C4 保护：system 行绝不可被删除，删除它会使上下文连续性断裂。
+      expect(after.any((m) => m.id == systemMsg.id), isTrue);
+      expect(
+        after.firstWhere((m) => m.role == AiMessageRole.system).id,
+        systemMsg.id,
+      );
+    });
+  });
+
   group('推荐问题回退（R1）', () {
     test('未知角色 id 应 回退到 builtin_default 的推荐问题（3 条）', () {
       expect(
