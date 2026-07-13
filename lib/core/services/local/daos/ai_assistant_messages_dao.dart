@@ -45,6 +45,16 @@ class AiAssistantMessagesDao extends DatabaseAccessor<AppDatabase>
             ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
           .get();
 
+  /// 读取全部 id 列表（按 createdAt 升序），用于 FIFO 淘汰检查。
+  ///
+  /// 只取 id 字符串（每条 ~32 字节），500 条 ≈ 16KB，瞬时。
+  /// 比 `getAll()` 后取 first.id 更省 IO（不必读 content 等字段）。
+  Future<List<String>> getIdsAsc() =>
+      (select(aiAssistantMessages)
+            ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+          .map((row) => row.id)
+          .get();
+
   /// 订阅全部消息列表（按 createdAt 升序）。
   ///
   /// 调用方应通过 `ref.read` 拿到值或订阅 Stream；

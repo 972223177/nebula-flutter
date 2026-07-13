@@ -156,4 +156,28 @@ void main() {
       expect(after, isEmpty);
     });
   });
+
+  group('AiAssistantMessagesDao FIFO 辅助方法', () {
+    test('getIdsAsc 应按 createdAt 升序返回所有 id', () async {
+      await dao.upsertBatch([
+        makeRow(id: 'm3', createdAt: 300),
+        makeRow(id: 'm1', createdAt: 100),
+        makeRow(id: 'm2', createdAt: 200),
+      ]);
+      final ids = await dao.getIdsAsc();
+      expect(ids, ['m1', 'm2', 'm3']);
+    });
+
+    test('getIdsAsc 空表应返回空列表', () async {
+      expect(await dao.getIdsAsc(), isEmpty);
+    });
+
+    test('getIdsAsc 不返回 content 等大字段', () async {
+      await dao.upsert(makeRow(id: 'm1', content: 'a' * 5000));
+      final ids = await dao.getIdsAsc();
+      expect(ids, ['m1']);
+      // 仅返回 id 字符串（每条 ~32 字节），节省 IO
+      expect(ids.first.length, lessThan(100));
+    });
+  });
 }

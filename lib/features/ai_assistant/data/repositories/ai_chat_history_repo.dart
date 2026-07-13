@@ -1,108 +1,51 @@
-import 'dart:async';
-
 import 'package:nebula_flutter/core/services/local/daos/ai_assistant_messages_dao.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 
 import '../models/ai_message.dart';
 
-/// AI 助手聊天历史 Repository（Drift 持久化）。
+/// AI 助手聊天历史 Repository（Drift 持久化，DB 即 SSOT）。
 ///
-/// ## 设计：Drift 持久化 + 同步 cache
+/// ## 设计决策：移除双源 cache
 ///
-/// review 报告 H1 的 IO 热点（每次 sendMessage 都全表 decode/encode）通过
-/// 将消息迁到 [AiAssistantMessagesDao]（Drift row-level IO）解决。
+/// 早期版本保留了 `_cache` 作为"避免 Stream 延迟"和"减少 DB 查询"的优化。
+/// 经过 review 发现这是**不必要的双源**，会带来：
+/// 1. **数据不一致风险**：写路径"先 cache 再 DB"，DB 写失败时 cache 错误反映"成功"
+/// 2. **复杂度**：同步更新 + Stream 校对 + dispose 状态机
+/// 3. **不必要的优化**：Drift `getAll()` 走主键索引，亚毫秒级
 ///
-/// ### cache 与 DB 一致性
-///
-/// in-memory cache 与 Drift DB 保持同步。**写操作（append / saveAll）同步
-/// 更新 cache**，read 操作（loadAll）从 cache 读取 — 这避免了 "append 后立刻
-/// loadAll 拿到旧 cache" 的 race：
-///
-/// - [append] 立即把消息放入 cache，再写 DB（Stream emit 异步冗余验证）
-/// - [saveAll] 立即用 trimmed 更新 cache，再清表 + 重写 DB
-/// - [loadAll] 直接返回 cache 浅拷贝（cache 空时同步从 DB 回填）
-///
-/// ### Stream 推送（异步冗余）
-///
-/// [AiAssistantMessagesDao.watchAll] 持续把 DB 变化推入 cache。即使写入路径
-/// 出现 cache 临时不一致，Stream 也会在 DB 完成时纠正。这是 belt-and-suspenders
-/// 设计：写路径同步 update + Stream 异步校对。
-///
-/// ### dispose 时的 cleanup
-///
-/// [_disposed] flag 用于忽略 dispose 后到达的 Stream 事件（不应该再覆盖 cache）。
-/// [_watchSub] 取消订阅避免内存泄漏。
+/// 故移除 cache，所有操作直接走 DAO。Notifier 通过显式 `await loadAll()`
+/// + `_setState` 模式保证 UI 更新一致性（无 race）。
 class AiChatHistoryRepo {
   static const int kMaxMessages = 500;
 
   final AiAssistantMessagesDao _dao;
 
-  /// 内存 cache，与 Drift DB 保持同步。
-  final List<AiMessage> _cache = [];
+  AiChatHistoryRepo(this._dao);
 
-  StreamSubscription<List<AiAssistantMessageRow>>? _watchSub;
-  bool _disposed = false;
-
-  AiChatHistoryRepo(this._dao) {
-    _watchSub = _dao.watchAll().listen((rows) {
-      if (_disposed) return;
-      _cache
-        ..clear()
-        ..addAll(rows.map(_rowToModel));
-    });
-  }
-
-  /// 当前是否已被 dispose。
-  bool get isDisposed => _disposed;
-
-  /// 读取全部消息（返回浅拷贝）。
+  /// 读取全部消息（直接走 DAO，DB 是 SSOT）。
   ///
-  /// 在 cache 未填充时（首次加载），同步走 [AiAssistantMessagesDao.getAll]
-  /// 一次回填。其他时间直接返回 cache 浅拷贝。
+  /// 返回不可变 List 防止外部修改污染模型。Drift `getAll()` 走主键索引，
+  /// 性能足够（500 条消息 < 1ms）。
   Future<List<AiMessage>> loadAll() async {
-    if (_cache.isEmpty) {
-      final rows = await _dao.getAll();
-      _cache
-        ..clear()
-        ..addAll(rows.map(_rowToModel));
-    }
-    return List.unmodifiable(_cache);
+    final rows = await _dao.getAll();
+    return List.unmodifiable(rows.map(_rowToModel));
   }
 
   /// 追加一条消息，超出上限时淘汰最早一条（FIFO）。
-  ///
-  /// **cache 同步更新**：`append` 后立即可读，无需等 Stream。
-  /// 即使后续 DB 操作失败，cache 已包含消息（write-best-effort）。
   Future<void> append(AiMessage message) async {
-    if (_disposed) return;
-    // FIFO：先淘汰 cache 中最旧条目与 DB 中对应行
-    String? evictedId;
-    if (_cache.length >= kMaxMessages) {
-      evictedId = _cache.first.id;
-      _cache.removeAt(0);
-    }
-    // 同步更新 cache（保证 append 后立刻 loadAll 看到新消息）
-    _cache.add(message);
-    // DB 写入（异步，可能失败但不回滚 cache — 与原始 SP 行为一致）
-    if (evictedId != null) {
-      await _dao.deleteById(evictedId);
+    // FIFO 淘汰检查：仅取 id 列避免读 content 浪费 IO
+    final ids = await _dao.getIdsAsc();
+    if (ids.length >= kMaxMessages) {
+      await _dao.deleteById(ids.first);
     }
     await _dao.upsert(_modelToRow(message));
   }
 
-  /// 全量覆写（事务内批量 upsert）。
-  ///
-  /// **cache 同步更新**：`saveAll` 后立即可读。
+  /// 全量覆写（事务内 deleteAll + upsertBatch）。
   Future<void> saveAll(List<AiMessage> messages) async {
-    if (_disposed) return;
     final trimmed = messages.length > kMaxMessages
         ? messages.sublist(messages.length - kMaxMessages)
         : messages;
-    // 同步更新 cache
-    _cache
-      ..clear()
-      ..addAll(trimmed);
-    // DB 写入
     await _dao.deleteAll();
     if (trimmed.isNotEmpty) {
       await _dao.upsertBatch(trimmed.map(_modelToRow).toList());
@@ -111,17 +54,7 @@ class AiChatHistoryRepo {
 
   /// 清空全部。
   Future<void> clear() async {
-    if (_disposed) return;
-    _cache.clear();
     await _dao.deleteAll();
-  }
-
-  /// 释放资源：取消 Stream 订阅、清空 cache、标记 disposed。
-  void dispose() {
-    _disposed = true;
-    _watchSub?.cancel();
-    _watchSub = null;
-    _cache.clear();
   }
 
   // ── 模型 ↔ Row 转换 ──

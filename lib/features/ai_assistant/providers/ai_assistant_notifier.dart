@@ -74,7 +74,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       manager.status.removeListener(_onChatStatusChanged);
       ref.read(modelManagerProvider).cancelChat();
       _lock.dispose();
-      _historyRepo.dispose();
+      // _historyRepo 无需显式 dispose（DB 即 SSOT，无 cache/Stream 资源）
     });
 
     Future.microtask(() => _init(prefs, manager));
