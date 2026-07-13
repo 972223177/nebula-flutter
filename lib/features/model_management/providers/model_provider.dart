@@ -180,7 +180,7 @@ class ModelProvider extends Notifier<ModelProviderState> {
 
   /// 默认 chat 模型 id（无用户显式设定时采用）。
   ///
-  /// 统一为 `qwen3`（Qwen3-0.6B instruct）——llama.cpp 生态验证最充分、指令遵循最稳；
+  /// 统一为 `qwen3`（Qwen2.5-1.5B-Instruct Q4_K_M）——llama.cpp 生态验证最充分、指令遵循最稳；
   /// 用户可在模型设置页「设为默认」切换其它已下载模型。原 RAM 路由默认
   /// `minicpm5`，但该 GGUF 为 base 预训练权重、缺指令微调，已将其改指向可用小模型，
   /// 故不再按 RAM 默认 minicpm5。

@@ -390,7 +390,7 @@ void main() {
       // 两张下载卡片（minicpm5 + qwen3）。
       expect(find.byType(ModelDownloadCard), findsNWidgets(2));
       expect(find.text('Qwen2.5-0.5B-Instruct'), findsOneWidget);
-      expect(find.text('Qwen3-0.6B'), findsOneWidget);
+      expect(find.text('Qwen2.5-1.5B-Instruct'), findsOneWidget);
 
       // 检测区空态文案。
       expect(

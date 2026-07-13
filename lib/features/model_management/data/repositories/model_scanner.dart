@@ -107,9 +107,14 @@ class ModelScanner {
   }
 
   /// 从文件名正则提取量化标识（如 `Q4_K_M` / `Q8_0`），无则 null。
+  ///
+  /// 部分官方 GGUF 仓库使用小写量化名（如 `q4_k_m`），故正则大小写不敏感，
+  /// 并统一转大写输出，使调用方无需关心文件名大小写。
   String? _extractQuant(String fileName) {
-    final match = RegExp(r'Q\d+(?:_[A-Z0-9]+)*').firstMatch(fileName);
-    return match?.group(0);
+    final match =
+        RegExp(r'Q\d+(?:_[A-Z0-9]+)*', caseSensitive: false)
+            .firstMatch(fileName);
+    return match?.group(0)?.toUpperCase();
   }
 
   /// embedding 模型白名单判定（RESEARCH §2.7 推荐方案，不读 GGUF metadata）。

@@ -30,5 +30,5 @@ class ModalityHints {
 /// MiniCPM5-1B 能力集（纯文本）。
 const Set<ModelCapability> kMiniCpmCapabilities = {ModelCapability.textGeneration};
 
-/// Qwen3-0.6B 能力集（纯文本）。
+/// Qwen2.5-1.5B-Instruct 能力集（纯文本）。
 const Set<ModelCapability> kQwenCapabilities = {ModelCapability.textGeneration};

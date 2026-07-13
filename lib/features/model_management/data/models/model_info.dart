@@ -88,11 +88,11 @@ const List<ModelInfo> kModelScopeModels = <ModelInfo>[
   ),
   ModelInfo(
     id: 'qwen3',
-    name: 'Qwen3-0.6B',
-    sizeBytes: 610 * 1024 * 1024,
-    quant: 'Q8_0',
+    name: 'Qwen2.5-1.5B-Instruct',
+    sizeBytes: 1117 * 1024 * 1024,
+    quant: 'Q4_K_M',
     url:
-        'https://www.modelscope.cn/models/Qwen/Qwen3-0.6B-GGUF/resolve/master/Qwen3-0.6B-Q8_0.gguf',
+        'https://www.modelscope.cn/models/qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/master/qwen2.5-1.5b-instruct-q4_k_m.gguf',
   ),
   ModelInfo(
     id: 'minilm_embed',

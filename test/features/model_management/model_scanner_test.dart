@@ -59,13 +59,13 @@ void main() {
 
     test('scanDirectory 应 跳过 非 gguf 文件', () async {
       await File('${temp.path}/readme.txt').writeAsString('hello');
-      await _writeGguf(temp, 'Qwen3-0.6B-Q8_0.gguf');
+      await _writeGguf(temp, 'qwen2.5-1.5b-instruct-q4_k_m.gguf');
       final s = scanner.ModelScanner();
       final result = await s.scanDirectory(temp);
 
       expect(result, hasLength(1));
-      expect(result.single.id, 'Qwen3-0.6B-Q8_0');
-      expect(result.single.quant, 'Q8_0');
+      expect(result.single.id, 'qwen2.5-1.5b-instruct-q4_k_m');
+      expect(result.single.quant, 'Q4_K_M');
     });
 
     test('scanDirectory 应 跳过 魔数错误的 gguf 文件', () async {
@@ -79,14 +79,14 @@ void main() {
 
     test('scanDirectory 多文件 应 全部解析且保序', () async {
       await _writeGguf(temp, 'MiniCPM5-1B-Q4_K_M.gguf');
-      await _writeGguf(temp, 'Qwen3-0.6B-Q8_0.gguf');
+      await _writeGguf(temp, 'qwen2.5-1.5b-instruct-q4_k_m.gguf');
       await File('${temp.path}/ignore.bin').writeAsBytes([9, 9, 9]);
       final s = scanner.ModelScanner();
       final result = await s.scanDirectory(temp);
 
       expect(result, hasLength(2));
       expect(result.map((e) => e.id),
-          containsAll(<String>['MiniCPM5-1B-Q4_K_M', 'Qwen3-0.6B-Q8_0']));
+          containsAll(<String>['MiniCPM5-1B-Q4_K_M', 'qwen2.5-1.5b-instruct-q4_k_m']));
     });
   });
 }
