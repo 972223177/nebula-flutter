@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/widgets/top_notification.dart';
+
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/services/local/database_provider.dart';
@@ -68,6 +70,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     _externalRouter = ExternalServiceRouter(
       weather: WeatherToolHandler(dio),
       sanitizer: _sanitizer,
+      onWeatherStart: () => TopNotification.showInfo('正在查询天气…'),
     );
 
     _compressor = ContextCompressor(manager);

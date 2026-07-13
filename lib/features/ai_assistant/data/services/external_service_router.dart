@@ -10,15 +10,11 @@ class ExternalServiceRouter {
   final WeatherToolHandler weather;
   final InputSanitizer sanitizer;
   final void Function()? onWeatherStart;
-  final void Function(String text)? onWeatherDone;
-  final void Function()? onWeatherError;
 
   ExternalServiceRouter({
     required this.weather,
     required this.sanitizer,
     this.onWeatherStart,
-    this.onWeatherDone,
-    this.onWeatherError,
   });
 
   /// 检测输入类型并路由到对应 handler。
@@ -33,11 +29,6 @@ class ExternalServiceRouter {
 
     onWeatherStart?.call();
     final result = await weather.query(city);
-    if (result != null) {
-      onWeatherDone?.call(result);
-    } else {
-      onWeatherError?.call();
-    }
     return result;
   }
 }
