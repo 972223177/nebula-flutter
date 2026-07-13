@@ -126,16 +126,20 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
             ),
         ],
       ),
-      bottomSheet: AiInputBar(
-        disabled: state is AiGenerating || state is AiModelLoading,
-        onSend: (text) async {
-          await notifier.sendMessage(text);
-          _scrollToBottom();
-        },
-        onStop: state is AiGenerating
-            ? () => notifier.stopGeneration()
-            : null,
-      ),
+      // 模型加载/错误态下不渲染输入栏：错误遮罩已提供「重试」出口，
+      // 此时输入栏无存在意义，且错误态下仍渲染会误导用户以为可继续发送。
+      bottomSheet: (state is AiModelLoading || state is AiError)
+          ? null
+          : AiInputBar(
+              disabled: state is AiGenerating,
+              onSend: (text) async {
+                await notifier.sendMessage(text);
+                _scrollToBottom();
+              },
+              onStop: state is AiGenerating
+                  ? () => notifier.stopGeneration()
+                  : null,
+            ),
     );
   }
 

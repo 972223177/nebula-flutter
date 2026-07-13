@@ -6,6 +6,7 @@ import 'package:nebula_flutter/features/conversation/data/models/conversation_mo
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/features/conversation/providers/swipe_dragging_provider.dart';
 import 'package:nebula_flutter/features/conversation/ui/conversation_list_page.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
 ConversationModel _conv() => const ConversationModel(
       conversationId: 'c1',
@@ -30,6 +31,11 @@ void main() {
       ProviderScope(
         overrides: [
           conversationListProvider.overrideWith(() => _FakeListNotifier()),
+          // ConversationListPage 含 AiAssistantEntryItem，其 watch 的
+          // aiChatAvailableProvider 经 ModelProvider 依赖 AppInit 初始化的
+          // SharedPreferences。本测试仅校验滑动滚动联动，隔离 AI 子系统，
+          // 直接 override 该 Provider，避免引入 AppInit 初始化依赖。
+          aiChatAvailableProvider.overrideWithValue(false),
         ],
         child: const MaterialApp(home: ConversationListPage()),
       ),
@@ -44,8 +50,6 @@ void main() {
     container.read(swipeDraggingProvider.notifier).setDragging(true);
     await tester.pumpAndSettle();
     final scrollables = tester.widgetList<Scrollable>(find.byType(Scrollable));
-    // ignore: avoid_print
-    print('DRAG_TRUE physics: ${scrollables.map((s) => s.physics.runtimeType).toList()}');
     expect(
       scrollables.any((s) => s.physics is NeverScrollableScrollPhysics),
       isTrue,
@@ -55,8 +59,6 @@ void main() {
     container.read(swipeDraggingProvider.notifier).setDragging(false);
     await tester.pumpAndSettle();
     final restored = tester.widgetList<Scrollable>(find.byType(Scrollable));
-    // ignore: avoid_print
-    print('DRAG_FALSE physics: ${restored.map((s) => s.physics.runtimeType).toList()}');
     expect(
       restored.any((s) => s.physics is NeverScrollableScrollPhysics),
       isFalse,
