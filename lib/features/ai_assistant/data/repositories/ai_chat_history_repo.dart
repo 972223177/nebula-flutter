@@ -2,34 +2,42 @@ import 'dart:async';
 
 import 'package:nebula_flutter/core/services/local/daos/ai_assistant_messages_dao.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/ai_message.dart';
 
-/// AI 助手聊天历史 Repository（Drift 持久化，H1 修复后）。
+/// AI 助手聊天历史 Repository（Drift 持久化）。
 ///
-/// ## 设计：Drift 持久化（替代 SharedPreferences 全量序列化）
+/// ## 设计：Drift 持久化 + 同步 cache
 ///
 /// review 报告 H1 的 IO 热点（每次 sendMessage 都全表 decode/encode）通过
-/// 将消息迁到 [AiAssistantMessagesDao]（Drift row-level IO）解决：
+/// 将消息迁到 [AiAssistantMessagesDao]（Drift row-level IO）解决。
 ///
-/// - **append()**：单条 INSERT，无全表 decode/encode
-/// - **loadAll()**：从 in-memory cache 读取（Stream 自动同步）
-/// - **saveAll()**：事务内批量 INSERT
-/// - **Stream**：[watchAll] 自动推 UI，无需手动 refresh
+/// ### cache 与 DB 一致性
 ///
-/// in-memory cache 通过 [AiAssistantMessagesDao.watchAll] 同步，避免页面
-/// 重复查询数据库。`_disposed` 时取消订阅并清空 cache。
+/// in-memory cache 与 Drift DB 保持同步。**写操作（append / saveAll）同步
+/// 更新 cache**，read 操作（loadAll）从 cache 读取 — 这避免了 "append 后立刻
+/// loadAll 拿到旧 cache" 的 race：
 ///
-/// ## 共享 SP 仅作占位
+/// - [append] 立即把消息放入 cache，再写 DB（Stream emit 异步冗余验证）
+/// - [saveAll] 立即用 trimmed 更新 cache，再清表 + 重写 DB
+/// - [loadAll] 直接返回 cache 浅拷贝（cache 空时同步从 DB 回填）
 ///
-/// `init(SharedPreferences)` 接口保留以兼容既有调用点。当前实现不写 SP。
+/// ### Stream 推送（异步冗余）
+///
+/// [AiAssistantMessagesDao.watchAll] 持续把 DB 变化推入 cache。即使写入路径
+/// 出现 cache 临时不一致，Stream 也会在 DB 完成时纠正。这是 belt-and-suspenders
+/// 设计：写路径同步 update + Stream 异步校对。
+///
+/// ### dispose 时的 cleanup
+///
+/// [_disposed] flag 用于忽略 dispose 后到达的 Stream 事件（不应该再覆盖 cache）。
+/// [_watchSub] 取消订阅避免内存泄漏。
 class AiChatHistoryRepo {
   static const int kMaxMessages = 500;
 
   final AiAssistantMessagesDao _dao;
 
-  /// 内存 cache，与 Drift DB 保持同步（通过 [watchAll] subscription）。
+  /// 内存 cache，与 Drift DB 保持同步。
   final List<AiMessage> _cache = [];
 
   StreamSubscription<List<AiAssistantMessageRow>>? _watchSub;
@@ -44,10 +52,10 @@ class AiChatHistoryRepo {
     });
   }
 
-  /// 当前是否已被 dispose（用于忽略延迟到达的 Stream 事件）。
+  /// 当前是否已被 dispose。
   bool get isDisposed => _disposed;
 
-  /// 读取全部消息（返回浅拷贝防止外部修改污染内部状态）。
+  /// 读取全部消息（返回浅拷贝）。
   ///
   /// 在 cache 未填充时（首次加载），同步走 [AiAssistantMessagesDao.getAll]
   /// 一次回填。其他时间直接返回 cache 浅拷贝。
@@ -62,19 +70,39 @@ class AiChatHistoryRepo {
   }
 
   /// 追加一条消息，超出上限时淘汰最早一条（FIFO）。
+  ///
+  /// **cache 同步更新**：`append` 后立即可读，无需等 Stream。
+  /// 即使后续 DB 操作失败，cache 已包含消息（write-best-effort）。
   Future<void> append(AiMessage message) async {
+    if (_disposed) return;
+    // FIFO：先淘汰 cache 中最旧条目与 DB 中对应行
+    String? evictedId;
     if (_cache.length >= kMaxMessages) {
-      // FIFO：先淘汰最旧
-      await _dao.deleteById(_cache.first.id);
+      evictedId = _cache.first.id;
+      _cache.removeAt(0);
+    }
+    // 同步更新 cache（保证 append 后立刻 loadAll 看到新消息）
+    _cache.add(message);
+    // DB 写入（异步，可能失败但不回滚 cache — 与原始 SP 行为一致）
+    if (evictedId != null) {
+      await _dao.deleteById(evictedId);
     }
     await _dao.upsert(_modelToRow(message));
   }
 
   /// 全量覆写（事务内批量 upsert）。
+  ///
+  /// **cache 同步更新**：`saveAll` 后立即可读。
   Future<void> saveAll(List<AiMessage> messages) async {
+    if (_disposed) return;
     final trimmed = messages.length > kMaxMessages
         ? messages.sublist(messages.length - kMaxMessages)
         : messages;
+    // 同步更新 cache
+    _cache
+      ..clear()
+      ..addAll(trimmed);
+    // DB 写入
     await _dao.deleteAll();
     if (trimmed.isNotEmpty) {
       await _dao.upsertBatch(trimmed.map(_modelToRow).toList());
@@ -83,16 +111,9 @@ class AiChatHistoryRepo {
 
   /// 清空全部。
   Future<void> clear() async {
+    if (_disposed) return;
+    _cache.clear();
     await _dao.deleteAll();
-  }
-
-  /// 初始化接口保留（no-op）：历史已由 Drift 持久化。
-  ///
-  /// 保留签名以与 [AiAssistantNotifier] 既有调用点兼容。
-  /// 如未来需要云同步，可在此处恢复连接。
-  Future<void> init(SharedPreferences prefs) async {
-    // 不再持久化到 SharedPreferences。
-    prefs; // 占位以保留参数；未来扩展时使用（如用户级 settings）。
   }
 
   /// 释放资源：取消 Stream 订阅、清空 cache、标记 disposed。

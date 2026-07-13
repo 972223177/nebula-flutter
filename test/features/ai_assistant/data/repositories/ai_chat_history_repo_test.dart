@@ -127,5 +127,31 @@ void main() {
 
       isolatedDb.close();
     });
+
+    // P0 race condition 回归：append 必须同步更新 cache，否则紧随其后的
+    // loadAll 会读到不含新消息的 cache（Stream emit 异步）。
+    test('append 后立即 loadAll 应包含新消息（修复 P0 race）', () async {
+      await repo.append(mkUser('first'));
+      // 紧跟 append 调用 loadAll（这是 notifier 的真实调用链）
+      final messages = await repo.loadAll();
+      expect(messages, hasLength(1));
+      expect(messages.first.content, 'first');
+    });
+
+    test('saveAll 后立即 loadAll 应包含新消息', () async {
+      await repo.saveAll([
+        mkUser('a'),
+        mkUser('b'),
+      ]);
+      final messages = await repo.loadAll();
+      expect(messages.map((m) => m.content), ['a', 'b']);
+    });
+
+    test('clear 后立即 loadAll 应返回空', () async {
+      await repo.append(mkUser('x'));
+      await repo.clear();
+      final messages = await repo.loadAll();
+      expect(messages, isEmpty);
+    });
   });
 }

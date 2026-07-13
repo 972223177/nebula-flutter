@@ -64,7 +64,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       sanitizer: _sanitizer,
     );
 
-    _compressor = ContextCompressor(manager, _historyRepo);
+    _compressor = ContextCompressor(manager);
 
     // 监听 chat 槽状态（ValueNotifier 手动监听）
     manager.status.addListener(_onChatStatusChanged);
@@ -109,8 +109,8 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   Future<void> _init(SharedPreferences prefs, ModelManager manager) async {
     if (_disposed) return;
     try {
-      await _historyRepo.init(prefs);
-      if (_disposed) return;
+      // 历史消息已由 Drift 持久化（启动时 watchAll stream 自动填充 cache）。
+      // 角色配置仍走 SharedPreferences，需 init。
       await _characterRepo.init(prefs);
       if (_disposed) return;
 
@@ -210,11 +210,32 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     _setState(AiReady(messages: await _historyRepo.loadAll()));
     if (_disposed) return;
 
-    unawaited(_compressor.compressIfNeeded(
-      maxTokens: character.maxTokens,
-      systemPromptTokens:
-          _contextBuilder.buildSystemPrompt(character).length ~/ 3,
-    ));
+    // 在 _lock.synchronized 内执行压缩+持久化，与其他写操作串行化。
+    // 这样 compressor 不会与 clearHistory / regenerate / deleteMessage 等
+    // 并发，避免"用户清空后 compressor 又把压缩列表写回"的 race。
+    unawaited(_lock.synchronized(() async {
+      if (_disposed) return;
+      final messages = await _historyRepo.loadAll();
+      if (_disposed) return;
+      final compressed = await _compressor.compressIfNeeded(
+        messages: messages,
+        maxTokens: character.maxTokens,
+        systemPromptTokens:
+            _contextBuilder.buildSystemPrompt(character).length ~/ 3,
+      );
+      if (_disposed) return;
+      // 仅在长度变化时才写回（无变化则不触发 Stream）
+      if (compressed.length != messages.length) {
+        await _historyRepo.saveAll(compressed);
+        if (_disposed) return;
+        final updated = await _historyRepo.loadAll();
+        if (_disposed) return;
+        // 仅在仍在 AiReady 时刷新（避免覆盖 AiGenerating 等）
+        if (state is AiReady) {
+          _setState(AiReady(messages: updated));
+        }
+      }
+    }));
   }
 
   Future<void> stopGeneration() async {
