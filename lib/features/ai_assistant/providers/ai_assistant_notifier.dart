@@ -21,7 +21,6 @@ import '../data/repositories/ai_chat_history_repo.dart';
 import '../data/repositories/character_role_repo.dart';
 import '../data/services/async_lock.dart';
 import '../data/services/context_compressor.dart';
-import '../data/services/external_service_router.dart';
 import '../data/services/input_sanitizer.dart';
 import '../data/services/llm_context_builder.dart';
 import '../data/tool_handlers/weather_tool_handler.dart';
@@ -116,7 +115,6 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   late final CharacterRoleRepo _characterRepo;
   late final LlmContextBuilder _contextBuilder;
   late final InputSanitizer _sanitizer;
-  late final ExternalServiceRouter _externalRouter;
   late final ContextCompressor _compressor;
   final _lock = AsyncLock();
   bool _disposed = false;
@@ -131,22 +129,11 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   AiChatState build() {
     final prefs = ref.watch(sharedPreferencesProvider);
     final manager = ref.watch(modelManagerProvider);
-    // P3：复用模块级 [_sharedDio] 单例，避免每次进页新建连接池。
-    final dio = _sharedDio;
 
     _historyRepo = AiChatHistoryRepo(ref.watch(aiAssistantMessagesDaoProvider));
     _characterRepo = CharacterRoleRepo();
     _contextBuilder = LlmContextBuilder();
     _sanitizer = InputSanitizer();
-
-    _externalRouter = ExternalServiceRouter(
-      weather: WeatherToolHandler(dio),
-      sanitizer: _sanitizer,
-      onWeatherStart: () => TopNotification.showInfo('正在查询天气…'),
-      // U2：天气查询失败时给出反馈并回退普通对话，避免静默吞掉。
-      onWeatherFail: () =>
-          TopNotification.showInfo('天气查询失败，已切换为普通对话'),
-    );
 
     _compressor = ContextCompressor(manager);
 
@@ -244,7 +231,8 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   /// 收尾临界区 B 跳过落库，避免与中断方的 partial 保存重复写入。
   Future<void> _sendMessageInternal(String rawText) async {
     // ── 临界区 A：准备（持锁，含模型加载长 await） ──
-    String? weatherResult;
+    // 注：不再前置预处理天气（旧 ExternalServiceRouter.route），
+    // 改为 LLM 通过 [WEATHER:城市名] 标记自主触发天气查询（Agent Skill）。
     var entered = false;
     await _lock.synchronized(() async {
       if (_disposed) return;
@@ -254,9 +242,6 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       await _ensureChatLoaded();
       if (_disposed) return;
       if (state is AiError) return;
-
-      weatherResult = await _externalRouter.route(text);
-      if (_disposed) return;
 
       final userMsg = AiMessage.create(role: AiMessageRole.user, content: text);
       await _historyRepo.append(userMsg);
@@ -277,10 +262,10 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     final character = _characterRepo.getCurrent();
     final messages = await _historyRepo.loadAll();
     if (_disposed) return;
+    // 第一轮推理：不带注入数据，LLM 自行判断是否需要天气（Agent Skill）。
     final context = _contextBuilder.buildContext(
       messages: messages,
       character: character,
-      injectedContent: weatherResult,
     );
 
     // ── 推理等待（不持锁）：可被中断操作插队 cancel ──
@@ -290,6 +275,41 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     } on Object {
       // 流异常：以 partialText 兜底（正常路径下 _runInference 已吞异常返回 buffer）
       result = ref.read(aiAssistantPartialTextProvider);
+    }
+
+    // ── Agent Skill：LLM 主动触发天气查询 ──
+    // LLM 在回答末尾添加 [WEATHER:城市名] 标记时，查询真实天气并重新生成。
+    if (result != null && result.isNotEmpty) {
+      final weatherMarker = RegExp(r'\[WEATHER:([^\]]+)\]').firstMatch(result);
+      if (weatherMarker != null) {
+        final city = weatherMarker.group(1)!;
+        // 清除标记（LLM 不应展示标记本身）
+        result = result.replaceAll(weatherMarker.group(0)!, '').trim();
+        // 查询真实天气（锁外网络调用，不阻塞下一条 sendMessage）
+        final weatherHandler = WeatherToolHandler(_sharedDio);
+        final weatherData = await weatherHandler.query(city).timeout(
+          const Duration(seconds: 15),
+          onTimeout: () => null,
+        );
+        if (weatherData != null && weatherData.isNotEmpty && !_disposed) {
+          final newMessages = await _historyRepo.loadAll();
+          if (_disposed) return;
+          final newContext = _contextBuilder.buildContext(
+            messages: newMessages,
+            character: character,
+            injectedContent: weatherData,
+          );
+          try {
+            final newResult =
+                await _runInference(newContext, maxTokens: character.maxTokens);
+            if (newResult.isNotEmpty && !_disposed) {
+              result = newResult;
+            }
+          } on Object {
+            // 重跑失败则保留去掉标记后的初版 result
+          }
+        }
+      }
     }
 
     // ── 临界区 B：落库 + 收尾（持锁） ──
