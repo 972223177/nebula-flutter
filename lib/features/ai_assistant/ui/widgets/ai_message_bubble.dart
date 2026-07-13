@@ -4,6 +4,10 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 
 import '../../../../core/theme/app_spacing.dart';
 
+/// 生成态打字光标的闪烁半周期（毫秒）。
+/// 原 500ms 偏慢，调快让打字光标更跟手（reverse 模式下全周期为该值 ×2）。
+const _kCursorBlinkMs = 400;
+
 /// AI 消息气泡（左对齐，Markdown 渲染）。
 class AiMessageBubble extends StatefulWidget {
   final String content;
@@ -37,7 +41,7 @@ class _AiMessageBubbleState extends State<AiMessageBubble>
     super.initState();
     _cursorAnim = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 500),
+      duration: const Duration(milliseconds: _kCursorBlinkMs),
     )..repeat(reverse: true);
     _cursorAnim.addListener(() {
       if (mounted) setState(() => _cursorVisible = _cursorAnim.value > 0.5);
