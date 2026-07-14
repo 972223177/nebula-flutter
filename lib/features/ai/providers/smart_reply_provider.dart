@@ -43,13 +43,16 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// 会话标识（与 ChatNotifier 同 family key）。
   final String conversationId;
 
+  // ── 计时器 & 订阅 ──
+
+  /// 生成候选的流订阅（终态一次性产出）。
   StreamSubscription<List<SmartReplyCandidate>>? _sub;
+  /// 键盘输入去抖计时器。
   Timer? _debounce;
   /// L-1：在途生成 30s 超时保护（见 [_runGenerate]）。
   Timer? _timeout;
-  /// 本次推理起始时间（[DateTime]）：[_generate] 入口置位，[onDone] / [onError] /
-  /// 超时回调据此算出 [SmartReplyState.elapsed] ；[cancel] / [setMode] 归零为 null
-  /// 使 UI 隐藏耗时（见需求「取消后归零隐藏」）。
+  /// 本次推理起始时间：[_generate] 置位，onDone/onError/超时据此算出
+  /// [SmartReplyState.elapsed]；cancel/setMode 归零使 UI 隐藏耗时。
   DateTime? _genStart;
   ReplyMode _mode = ReplyMode.inputPolish;
   PolishStyle? _polishStyle;
@@ -74,15 +77,8 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         aiState.downloadedIds.any(
           (id) => kModelScopeModels.any((m) => m.id == id && !m.isEmbedding),
         );
-    final disableCtx = ref.watch(aiContextPrefProvider);
-
-    final chat = ref.read(chatNotifierProvider(conversationId));
-    final hasHistory = chat is ChatLoaded && chat.messages.isNotEmpty;
-    // 模式回退：上下文回复不可用（禁用上下文 / 无历史）时回退到输入润色。
-    if (_mode == ReplyMode.contextReply &&
-        !canUseContextReply(disableChatContext: disableCtx, hasHistory: hasHistory)) {
-      _mode = ReplyMode.inputPolish;
-    }
+    // 模式回退：上下文回复不可用时回退到输入润色。
+    _fallbackModeIfNeeded();
 
     ref.onDispose(() {
       _sub?.cancel();
@@ -157,6 +153,20 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     unawaited(_runGenerate());
   }
 
+  /// 模式回退：上下文回复不可用（禁用上下文 / 无历史）时回退到输入润色。
+  ///
+  /// build() 和 openPanel() 两处调用此方法消除重复。润色为默认优先模式，
+  /// 空草稿时停在润色（Idle），用户切到「建议」tab 才基于聊天记录生成。
+  void _fallbackModeIfNeeded() {
+    final chat = ref.read(chatNotifierProvider(conversationId));
+    final hasHistory = chat is ChatLoaded && chat.messages.isNotEmpty;
+    final disableCtx = ref.read(aiContextPrefProvider);
+    if (_mode == ReplyMode.contextReply &&
+        !canUseContextReply(disableChatContext: disableCtx, hasHistory: hasHistory)) {
+      _mode = ReplyMode.inputPolish;
+    }
+  }
+
   /// 确保 chat 模型已加载后再生成（懒加载核心）。
   ///
   /// [_ensureChatLoaded] 失败（内存不足 / 文件缺失）转 [SmartReplyError]；
@@ -223,7 +233,17 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       }
     });
     _timeout = timeout;
-    // 计时起点：仅计真正调模型推理这一段（排除 debounce / 模型加载 / 上下文选择）。
+    _log.debug('推理开始: mode=$_mode history=${history.length} input=$_safeInput');
+    _startGeneration(svc, history);
+  }
+
+  /// 建立服务调用订阅，开始流式推理。
+  ///
+  /// 计时起点设在订阅前（仅计模型推理本身），终态通过 onDone/onError 回调写入。
+  /// E1/面板门控：listen 回调中先判 [ref.mounted] && [_panelOpen] 再修改 state，
+  /// 避免面板关闭后仍在写入。
+  void _startGeneration(SmartReplyService svc, List<LlamaChatMessage> history) {
+    // 计时起点：仅计真正调模型推理这一段。
     _genStart = DateTime.now();
     _sub = svc
         .generate(
@@ -235,9 +255,8 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         )
         .listen(
       (snap) {
-        // 服务终态一次性产出：listen 仅累积候选，保持 Loading，待 onDone 转 Ready
-        // （b7 诚实终态，不再 emit SmartReplyStreaming 伪流式）。
         if (!ref.mounted || !_panelOpen) return;
+        // 终态一次性产出：listen 仅累积候选，保持 Loading，待 onDone 转 Ready。
         _current
           ..clear()
           ..addAll(snap);
@@ -251,11 +270,9 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       onDone: () {
         _timeout?.cancel();
         _timeout = null;
-        // _current.isEmpty 两类成因：
-        //  - 生成合法返回空候选（极少见）；
-        //  - 敏感词全过滤为空（09-SECURITY R-09-02）。
         if (!ref.mounted || !_panelOpen) return;
         if (_current.isEmpty) {
+          // _current.isEmpty：生成合法返回空候选 / 敏感词全过滤为空。
           state = SmartReplyError(
             'AI 生成失败，点击重试',
             _mode,
@@ -380,16 +397,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     if (!ref.mounted) return;
     _panelOpen = true;
     _lastInput = ref.read(chatInputControllerProvider(conversationId)).text;
-    final chat = ref.read(chatNotifierProvider(conversationId));
-    final hasHistory = chat is ChatLoaded && chat.messages.isNotEmpty;
-    final disableCtx = ref.read(aiContextPrefProvider);
-    // 模式回退：仅当当前为建议模式但不可用（禁用上下文 / 无历史）时回退润色；
-    // 润色为默认优先模式，空草稿时停在润色（Idle），用户切到「建议」tab 才基于
-    // 聊天记录生成（见 [_generate] 的空输入守卫：仅润色需要草稿）。
-    if (_mode == ReplyMode.contextReply &&
-        !canUseContextReply(disableChatContext: disableCtx, hasHistory: hasHistory)) {
-      _mode = ReplyMode.inputPolish;
-    }
+    _fallbackModeIfNeeded();
     refresh();
   }
 
