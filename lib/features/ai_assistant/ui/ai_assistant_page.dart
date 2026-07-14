@@ -108,7 +108,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     // bottomNavigationBar 不参与 resizeToAvoidBottomInset 的键盘避让，
     // 手机端键盘弹出时输入栏会被完全盖住。Column + Expanded 确保 body 与
     // 输入栏一起被键盘推到上方。
-    final bottomBar = _buildBottomBar(state, notifier);
+    final inputSection = _buildInputSection(state, notifier);
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: scheme.surface,
@@ -116,7 +116,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       body: Column(
         children: [
           Expanded(child: _buildBody(state)),
-          ?bottomBar,
+          ?inputSection,
         ],
       ),
     );
@@ -157,7 +157,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   /// partialText 隔离（ListView 不随流式 chunk 重建）保持不变。
   Widget _buildBody(AiChatState state) => Stack(
         children: [
-          // 消息内容：除恢复态外，其余五态均交由 _buildMessagesOrWelcome 渲染。
+          // 消息内容：恢复态独立渲染，其余五态按是否为欢迎态分流。
           // 合并为同一 || 链，保留 sealed 穷尽检查（避免用 _ 默认分支绕过）。
           switch (state) {
             AiRestoring() => const Center(child: CircularProgressIndicator()),
@@ -166,7 +166,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
                 AiReady() ||
                 AiGenerating() ||
                 AiError() =>
-              _buildMessagesOrWelcome(state),
+              state is AiWelcome ? _buildWelcomeView(state) : _buildMessageList(state),
           },
 
           // 倒到底部按钮
@@ -195,7 +195,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   ///
   /// 通过 `SafeArea(top: false)` 包裹，避免底部安全区（iOS Home Indicator）
   /// 与 ListView 重叠；top: false 是因为上方的 AppBar 已处理顶部安全区。
-  Widget? _buildBottomBar(AiChatState state, AiAssistantNotifier notifier) {
+  Widget? _buildInputSection(AiChatState state, AiAssistantNotifier notifier) {
     if (state is AiModelLoading || state is AiError) return null;
     return SafeArea(
       top: false,
@@ -218,28 +218,32 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     );
   }
 
-  Widget _buildMessagesOrWelcome(AiChatState state) {
+  /// 欢迎态：角色 emoji + 标题 + 推荐问题 chip 列表。
+  Widget _buildWelcomeView(AiChatState state) {
     final notifier = ref.read(aiAssistantNotifierProvider.notifier);
     final character = ref.watch(currentCharacterProvider);
+    return WelcomeView(
+      emoji: character.icon,
+      title: 'Nebula 助手',
+      subtitle: '我是你的 AI 聊天伙伴',
+      questions: (state as AiWelcome).suggestedQuestions,
+      onQuestionTap: (q) async {
+        // U4：欢迎页问题点击与输入栏发送对称地给触觉反馈，避免交互割裂。
+        HapticFeedback.lightImpact();
+        try {
+          await notifier.sendMessage(q);
+          _scrollToBottom();
+        } on Object catch (e) {
+          TopNotification.showError('发送失败: $e');
+        }
+      },
+    );
+  }
 
-    if (state is AiWelcome) {
-      return WelcomeView(
-        emoji: character.icon,
-        title: 'Nebula 助手',
-        subtitle: '我是你的 AI 聊天伙伴',
-        questions: state.suggestedQuestions,
-        onQuestionTap: (q) async {
-          // U4：欢迎页问题点击与输入栏发送对称地给触觉反馈，避免交互割裂。
-          HapticFeedback.lightImpact();
-          try {
-            await notifier.sendMessage(q);
-            _scrollToBottom();
-          } on Object catch (e) {
-            TopNotification.showError('发送失败: $e');
-          }
-        },
-      );
-    }
+  /// 消息列表：进入 [AiReady] / [AiGenerating] / [AiError] 后的对话列表。
+  Widget _buildMessageList(AiChatState state) {
+    final notifier = ref.read(aiAssistantNotifierProvider.notifier);
+    final character = ref.watch(currentCharacterProvider);
 
     final rawMessages = switch (state) {
       AiReady(:final messages) => messages,
@@ -290,11 +294,13 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
         // 无流式气泡时消息索引 = index。
         final msgIndex = isGenerating ? index - 1 : index;
         final msg = messages[msgIndex];
+        // 仅最后一条 assistant 消息显示「复制/重新生成」操作按钮。
+        final showActions = state is AiReady && msg.role == AiMessageRole.assistant;
 
         return _buildMessageTile(
           msg,
           character.icon,
-          state is AiReady && msg.role == AiMessageRole.assistant,
+          showActions,
           notifier,
         );
       },

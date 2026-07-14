@@ -288,68 +288,8 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     _log.info('sendMessage: 首轮推理完成, resultLen=${result?.length ?? 0}');
 
     // ── Agent Skill：LLM 自主触发外部服务 ──
-    // 支持两个标记，都在回答开头：
-    //   [WEATHER:城市名] → 天气查询（gRPC external/query_weather）
-    //   [SEARCH:查询词]  → 网页搜索（gRPC external/web_search）
-    if (result != null && result.isNotEmpty) {
-      String? injectedData;
-      final weatherMarker = _weatherMarkerRegExp.firstMatch(result);
-      final searchMarker = _searchMarkerRegExp.firstMatch(result);
-
-      if (weatherMarker != null) {
-        final city = weatherMarker.group(1)!;
-        result = result.replaceAll(weatherMarker.group(0)!, '').trim();
-        _log.info('sendMessage: 检测到天气标记 city=$city');
-        ref.read(aiAssistantPartialTextProvider.notifier).set(result);
-
-        injectedData = await _externalService.queryWeather(city);
-        if (injectedData != null && injectedData.isNotEmpty) {
-          _log.info('sendMessage: 天气查询成功, dataLen=${injectedData.length}');
-        } else {
-          _log.warning('sendMessage: 天气查询失败');
-        }
-      } else if (searchMarker != null) {
-        final query = searchMarker.group(1)!;
-        result = result.replaceAll(searchMarker.group(0)!, '').trim();
-        _log.info('sendMessage: 检测到搜索标记 query=$query');
-        ref.read(aiAssistantPartialTextProvider.notifier).set(result);
-
-        final searchResult = await _externalService.webSearch(query);
-        if (searchResult == '') {
-          TopNotification.showInfo('搜索服务免费配额已用完');
-          _log.warning('sendMessage: 搜索配额耗尽');
-        } else if (searchResult != null && searchResult.isNotEmpty) {
-          _log.info('sendMessage: 搜索成功, dataLen=${searchResult.length}');
-          injectedData = searchResult;
-        } else {
-          _log.warning('sendMessage: 搜索失败');
-        }
-      }
-
-      // 有注入数据时重跑推理
-      if (injectedData != null && injectedData.isNotEmpty && !_disposed) {
-        final newMessages = await _historyRepo.loadAll();
-        if (_disposed) return;
-        final newContext = _contextBuilder.buildContext(
-          messages: newMessages,
-          character: character,
-          injectedContent: injectedData,
-        );
-        try {
-          final newResult = await _runInference(
-            newContext,
-            maxTokens: character.maxTokens,
-            streamToUI: true,
-          );
-          if (newResult.isNotEmpty && !_disposed) {
-            result = newResult;
-            _log.info('sendMessage: 外部服务推理完成, resultLen=${result.length}');
-          }
-        } on Object {
-          _log.warning('sendMessage: 外部服务重跑推理失败');
-        }
-      }
-    }
+    // 详情见 _executeExternalService 文档。
+    result = await _executeExternalService(result, character);
 
     // ── 临界区 B：落库 + 收尾（持锁） ──
     await _lock.synchronized(() async {
@@ -608,7 +548,6 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   Future<void> _ensureChatLoaded() async {
     if (_disposed) return;
     final manager = ref.read(modelManagerProvider);
-    if (manager.isReady) return;
 
     // 其他模块正加载 chat 槽时，复用其加载过程（await 在途完成，
     // 取代原先 500ms×60 的轮询空转）。空闲态（默认 Loading，无在途）会立即返回，
@@ -646,6 +585,100 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     }
   }
 
+  // ── Agent Skill ──
+
+  /// 处理 LLM 回答中的外部服务标记，触发 gRPC 调用并重跑推理。
+  ///
+  /// 检测回答开头的标记：
+  /// - [WEATHER:城市名] → 调用服务端天气代理，返回格式化天气文本
+  /// - [SEARCH:查询词]  → 调用服务端搜索代理，返回格式化搜索结果
+  ///
+  /// 有标记且数据获取成功时：清除标记 → 注入数据 → 第二轮推理 → 返回最终回复。
+  /// 无标记或获取失败时：原样返回 [result]（初版 LLM 回答）。
+  Future<String?> _executeExternalService(
+      String? result, CharacterRole character) async {
+    if (result == null || result.isEmpty) return result;
+
+    String? injectedData;
+    final weatherMarker = _weatherMarkerRegExp.firstMatch(result);
+    final searchMarker = _searchMarkerRegExp.firstMatch(result);
+
+    // ── 天气标记处理 ──
+    if (weatherMarker != null) {
+      final city = weatherMarker.group(1)!;
+      final cleaned = result.replaceAll(weatherMarker.group(0)!, '').trim();
+      _log.info('sendMessage: 检测到天气标记 city=$city');
+      ref.read(aiAssistantPartialTextProvider.notifier).set(cleaned);
+
+      injectedData = await _externalService.queryWeather(city);
+      if (injectedData != null && injectedData.isNotEmpty) {
+        _log.info('sendMessage: 天气查询成功, dataLen=${injectedData.length}');
+      } else {
+        _log.warning('sendMessage: 天气查询失败');
+        return cleaned; // 无数据时返回去掉标记后的初版结果
+      }
+    }
+
+    // ── 搜索标记处理 ──
+    if (searchMarker != null) {
+      final query = searchMarker.group(1)!;
+      final cleaned = result.replaceAll(searchMarker.group(0)!, '').trim();
+      _log.info('sendMessage: 检测到搜索标记 query=$query');
+      ref.read(aiAssistantPartialTextProvider.notifier).set(cleaned);
+
+      final searchResult = await _externalService.webSearch(query);
+      if (searchResult == '') {
+        TopNotification.showInfo('搜索服务免费配额已用完');
+        _log.warning('sendMessage: 搜索配额耗尽');
+        return cleaned;
+      } else if (searchResult != null && searchResult.isNotEmpty) {
+        _log.info('sendMessage: 搜索成功, dataLen=${searchResult.length}');
+        injectedData = searchResult;
+      } else {
+        _log.warning('sendMessage: 搜索失败');
+        return cleaned;
+      }
+    }
+
+    // ── 有注入数据时重跑推理 ──
+    if (injectedData != null && injectedData.isNotEmpty && !_disposed) {
+      final newMessages = await _historyRepo.loadAll();
+      if (_disposed) return result;
+      final newContext = _contextBuilder.buildContext(
+        messages: newMessages,
+        character: character,
+        injectedContent: injectedData,
+      );
+      try {
+        final newResult = await _runInference(
+          newContext,
+          maxTokens: character.maxTokens,
+          streamToUI: true,
+        );
+        if (newResult.isNotEmpty && !_disposed) {
+          _log.info('sendMessage: 外部服务推理完成, resultLen=${newResult.length}');
+          return newResult;
+        }
+      } on Object {
+        _log.warning('sendMessage: 外部服务重跑推理失败');
+      }
+    }
+    return result;
+  }
+
+  // ── 工具方法 ──
+
+  /// 比较两个消息列表是否为同一「消息集合」（id 顺序无关、数量一致）。
+  ///
+  /// 用于压缩写回的 race 防护：仅当当前消息集合与压缩快照一致时，
+  /// 才把压缩结果写回，避免并发清空/删除/重生成后把旧快照覆盖回去。
+  bool _sameMessageSet(List<AiMessage> a, List<AiMessage> b) {
+    if (a.length != b.length) return false;
+    final aIds = a.map((m) => m.id).toSet();
+    final bIds = b.map((m) => m.id).toSet();
+    return aIds.difference(bIds).isEmpty;
+  }
+
   Future<String> _runInference(
     List<LlamaChatMessage> context, {
     required int maxTokens,
@@ -661,8 +694,9 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
           in manager.generateStream(context, maxTokens: maxTokens)) {
         if (_disposed) break;
         buffer.write(chunk);
-        // 仅 [streamToUI] 时才推 partialText。首轮静默推理（weather skill
-        // 预检）不推，避免用户看到含 [WEATHER:北京] 标记的中间结果。
+        // 仅 [streamToUI] 时才推 partialText 到 UI。
+        // 参数由调用方控制：首轮推理推 partialText（用户看到流式效果），
+        // 第二轮推理（Agent Skill 重跑）同样推——不再有"静默"模式。
         if (streamToUI) {
           ref.read(aiAssistantPartialTextProvider.notifier).set(
               buffer.toString());
@@ -676,17 +710,6 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     return buffer.toString();
   }
 }
-
-  /// 比较两个消息列表是否为同一「消息集合」（id 顺序无关、数量一致）。
-  ///
-  /// 用于压缩写回的 race 防护：仅当当前消息集合与压缩快照一致时，
-  /// 才把压缩结果写回，避免并发清空/删除/重生成后把旧快照覆盖回去。
-  bool _sameMessageSet(List<AiMessage> a, List<AiMessage> b) {
-    if (a.length != b.length) return false;
-    final aIds = a.map((m) => m.id).toSet();
-    final bIds = b.map((m) => m.id).toSet();
-    return aIds.difference(bIds).isEmpty;
-  }
 
 /// AI 助手 Notifier Provider（页面级，autoDispose）。
 final aiAssistantNotifierProvider =
