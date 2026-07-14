@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
+import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/active_chat_registry.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
@@ -16,6 +17,7 @@ import 'package:nebula_flutter/features/chat/data/repositories/message_repositor
 import 'package:nebula_flutter/features/chat/providers/chat_message_sender.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_push_handler.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
+import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/core/utils/list_content_equality.dart';
@@ -333,23 +335,23 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
   Future<void> _syncFromServer(CancelToken token) async {
     try {
-      final repo = ref.read(messageRepositoryProvider);
-      final resp = await repo.pull(
-        conversationId,
-        cursor: 0,
-        limit: 20,
-        direction: ApiMethods.pullBackward,
-        cancelToken: token,
-      ).timeout(const Duration(seconds: 10));
-
-      if (token.isCancelled) return;
-      await _writeMessagesToDb(resp);
+      await _doPull(token);
     } catch (e) {
       if (token.isCancelled) return;
+      // 1403 = NOT_MEMBER：私聊会话尚未在服务端创建。自动创建后重试。
+      if (e is AppException && e.code == 1403 &&
+          !ConversationIdUtils.isGroup(conversationId)) {
+        final myUid = int.tryParse(_userId) ?? 0;
+        final peer = ConversationIdUtils.extractPeerUid(conversationId, myUid);
+        if (peer != null) {
+          try {
+            await ref.read(conversationRepositoryProvider).createPrivate(peer);
+            await _doPull(token);
+            return;
+          } on Object { /* 创建或重试 pull 仍然失败，走通用错误 */ }
+        }
+      }
       final prev = state;
-      // 非破坏性：本地消息已通过 Drift Stream 加载（state 已是 ChatLoaded），
-      // 仅记录同步错误供 UI 提示重试，不把整页降级为 ChatError（local-first）。
-      // 仅当仍处于 ChatLoading（无任何本地消息）时才整体报错。
       if (prev is ChatLoaded) {
         state = prev.copyWith(
           syncError: e is TimeoutException ? '同步超时，点击重试' : '加载失败，点击重试',
@@ -362,6 +364,20 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         );
       }
     }
+  }
+
+  /// 执行一次 message/pull 并写入 DB。
+  Future<void> _doPull(CancelToken token) async {
+    final repo = ref.read(messageRepositoryProvider);
+    final resp = await repo.pull(
+      conversationId,
+      cursor: 0,
+      limit: 20,
+      direction: ApiMethods.pullBackward,
+      cancelToken: token,
+    ).timeout(const Duration(seconds: 10));
+    if (token.isCancelled) return;
+    await _writeMessagesToDb(resp);
   }
 
   /// 首屏同步失败后的重试：仅当已加载本地消息（[syncError] 场景）时可用，
