@@ -34,11 +34,16 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
   @override
   void initState() {
     super.initState();
-    // 进入页面一次性加载群信息：放 initState（仅执行一次），
-    // 避免把副作用写在 build() 内（MVN 禁止项，且会被 rebuild 反复进入）。
-    // ViewModel 首屏 scopedBuild 在 _currentGroupId==null 时返回 Loading，
-    // 等待此处 loadGroup 写入 groupId 后才订阅成员、组合 Ready。
-    ref.read(groupInfoViewModelProvider.notifier).loadGroup(widget.groupId);
+    // 进入页面一次性加载群信息。
+    // 必须延后到首帧 build 完成后执行：loadGroup 链路会同步修改
+    // groupNotifierProvider 的 state（置 GroupLoading），在 initState/build
+    // 期间直接修改 provider 会触发 Riverpod 的
+    // "Tried to modify a provider while the widget tree was building" 异常。
+    // 用 addPostFrameCallback 延后到首帧绘制后，避开 build 阶段。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(groupInfoViewModelProvider.notifier).loadGroup(widget.groupId);
+    });
   }
 
   @override
