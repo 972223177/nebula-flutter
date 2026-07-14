@@ -33,9 +33,16 @@ class ExternalServiceRepository {
 
   /// 网页搜索，成功返回格式化搜索结果文本，失败返回 null。
   /// 配额耗尽时返回空字符串（由调用方判断显示配额提示）。
-  Future<String?> webSearch(String query, {int maxResults = 5}) async {
+  ///
+  /// [searchType] 搜索类型：'search'（默认网页）、'news'（新闻）等，
+  /// 服务端白名单校验，非法值回退 search。
+  Future<String?> webSearch(String query, {int maxResults = 5, String searchType = 'search'}) async {
     try {
-      final req = SearchRequest(query: query, maxResults: maxResults);
+      final req = SearchRequest(
+        query: query,
+        maxResults: maxResults,
+        searchType: searchType,
+      );
       final resp = await _codec.sendRequest<SearchRequest, SearchResponse>(
         method: ApiMethods.externalWebSearch,
         request: req,
