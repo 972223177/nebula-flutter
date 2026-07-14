@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/grpc/cancel_scope.dart';
+import '../../../core/services/grpc/cancel_token.dart';
 import '../../../core/services/local/database_provider.dart';
 import '../data/models/group_model.dart';
 import '../providers/group_notifier.dart';
@@ -73,9 +74,17 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   String? _currentGroupId;
   List<GroupMemberModel> _members = const [];
   StreamSubscription<List<GroupMemberModel>>? _membersSub;
+  /// 仅在本页 dispose 时取消的操作 token。
+  ///
+  /// 不走 CancelScope 的 rebuild 敏感 token:本 Notifier 监听 groupNotifierProvider,
+  /// [loadGroup] 等会修改该全局 provider 状态并触发本页 rebuild,用 rebuild 敏感 token
+  /// 会误取消在途请求(详见 [_nextOpToken])。
+  CancelToken? _opToken;
 
   @override
   GroupInfoPageState scopedBuild() {
+    // 仅本页 dispose 时取消在途操作(不使用 rebuild 敏感 token,见 [_nextOpToken])。
+    ref.onDispose(() => _opToken?.cancel());
     // 群元数据: 全局 Notifier SSOT
     final groupState = ref.watch(groupNotifierProvider);
 
@@ -119,6 +128,21 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
   // ─── 操作方法(委派给 groupNotifierProvider.notifier)───
 
+  /// 生成一个仅在本页 dispose 时取消的 token。
+  ///
+  /// 不走 CancelScope 的 rebuild 敏感 token:本 Notifier 监听 groupNotifierProvider,
+  /// [loadGroup] 等会把该全局 provider 置为 Loading/Loaded 并触发本页 rebuild,
+  /// 若用 rebuild 敏感 token,rebuild 会误取消正在使用的 token → PendingPool 中在途
+  /// 请求被移除 → 响应晚到时"收到未注册的响应"告警,且 completer 永不 complete 导致
+  /// 首屏加载卡死。页面离开时由 [scopedBuild] 注册的 onDispose 统一取消该 token,
+  /// 保留"离开页面取消在途请求"的设计意图。
+  CancelToken _nextOpToken() {
+    _opToken?.cancel();
+    final token = CancelToken();
+    _opToken = token;
+    return token;
+  }
+
   /// 加载群信息(进入页面时调用)。
   Future<void> loadGroup(String groupId) async {
     // 重置 members 缓存(切群时)
@@ -128,14 +152,15 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
       _membersSub = null;
     }
     _currentGroupId = groupId;
+    final token = _nextOpToken();
     await ref
         .read(groupNotifierProvider.notifier)
-        .loadGroup(groupId, cancelToken: cancelToken);
+        .loadGroup(groupId, cancelToken: token);
   }
 
   /// 邀请成员。
   Future<void> inviteMember(String groupId, List<int> uids) async {
-    final token = cancelToken;
+    final token = _nextOpToken();
     try {
       _setOperating('正在邀请...');
       await ref
@@ -156,7 +181,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
   /// 踢出成员。
   Future<void> kickMember(String groupId, int uid) async {
-    final token = cancelToken;
+    final token = _nextOpToken();
     try {
       _setOperating('正在踢出...');
       await ref
@@ -173,7 +198,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
   /// 退出群聊。
   Future<void> leaveGroup(String groupId) async {
-    final token = cancelToken;
+    final token = _nextOpToken();
     try {
       _setOperating('正在退出...');
       await ref
@@ -190,7 +215,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
   /// 更新群名称/头像。
   Future<void> updateGroup(String groupId, {String? name}) async {
-    final token = cancelToken;
+    final token = _nextOpToken();
     try {
       _setOperating('正在保存...');
       await ref
