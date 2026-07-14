@@ -142,7 +142,7 @@ class GroupInfoContent extends StatelessWidget {
                     // FilledButton 体育场形，使投影与按钮外形贴合。
                     child: Container(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
                         boxShadow: AppElevation.glow(
                           theme.colorScheme.primary,
                           opacity: 0.35,

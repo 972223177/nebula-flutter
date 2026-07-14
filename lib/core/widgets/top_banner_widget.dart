@@ -132,7 +132,7 @@ class _TopBannerState extends State<TopBanner>
         },
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
             boxShadow: isDark
                 ? <BoxShadow>[
                     BoxShadow(
@@ -146,7 +146,7 @@ class _TopBannerState extends State<TopBanner>
           ),
           child: Material(
             elevation: isDark ? 0 : 3,
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
             color: bg,
             child: Padding(
               padding: const EdgeInsets.symmetric(

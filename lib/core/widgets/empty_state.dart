@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_elevation.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_spacing.dart';
+import 'entrance.dart';
 
 /// 统一空状态/错误组件 — 暗色极光风格（渐变描边图标 + 光晕 + spring 进入）。
 ///
@@ -44,14 +44,8 @@ class EmptyState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             // 极光渐变描边图标容器 + 暗色光晕 + spring 进入
-            Animate(
-              effects: const <Effect<dynamic>>[
-                ScaleEffect(
-                  duration: AppMotion.medium,
-                  curve: AppMotion.spring,
-                ),
-                FadeEffect(duration: AppMotion.fast),
-              ],
+            Entrance(
+              scaleBegin: 0.8,
               child: Container(
                 width: 96,
                 height: 96,
@@ -87,13 +81,8 @@ class EmptyState extends StatelessWidget {
             if (onRetry != null) ...[
               // M3: 文字下方 24dp 后放按钮
               AppSpacing.gapXl,
-              Animate(
-                effects: const <Effect<dynamic>>[
-                  FadeEffect(
-                    duration: AppMotion.medium,
-                    delay: AppMotion.fast,
-                  ),
-                ],
+              Entrance(
+                delay: AppMotion.fast,
                 child: FilledButton.tonalIcon(
                   onPressed: onRetry,
                   icon: const Icon(Icons.refresh, size: 18),

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -9,6 +8,7 @@ import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/agreement_checkbox.dart';
+import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../providers/login_view_model.dart';
 
@@ -87,63 +87,58 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Center(
-                          child: Container(
-                            width: 100,
-                            height: 100,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: AppColors.auroraGradient,
+                          child: Entrance(
+                            scaleBegin: 0.8,
+                            duration: AppMotion.slow,
+                            child: Container(
+                              width: 100,
+                              height: 100,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: AppColors.auroraGradient,
+                                ),
+                                borderRadius:
+                                    BorderRadius.circular(AppSpacing.radiusXl),
+                                boxShadow: AppElevation.glow(
+                                  AppColors.aurora,
+                                  opacity: 0.5,
+                                  blur: 36,
+                                  spread: -4,
+                                  offset: const Offset(0, 10),
+                                ),
                               ),
-                              borderRadius:
-                                  BorderRadius.circular(AppSpacing.radiusXl),
-                              boxShadow: AppElevation.glow(
-                                AppColors.aurora,
-                                opacity: 0.5,
-                                blur: 36,
-                                spread: -4,
-                                offset: const Offset(0, 10),
+                              child: const Icon(
+                                Icons.chat_bubble_outline,
+                                size: 52,
+                                color: Colors.white,
                               ),
-                            ),
-                            child: const Icon(
-                              Icons.chat_bubble_outline,
-                              size: 52,
-                              color: Colors.white,
                             ),
                           ),
-                        )
-                            .animate()
-                            .fadeIn(duration: AppMotion.slow)
-                            .scale(
-                              begin: const Offset(0.8, 0.8),
-                              end: const Offset(1, 1),
-                              duration: AppMotion.slow,
-                              curve: AppMotion.decelerate,
-                            ),
+                        ),
                         AppSpacing.gapLg,
-                        ShaderMask(
-                          shaderCallback: (bounds) => const LinearGradient(
-                            colors: AppColors.auroraGradient,
-                          ).createShader(bounds),
-                          child: Text(
-                            'Nebula Chat',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.headlineMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              // ShaderMask 以渐变覆盖白色文本，白色仅作 modulate 载体。
-                              color: Colors.white,
-                              letterSpacing: 0.5,
+                        Entrance(
+                          slideBegin: const Offset(0, 0.2),
+                          delay: AppMotion.fast,
+                          duration: AppMotion.slow,
+                          child: ShaderMask(
+                            shaderCallback: (bounds) => const LinearGradient(
+                              colors: AppColors.auroraGradient,
+                            ).createShader(bounds),
+                            child: Text(
+                              'Nebula Chat',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.headlineMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                // ShaderMask 以渐变覆盖白色文本，白色仅作 modulate 载体。
+                                color: Colors.white,
+                                letterSpacing: 0.5,
+                              ),
                             ),
                           ),
-                        )
-                            .animate()
-                            .fadeIn(
-                              delay: AppMotion.fast,
-                              duration: AppMotion.slow,
-                            )
-                            .slideY(begin: 0.2, end: 0, curve: AppMotion.decelerate),
+                        ),
                         // M3: 48dp 重大分隔
                         AppSpacing.gapXxl,
                         AppSpacing.gapXxl,

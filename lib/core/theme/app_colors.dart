@@ -16,6 +16,12 @@ abstract final class AppColors {
   /// 互补强调色（极光青绿），用于 glow 渐变 / tertiary 派生。
   static const Color aurora = Color(0xFF00B8A9);
 
+  /// [aurora] 上的对比前景色（on-tertiary / 极光主色上的文字与图标）。
+  ///
+  /// 仅允许在主题层（[AppTheme]）作为 `onTertiary` 取色点引用；
+  /// 下游组件一律走 `ColorScheme.onTertiary`，**禁止**在业务 widget 硬编码。
+  static const Color onAurora = Color(0xFF00201D);
+
   /// 极光渐变（主色 → 亮紫 → 青绿），用于 glow 背景与按钮高光。
   static const List<Color> auroraGradient = <Color>[
     Color(0xFF5B5BD6),

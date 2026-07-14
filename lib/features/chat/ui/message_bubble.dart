@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_elevation.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../data/models/message_model.dart';
@@ -42,8 +44,15 @@ class MessageBubble extends StatelessWidget {
     // constraints.maxWidth 即全屏宽，等价于原 0.75×屏宽（逐像素一致）。
     // 改用容器相对值后：① 键盘弹起/旋转不再触发 MediaQuery 依赖重建；
     // ② 分屏/窄容器下自适应（性能审查 U3）。
-    return LayoutBuilder(
-      builder: (_, constraints) {
+    // 入场微交互（plan）：自己发出 scale 0.8→1 + fadeIn；收到消息
+    // slideY(0,1)→0 + fadeIn。基于 Entrance 的 Ticker，依赖调用方
+    // ValueKey(message.localId) 仅新消息播放一次。
+    return Entrance(
+      scaleBegin: isMine ? 0.8 : 1,
+      slideBegin: isMine ? null : const Offset(0, 1),
+      duration: isMine ? AppMotion.medium : const Duration(milliseconds: 300),
+      child: LayoutBuilder(
+        builder: (_, constraints) {
         final maxBubbleWidth = constraints.maxWidth * 0.75;
         return Padding(
           // M3: 12dp 水平 / 4dp 垂直
@@ -133,7 +142,8 @@ class MessageBubble extends StatelessWidget {
             ],
           ),
         );
-      },
+        },
+      ),
     );
   }
 

@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
-import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/agreement_checkbox.dart';
+import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../providers/register_view_model.dart';
 
@@ -79,15 +78,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               padding: AppSpacing.pageHorizontal,
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: Animate(
-                  effects: const <Effect<dynamic>>[
-                    FadeEffect(duration: AppMotion.medium),
-                    SlideEffect(
-                      begin: Offset(0, 0.06),
-                      end: Offset.zero,
-                      duration: AppMotion.medium,
-                    ),
-                  ],
+                child: Entrance(
+                  slideBegin: const Offset(0, 0.06),
                   child: Form(
                     key: _formKey,
                     child: Column(

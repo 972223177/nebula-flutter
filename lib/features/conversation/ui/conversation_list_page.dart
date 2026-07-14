@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../providers/conversation_list_provider.dart';
@@ -56,16 +58,32 @@ class ConversationListPage extends ConsumerWidget {
                   : null,
               itemCount: conversations.length + 1, // +1: AI 助手虚拟条目
               itemBuilder: (context, index) {
+                // plan 微交互：列表项 stagger fadeIn + slideY（30ms 间隔，
+                // 上限 15 项 → 总入场 ≤ 450ms）。基于 Entrance 的 Ticker，
+                // 配合稳定 key 避免滚动/重建时重放。
+                final delay = AppMotion.staggerDelay(index.clamp(0, 15));
                 // AI 助手虚拟条目（永远第 1 条），可用性由 AiAssistantEntryItem 内部 watch
-                if (index == 0) return const AiAssistantEntryItem();
+                if (index == 0) {
+                  return Entrance(
+                    key: const ValueKey('ai_assistant_entry'),
+                    delay: delay,
+                    slideBegin: const Offset(0, 0.25),
+                    child: const AiAssistantEntryItem(),
+                  );
+                }
                 final conv = conversations[index - 1];
-                return ConversationTile(
+                return Entrance(
                   key: ValueKey(conv.conversationId),
-                  conversation: conv,
-                  onTap: () => context.push(
-                    '${RoutePaths.conversations}/${conv.conversationId}',
+                  delay: delay,
+                  slideBegin: const Offset(0, 0.25),
+                  child: ConversationTile(
+                    key: ValueKey(conv.conversationId),
+                    conversation: conv,
+                    onTap: () => context.push(
+                      '${RoutePaths.conversations}/${conv.conversationId}',
+                    ),
+                    onDelete: () => vm.deleteConversation(conv.conversationId),
                   ),
-                  onDelete: () => vm.deleteConversation(conv.conversationId),
                 );
               },
             ),

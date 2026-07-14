@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../data/models/ai_chat_state.dart';
 import '../data/models/ai_message.dart';
@@ -313,11 +314,12 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     bool showActions,
     AiAssistantNotifier notifier,
   ) {
-    switch (msg.role) {
-      case AiMessageRole.user:
-        return UserMessageBubble(content: msg.content);
-      case AiMessageRole.assistant:
-        return AiMessageBubble(
+    // 入场微交互（plan）：每条气泡 fadeIn + slideY(0,0.25)→0。
+    // 基于 Entrance 的 Ticker；key=ValueKey(msg.id) 使列表重建/流式
+    // 追加时复用同一元素、仅新消息首次出现播放一次。
+    final bubble = switch (msg.role) {
+      AiMessageRole.user => UserMessageBubble(content: msg.content),
+      AiMessageRole.assistant => AiMessageBubble(
           content: msg.content,
           roleIcon: roleIcon,
           showActions: showActions,
@@ -329,10 +331,14 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
                   unawaited(notifier.regenerate());
                 }
               : null,
-        );
-      case AiMessageRole.system:
-        return const SizedBox.shrink();
-    }
+        ),
+      AiMessageRole.system => const SizedBox.shrink(),
+    };
+    return Entrance(
+      key: ValueKey(msg.id),
+      slideBegin: const Offset(0, 0.25),
+      child: bubble,
+    );
   }
 
   void _confirmClear(AiAssistantNotifier notifier) {

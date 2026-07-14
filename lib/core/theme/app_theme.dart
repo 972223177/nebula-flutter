@@ -29,7 +29,7 @@ class AppTheme {
     // 注入极光青绿互补色，使 glow / tertiary 语义具备现成取色点。
     final scheme = base.copyWith(
       tertiary: AppColors.aurora,
-      onTertiary: const Color(0xFF00201D),
+      onTertiary: AppColors.onAurora,
       tertiaryContainer: AppColors.aurora.withValues(alpha: 0.16),
       onTertiaryContainer: AppColors.aurora,
     );

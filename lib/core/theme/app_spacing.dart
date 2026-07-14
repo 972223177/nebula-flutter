@@ -20,8 +20,9 @@ import 'package:flutter/material.dart';
 /// - `fabExtendedHeight` 56 — 扩展 FAB
 ///
 /// 形状令牌（Material 3 corner family）：
-/// - `radiusXs` 4   — 标签、Tag
-/// - `radiusSm` 8   — Chip、小型按钮
+  /// - `radiusXxs` 2  — 极细描边、指示条
+  /// - `radiusXs` 4   — 标签、Tag
+  /// - `radiusSm` 8   — Chip、小型按钮
 /// - `radiusMd` 12  — Card、Dialog 输入框
 /// - `radiusLg` 16  — FAB、Sheet
 /// - `radiusXl` 28  — Dialog、Modal Bottom Sheet
@@ -48,6 +49,7 @@ abstract final class AppSpacing {
   static const Size dialogButtonMinSize = Size(64, textButtonHeight);
 
   // ── 形状令牌 ──
+  static const double radiusXxs = 2;
   static const double radiusXs = 4;
   static const double radiusSm = 8;
   static const double radiusMd = 12;

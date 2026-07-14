@@ -42,7 +42,7 @@ class _FakeModelProvider extends ModelProvider {
       );
 
   @override
-  Future<void> refreshDownloadedIds() async {
+  Future<void> refreshDownloadedIds({int? generation}) async {
     // 模拟真实目录扫描的异步耗时，使点击时的等待 UI（进度环）在测试窗口内可见。
     await Future<void>.delayed(const Duration(milliseconds: 30));
     state = ModelProviderReady(

@@ -48,7 +48,7 @@ class CharacterPicker extends StatelessWidget {
                 height: 4,
                 decoration: BoxDecoration(
                   color: scheme.onSurfaceVariant.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusXxs),
                 ),
               ),
               Padding(

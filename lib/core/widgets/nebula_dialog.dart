@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
+import '../theme/app_spacing.dart';
+
 /// 通用弹窗组件 — 全局统一 M3 视觉与交互规范。
 ///
 /// ## 快捷工厂
@@ -200,7 +202,7 @@ class _NebulaAlertDialog extends StatelessWidget {
       child: AlertDialog(
         // M3: 28dp 圆角 (shape.corner.extraLarge)
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         ),
         // M3: 容器内边距 24dp
         insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
@@ -320,7 +322,7 @@ class _ConfirmAsyncDialogState extends State<_ConfirmAsyncDialog> {
         effects: _dialogEffects,
         child: AlertDialog(
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
           ),
           insetPadding:
               const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
@@ -456,7 +458,7 @@ class _NebulaInputDialog extends StatelessWidget {
       child: AlertDialog(
         // M3: 28dp 圆角
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         ),
         insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
         titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
