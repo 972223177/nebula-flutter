@@ -11,6 +11,8 @@ import 'core/services/grpc/app_lifecycle_notifier.dart';
 import 'core/services/grpc/connection_guard_service.dart';
 import 'core/services/llm/llm_providers.dart';
 import 'core/services/llm/model_manager.dart';
+import 'core/theme/app_colors.dart';
+import 'core/theme/app_motion.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/nebula_logger.dart';
 import 'core/widgets/debug_tool_fab.dart';
@@ -20,8 +22,8 @@ import 'features/model_management/providers/model_management_providers.dart'; //
 import 'router/app_back_dispatcher.dart';
 import 'router/app_router.dart';
 
-/// Nebula 品牌色（与 AppTheme._seedColor 一致）
-const _brandColor = Color(0xFF4A90D9);
+/// Nebula 品牌色（与 [AppColors.seed] 一致）。
+const _brandColor = AppColors.seed;
 
 /// 跨平台「退出前释放 LLM 引擎」握手通道。
 ///
@@ -158,6 +160,10 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: ref.watch(themeProvider),
+      // 主题切换 250ms crossfade（plan 微交互清单）：浅/暗切换时颜色
+      // 与 surface 层级平滑过渡，避免硬切。曲线走 AppMotion.standard。
+      themeAnimationDuration: AppMotion.medium,
+      themeAnimationCurve: AppMotion.standard,
       builder: (context, child) {
         return Stack(
           children: [

@@ -1,16 +1,27 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 import 'package:nebula_flutter/core/services/grpc/pending_pool.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 
 void main() {
   group('PendingPool', () {
     late PendingPool pool;
 
-    setUp(() => pool = PendingPool());
+    setUp(() {
+      pool = PendingPool();
+      // 清空全局 LogBuffer,避免跨测试污染。
+      LogBuffer.clear();
+    });
+
+    /// 提取 PendingPool 的 warning 日志,排除其他 tag 干扰。
+    List<LogEntry> pendingPoolWarnings() => LogBuffer.entries
+        .where((e) => e.tag == 'PendingPool' && e.level == LogLevel.warning)
+        .toList();
 
     test('register 返回 UUID 且 completer 未完成', () {
       final c = Completer<GrpcResponse>();
@@ -175,6 +186,159 @@ void main() {
       pool.complete(pool.size.toString().padLeft(1, 'x'), const GrpcResponse(code: 200));
       // 不会因为 cancelToken 路径报错
       expect(pool.size, 1, reason: 'complete 的 id 找不到，pool 保持原状');
+    });
+
+    // ─── forceComplete 路径必须把 requestId 加进 _lateWindow（fix: 修复误报为"未注册"）───
+    //
+    // 之前 30s 超时、cancelToken 取消、completeError 三条 forceComplete 路径都漏
+    // 标 _lateWindow，导致服务端晚到的响应被 complete() 走"未注册"分支。
+    // 修复后应统一走"窗口过期后晚到响应"分支。
+
+    test('30s 超时 forceComplete 后服务端响应 → 走"窗口过期后晚到响应"分支', () {
+      fakeAsync((async) {
+        final c = Completer<GrpcResponse>();
+        final id = pool.register(c);
+
+        // 推进虚拟时间触发 30s 超时 Timer
+        async.elapse(const Duration(seconds: 31));
+
+        // 30s 超时已 forceComplete
+        expect(c.isCompleted, isTrue);
+        expect(pool.size, 0);
+
+        // 服务端晚到响应
+        final ok = pool.complete(id, const GrpcResponse(code: 200));
+        expect(ok, isFalse, reason: '30s 超时后 _pending 已无此 id');
+
+        // 验证日志分类：必须是"窗口过期后晚到响应"，不能是"未注册"
+        final warnings = pendingPoolWarnings();
+        expect(
+          warnings.where((w) => w.message.contains('收到未注册的响应')),
+          isEmpty,
+          reason: '30s 超时后服务端晚到应走"窗口过期"分支',
+        );
+        expect(
+          warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+          isNotEmpty,
+        );
+      });
+    });
+
+    test(
+      'cancelToken.cancel() 后服务端响应 → 走"窗口过期后晚到响应"分支',
+      () async {
+        final c = Completer<GrpcResponse>();
+        final token = CancelToken();
+        final id = pool.register(c, cancelToken: token);
+
+        token.cancel();
+        // 让 whenCancel.then 微任务跑完
+        await Future<void>.delayed(Duration.zero);
+        expect(pool.size, 0);
+        // 按设计：取消路径不 complete completer
+        expect(c.isCompleted, isFalse);
+
+        // 服务端晚到响应
+        final ok = pool.complete(id, const GrpcResponse(code: 200));
+        expect(ok, isFalse, reason: 'cancel 后 _pending 已无此 id');
+
+        // 验证日志分类
+        final warnings = pendingPoolWarnings();
+        expect(
+          warnings.where((w) => w.message.contains('收到未注册的响应')),
+          isEmpty,
+          reason: 'cancel 后服务端晚到应走"窗口过期"分支',
+        );
+        expect(
+          warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+          isNotEmpty,
+        );
+      },
+    );
+
+    test(
+      'completeError 后服务端响应 → 走"窗口过期后晚到响应"分支',
+      () async {
+        final c = Completer<GrpcResponse>();
+        final id = pool.register(c);
+
+        // isolate 上报错误,强制完成 pending
+        final ok1 = pool.completeError(id, '连接已断开');
+        expect(ok1, isTrue);
+        expect(pool.size, 0);
+        final r = await c.future;
+        expect(r.code, GrpcErrorCode.internalError);
+
+        // 服务端晚到响应
+        final ok2 = pool.complete(id, const GrpcResponse(code: 200));
+        expect(ok2, isFalse, reason: 'completeError 后 _pending 已无此 id');
+
+        // 验证日志分类
+        final warnings = pendingPoolWarnings();
+        expect(
+          warnings.where((w) => w.message.contains('收到未注册的响应')),
+          isEmpty,
+          reason: 'completeError 后服务端晚到应走"窗口过期"分支',
+        );
+        expect(
+          warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+          isNotEmpty,
+        );
+      },
+    );
+
+    test(
+      '同一 forceComplete id 多次晚到响应 → _lateWindow 不累积',
+      () async {
+        // 验证:complete() 命中 _lateWindow 后 remove,避免同一 id 重复触发晚到告警时
+        // set 一直增长(UUID 唯一,理论上不会,但晚到响应可能因服务端重发多次到达)。
+        final c = Completer<GrpcResponse>();
+        final token = CancelToken();
+        final id = pool.register(c, cancelToken: token);
+        token.cancel();
+        await Future<void>.delayed(Duration.zero);
+
+        // 模拟服务端多次重发同一 requestId 的响应
+        for (var i = 0; i < 3; i++) {
+          pool.complete(id, const GrpcResponse(code: 200));
+        }
+
+        // 第一次命中 _lateWindow → warning
+        // 第二/三次 _lateWindow 已被 remove → 走"未注册"分支(语义正确:forceComplete 后多次重发
+        // 只能告警一次,后续重复收到视为新出现的"未注册")
+        final warnings = pendingPoolWarnings();
+        expect(
+          warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+          hasLength(1),
+          reason: '同一 forceComplete id 只第一次晚到响应走"窗口过期"分支',
+        );
+      },
+    );
+
+    test('startLateWindow 超时后服务端响应 → 走"窗口过期后晚到响应"分支', () {
+      // startLateWindow 路径原本就 _lateWindow.add(id)(已有逻辑),本测试作为对照,
+      // 证明四条 forceComplete 路径的分类行为在修复后完全一致。
+      fakeAsync((async) {
+        final c = Completer<GrpcResponse>();
+        final id = pool.register(c);
+
+        pool.startLateWindow();
+        // 推进虚拟时间触发 30s 晚到窗口
+        async.elapse(const Duration(seconds: 31));
+
+        expect(c.isCompleted, isTrue);
+        expect(pool.size, 0);
+
+        // 服务端晚到响应
+        pool.complete(id, const GrpcResponse(code: 200));
+
+        final warnings = pendingPoolWarnings();
+        expect(warnings.where((w) => w.message.contains('未注册的响应')), isEmpty);
+        expect(
+          warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+          isNotEmpty,
+        );
+      });
     });
   });
 }

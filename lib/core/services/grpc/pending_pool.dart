@@ -50,6 +50,9 @@ class PendingPool {
 
     final timeout = Timer(_requestTimeout, () {
       if (!completer.isCompleted) {
+        // 标记为"已 forceComplete":服务端晚到的响应走 _lateWindow 分支
+        // 正确分类为"窗口过期后晚到响应",避免误报"未注册的响应"。
+        _lateWindow.add(id);
         _pending.remove(id);
         _sentAt.remove(id);
         completer.complete(
@@ -72,7 +75,13 @@ class PendingPool {
       // 影响整个 gRPC 通道稳定性。
       cancelToken.whenCancel.then((_) {
         try {
-          if (!completer.isCompleted) onDone();
+          if (!completer.isCompleted) {
+            // 标记为"已 forceComplete":按 CancelToken 语义不 complete completer
+            // (Future 永不 resolve),但服务端晚到响应仍需走 _lateWindow 分支
+            // 正确分类。否则响应回来会被误报为"未注册"。
+            _lateWindow.add(id);
+            onDone();
+          }
         } catch (e, st) {
           _log.error('cancelToken 回调执行失败: $e', error: e, stackTrace: st);
         }
@@ -98,13 +107,17 @@ class PendingPool {
     final completer = _pending.remove(requestId);
     _sentAt.remove(requestId);
     if (completer != null && !completer.isCompleted) {
-      _lateWindow.remove(requestId); // 及时响应，移出晚到窗口
+      // 及时响应:同时移出 _lateWindow(forceComplete 路径已 add 过一次),
+      // 保证 set 不累积 UUID。
+      _lateWindow.remove(requestId);
       completer.complete(response);
       return true;
     }
 
-    // 区分：超时 forceComplete 后晚到 vs 从未注册
+    // 区分:forceComplete 后晚到 vs 从未注册。
+    // 命中 _lateWindow 后移除,避免同一 forceComplete id 多次晚到导致 set 累积。
     if (_lateWindow.contains(requestId)) {
+      _lateWindow.remove(requestId);
       _log.warning('收到窗口过期后晚到响应: requestId=$requestId, code=${response.code}');
     } else {
       _log.warning('收到未注册的响应: requestId=$requestId');
@@ -113,10 +126,14 @@ class PendingPool {
   }
 
   /// 从 isolate 来的错误事件中完成指定 requestId 的 pending。
+  ///
+  /// 与 30s 超时、cancelToken 取消相同,forceComplete 后必须把 id 加入 [_lateWindow],
+  /// 否则服务端晚到的响应会被误报为"未注册"。
   bool completeError(String requestId, String message) {
     final completer = _pending.remove(requestId);
     _sentAt.remove(requestId);
     if (completer != null && !completer.isCompleted) {
+      _lateWindow.add(requestId);
       completer.complete(GrpcResponse(code: GrpcErrorCode.internalError, message: message));
       return true;
     }

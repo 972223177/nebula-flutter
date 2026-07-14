@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_elevation.dart';
+import '../../../core/theme/app_motion.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../core/widgets/network_banner.dart';
@@ -29,24 +33,35 @@ class _HomePageState extends ConsumerState<HomePage> {
     final contact = ref.watch(contactNotifierProvider);
     final hasUnread = contact is ContactLoaded && contact.hasUnreadRequests;
 
+    final scheme = Theme.of(context).colorScheme;
+
     return Scaffold(
       key: _scaffoldKey,
       drawer: const ContactsDrawer(),
       appBar: AppBar(
-        leading: IconButton(
-          icon: Badge(
-            isLabelVisible: hasUnread,
-            child: const Icon(Icons.menu),
+        leading: Container(
+          // 有未读好友申请时给菜单图标主色光晕，提示有待处理（呼应未读胶囊）。
+          decoration: hasUnread
+              ? BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: AppElevation.glow(
+                    scheme.primary,
+                    opacity: 0.45,
+                    blur: 14,
+                  ),
+                )
+              : null,
+          child: IconButton(
+            icon: Badge(
+              isLabelVisible: hasUnread,
+              child: const Icon(Icons.menu),
+            ),
+            tooltip: '联系人',
+            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
           ),
-          tooltip: '联系人',
-          onPressed: () => _scaffoldKey.currentState?.openDrawer(),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.add),
-            tooltip: '新建',
-            onPressed: _showCreateSheet,
-          ),
+          _HomeCreateCta(onTap: _showCreateSheet),
         ],
       ),
       body: NetworkBanner(child: widget.navigationShell),
@@ -85,6 +100,65 @@ class _HomePageState extends ConsumerState<HomePage> {
           onTap: () => context.push(RoutePaths.createGroup),
         ),
       ],
+    );
+  }
+}
+
+/// 主 CTA「新建」按钮：极光渐变发光圆 + 按下 0.95 缩放 spring 回弹。
+///
+/// plan 微交互：FAB 按下 缩放 0.95 + 弹簧回弹。用 [GestureDetector]
+/// 跟踪按下/抬起/取消 → [AnimatedScale] 在 _down=true 时 0.95，
+/// 标准 M3 曲线（easeInOutCubicEmphasized）平滑过渡，抬起自动 spring 复位。
+/// 私有于本页避免无谓外露。
+class _HomeCreateCta extends StatefulWidget {
+  final VoidCallback onTap;
+
+  const _HomeCreateCta({required this.onTap});
+
+  @override
+  State<_HomeCreateCta> createState() => _HomeCreateCtaState();
+}
+
+class _HomeCreateCtaState extends State<_HomeCreateCta> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onTapDown: (_) => setState(() => _down = true),
+      onTapUp: (_) => setState(() => _down = false),
+      onTapCancel: () => setState(() => _down = false),
+      child: AnimatedScale(
+        scale: _down ? 0.95 : 1.0,
+        duration: AppMotion.fast,
+        curve: AppMotion.standard,
+        child: Container(
+          width: 36,
+          height: 36,
+          alignment: Alignment.center,
+          margin: const EdgeInsets.only(right: AppSpacing.sm),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: AppColors.auroraGradient,
+            ),
+            shape: BoxShape.circle,
+            boxShadow: AppElevation.glow(
+              AppColors.aurora,
+              opacity: 0.4,
+              blur: 14,
+            ),
+          ),
+          child: IconButton(
+            icon: Icon(Icons.add, color: scheme.onPrimary, size: 20),
+            tooltip: '新建',
+            onPressed: widget.onTap,
+            padding: EdgeInsets.zero,
+          ),
+        ),
+      ),
     );
   }
 }
