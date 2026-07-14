@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../ai_assistant/data/models/character_role.dart';
 
@@ -74,12 +75,25 @@ class CharacterPicker extends StatelessWidget {
                   itemBuilder: (context, index) {
                     final role = characters[index];
                     return ListTile(
-                      leading: CircleAvatar(
-                        radius: 22,
-                        backgroundColor: scheme.primaryContainer,
-                        child: Text(
-                          role.icon,
-                          style: const TextStyle(fontSize: 20),
+                      leading: Container(
+                        // 暗色极光：角色头像外裹品牌主色微光，与交流页头像统一。
+                        // 小头像(44dp)用 spread:0 让光晕外扩，避免默认 -6 收缩在暗色下不可见。
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          boxShadow: AppElevation.glow(
+                            scheme.primary,
+                            opacity: 0.4,
+                            blur: 16,
+                            spread: 0,
+                          ),
+                        ),
+                        child: CircleAvatar(
+                          radius: 22,
+                          backgroundColor: scheme.primaryContainer,
+                          child: Text(
+                            role.icon,
+                            style: const TextStyle(fontSize: 20),
+                          ),
                         ),
                       ),
                       title: Text(role.name),

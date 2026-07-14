@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../contact/data/repositories/friend_repository_provider.dart';
+import '../../../core/theme/app_elevation.dart';
 import '../../../../generated/nebula/user/user.pb.dart';
 
 /// 用户搜索选择器（Phase 3）。
@@ -58,6 +59,7 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
 
   Widget _buildSearchResults(BuildContext context) {
     if (query.trim().isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
 
     return FutureBuilder<SearchUserResp>(
       future: _cachedSearch(context),
@@ -78,11 +80,25 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
           itemBuilder: (context, index) {
             final user = users[index];
             return ListTile(
-              leading: CircleAvatar(
-                child: Text((user.username.isNotEmpty
-                        ? user.username[0]
-                        : '?')
-                    .toUpperCase()),
+              leading: Container(
+                // 暗色极光：用户搜索结果头像外裹品牌主色微光，
+                // 与 add_friend_page 搜索结果头像品牌语言统一。
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: AppElevation.glow(
+                    scheme.primary,
+                    opacity: 0.25,
+                    blur: 12,
+                  ),
+                ),
+                child: CircleAvatar(
+                  backgroundColor: scheme.primaryContainer,
+                  foregroundColor: scheme.onPrimaryContainer,
+                  child: Text((user.username.isNotEmpty
+                          ? user.username[0]
+                          : '?')
+                      .toUpperCase()),
+                ),
               ),
               title: Text(user.displayName.isNotEmpty
                   ? user.displayName

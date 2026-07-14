@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 
 /// 输入栏组件。
@@ -142,6 +144,14 @@ class _ChatInputBarState extends State<ChatInputBar> {
               decoration: BoxDecoration(
                 color: scheme.surfaceContainerHighest,
                 shape: BoxShape.circle,
+                // AI 可用时给品牌主色微光，引导用户使用 AI 建议。
+                boxShadow: widget.aiAvailable
+                    ? AppElevation.glow(
+                        scheme.primary,
+                        opacity: 0.3,
+                        blur: 12,
+                      )
+                    : null,
               ),
               child: IconButton(
                 tooltip: widget.aiAvailable ? 'AI 建议' : '需先下载聊天模型',
@@ -164,12 +174,25 @@ class _ChatInputBarState extends State<ChatInputBar> {
             width: AppSpacing.fabMiniSize,
             height: AppSpacing.fabMiniSize,
             margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-            decoration: BoxDecoration(
-              color: _hasText || _sending
-                  ? scheme.primary
-                  : scheme.surfaceContainerHighest,
-              shape: BoxShape.circle,
-            ),
+            decoration: _hasText || _sending
+                ? BoxDecoration(
+                    // 发送按钮（激活）改用极光渐变 + 光晕，呼应品牌语言。
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: AppColors.auroraGradient,
+                    ),
+                    shape: BoxShape.circle,
+                    boxShadow: AppElevation.glow(
+                      AppColors.aurora,
+                      opacity: 0.4,
+                      blur: 14,
+                    ),
+                  )
+                : BoxDecoration(
+                    color: scheme.surfaceContainerHighest,
+                    shape: BoxShape.circle,
+                  ),
             child: IconButton(
               tooltip: '发送',
               onPressed: _sending || !_hasText ? null : () => _onSend(),

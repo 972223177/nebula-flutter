@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
+import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
@@ -65,15 +66,28 @@ class _FriendProfilePageState extends ConsumerState<FriendProfilePage> {
           Center(
             child: Column(
               children: [
-                CircleAvatar(
-                  key: const Key('friend_avatar'),
-                  radius: 44,
-                  backgroundColor: scheme.primaryContainer,
-                  child: Text(
-                    _avatarLetter(name),
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      color: scheme.onPrimaryContainer,
-                      fontWeight: FontWeight.bold,
+                Container(
+                  // 暗色极光：好友资料页 hero 头像外裹品牌主色光晕，
+                  // 与欢迎页/个人中心/群资料 hero 头像语言统一。
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: AppElevation.glow(
+                      scheme.primary,
+                      opacity: 0.35,
+                      blur: 22,
+                      spread: 0,
+                    ),
+                  ),
+                  child: CircleAvatar(
+                    key: const Key('friend_avatar'),
+                    radius: 44,
+                    backgroundColor: scheme.primaryContainer,
+                    child: Text(
+                      _avatarLetter(name),
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        color: scheme.onPrimaryContainer,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),

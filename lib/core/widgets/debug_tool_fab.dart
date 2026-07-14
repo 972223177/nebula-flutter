@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../router/app_router.dart';
+import '../theme/app_elevation.dart';
 import 'top_notification.dart';
 
 // ──────────────────────────────────────────────
@@ -324,13 +325,13 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
                 decoration: BoxDecoration(
                   color: scheme.primaryContainer,
                   borderRadius: BorderRadius.circular(_cornerRadius),
-                  boxShadow: [
-                    BoxShadow(
-                      color: scheme.shadow.withValues(alpha: 0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+                  boxShadow: AppElevation.glow(
+                    scheme.primary,
+                    opacity: 0.3,
+                    blur: 16,
+                    spread: -2,
+                    offset: const Offset(0, 4),
+                  ),
                 ),
                 child: Icon(
                   Icons.bug_report,

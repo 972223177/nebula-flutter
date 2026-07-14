@@ -7,6 +7,7 @@ import '../../../core/constants/route_paths.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/providers.dart';
 import '../../../core/widgets/nebula_sheet.dart';
@@ -98,12 +99,27 @@ class _AppearanceSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeProvider);
+    final scheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle(context, '外观'),
         ListTile(
-          leading: const Icon(Icons.dark_mode),
+          leading: Container(
+            // 主题模式是本分支暗色极光的落点：图标外裹品牌主色微光。
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: AppElevation.glow(
+                scheme.primary,
+                opacity: 0.3,
+                blur: 12,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.xs),
+              child: Icon(Icons.dark_mode, color: scheme.onSurfaceVariant),
+            ),
+          ),
           title: const Text('主题模式'),
           subtitle: Text(_themeLabel(themeMode)),
           onTap: () => _showThemePicker(context, ref, themeMode),
@@ -238,7 +254,21 @@ class _AiSection extends ConsumerWidget {
         _sectionTitle(context, 'AI'),
         SwitchListTile(
           key: const Key('aiEnabledSwitch'),
-          secondary: Icon(Icons.auto_awesome, color: scheme.onSurfaceVariant),
+          secondary: Container(
+            // AI 智能回复：auto_awesome 图标外裹品牌主色微光，呼应聊天 AI 按钮。
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: AppElevation.glow(
+                scheme.primary,
+                opacity: 0.3,
+                blur: 12,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.xs),
+              child: Icon(Icons.auto_awesome, color: scheme.onSurfaceVariant),
+            ),
+          ),
           title: const Text('AI 智能回复'),
           subtitle: Text(aiSubtitle),
           activeThumbColor: scheme.primary,

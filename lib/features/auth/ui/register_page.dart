@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/agreement_checkbox.dart';
 import '../../../core/widgets/top_notification.dart';
@@ -77,9 +79,18 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               padding: AppSpacing.pageHorizontal,
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
+                child: Animate(
+                  effects: const <Effect<dynamic>>[
+                    FadeEffect(duration: AppMotion.medium),
+                    SlideEffect(
+                      begin: Offset(0, 0.06),
+                      end: Offset.zero,
+                      duration: AppMotion.medium,
+                    ),
+                  ],
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -205,6 +216,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                         child: const Text('已有账号？返回登录'),
                       ),
                     ],
+                  ),
                   ),
                 ),
               ),

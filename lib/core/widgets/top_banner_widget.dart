@@ -2,16 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-
 import '../theme/app_spacing.dart';
 
 /// 通知横幅类型。
 enum BannerType { error, success, info }
 
-/// 顶部通知横幅 Widget — 带滑入动画的 Overlay 通知。
+/// 顶部通知横幅 Widget — 带 spring 滑入/滑出动画的 Overlay 通知。
 ///
 /// 从 [TopNotification] 拆分出的纯 UI 组件，支持 error/success/info 三种类型，
-/// 按 Material 3 colorScheme 自动着色。
+/// 按 Material 3 colorScheme 自动着色，暗色下以极光强调色光晕替代硬投影。
 class TopBanner extends StatefulWidget {
   final String message;
   final BannerType type;
@@ -42,13 +41,13 @@ class _TopBannerState extends State<TopBanner>
   void initState() {
     super.initState();
     _controller = AnimationController(
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 420),
       vsync: this,
     );
     _slide = Tween<Offset>(
-      begin: const Offset(0, -1),
+      begin: const Offset(0, -1.2),
       end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.elasticOut));
     _controller.forward();
 
     _dismissTimer = Timer(widget.duration, _autoDismiss);
@@ -56,7 +55,15 @@ class _TopBannerState extends State<TopBanner>
 
   void _autoDismiss() {
     _dismissTimer = null;
-    widget.onDismiss();
+    _dismiss();
+  }
+
+  void _dismiss() {
+    if (!_controller.isAnimating) {
+      _controller.reverse().then((_) {
+        if (mounted) widget.onDismiss();
+      });
+    }
   }
 
   @override
@@ -67,7 +74,6 @@ class _TopBannerState extends State<TopBanner>
     super.dispose();
   }
 
-  /// M3: 按类型映射语义色 (colorScheme)。
   Color _bgFor(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return switch (widget.type) {
@@ -86,12 +92,24 @@ class _TopBannerState extends State<TopBanner>
     };
   }
 
+  /// 类型对应的极光强调色，用于图标背景与暗色光晕。
+  Color _accentFor(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return switch (widget.type) {
+      BannerType.error => scheme.error,
+      BannerType.success => scheme.primary,
+      BannerType.info => scheme.tertiary,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.of(context).padding.top;
     final theme = Theme.of(context);
     final bg = _bgFor(context);
     final fg = _fgFor(context);
+    final accent = _accentFor(context);
+    final isDark = theme.brightness == Brightness.dark;
 
     return AnimatedBuilder(
       animation: _slide,
@@ -109,44 +127,70 @@ class _TopBannerState extends State<TopBanner>
               details.primaryVelocity! < -200) {
             _dismissTimer?.cancel();
             _dismissTimer = null;
-            widget.onDismiss();
+            _dismiss();
           }
         },
-        child: Material(
-          elevation: 3,
-          borderRadius: BorderRadius.circular(28),
-          color: bg,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xl,
-              vertical: AppSpacing.md,
-            ),
-            child: Row(
-              children: [
-                Icon(widget.icon, color: fg, size: 22),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    widget.message,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: fg,
-                      height: 1.3,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: isDark
+                ? <BoxShadow>[
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.35),
+                      blurRadius: 24,
+                      spreadRadius: -6,
+                      offset: const Offset(0, 6),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Material(
+            elevation: isDark ? 0 : 3,
+            borderRadius: BorderRadius.circular(28),
+            color: bg,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xl,
+                vertical: AppSpacing.md,
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.16),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(widget.icon, color: accent, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      widget.message,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: fg,
+                        height: 1.3,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: const Icon(Icons.close, size: 18),
-                  color: fg,
-                  onPressed: widget.onDismiss,
-                  tooltip: '关闭',
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(AppSpacing.fabMiniSize, AppSpacing.fabMiniSize),
-                    padding: EdgeInsets.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18),
+                    color: fg,
+                    onPressed: _dismiss,
+                    tooltip: '关闭',
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(
+                        AppSpacing.fabMiniSize,
+                        AppSpacing.fabMiniSize,
+                      ),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../core/widgets/top_notification.dart';
@@ -30,7 +32,8 @@ class MessageBubble extends StatelessWidget {
     final bgColor = isMine
         ? scheme.primaryContainer
         : scheme.surfaceContainerHigh;
-    final textColor = isMine ? scheme.onPrimaryContainer : scheme.onSurface;
+    // 自己发出的气泡改用极光渐变背景，文字以 onPrimary（白）保证对比度。
+    final textColor = isMine ? scheme.onPrimary : scheme.onSurface;
     final borderColor = isMine
         ? scheme.primaryContainer
         : scheme.outlineVariant.withValues(alpha: 0.3);
@@ -60,20 +63,44 @@ class MessageBubble extends StatelessWidget {
                     horizontal: AppSpacing.lg,
                     vertical: AppSpacing.md,
                   ),
-                  decoration: BoxDecoration(
-                    color: bgColor,
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(AppSpacing.radiusLg),
-                      topRight: const Radius.circular(AppSpacing.radiusLg),
-                      bottomLeft: Radius.circular(
-                        isMine ? AppSpacing.radiusLg : AppSpacing.xs,
-                      ),
-                      bottomRight: Radius.circular(
-                        isMine ? AppSpacing.xs : AppSpacing.radiusLg,
-                      ),
-                    ),
-                    border: Border.all(color: borderColor, width: 0.5),
-                  ),
+                  decoration: isMine
+                      ? BoxDecoration(
+                          // 自己发出的气泡：极光渐变 + 光晕，呼应品牌语言。
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: AppColors.auroraGradient,
+                          ),
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(AppSpacing.radiusLg),
+                            topRight: Radius.circular(AppSpacing.radiusLg),
+                            bottomLeft: Radius.circular(AppSpacing.radiusLg),
+                            bottomRight: Radius.circular(AppSpacing.xs),
+                          ),
+                          boxShadow: AppElevation.glow(
+                            AppColors.aurora,
+                            opacity: 0.35,
+                            blur: 16,
+                          ),
+                        )
+                      : BoxDecoration(
+                          color: bgColor,
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(AppSpacing.radiusLg),
+                            topRight: Radius.circular(AppSpacing.radiusLg),
+                            bottomLeft: Radius.circular(AppSpacing.xs),
+                            bottomRight: Radius.circular(AppSpacing.radiusLg),
+                          ),
+                          border: Border.all(color: borderColor, width: 0.5),
+                          // 中庸版：对方气泡保持中性填充，仅补极弱极光光晕呼应主题，
+                          // 不抢我方渐变、不破坏「我 vs 对方」层级。
+                          boxShadow: AppElevation.glow(
+                            AppColors.aurora,
+                            opacity: 0.1,
+                            blur: 14,
+                            spread: 0,
+                          ),
+                        ),
                   child: Text(
                     message.content,
                     style: theme.textTheme.bodyLarge?.copyWith(

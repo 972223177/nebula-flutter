@@ -1,0 +1,37 @@
+import 'package:flutter/material.dart';
+
+/// 品牌色板 — 暗色极光 / Glow 视觉体系。
+///
+/// 主 seed 选用电光靛蓝紫 `#5B5BD6`（刻意区别于 Material 官方默认紫
+/// `#6750A4`，避免"烂大街"的 Material 默认质感）；互补强调色极光青绿
+/// `#00B8A9` 用于 glow 渐变与 tertiary 派生。
+///
+/// 设计铁律：本文件仅作为 `ColorScheme.fromSeed` 的 seed 来源与 glow
+/// 渲染的语义色参考。**下游所有组件一律通过 `ColorScheme` 语义色取色，
+/// 禁止硬编码本文件常量**（详见 `docs/material3-design.md` 禁用清单）。
+abstract final class AppColors {
+  /// 主品牌色（M3 seed），电光靛蓝紫。
+  static const Color seed = Color(0xFF5B5BD6);
+
+  /// 互补强调色（极光青绿），用于 glow 渐变 / tertiary 派生。
+  static const Color aurora = Color(0xFF00B8A9);
+
+  /// 极光渐变（主色 → 亮紫 → 青绿），用于 glow 背景与按钮高光。
+  static const List<Color> auroraGradient = <Color>[
+    Color(0xFF5B5BD6),
+    Color(0xFF7B5CF0),
+    Color(0xFF00B8A9),
+  ];
+
+  /// 语义强调扩展色（独立于 ColorScheme，供 badge / 状态点使用）。
+  static const Color success = Color(0xFF3DDC84);
+  static const Color warning = Color(0xFFFFB74D);
+  static const Color info = Color(0xFF4FC3F7);
+  static const Color danger = Color(0xFFF0656A);
+
+  /// 由 [seed] 派生完整 [ColorScheme]（亮 / 暗）。
+  static ColorScheme scheme(Brightness brightness) => ColorScheme.fromSeed(
+        seedColor: seed,
+        brightness: brightness,
+      );
+}

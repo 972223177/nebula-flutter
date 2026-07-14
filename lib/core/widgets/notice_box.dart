@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_elevation.dart';
 import '../theme/app_spacing.dart';
 
 /// 语义通知块：统一的「语义色容器 + 图标 + 文案 + 可选动作」展示组件。
@@ -82,6 +83,7 @@ class NoticeBox extends StatelessWidget {
       children.add(action);
     }
 
+    final isBlock = variant == NoticeVariant.block;
     return Container(
       width: variant == NoticeVariant.banner ? double.infinity : null,
       padding: variant == NoticeVariant.banner
@@ -92,16 +94,16 @@ class NoticeBox extends StatelessWidget {
           : const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: variant == NoticeVariant.banner
+        borderRadius: isBlock ? BorderRadius.circular(AppSpacing.radiusMd) : null,
+        // block 变体保持无边框（契约：圆角块），改用同色柔光晕替代暗色下不可见硬投影。
+        border: isBlock
             ? null
-            : BorderRadius.circular(AppSpacing.radiusMd),
-        border: variant == NoticeVariant.banner
-            ? Border(
+            : Border(
                 bottom: BorderSide(
                   color: scheme.outlineVariant.withValues(alpha: 0.3),
                 ),
-              )
-            : null,
+              ),
+        boxShadow: isBlock ? AppElevation.glow(fg, opacity: 0.1, blur: 16) : null,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

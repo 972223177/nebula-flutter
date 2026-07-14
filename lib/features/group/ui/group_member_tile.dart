@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../data/models/group_model.dart';
 
@@ -25,16 +26,28 @@ class GroupMemberTile extends StatelessWidget {
 
     return Card(
       child: ListTile(
-        leading: CircleAvatar(
-          radius: 22,
-          backgroundColor: scheme.primaryContainer,
-          child: Text(
-            member.display.isNotEmpty && member.display != 'Unknown'
-                ? member.display[0].toUpperCase()
-                : '?',
-            style: TextStyle(
-              color: scheme.onPrimaryContainer,
-              fontWeight: FontWeight.w600,
+        leading: Container(
+          // 暗色极光：群成员头像外裹品牌主色微光，与好友/会话头像统一。
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: AppElevation.glow(
+              scheme.primary,
+              opacity: 0.3,
+              blur: 16,
+              spread: 0,
+            ),
+          ),
+          child: CircleAvatar(
+            radius: 22,
+            backgroundColor: scheme.primaryContainer,
+            child: Text(
+              member.display.isNotEmpty && member.display != 'Unknown'
+                  ? member.display[0].toUpperCase()
+                  : '?',
+              style: TextStyle(
+                color: scheme.onPrimaryContainer,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../data/smart_reply_service.dart';
 import '../providers/smart_reply_provider.dart';
@@ -32,25 +33,12 @@ void showSmartReplyPanel(BuildContext context,
     isDismissible: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black54,
-    builder: (ctx) => Stack(
-      children: [
-        // 背景遮罩：点击面板外空白区（顶部/两侧）dismiss，
-        // 与 DraggableScrollableSheet 的拖拽/滚动互不干扰。
-        Positioned.fill(
-          child: GestureDetector(
-            onTap: () => Navigator.of(ctx).maybePop(),
-            behavior: HitTestBehavior.opaque,
-          ),
-        ),
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: kPanelMaxWidth),
-            child: _SmartReplySheet(conversationId: conversationId),
-          ),
-        ),
-      ],
-    ),
+    // 直接返回 sheet 本体，不要再用全屏 Stack / Positioned.fill 包装：
+    // Positioned.fill 会撑爆 BottomSheet 的尺寸，使其 elevation 投影铺满
+    // 全屏并从 sheet 两侧溢出成"只覆盖 dialog 宽度的竖向光晕带"。
+    // isDismissible + barrierColor 已天然支持面板外空白区点击 dismiss，
+    // 无需自管 GestureDetector。
+    builder: (ctx) => _SmartReplySheet(conversationId: conversationId),
   ).whenComplete(() {
     container
         .read(smartReplyProvider(conversationId).notifier)
@@ -151,12 +139,19 @@ class _SmartReplySheetState extends ConsumerState<_SmartReplySheet> {
             ],
           ),
           clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+          // 内容区水平约束到 kPanelMaxWidth 并居中（E6/UX3：桌面/横屏下内容
+          // 不被拉伸、强化聚焦）；sheet 本体已铺满全宽，boxShadow 两侧不再
+          // 形成"只覆盖 dialog 宽度的竖向光晕带"。
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: kPanelMaxWidth),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
               // 拖拽手柄 + 标题栏合并为可向下甩动关闭的抓取区（chrome 区不滚动，
               // 不影响内容区拖拽改大小）。
               GestureDetector(
+                key: const Key('sheet_handle'),
                 behavior: HitTestBehavior.translucent,
                 onVerticalDragStart: _onHandleDragStart,
                 onVerticalDragUpdate: _onHandleDragUpdate,
@@ -197,7 +192,8 @@ class _SmartReplySheetState extends ConsumerState<_SmartReplySheet> {
                       ),
                       child: Row(
                         children: [
-                          // AI 徽标（secondaryContainer 胶囊 + spark 图标）。
+                          // AI 徽标（secondaryContainer 胶囊 + spark 图标），外裹品牌主色微光，
+                          // 呼应设置页「AI 智能回复」入口、聊天 AI 按钮的同一品牌语言。
                           Container(
                             width: 32,
                             height: 32,
@@ -205,6 +201,12 @@ class _SmartReplySheetState extends ConsumerState<_SmartReplySheet> {
                               color: scheme.secondaryContainer,
                               borderRadius:
                                   BorderRadius.circular(AppSpacing.radiusSm),
+                              boxShadow: AppElevation.glow(
+                                scheme.primary,
+                                opacity: 0.3,
+                                blur: 12,
+                                spread: 0,
+                              ),
                             ),
                             child: Icon(
                               Icons.auto_awesome,
@@ -234,8 +236,12 @@ class _SmartReplySheetState extends ConsumerState<_SmartReplySheet> {
                               ],
                             ),
                           ),
+                          // 原关闭按钮已移除：isDismissible + barrierColor 天然接管
+                          // 面板外点击关闭，DraggableScrollableSheet 拖拽到底/手柄
+                          // 甩动关闭（_onHandleDragEnd）提供第二条原生关闭路径。
+                          // 释放出的空间由 Expanded(title) 自然吸收，刷新按钮右对齐。
+                          AppSpacing.gapSm,
                           _RefreshButton(conversationId: widget.conversationId),
-                          _CloseButton(ctx: ctx),
                         ],
                       ),
                     ),
@@ -308,33 +314,13 @@ class _SmartReplySheetState extends ConsumerState<_SmartReplySheet> {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// 关闭按钮：圆形浅底 IconButton，点击触发轻触觉反馈。
-class _CloseButton extends StatelessWidget {
-  final BuildContext ctx;
-
-  const _CloseButton({required this.ctx});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return IconButton(
-      tooltip: '关闭',
-      style: IconButton.styleFrom(
-        backgroundColor: scheme.surfaceContainerHighest,
-        foregroundColor: scheme.onSurfaceVariant,
+    ),
       ),
-      icon: const Icon(Icons.close),
-      onPressed: () {
-        HapticFeedback.lightImpact();
-        Navigator.of(ctx).maybePop();
-      },
     );
   }
 }
+
+
 
 /// 刷新按钮：Loading 期间旋转 360° 且禁用，否则触发 [SmartReplyNotifier.refresh]。
 class _RefreshButton extends ConsumerWidget {

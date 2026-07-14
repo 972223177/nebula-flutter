@@ -263,11 +263,15 @@ class _SupportedBody extends ConsumerWidget {
               ),
             ),
           if (chatModelReady)
-            const NoticeBox(
-              type: NoticeType.success,
-              variant: NoticeVariant.banner,
-              icon: Icons.check_circle_outline,
-              message: '模型已就绪，返回聊天页即可使用 AI 建议',
+            Container(
+              // 横幅与下方主体内容之间的合理间距，避免紧贴。
+              margin: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: const NoticeBox(
+                type: NoticeType.success,
+                variant: NoticeVariant.banner,
+                icon: Icons.check_circle_outline,
+                message: '模型已就绪，返回聊天页即可使用 AI 建议',
+              ),
             ),
           Expanded(
             child: SingleChildScrollView(

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_spacing.dart';
 
 /// 输入栏组件（禁用门控 + 发送/停止按钮）。
@@ -106,12 +108,25 @@ class _AiInputBarState extends State<AiInputBar> {
                 width: AppSpacing.fabMiniSize,
                 height: AppSpacing.fabMiniSize,
                 margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-                decoration: BoxDecoration(
-                  color: _hasText && !widget.disabled
-                      ? scheme.primary
-                      : scheme.surfaceContainerHighest,
-                  shape: BoxShape.circle,
-                ),
+                decoration: _hasText && !widget.disabled
+                    ? BoxDecoration(
+                        // 发送按钮（激活）改用极光渐变 + 光晕，呼应聊天发送按钮。
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: AppColors.auroraGradient,
+                        ),
+                        shape: BoxShape.circle,
+                        boxShadow: AppElevation.glow(
+                          AppColors.aurora,
+                          opacity: 0.4,
+                          blur: 14,
+                        ),
+                      )
+                    : BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        shape: BoxShape.circle,
+                      ),
                 child: IconButton(
                   onPressed: _hasText && !widget.disabled && !_sending ? () => _onSend() : null,
                   icon: _sending

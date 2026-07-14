@@ -6,6 +6,7 @@ import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/refresh_button.dart';
 import '../../../core/widgets/shimmer_list.dart';
+import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../providers/contact_list_view_model.dart';
 import 'contact_select_list.dart';
@@ -50,6 +51,12 @@ class ContactsDrawer extends ConsumerWidget {
                 decoration: BoxDecoration(
                   color: theme.colorScheme.tertiaryContainer,
                   borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                  // 群组入口：tertiary 品牌色微光，与好友申请入口呼应。
+                  boxShadow: AppElevation.glow(
+                    theme.colorScheme.tertiary,
+                    opacity: 0.28,
+                    blur: 12,
+                  ),
                 ),
                 child: Icon(Icons.group_outlined,
                     size: 20, color: theme.colorScheme.tertiary),
@@ -159,6 +166,12 @@ class _RequestEntry extends StatelessWidget {
         decoration: BoxDecoration(
           color: theme.colorScheme.primaryContainer,
           borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+          // 好友申请入口：品牌主色光晕，未读时更突出（呼应会话未读胶囊）。
+          boxShadow: AppElevation.glow(
+            theme.colorScheme.primary,
+            opacity: 0.3,
+            blur: 12,
+          ),
         ),
         child: Icon(Icons.person_add_outlined,
             size: 20, color: theme.colorScheme.primary),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_spacing.dart';
 
 /// 会话列表中的 AI 助手虚拟条目（固定第 1 条，M3 tonal 风格）。
@@ -26,9 +28,24 @@ class AiAssistantEntryTile extends StatelessWidget {
         vertical: AppSpacing.xs,
       ),
       child: ListTile(
-        leading: CircleAvatar(
-          radius: 26,
-          backgroundColor: scheme.primaryContainer,
+        leading: Container(
+          // 极光渐变发光头像，与登录页品牌徽章呼应，强化暗色极光语言。
+          width: 52,
+          height: 52,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: AppColors.auroraGradient,
+            ),
+            shape: BoxShape.circle,
+            boxShadow: AppElevation.glow(
+              AppColors.aurora,
+              opacity: 0.4,
+              blur: 16,
+            ),
+          ),
           child: const Text('🤖', style: TextStyle(fontSize: 22)),
         ),
         title: Text(

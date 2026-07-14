@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 
+import '../theme/app_colors.dart';
+import '../theme/app_elevation.dart';
+import '../theme/app_motion.dart';
 import '../theme/app_spacing.dart';
 
-/// 统一空状态/错误组件。
+/// 统一空状态/错误组件 — 暗色极光风格（渐变描边图标 + 光晕 + spring 进入）。
 ///
 /// 用法:
 /// ```dart
@@ -30,6 +34,7 @@ class EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
 
     return Center(
       child: Padding(
@@ -38,18 +43,36 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // M3: 88dp large icon background, full-round (medium shape)
-            Container(
-              width: 88,
-              height: 88,
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                icon,
-                size: 44,
-                color: scheme.onSurfaceVariant,
+            // 极光渐变描边图标容器 + 暗色光晕 + spring 进入
+            Animate(
+              effects: const <Effect<dynamic>>[
+                ScaleEffect(
+                  duration: AppMotion.medium,
+                  curve: AppMotion.spring,
+                ),
+                FadeEffect(duration: AppMotion.fast),
+              ],
+              child: Container(
+                width: 96,
+                height: 96,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    colors: AppColors.auroraGradient,
+                  ),
+                  boxShadow:
+                      isDark ? AppElevation.auroraGlow(opacity: 0.4) : null,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: scheme.surface,
+                    ),
+                    child: Icon(icon, size: 44, color: scheme.primary),
+                  ),
+                ),
               ),
             ),
             // M3: 图标下方 24dp 间距
@@ -64,12 +87,20 @@ class EmptyState extends StatelessWidget {
             if (onRetry != null) ...[
               // M3: 文字下方 24dp 后放按钮
               AppSpacing.gapXl,
-              FilledButton.tonalIcon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh, size: 18),
-                label: Text(retryLabel ?? '重试'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(120, AppSpacing.textButtonHeight),
+              Animate(
+                effects: const <Effect<dynamic>>[
+                  FadeEffect(
+                    duration: AppMotion.medium,
+                    delay: AppMotion.fast,
+                  ),
+                ],
+                child: FilledButton.tonalIcon(
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: Text(retryLabel ?? '重试'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(120, AppSpacing.textButtonHeight),
+                  ),
                 ),
               ),
             ],

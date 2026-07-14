@@ -23,7 +23,7 @@ class ShimmerList extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Shimmer.fromColors(
       baseColor: scheme.surfaceContainerHighest,
-      highlightColor: scheme.surfaceContainerLow,
+      highlightColor: scheme.primaryContainer,
       child: ListView.builder(
         padding: const EdgeInsets.symmetric(vertical: 4),
         itemCount: itemCount,
@@ -157,7 +157,7 @@ class ShimmerGroupInfo extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Shimmer.fromColors(
       baseColor: scheme.surfaceContainerHighest,
-      highlightColor: scheme.surfaceContainerLow,
+      highlightColor: scheme.primaryContainer,
       child: ListView(
         physics: const NeverScrollableScrollPhysics(),
         children: [

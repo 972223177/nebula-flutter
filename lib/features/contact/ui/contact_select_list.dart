@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/letter_index_bar.dart';
 import '../data/models/friend_model.dart';
@@ -212,63 +213,71 @@ class _FriendTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
 
-    // 选择模式 → CheckboxListTile（M3），头像保留在 secondary
-    if (showCheckbox) {
-        return SizedBox(
-        height: ContactSelectList.tileH,
-        child: CheckboxListTile(
-          dense: true,
-          value: isChecked,
-          onChanged: (_) => onToggle?.call(friend.uid),
-          secondary: CircleAvatar(
-            radius: 18,
-            backgroundColor: theme.colorScheme.primaryContainer,
-            child: Text(
-              friend.display.isNotEmpty
-                  ? friend.display[0].toUpperCase()
-                  : '?',
-              style: TextStyle(
-                color: theme.colorScheme.onPrimaryContainer,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          title: Text(
-            friend.display,
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(fontWeight: FontWeight.w500),
+    // 头像（两模式共用，外裹品牌主色微光），暗色极光品牌语言统一。
+    final avatar = Container(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: AppElevation.glow(
+          scheme.primary,
+          opacity: 0.25,
+          blur: 12,
+        ),
+      ),
+      child: CircleAvatar(
+        radius: 18,
+        backgroundColor: scheme.primaryContainer,
+        child: Text(
+          friend.display.isNotEmpty ? friend.display[0].toUpperCase() : '?',
+          style: TextStyle(
+            color: scheme.onPrimaryContainer,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
           ),
         ),
-      );
-    }
+      ),
+    );
 
-    // 非选择模式 → 普通 ListTile
+    // 整行点击：选择模式切 checkbox，否则走 onTap。
+    // 用显式 InkWell + Row 替代 ListTile：ListTile 在桌面端 hover 高亮矩形
+    // 与内容上下间距不对称（上宽下挤），自管 InkWell 可保证 hover 矩形贴合
+    // 整行、内容垂直居中，消除不对称观感。
     return SizedBox(
       height: ContactSelectList.tileH,
-      child: ListTile(
-        dense: true,
-        leading: CircleAvatar(
-          radius: 18,
-          backgroundColor: theme.colorScheme.primaryContainer,
-          child: Text(
-            friend.display.isNotEmpty
-                ? friend.display[0].toUpperCase()
-                : '?',
-            style: TextStyle(
-              color: theme.colorScheme.onPrimaryContainer,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: showCheckbox
+              ? () => onToggle?.call(friend.uid)
+              : () => onTap?.call(friend),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (showCheckbox)
+                  AbsorbPointer(
+                    child: Checkbox(
+                      value: isChecked,
+                      onChanged: (_) {},
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                if (showCheckbox) const SizedBox(width: AppSpacing.sm),
+                avatar,
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Text(
+                    friend.display,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-        title: Text(
-          friend.display,
-          style: theme.textTheme.bodyMedium
-              ?.copyWith(fontWeight: FontWeight.w500),
-        ),
-        onTap: () => onTap?.call(friend),
       ),
     );
   }

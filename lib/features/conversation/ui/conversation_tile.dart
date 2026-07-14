@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/swipe_action_registry.dart';
@@ -124,16 +125,27 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
         vertical: AppSpacing.xs,
       ),
       child: ListTile(
-        leading: CircleAvatar(
-          radius: 26,
-          backgroundColor: theme.colorScheme.primaryContainer,
-          child: Text(
-            (conversation.displayName.isNotEmpty
-                    ? conversation.displayName[0]
-                    : '?')
-                .toUpperCase(),
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: theme.colorScheme.onPrimaryContainer,
+        leading: Container(
+          // 暗色极光：头像外裹品牌主色光晕，强化列表中"焦点头像"的视觉权重。
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: AppElevation.glow(
+              theme.colorScheme.primary,
+              opacity: 0.28,
+              blur: 16,
+            ),
+          ),
+          child: CircleAvatar(
+            radius: 26,
+            backgroundColor: theme.colorScheme.primaryContainer,
+            child: Text(
+              (conversation.displayName.isNotEmpty
+                      ? conversation.displayName[0]
+                      : '?')
+                  .toUpperCase(),
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: theme.colorScheme.onPrimaryContainer,
+              ),
             ),
           ),
         ),
@@ -172,6 +184,12 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
                 decoration: BoxDecoration(
                   color: theme.colorScheme.primary,
                   borderRadius: BorderRadius.circular(AppSpacing.md),
+                  // 未读胶囊：品牌主色 + 同色光晕，暗色下突出"待读"焦点。
+                  boxShadow: AppElevation.glow(
+                    theme.colorScheme.primary,
+                    opacity: 0.45,
+                    blur: 14,
+                  ),
                 ),
                 child: Text(
                   conversation.unreadCount >= 99

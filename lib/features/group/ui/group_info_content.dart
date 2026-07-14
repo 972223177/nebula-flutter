@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/refreshable_list_view.dart';
+import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../data/models/group_model.dart';
 import '../providers/group_info_view_model.dart';
@@ -62,14 +63,27 @@ class GroupInfoContent extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Column(
                 children: [
-                  CircleAvatar(
-                    radius: 40,
-                    backgroundColor: theme.colorScheme.primaryContainer,
-                    child: Text(
-                      group.name.isNotEmpty
-                          ? group.name[0].toUpperCase()
-                          : '?',
-                      style: theme.textTheme.headlineMedium,
+                  Container(
+                    // 暗色极光：群 hero 头像（资料页顶部）外裹品牌主色光晕，
+                    // 与欢迎页/个人中心 hero 头像语言统一。
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: AppElevation.glow(
+                        theme.colorScheme.primary,
+                        opacity: 0.35,
+                        blur: 22,
+                        spread: 0,
+                      ),
+                    ),
+                    child: CircleAvatar(
+                      radius: 40,
+                      backgroundColor: theme.colorScheme.primaryContainer,
+                      child: Text(
+                        group.name.isNotEmpty
+                            ? group.name[0].toUpperCase()
+                            : '?',
+                        style: theme.textTheme.headlineMedium,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -123,11 +137,24 @@ class GroupInfoContent extends StatelessWidget {
                 children: [
                   SizedBox(
                     width: double.infinity,
-                    child: FilledButton.icon(
-                      // 进行中(踢人/邀请/退出)禁用，避免 pop 触发 Notifier dispose 取消进行中的操作。
-                      onPressed: isOperating ? null : onEnterChat,
-                      icon: const Icon(Icons.chat_outlined),
-                      label: const Text('进入群聊'),
+                    // 主 CTA「进入群聊」外裹品牌主色光晕，呼应 home 主 CTA /
+                    // 聊天发送按钮品牌语言。borderRadius 取 20 近似 M3
+                    // FilledButton 体育场形，使投影与按钮外形贴合。
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: AppElevation.glow(
+                          theme.colorScheme.primary,
+                          opacity: 0.35,
+                          blur: 18,
+                        ),
+                      ),
+                      child: FilledButton.icon(
+                        // 进行中(踢人/邀请/退出)禁用，避免 pop 触发 Notifier dispose 取消进行中的操作。
+                        onPressed: isOperating ? null : onEnterChat,
+                        icon: const Icon(Icons.chat_outlined),
+                        label: const Text('进入群聊'),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
+import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_spacing.dart';
 import 'generating_markdown_body.dart';
 
@@ -36,10 +37,23 @@ class AiMessageBubble extends StatelessWidget {
           // 头像
           Padding(
             padding: const EdgeInsets.only(left: AppSpacing.lg),
-            child: CircleAvatar(
-              radius: 14,
-              backgroundColor: scheme.primaryContainer,
-              child: Text(roleIcon, style: const TextStyle(fontSize: 14)),
+            child: Container(
+              // 暗色极光：AI 头像外裹品牌主色微光，与好友/会话头像统一。
+              // 小头像(28dp)需用 spread:0 让光晕真正外扩，否则默认 -6 收缩在暗色下不可见。
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: AppElevation.glow(
+                  scheme.primary,
+                  opacity: 0.4,
+                  blur: 16,
+                  spread: 0,
+                ),
+              ),
+              child: CircleAvatar(
+                radius: 14,
+                backgroundColor: scheme.primaryContainer,
+                child: Text(roleIcon, style: const TextStyle(fontSize: 14)),
+              ),
             ),
           ),
           AppSpacing.gapSm,
