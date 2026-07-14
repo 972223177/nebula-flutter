@@ -68,7 +68,7 @@ void main() {
 
     testWidgets('ViewStateSuccess 渲染成功数据', (tester) async {
       await tester.pumpWidget(buildTestApp(
-        ViewStateSuccess<String>('hello world'),
+        const ViewStateSuccess<String>('hello world'),
         onSuccess: (data) => Text('data: $data'),
       ));
       expect(find.text('data: hello world'), findsOneWidget);

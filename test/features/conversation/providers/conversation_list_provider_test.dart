@@ -7,6 +7,7 @@ import 'package:nebula_flutter/core/services/active_chat_registry.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
@@ -22,7 +23,7 @@ import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 // ── Fakes ─────────────────────────────────────────────────────────────────
 
 class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super();
+  _FakeEngine() : super(getToken: () => null);
 }
 
 /// Fake TokenManager(避免 AppInit 静态断言)
@@ -44,7 +45,15 @@ class _FakeTokenManager implements TokenManager {
 }
 
 class _FakeCodec extends GrpcCodec {
-  _FakeCodec() : super(_FakeEngine());
+  _FakeCodec()
+      : super(
+          _FakeEngine(),
+          unauthorizedHandler: GrpcUnauthorizedHandler(
+            _FakeEngine(),
+            refresh: () async {},
+            getToken: () => null,
+          ),
+        );
 }
 
 class _FakeRepo extends ConversationRepository {
@@ -144,7 +153,7 @@ void main() {
       await _waitForLoaded(c);
 
       // 直接写库,Stream 推 state
-      await db.conversationsDao.upsert(ConversationModel(
+      await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'c-new',
         userId: 42,
         type: 'single',
@@ -173,15 +182,15 @@ void main() {
       await _waitForLoaded(c);
 
       // 写 3 条记录:已读旧、已读新、未读新
-      await db.conversationsDao.upsert(ConversationModel(
+      await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'a', userId: 42, type: 'single',
         name: 'A', lastUpdatedAt: 1000, unreadCount: 0,
       ));
-      await db.conversationsDao.upsert(ConversationModel(
+      await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'b', userId: 42, type: 'single',
         name: 'B', lastUpdatedAt: 2000, unreadCount: 0,
       ));
-      await db.conversationsDao.upsert(ConversationModel(
+      await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'c', userId: 42, type: 'single',
         name: 'C', lastUpdatedAt: 3000, unreadCount: 1, // 未读
       ));
@@ -210,7 +219,7 @@ void main() {
 
       // 模拟 push 事件入口:Notifier 内部 _onChatMessage 走 dao.upsert
       // 直接验证 dao.upsert 路径工作
-      await db.conversationsDao.upsert(ConversationModel(
+      await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'c1', userId: 42, type: 'single',
         name: 'Alice', lastUpdatedAt: 9000, unreadCount: 5,
       ));

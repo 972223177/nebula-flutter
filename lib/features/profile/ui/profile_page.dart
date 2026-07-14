@@ -22,41 +22,44 @@ class ProfilePage extends ConsumerWidget {
     final scheme = theme.colorScheme;
 
     return Scaffold(
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 200),
-        child: switch (state) {
-          ProfileLoading() => ShimmerList(
-              key: const ValueKey('loading'),
-              itemCount: 3,
-              builder: (_) => const Padding(
-                padding:
-                    EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
-                child: _ProfileShimmerTile(),
+      // 个人中心无 AppBar，需自行 SafeArea 避免状态栏/刘海遮挡顶部内容。
+      body: SafeArea(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          child: switch (state) {
+            ProfileLoading() => ShimmerList(
+                key: const ValueKey('loading'),
+                itemCount: 3,
+                builder: (_) => const Padding(
+                  padding: EdgeInsets.symmetric(
+                      horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
+                  child: _ProfileShimmerTile(),
+                ),
               ),
-            ),
-          ProfileError(:final message) => Center(
-              key: const ValueKey('error'),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.error_outline, size: 48, color: scheme.error),
-                  const SizedBox(height: 16),
-                  Text(message),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: () => ref.invalidate(profileNotifierProvider),
-                    child: const Text('重试'),
-                  ),
-                ],
+            ProfileError(:final message) => Center(
+                key: const ValueKey('error'),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.error_outline, size: 48, color: scheme.error),
+                    const SizedBox(height: 16),
+                    Text(message),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () => ref.invalidate(profileNotifierProvider),
+                      child: const Text('重试'),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ProfileLoaded(:final info) => _ProfileContent(
-              key: const ValueKey('loaded'),
-              theme: theme,
-              info: info,
-              onLogout: () => _confirmLogout(context, ref),
-            ),
-        },
+            ProfileLoaded(:final info) => _ProfileContent(
+                key: const ValueKey('loaded'),
+                theme: theme,
+                info: info,
+                onLogout: () => _confirmLogout(context, ref),
+              ),
+          },
+        ),
       ),
     );
   }
@@ -115,7 +118,7 @@ class _ProfileContent extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
+              AppSpacing.gapMd,
               Text(
                 display,
                 style: theme.textTheme.titleLarge?.copyWith(
@@ -154,7 +157,7 @@ class _ProfileContent extends StatelessWidget {
             child: ListTile(
               leading: Icon(Icons.logout, color: scheme.error),
               title: Text('退出登录',
-                  style: TextStyle(color: scheme.error)),
+                  style: theme.textTheme.bodyLarge?.copyWith(color: scheme.error)),
               onTap: onLogout,
             ),
           ),
@@ -193,14 +196,14 @@ class _ProfileShimmerTile extends StatelessWidget {
               width: 100,
               height: 14,
               decoration: BoxDecoration(
-                  color: c, borderRadius: BorderRadius.circular(7)),
+                  color: c, borderRadius: BorderRadius.circular(AppSpacing.radiusSm)),
             ),
             const SizedBox(height: 6),
             Container(
               width: 60,
               height: 10,
               decoration: BoxDecoration(
-                  color: c, borderRadius: BorderRadius.circular(5)),
+                  color: c, borderRadius: BorderRadius.circular(AppSpacing.radiusXs)),
             ),
           ],
         ),

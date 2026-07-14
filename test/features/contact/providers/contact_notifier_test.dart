@@ -5,6 +5,7 @@ import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
@@ -19,11 +20,19 @@ import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
 // ── Fakes ─────────────────────────────────────────────────────────────────
 
 class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super();
+  _FakeEngine() : super(getToken: () => null);
 }
 
 class _FakeCodec extends GrpcCodec {
-  _FakeCodec() : super(_FakeEngine());
+  _FakeCodec()
+      : super(
+          _FakeEngine(),
+          unauthorizedHandler: GrpcUnauthorizedHandler(
+            _FakeEngine(),
+            refresh: () async {},
+            getToken: () => null,
+          ),
+        );
 }
 
 class _FakeTokenManager implements TokenManager {
@@ -152,7 +161,7 @@ void main() {
         const FriendModel(uid: 2, displayName: 'Bob'),
         userId: '100',
       );
-      await db.friendRequestsDao.upsert(FriendRequestModel(
+      await db.friendRequestsDao.upsert(const FriendRequestModel(
         requestId: 1,
         fromUid: 200,
         toUid: 100,
@@ -223,7 +232,7 @@ void main() {
       await _waitForLoaded(c);
 
       // 直接写一个 PENDING req
-      await db.friendRequestsDao.upsert(FriendRequestModel(
+      await db.friendRequestsDao.upsert(const FriendRequestModel(
         requestId: 1,
         fromUid: 200,
         toUid: 100,
@@ -276,14 +285,59 @@ void main() {
       expect(repo.addCalled, isTrue);
     });
 
-    test('markRequestsRead 应清除红点', () async {
+    test('好友请求流变化 不应重算拼音分组（groupedFriends 实例稳定）', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
       c.read(contactNotifierProvider);
       await _waitForLoaded(c);
 
+      // 写好友，等待分组稳定
+      await db.friendsDao.upsert(
+        const FriendModel(uid: 1, displayName: 'Alice'),
+        userId: '100',
+      );
+      await db.friendsDao.upsert(
+        const FriendModel(uid: 2, displayName: 'Bob'),
+        userId: '100',
+      );
+      Map<String, List<FriendModel>> before = const {};
+      for (int i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(contactNotifierProvider) as ContactLoaded;
+        if (s.friends.length == 2) {
+          before = s.groupedFriends;
+          break;
+        }
+      }
+      expect(before, isNotEmpty);
+
+      // 仅变更好友请求流（好友源不变），触发 emitState 但不应重算拼音分组。
+      await db.friendRequestsDao.upsert(const FriendRequestModel(
+        requestId: 1,
+        fromUid: 200,
+        toUid: 100,
+        fromUsername: '申请人',
+        status: 'PENDING',
+      ));
+      for (int i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(contactNotifierProvider) as ContactLoaded;
+        if (s.incomingRequests.length == 1) {
+          // 同一 Map 实例复用，避免每次推送都重算 groupFriendsByPinyin（U5/B2）。
+          expect(identical(s.groupedFriends, before), isTrue);
+          return;
+        }
+      }
+      fail('好友请求流变化后未在 750ms 内反映且复用分组');
+    });
+
+    test('markRequestsRead 应清除红点', () async {      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(contactNotifierProvider);
+      await _waitForLoaded(c);
+
       // 写 PENDING req
-      await db.friendRequestsDao.upsert(FriendRequestModel(
+      await db.friendRequestsDao.upsert(const FriendRequestModel(
         requestId: 1,
         fromUid: 200,
         toUid: 100,

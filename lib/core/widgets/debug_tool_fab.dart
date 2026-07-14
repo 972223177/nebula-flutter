@@ -97,7 +97,6 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
       duration: const Duration(milliseconds: 300),
       vsync: this,
     );
-    _animController.addListener(() => setState(() {}));
     _resetIdleTimer();
   }
 
@@ -245,12 +244,16 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
     // 首次获取屏幕尺寸
     if (_screen == Size.zero) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        final size = MediaQuery.of(context).size;
+        final media = MediaQuery.of(context);
+        final size = media.size;
+        final padding = media.padding;
         if (mounted && _screen != size) {
           setState(() {
             _screen = size;
             _left = -_touchPad; // 初始左侧（_touchPad 使视觉对齐屏幕边缘）
-            _top = size.height * 0.3;
+            // 初始停在安全区内的 30% 高度处，避让状态栏/手势条
+            _top = padding.top +
+                (size.height - padding.top - padding.bottom) * 0.3;
           });
         }
       });
@@ -258,15 +261,23 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
     }
 
     final scheme = Theme.of(context).colorScheme;
+    // 安全区内边距，用于约束拖拽 Y 轴范围，避让状态栏与底部手势条
+    final padding = MediaQuery.of(context).padding;
     final opacity = switch (_state) {
       _FabState.expanded => 0.85,
       _FabState.collapsed => 0.5,
       _FabState.dragging => 0.9,
     };
 
-    return Positioned(
-      left: _left + _collapseOffset,
-      top: _top,
+    // 动画仅驱动 left 偏移（_collapseOffset），其余子树（手势/图标）帧间稳定；
+    // 用 AnimatedBuilder 收敛逐帧重建，避免 addListener+setState 整组件重建。
+    return AnimatedBuilder(
+      animation: _animController,
+      builder: (_, child) => Positioned(
+        left: _left + _collapseOffset,
+        top: _top,
+        child: child!,
+      ),
       child: GestureDetector(
         // ── 拖拽 ──
         onPanStart: (_) {
@@ -277,8 +288,10 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
           setState(() {
             _left = (_left + details.delta.dx)
                 .clamp(-_touchPad, _screen.width - _fabWidth - _touchPad);
-            _top = (_top + details.delta.dy)
-                .clamp(0.0, _screen.height - _fabHeight);
+            _top = (_top + details.delta.dy).clamp(
+              padding.top,
+              _screen.height - _fabHeight - padding.bottom,
+            );
           });
         },
         onPanEnd: (details) {

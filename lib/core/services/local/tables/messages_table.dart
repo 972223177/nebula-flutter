@@ -24,7 +24,7 @@ class Messages extends Table {
   TextColumn get messageType =>
       text().withLength(min: 1, max: 16).withDefault(const Constant('TEXT'))();
   IntColumn get status => integer()
-      .map(MessageStatusConverter())
+      .map(const MessageStatusConverter())
       .withDefault(const Constant(0))();
   IntColumn get clientTs => integer()();
   IntColumn get serverTs => integer().nullable()();

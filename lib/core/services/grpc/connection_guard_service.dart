@@ -33,7 +33,7 @@ final connectionGuardProvider = Provider<ConnectionGuardService>((ref) {
 /// - 不修改 [GrpcEngine] / [GrpcCodec]：本服务完全使用现有公开 API
 /// - 防重入：[_isRecovering] 守卫快速前台/后台切换场景
 class ConnectionGuardService {
-  static final _log = NebulaLogger('ConnectionGuard');
+  static final _log = const NebulaLogger('ConnectionGuard');
 
   final Ref _ref;
 

@@ -17,32 +17,10 @@ import '../../../core/services/server_clock.dart';
 ///
 /// 已知限制:
 /// - release 包(非 debug)下整个 Section 不会渲染
-/// - 实时刷新依赖 1s 定时器,UI 不会因 serverClock 内部变化自动更新
-///   (serverClock 是无状态单例,不通过 Riverpod 暴露)
-class ServerClockDebugSection extends StatefulWidget {
+/// - 实时刷新依赖 1s 定时器,但仅作用于"距上次同步"单行(见 [_LiveSinceLastSync]),
+///   UI 不会因 serverClock 内部变化自动更新(serverClock 是无状态单例)
+class ServerClockDebugSection extends StatelessWidget {
   const ServerClockDebugSection({super.key});
-
-  @override
-  State<ServerClockDebugSection> createState() => _ServerClockDebugSectionState();
-}
-
-class _ServerClockDebugSectionState extends State<ServerClockDebugSection> {
-  Timer? _ticker;
-
-  @override
-  void initState() {
-    super.initState();
-    // 1s 定时刷新(主要是让 msSinceLastSync 实时变化)
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _ticker?.cancel();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -94,11 +72,8 @@ class _ServerClockDebugSectionState extends State<ServerClockDebugSection> {
               label: '平均 RTT',
               value: clock.avgRttMs != null ? '${clock.avgRttMs} ms' : '(无)',
             ),
-            _DebugRow(
-              label: '距上次同步',
-              value: _formatDuration(clock.msSinceLastSync),
-              warn: clock.msSinceLastSync > 600000, // > 10min 警告
-            ),
+            // 仅此行每秒自愈（2.3：避免整 Card 高频重建）
+            const _LiveSinceLastSync(),
             _DebugRow(label: '样本数', value: '${clock.sampleCount} / $kMaxSamples'),
             _DebugRow(label: '累计同步', value: '${clock.syncCount} 次'),
             _DebugRow(
@@ -112,16 +87,37 @@ class _ServerClockDebugSectionState extends State<ServerClockDebugSection> {
       ),
     );
   }
+}
 
-  String _formatDuration(int ms) {
-    if (ms < 0) return '${ms}ms';
-    if (ms < 1000) return '$ms ms';
-    final secs = ms ~/ 1000;
-    if (secs < 60) return '${secs}s';
-    final mins = secs ~/ 60;
-    final remSecs = secs % 60;
-    return '${mins}m${remSecs}s';
+/// "距上次同步"实时行：自带 1s 定时器仅刷新本行文本，
+/// 不再触发整张调试面板的重建（UI_CODE_REVIEW 2.3）。
+class _LiveSinceLastSync extends StatelessWidget {
+  const _LiveSinceLastSync();
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<int>(
+      stream: Stream.periodic(const Duration(seconds: 1), (i) => i),
+      builder: (context, _) {
+        final ms = serverClock.msSinceLastSync;
+        return _DebugRow(
+          label: '距上次同步',
+          value: _formatDuration(ms),
+          warn: ms > 600000, // > 10min 警告
+        );
+      },
+    );
   }
+}
+
+String _formatDuration(int ms) {
+  if (ms < 0) return '${ms}ms';
+  if (ms < 1000) return '$ms ms';
+  final secs = ms ~/ 1000;
+  if (secs < 60) return '${secs}s';
+  final mins = secs ~/ 60;
+  final remSecs = secs % 60;
+  return '${mins}m${remSecs}s';
 }
 
 class _DebugRow extends StatelessWidget {

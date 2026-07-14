@@ -52,51 +52,64 @@ class LoadingBarrier extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
+    // 非激活时直接丢弃子树（替换为空），使 CircularProgressIndicator 的动画
+    // ticker 从渲染树移除并停止，避免 opacity=0 时仍常驻树持续消耗资源。
+    // 淡入动画仍由 AnimatedOpacity 在切回激活时播放。
+    if (!op.isActive) {
+      return const SizedBox.shrink();
+    }
+
     return Positioned.fill(
       child: AnimatedOpacity(
         opacity: op.isActive ? 1.0 : 0.0,
         duration: const Duration(milliseconds: 250),
-        child: IgnorePointer(
-          ignoring: !op.isActive,
+        // 点击遮罩（背景）即可关闭；卡片区域单独拦截，点击卡片不关闭。
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => ref.read(operationNotifierProvider.notifier).stop(),
           child: ColoredBox(
             // M3 scrim: 32% opacity
             color: scheme.scrim.withValues(alpha: 0.32),
             child: Center(
-              child: Card(
-                elevation: 3,
-                surfaceTintColor: scheme.surfaceTint,
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.xl,
-                    AppSpacing.xl,
-                    AppSpacing.xl,
-                    AppSpacing.lg,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {},
+                child: Card(
+                  elevation: 3,
+                  surfaceTintColor: scheme.surfaceTint,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 32,
-                        height: 32,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 3,
-                          color: scheme.primary,
-                        ),
-                      ),
-                      if (op.message != null) ...[
-                        const SizedBox(height: AppSpacing.lg),
-                        Text(
-                          op.message!,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            color: scheme.onSurface,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.xl,
+                      AppSpacing.xl,
+                      AppSpacing.xl,
+                      AppSpacing.lg,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 3,
+                            color: scheme.primary,
                           ),
                         ),
+                        if (op.message != null) ...[
+                          const SizedBox(height: AppSpacing.lg),
+                          Text(
+                            op.message!,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -107,3 +120,5 @@ class LoadingBarrier extends ConsumerWidget {
     );
   }
 }
+
+

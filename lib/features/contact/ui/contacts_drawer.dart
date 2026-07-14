@@ -2,12 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
-import '../../conversation/data/conversation_id_utils.dart' show ConversationIdUtils;
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/refresh_button.dart';
 import '../../../core/widgets/shimmer_list.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../providers/contact_list_view_model.dart';
 import 'contact_select_list.dart';
 
@@ -50,7 +49,7 @@ class ContactsDrawer extends ConsumerWidget {
                 height: 36,
                 decoration: BoxDecoration(
                   color: theme.colorScheme.tertiaryContainer,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
                 ),
                 child: Icon(Icons.group_outlined,
                     size: 20, color: theme.colorScheme.tertiary),
@@ -79,19 +78,12 @@ class ContactsDrawer extends ConsumerWidget {
                           icon: Icons.people_outline,
                           message: '暂无好友',
                         )
-                      : ContactSelectList(
+                      :                         ContactSelectList(
                           groupedFriends: groupedFriends,
                           onTap: (friend) {
-                            final myId = ref
-                                .read(tokenManagerProvider)
-                                .getCurrentUserId();
-                            if (myId == null) return;
-                            final convId = ConversationIdUtils
-                                .buildPrivateConversationId(
-                                  myId, friend.uid,
-                                );
                             context.push(
-                              '${RoutePaths.conversations}/$convId',
+                              RoutePaths.friendProfile
+                                  .replaceFirst(':uid', friend.uid.toString()),
                               extra: friend.display,
                             );
                           },
@@ -101,7 +93,7 @@ class ContactsDrawer extends ConsumerWidget {
             // ── 底部添加按钮 ──
             const Divider(height: 1),
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(AppSpacing.md),
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
@@ -130,7 +122,12 @@ class _ContactsHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 8, 8),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.sm,
+      ),
       child: Row(
         children: [
           Expanded(
@@ -161,7 +158,7 @@ class _RequestEntry extends StatelessWidget {
         height: 36,
         decoration: BoxDecoration(
           color: theme.colorScheme.primaryContainer,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
         ),
         child: Icon(Icons.person_add_outlined,
             size: 20, color: theme.colorScheme.primary),
@@ -200,11 +197,12 @@ class _RequestEntryShimmer extends StatelessWidget {
         width: 36,
         height: 36,
         decoration:
-            BoxDecoration(color: c, borderRadius: BorderRadius.circular(8)),
+            BoxDecoration(color: c, borderRadius: BorderRadius.circular(AppSpacing.radiusSm)),
       ),
       title: Container(width: 80, height: 12, color: c),
       trailing:
-          const Icon(Icons.chevron_right, size: 20, color: Colors.grey),
+          Icon(Icons.chevron_right,
+              size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
     );
   }
 }

@@ -9,6 +9,20 @@ import '../../../../generated/nebula/user/user.pb.dart';
 /// Flutter SearchDelegate，输入关键词 → 调用 FriendRepository.searchUser
 /// → 展示结果列表 → 多选好友。
 class UserSearchDelegate extends SearchDelegate<Set<int>> {
+  /// 按 query 缓存搜索 Future，避免 [buildSuggestions]/[buildResults] 每次
+  /// 重建都重新触发搜索（UI_CODE_REVIEW 2.3）。query 变化时才重新搜索。
+  Future<SearchUserResp>? _searchFuture;
+  String? _lastQuery;
+
+  Future<SearchUserResp> _cachedSearch(BuildContext context) {
+    final q = query.trim();
+    if (_searchFuture == null || _lastQuery != q) {
+      _lastQuery = q;
+      _searchFuture = _search(context);
+    }
+    return _searchFuture!;
+  }
+
   @override
   String get searchFieldLabel => '搜索好友';
 
@@ -46,7 +60,7 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
     if (query.trim().isEmpty) return const SizedBox.shrink();
 
     return FutureBuilder<SearchUserResp>(
-      future: _search(context),
+      future: _cachedSearch(context),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());

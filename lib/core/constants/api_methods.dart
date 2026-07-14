@@ -35,6 +35,12 @@ class ApiMethods {
   // ── chat ──
   static const String chatSend = 'chat/send';
 
+  // ── external service ──
+  /// 天气查询（和风天气），走服务端代理以保护 API Key 和配额。
+  static const String externalQueryWeather = 'external/query_weather';
+  /// 网页搜索（Serper API），走服务端代理以保护 API Key 和配额。
+  static const String externalWebSearch = 'external/web_search';
+
   // ── privacy ──
   static const String userSetPrivacy = 'user/setPrivacy';
   static const String userGetPrivacy = 'user/getPrivacy';
@@ -47,6 +53,13 @@ class ApiMethods {
   static const String friendReject = 'friend/reject';
   static const String friendDelete = 'friend/delete';
   static const String friendBatchCheck = 'friend/batchCheck';
+
+  // ── sensitive word（服务端动态拉取） ──
+  /// 敏感词词库分页下载（需登录）。客户端启动后拉取全量词库用于本地过滤。
+  static const String sensitiveWordDownload = 'system/sensitive_word_download';
+
+  /// 敏感词词库手动重载（管理员白名单）。强制从源重新拉取并重建，成功后推送更新通知。
+  static const String sensitiveWordReload = 'admin/sensitive_word_reload';
 
   // ── metadata key ──
   static const String authorizationHeader = 'authorization';

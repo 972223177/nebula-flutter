@@ -36,7 +36,7 @@ void main() {
 
     test('RateLimitException 包含默认重试时长', () {
       const exception = RateLimitException('请求频率超限');
-      expect(exception.retryAfter, equals(Duration(seconds: 30)));
+      expect(exception.retryAfter, equals(const Duration(seconds: 30)));
       expect(exception, isA<AppException>());
     });
 
@@ -45,24 +45,19 @@ void main() {
         '请求频率超限',
         retryAfter: Duration(seconds: 60),
       );
-      expect(exception.retryAfter, equals(Duration(seconds: 60)));
+      expect(exception.retryAfter, equals(const Duration(seconds: 60)));
     });
 
     test('所有异常类型可通过 switch 匹配', () {
-      AppException exception = const NetworkException('网络错误');
-      String type;
-      switch (exception) {
-        case NetworkException _:
-          type = 'network';
-        case UnauthorizedException _:
-          type = 'unauthorized';
-        case ServerException _:
-          type = 'server';
-        case CacheException _:
-          type = 'cache';
-        case RateLimitException _:
-          type = 'rate_limit';
-      }
+      final AppException exception = const NetworkException('网络错误');
+      final type = switch (exception) {
+        NetworkException _ => 'network',
+        UnauthorizedException _ => 'unauthorized',
+        ServerException _ => 'server',
+        CacheException _ => 'cache',
+        RateLimitException _ => 'rate_limit',
+        LlmRuntimeException _ => 'llm_runtime',
+      };
       expect(type, equals('network'));
     });
   });

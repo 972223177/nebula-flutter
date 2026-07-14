@@ -78,7 +78,7 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> with Cancel
             fromUsername: r.fromUsername,
             fromAvatar: r.fromAvatar,
             message: r.message,
-            status: 'PENDING',
+            status: r.status,
             createdAt: serverClock.nowMs(),
           )).toList();
       state = FriendRequestPageReady(

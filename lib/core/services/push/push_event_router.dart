@@ -48,7 +48,7 @@ import 'push_event_dispatcher.dart';
 /// - **路由表稳定**:Presence push 没有复杂业务逻辑(只更新内存),集中管理更清晰
 /// - **早期落地**:STATUS_CHANGED 是唯一一类"无 Feature 归属"的 push
 class PushEventRouter {
-  static final _log = NebulaLogger('PushEventRouter');
+  static final _log = const NebulaLogger('PushEventRouter');
 
   final PushEventDispatcher _dispatcher;
   final Ref _ref;

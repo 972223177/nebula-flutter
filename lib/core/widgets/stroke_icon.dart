@@ -15,7 +15,7 @@ enum StrokeType { check, cross }
 /// ```dart
 /// StrokeIcon(
 ///   size: 14,
-///   color: Colors.green,
+///   color: colorScheme.primary,
 ///   type: StrokeType.check,
 ///   animation: _controller,
 /// )

@@ -118,4 +118,20 @@ class FriendRepository {
       cancelToken: cancelToken,
     );
   }
+
+  /// 批量获取用户资料（昵称/头像）。
+  ///
+  /// 用于 FRIEND_ACCEPTED push 补全好友资料——该 push 仅带 uid，
+  /// 不含 username/displayName/avatarUrl，需主动向 [ApiMethods.userBatchGet] 拉取。
+  Future<BatchGetUserResp> userBatchGet(List<int> uids, {CancelToken? cancelToken}) {
+    final request = BatchIdRequest(
+      uids: uids.map((id) => Int64(id)).toList(),
+    );
+    return _codec.sendRequest<BatchIdRequest, BatchGetUserResp>(
+      method: ApiMethods.userBatchGet,
+      request: request,
+      fromBuffer: BatchGetUserResp.fromBuffer,
+      cancelToken: cancelToken,
+    );
+  }
 }

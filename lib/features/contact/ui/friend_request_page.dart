@@ -7,6 +7,7 @@ import '../../../core/widgets/refresh_button.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../data/models/friend_model.dart';
 import '../providers/friend_request_view_model.dart';
 
@@ -133,10 +134,8 @@ class _RequestTile extends StatelessWidget {
                   req.displayName.isNotEmpty && req.displayName != 'Unknown'
                       ? req.displayName[0].toUpperCase()
                       : '?',
-                  style: TextStyle(
+                  style: theme.textTheme.titleMedium?.copyWith(
                     color: scheme.onPrimaryContainer,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 18,
                   ),
                 ),
               ),
@@ -167,7 +166,7 @@ class _RequestTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            // 操作按钮
+            // 操作按钮：仅待处理(PENDING)请求可操作；其余按真实状态展示文案。
             if (isOperating)
               SizedBox(
                 width: 24,
@@ -177,7 +176,7 @@ class _RequestTile extends StatelessWidget {
                   color: scheme.primary,
                 ),
               )
-            else
+            else if (req.status == 'PENDING')
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -195,6 +194,13 @@ class _RequestTile extends StatelessWidget {
                     onTap: onAccept,
                   ),
                 ],
+              )
+            else
+              Text(
+                _statusLabel(req.status),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
           ],
         ),
@@ -219,21 +225,41 @@ class _ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 视觉圆点固定 36×36，但命中/点击区外扩到 M3 最小触摸目标 48×48，
+    // 避免 36 命中区在拇指操作下误触相邻按钮。
     return Tooltip(
       message: tooltip,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.1),
-            shape: BoxShape.circle,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        child: SizedBox(
+          width: AppSpacing.touchTarget,
+          height: AppSpacing.touchTarget,
+          child: Center(
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 20, color: color),
+            ),
           ),
-          child: Icon(icon, size: 20, color: color),
         ),
       ),
     );
+  }
+}
+
+/// 非待处理请求的展示文案（按服务端真实状态）。
+String _statusLabel(String status) {
+  switch (status) {
+    case 'ACCEPTED':
+      return '已添加好友';
+    case 'REJECTED':
+      return '已拒绝';
+    default:
+      return '待验证';
   }
 }

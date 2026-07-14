@@ -68,6 +68,8 @@ class PushEventType extends $pb.ProtobufEnum {
       PushEventType._(14, _omitEnumNames ? '' : 'STATUS_CHANGED');
   static const PushEventType DISCONNECT =
       PushEventType._(15, _omitEnumNames ? '' : 'DISCONNECT');
+  static const PushEventType SENSITIVE_WORD_UPDATED =
+      PushEventType._(16, _omitEnumNames ? '' : 'SENSITIVE_WORD_UPDATED');
 
   static const $core.List<PushEventType> values = <PushEventType>[
     PUSH_EVENT_UNSPECIFIED,
@@ -86,10 +88,11 @@ class PushEventType extends $pb.ProtobufEnum {
     DELIVERY_ACK,
     STATUS_CHANGED,
     DISCONNECT,
+    SENSITIVE_WORD_UPDATED,
   ];
 
   static final $core.List<PushEventType?> _byValue =
-      $pb.ProtobufEnum.$_initByValueList(values, 15);
+      $pb.ProtobufEnum.$_initByValueList(values, 16);
   static PushEventType? valueOf($core.int value) =>
       value < 0 || value >= _byValue.length ? null : _byValue[value];
 

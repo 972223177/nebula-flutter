@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/swipe_action_registry.dart';
 import '../../../core/widgets/swipe_layer.dart';
+import '../providers/swipe_dragging_provider.dart';
 import '../../conversation/data/models/conversation_model.dart';
 
 /// 会话条目组件。
@@ -15,7 +17,7 @@ import '../../conversation/data/models/conversation_model.dart';
 /// - **长按**：直接展开同一组侧滑操作（与左滑效果一致），便于发现功能。
 /// - **单击**：进入会话（已展开时再次点击会先收起）。
 /// - 列表滚动会自动收起已展开的侧滑菜单（全局 [SwipeActionController] 控制）。
-class ConversationTile extends StatefulWidget {
+class ConversationTile extends ConsumerStatefulWidget {
   final ConversationModel conversation;
   final VoidCallback onTap;
   final VoidCallback? onDelete;
@@ -28,10 +30,10 @@ class ConversationTile extends StatefulWidget {
   });
 
   @override
-  State<ConversationTile> createState() => _ConversationTileState();
+  ConsumerState<ConversationTile> createState() => _ConversationTileState();
 }
 
-class _ConversationTileState extends State<ConversationTile>
+class _ConversationTileState extends ConsumerState<ConversationTile>
     with SingleTickerProviderStateMixin {
   static const double _actionWidth = 88;
 
@@ -60,10 +62,9 @@ class _ConversationTileState extends State<ConversationTile>
 
   void _onCtrlChanged() {
     if (_disposed) return;
-    // 同步给 controller（用于滚动收起时检测）
+    // 进度同步给 SwipeActionController（用于滚动收起检测）；
+    // 不再 setState，逐帧重建收敛到 build 内的 AnimatedBuilder。
     _controller?.progress = _ctrl?.value ?? 0;
-    // 触发 UI 重建，让 SwipeLayer 的 progress 参数变化
-    if (mounted) setState(() {});
   }
 
   @override
@@ -131,10 +132,8 @@ class _ConversationTileState extends State<ConversationTile>
                     ? conversation.displayName[0]
                     : '?')
                 .toUpperCase(),
-            style: TextStyle(
+            style: theme.textTheme.titleMedium?.copyWith(
               color: theme.colorScheme.onPrimaryContainer,
-              fontWeight: FontWeight.w600,
-              fontSize: 18,
             ),
           ),
         ),
@@ -163,12 +162,12 @@ class _ConversationTileState extends State<ConversationTile>
               ),
             ),
             if (hasUnread) ...[
-              const SizedBox(height: 4),
+              AppSpacing.gapXs,
               Container(
                 // M3: 未读数胶囊 8dp 水平 / 2dp 垂直,圆角 12dp
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSpacing.sm,
-                  vertical: 2,
+                  vertical: AppSpacing.xs,
                 ),
                 decoration: BoxDecoration(
                   color: theme.colorScheme.primary,
@@ -217,17 +216,28 @@ class _ConversationTileState extends State<ConversationTile>
       },
     );
 
-    return SwipeLayer(
-      // 受控组件：父级传入 progress 与手势回调，不再持有 State
-      progress: _ctrl?.value ?? 0,
-      onDragUpdate: _setFromDrag,
-      onDragStart: () {
-        final ctl = _controller;
-        if (ctl != null) SwipeActionRegistry.setCurrent(ctl);
-      },
-      onDragEnd: _endDrag,
-      action: action,
-      actionWidth: _actionWidth,
+    // 动画每帧仅重建 SwipeLayer 叶子（progress 驱动），
+    // 静态 tile（头像/文字/未读胶囊）作为 child 在帧间引用稳定、不重建。
+    return AnimatedBuilder(
+      animation: _ctrl!,
+      builder: (_, child) => SwipeLayer(
+        // 受控组件：父级传入 progress 与手势回调，不再持有 State
+        progress: _ctrl!.value,
+        onDragUpdate: _setFromDrag,
+        onDragStart: () {
+          // 拖拽开始：禁用父列表滚动，避免与纵向滚动在手势竞技场争抢（1.10）。
+          ref.read(swipeDraggingProvider.notifier).setDragging(true);
+          final ctl = _controller;
+          if (ctl != null) SwipeActionRegistry.setCurrent(ctl);
+        },
+        onDragEnd: () {
+          ref.read(swipeDraggingProvider.notifier).setDragging(false);
+          _endDrag();
+        },
+        action: action,
+        actionWidth: _actionWidth,
+        child: child!,
+      ),
       child: tile,
     );
   }

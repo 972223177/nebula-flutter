@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/constants/route_paths.dart';
 import '../../../../core/utils/nebula_logger.dart';
+import '../../../../core/widgets/app_refresh_indicator.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/nebula_dialog.dart';
+import '../../../../core/widgets/operation_spinner.dart';
+import '../../../../core/widgets/refresh_button.dart';
 import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
 import '../providers/group_info_view_model.dart';
@@ -25,20 +29,23 @@ class GroupInfoPage extends ConsumerStatefulWidget {
 }
 
 class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
-  static final _log = NebulaLogger('GroupInfoPage');
-  bool _loaded = false;
+  static const _log = NebulaLogger('GroupInfoPage');
+
+  @override
+  void initState() {
+    super.initState();
+    // 进入页面一次性加载群信息：放 initState（仅执行一次），
+    // 避免把副作用写在 build() 内（MVN 禁止项，且会被 rebuild 反复进入）。
+    // ViewModel 首屏 scopedBuild 在 _currentGroupId==null 时返回 Loading，
+    // 等待此处 loadGroup 写入 groupId 后才订阅成员、组合 Ready。
+    ref.read(groupInfoViewModelProvider.notifier).loadGroup(widget.groupId);
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(groupInfoViewModelProvider);
     final vm = ref.read(groupInfoViewModelProvider.notifier);
     final theme = Theme.of(context);
-
-    // 首次加载（仅一次）
-    if (!_loaded) {
-      _loaded = true;
-      Future.microtask(() => vm.loadGroup(widget.groupId));
-    }
 
     // 副作用：errorMessage 变化时弹 SnackBar + 消费（重复相同值不触发）
     ref.listen<GroupInfoPageState>(groupInfoViewModelProvider, (prev, next) {
@@ -63,27 +70,42 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
       }
     }
 
-    return switch (state) {
-      GroupInfoPageLoading() => Scaffold(
-          appBar: AppBar(title: const Text('群信息')),
-          body: const ShimmerGroupInfo(),
-        ),
-      GroupInfoPageError(:final message) => Scaffold(
-          appBar: AppBar(title: const Text('群信息')),
-          body: EmptyState(
-            icon: Icons.error_outline,
-            message: '加载失败: $message',
-            onRetry: onRefresh,
-          ),
-        ),
-      GroupInfoPageReady(
+    // 统一 Scaffold/AppBar：所有状态共享一个 AppBar，避免嵌套 Scaffold 双重 AppBar。
+    late final List<Widget> actions;
+    late final Widget body;
+    switch (state) {
+      case GroupInfoPageLoading():
+        actions = const [];
+        body = const ShimmerGroupInfo();
+      case GroupInfoPageError(:final message):
+        actions = const [];
+        body = EmptyState(
+          icon: Icons.error_outline,
+          message: '加载失败: $message',
+          onRetry: onRefresh,
+        );
+      case GroupInfoPageReady(
         :final group,
         :final members,
         :final isOwner,
         :final currentUserId,
         :final operatingMessage,
-      ) =>
-        GroupInfoContent(
+      ):
+        actions = [
+          if (AppRefreshIndicator.isDesktop)
+            RefreshButton(onRefresh: onRefresh),
+          if (isOwner)
+            IconButton(
+              icon: OperationSpinner(
+                isLoading: operatingMessage != null,
+                child: const Icon(Icons.edit),
+              ),
+              onPressed: operatingMessage != null
+                  ? null
+                  : () => _editGroupName(context, group.name, widget.groupId, vm),
+            ),
+        ];
+        body = GroupInfoContent(
           group: group,
           members: members,
           isOwner: isOwner,
@@ -101,10 +123,25 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
               _confirmKick(context, uid, name, widget.groupId, vm),
           onLeave: (name) =>
               _confirmLeave(context, name, widget.groupId, vm),
-        ),
-      GroupInfoPageOperating() =>
-        const Scaffold(body: SizedBox.shrink()), // 由 Ready.operatingMessage 状态处理
-    };
+          // 显式直达群会话（groupId 即会话 ID），与建群成功 pushReplacement 同一范式。
+          // 不依赖「从群聊进入」的隐式 pop 假设，避免从群列表/搜索进入时退回错误页甚至退出 app。
+          onEnterChat: () => context.pushReplacement(
+            '${RoutePaths.conversations}/${widget.groupId}',
+          ),
+        );
+      case GroupInfoPageOperating():
+        // 实际由 Ready.operatingMessage 承载，此分支作为降级占位。
+        actions = const [];
+        body = const ShimmerGroupInfo();
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('群信息'),
+        actions: actions,
+      ),
+      body: body,
+    );
   }
 }
 

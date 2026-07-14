@@ -16,6 +16,7 @@ import '../../../features/conversation/providers/conversation_list_provider.dart
 import '../../../features/group/providers/group_notifier.dart';
 import '../../../generated/nebula/conversation/conversation.pb.dart';
 import '../../utils/nebula_logger.dart';
+import '../active_chat_registry.dart';
 import '../local/database_provider.dart';
 import '../server_clock.dart';
 import 'compensate_state.dart';
@@ -26,8 +27,13 @@ import 'grpc_isolate_event.dart';
 /// 在 gRPC 重连成功后由 [GrpcEngine.onReconnectSuccess] 触发，
 /// 串行执行 5 步补拉流程并把结果通过 Notifier 公开方法下发到 UI / Drift：
 ///
-/// 1. 拉取会话列表 → `ConversationListNotifier.onConversationsFetched`
-/// 2. 对每个会话：查 seq + 按 gap 拉消息 → `ChatNotifier.onMessagesPulled`
+/// 1. 拉取会话列表 → `ConversationListNotifier.fetchAndWrite`(含 inflight 守卫,与首屏 build 共享同一 RPC)
+///    (同时刷新各会话「消息概要」lastMessagePreview/lastMessageTs，
+///     由 `upsertPreservingUnread` 写库，不依赖步骤 2)
+/// 2. **仅对活跃会话**(已在聊天页打开、注册进 `ActiveChatRegistry` 的)补拉消息：
+///    查 seq + 按 gap 拉消息。非活跃会话不在此全量补拉——其概要已由步骤 1 刷新，
+///    完整历史等用户点进去时由 `ChatNotifier._syncFromServer` 自行 backward 追平
+///    (见 N1：避免断连补偿为几十个会话各发 getSeq + 多轮 pull)
 /// 3. 拉取好友请求 + 好友列表 → `ContactNotifier.onFriendsRefreshed`
 /// 4. 对每个群会话：拉群成员 → `GroupNotifier.onMembersUpdated`
 /// 5. 收尾通知 → `ConversationListNotifier.onCompensationComplete`
@@ -43,7 +49,7 @@ import 'grpc_isolate_event.dart';
 /// ## 步骤超时
 /// 每个步骤有独立超时保护（[_stepTimeout]），避免某步 hang 导致整个补偿卡死。
 class ReconnectCompensationService {
-  static final _log = NebulaLogger('ReconnectCompensationService');
+  static final _log = const NebulaLogger('ReconnectCompensationService');
 
   /// 每个补偿步骤的硬超时（避免某步 hang 阻塞整个补偿流程）。
   static const Duration _stepTimeout = Duration(seconds: 15);
@@ -119,25 +125,34 @@ class ReconnectCompensationService {
     final state = CompensateState(startedAt: serverClock.now());
     final errors = <String, Object>{};
 
-    // 步骤 1: 拉取会话列表
+    // 步骤 1: 拉取会话列表 —— 经 ConversationListNotifier.fetchAndWrite 单一入口。
+    // 该入口含 inflight 守卫,与首屏 build 的拉取并发时共享同一 repo.list(),
+    // 避免「首屏 + 重连」双拉;失败经 onError 记入 errors map(不再直接调 RPC)。
     ConvListResp? convListResp;
-    try {
-      final convRepo = _container.read(conversationRepositoryProvider);
-      convListResp =
-          await convRepo.list().timeout(_stepTimeout);
-      _container
-          .read(conversationListProvider.notifier)
-          .onConversationsFetched(convListResp);
-    } catch (e) {
-      _log.error('步骤 1 conversation/list 失败: $e', error: e);
-      errors[ApiMethods.conversationList] = e;
-    }
+    convListResp = await _container
+        .read(conversationListProvider.notifier)
+        .fetchAndWrite(
+          onError: (m) => errors[ApiMethods.conversationList] = Exception(m),
+        );
 
-    // 步骤 2: 并发补拉全量会话的消息（HTTP/2 多路复用，5 个一批）
+    // 步骤 2: 仅对「活跃会话」(ActiveChatRegistry 中已打开的) 并发补拉消息。
+    //
+    // 非活跃会话不在此全量补拉:其「消息概要」(lastMessagePreview/lastMessageTs)
+    // 已由步骤 1 的 ConvListResp 刷新;完整历史等用户点进会话时由 ChatNotifier
+    // 的 _syncFromServer 自行 backward 追平。这样断连补偿不再为几十个会话各发
+    // getSeq + 多轮 pull,显著降低带宽与时延(N1)。
     if (convListResp != null) {
+      final activeChats = _container.read(activeChatRegistryProvider);
       final toCompensate = convListResp.conversations
-          .where((c) => c.conversationId.isNotEmpty)
+          .where(
+            (c) =>
+                c.conversationId.isNotEmpty && activeChats.contains(c.conversationId),
+          )
           .toList();
+      _log.info(
+        '步骤 2:对 ${toCompensate.length}/${convListResp.conversations.length} '
+        '个活跃会话补拉消息,其余依赖概要刷新 + 打开时自补',
+      );
 
       var i = 0;
       while (i < toCompensate.length) {
@@ -169,22 +184,30 @@ class ReconnectCompensationService {
     }
 
     // 步骤 4: 群成员（仅缓存中已有群；新群等下一轮）
+    // C1: 改为并发批处理（与步骤 2 同策略），避免长群列表逐个 await 阻塞整个补偿流程。
     if (convListResp != null) {
-      for (final conv in convListResp.conversations) {
-        // 校验群聊类型
-        if (conv.type != 'group' || conv.conversationId.isEmpty) continue;
-        try {
-          final convRepo = _container.read(conversationRepositoryProvider);
-          final members = await convRepo
-              .groupMembers(conv.conversationId)
-              .timeout(_stepTimeout);
-          _container
-              .read(groupNotifierProvider.notifier)
-              .onMembersUpdated(conv.conversationId, members);
-        } catch (e) {
-          _log.error('步骤 4 group=${conv.conversationId} 失败: $e', error: e);
-          errors['group/${conv.conversationId}/members'] = e;
-        }
+      final groupConvs = convListResp.conversations
+          .where((c) => c.type == 'group' && c.conversationId.isNotEmpty)
+          .toList();
+      var gi = 0;
+      while (gi < groupConvs.length) {
+        final batch = groupConvs.skip(gi).take(_pullConcurrency);
+        final futures = batch.map((conv) async {
+          try {
+            final convRepo = _container.read(conversationRepositoryProvider);
+            final members = await convRepo
+                .groupMembers(conv.conversationId)
+                .timeout(_stepTimeout);
+            _container
+                .read(groupNotifierProvider.notifier)
+                .onMembersUpdated(conv.conversationId, members);
+          } catch (e) {
+            _log.error('步骤 4 group=${conv.conversationId} 失败: $e', error: e);
+            errors['group/${conv.conversationId}/members'] = e;
+          }
+        });
+        await Future.wait(futures);
+        gi += _pullConcurrency;
       }
     }
 
@@ -269,11 +292,14 @@ class ReconnectCompensationService {
       // 直接写库(绕开 chatNotifier):SSOT 原则,补偿数据应直接入 Drift,
       // 不触发 chatNotifier build(否则会再调 _syncFromServer 拉一次 backward,
       // 与本次 forward 重复)。Stream 推 UI 自然反映。
-      await messagesDao.upsertBatch(
-        pullResp.messages
-            .map((m) => MessageModel.fromProto(m, status: MessageStatus.sent))
-            .toList(),
-      );
+      // 按 msgId 去重:命中本地已存在行复用其 localId + 沿用当前状态,
+      // 避免重连补偿把已落库消息再拉一遍造成重复气泡(见 mapPulledMessages)。
+      final msgIds = pullResp.messages
+          .map((m) => m.msgId.toInt())
+          .where((id) => id > 0);
+      final existing = await messagesDao.findExistingByMsgIds(convId, msgIds);
+      final models = mapPulledMessages(pullResp.messages, existing);
+      await messagesDao.upsertBatch(models);
 
       // 用最新 max(msgId) 作下一轮 cursor
       final newMax = await messagesDao.getMaxMsgId(convId);

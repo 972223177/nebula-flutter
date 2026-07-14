@@ -131,18 +131,17 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
 
       // 跨表传播:把每个成员的元数据 upsert 到 user_info 表,
       // 后续 chat/contact 路径查"对方名字"时(走 UserInfoDao.findByUid)直接命中。
+      // 批量 upsert:把 N 条逐条 IO 合并为单事务(性能项 B4)。
       if (resp.members.isNotEmpty) {
         final userInfoDao = ref.read(userInfoDaoProvider);
         final now = serverClock.nowMs();
-        for (final m in resp.members) {
-          await userInfoDao.upsert(UserInfoModel(
-            uid: m.uid.toInt(),
-            username: m.username,
-            displayName: m.displayName.isEmpty ? null : m.displayName,
-            avatarUrl: m.avatarUrl.isEmpty ? null : m.avatarUrl,
-            updatedAt: now,
-          ));
-        }
+        await userInfoDao.upsertBatch(resp.members.map((m) => UserInfoModel(
+              uid: m.uid.toInt(),
+              username: m.username,
+              displayName: m.displayName.isEmpty ? null : m.displayName,
+              avatarUrl: m.avatarUrl.isEmpty ? null : m.avatarUrl,
+              updatedAt: now,
+            )).toList(growable: false));
       }
 
       // 群元数据(从 conversations 表取 — SSOT 化)
@@ -192,8 +191,12 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     try {
       await ref.read(groupRepositoryProvider).leave(groupId, cancelToken: token);
       if (token.isCancelled) return;
-      // 离开群:清空本群全部成员(本用户视角)
+      // 离开群:清空本群全部成员(本用户视角) + 删除本地群会话行。
+      // conversationId == groupId(见 group_members_table.dart),删行后
+      // 「我的群组」与「主会话列表」(均读 conversations 表)不再残留已退群,
+      // 避免用户还能点进已退出的群(P1-4)。
       await ref.read(groupMembersDaoProvider).deleteByGroup(groupId);
+      await ref.read(conversationsDaoProvider).deleteById(groupId);
     } catch (e) {
       if (!token.isCancelled) state = GroupError(message: '$e');
     }

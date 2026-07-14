@@ -14,6 +14,7 @@ import 'package:nebula_flutter/features/conversation/providers/conversation_push
 import 'package:nebula_flutter/features/conversation/providers/conversation_sync_handler.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
+import 'package:nebula_flutter/core/utils/list_content_equality.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 
@@ -39,6 +40,23 @@ class ConvListError extends ConversationListState {
   const ConvListError({required this.message});
 }
 
+// 会话渲染相关字段投影(供 .distinctContent 去重用)。
+//
+// 仅投影影响列表展示的字段(conversationId/type/name/avatarUrl/lastMessagePreview/
+// lastMessageTs/unreadCount/lastUpdatedAt)。未读变更、新消息预览、会话名都在此范围;
+// createdAt/lastReadMsgId 不投影(不影响列表展示)。字段均为基础可发送类型,可直接
+// 跨 isolate。去重网关让"幂等重写相同元数据/重连补偿重拉"不再触发整列表重建。
+List<Object?> _convKeys(ConversationModel c) => [
+      c.conversationId,
+      c.type,
+      c.name,
+      c.avatarUrl,
+      c.lastMessagePreview,
+      c.lastMessageTs,
+      c.unreadCount,
+      c.lastUpdatedAt,
+    ];
+
 // ==========================================================================
 // Notifier — 瘦身后只负责 state + stream 订阅 + 协调 handler
 // ==========================================================================
@@ -57,10 +75,15 @@ class ConversationListNotifier extends Notifier<ConversationListState>
     with CancelScope<ConversationListState> {
   StreamSubscription<List<ConversationModel>>? _sub;
   final List<StreamSubscription> _pushSubs = [];
-  static final _log = NebulaLogger('ConversationListNotifier');
+  static final _log = const NebulaLogger('ConversationListNotifier');
 
   /// 已上报过的最大 msgId（按会话），单调递增去重。
   final Map<String, int> _lastReportedRead = {};
+
+  /// 当前用户 ID（String 形式），取不到时回退 '0'。
+  /// 统一收敛多处 getCurrentUserId 取值到单点(P2-3)。
+  String get _userId =>
+      ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
 
   @override
   ConversationListState scopedBuild() {
@@ -86,15 +109,15 @@ class ConversationListNotifier extends Notifier<ConversationListState>
       return const ConvListLoaded(conversations: []);
     }
 
-    final userId =
-        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
-    final currentUserId =
-        ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
+    final userId = _userId;
+    final currentUserId = int.tryParse(userId) ?? 0;
     final dao = ref.watch(conversationsDaoProvider);
 
     // 唯一 state 写入点:Stream 回调
     // DAO watchAll 已保证未读优先 + lastUpdatedAt DESC 输出,无需内存重排。
-    _sub = dao.watchAll(userId).listen((convs) {
+    // 去重网关:.distinctContent 把"内容未变重发"丢弃在进 state 之前(如重连补偿
+    // 重写相同元数据、refresh 拉到相同内容),避免无谓的整列表重建。
+    _sub = dao.watchAll(userId).distinctContent(_convKeys).listen((convs) {
       if (cancelToken.isCancelled) return;
       state = ConvListLoaded(conversations: convs);
     });
@@ -137,15 +160,12 @@ class ConversationListNotifier extends Notifier<ConversationListState>
       _pushSubs.clear();
     });
 
-    // 初始拉取 — 委派给 handler(Stream 自动推 UI,不写 state)
+    // 初始拉取 — 经 fetchAndWrite 单一入口(含 inflight 守卫,Stream 自动推 UI)。
     // CancelScope mixin 已自动创建 cancelToken,同时管理 build/refresh 的令牌生命周期。
     Future.microtask(() {
       if (cancelToken.isCancelled) return;
-      fetchAndWriteConversations(
-        ref,
-        userId,
-        cancelToken: cancelToken,
-        isBackground: false,
+      // 与重连补偿步骤 1 共享同一 repo.list(),避免首屏 + 重连并发双拉。
+      fetchAndWrite(
         onError: (msg) {
           if (!cancelToken.isCancelled) state = ConvListError(message: msg);
         },
@@ -157,38 +177,40 @@ class ConversationListNotifier extends Notifier<ConversationListState>
 
   /// 手动刷新(供 UI 下拉刷新/刷新按钮调用)。
   ///
-  /// 不设置 Loading 状态——[RefreshIndicator] 自身已有动画反馈。
-  /// 写库后由 Stream 推 UI;若数据未变则 Stream 不推、UI 维持当前 Ready 态。
-  /// 返回 `true` 表示成功,`false` 表示失败(驱动 [RefreshButton] 动画)。
+  /// 复用 [fetchAndWrite] 单一入口(含 inflight 守卫);不设置 Loading 状态——
+  /// [RefreshIndicator] 自身已有动画反馈。写库后由 Stream 推 UI;若数据未变
+  /// 则 Stream 不推、UI 维持当前 Ready 态。返回 `true` 表示成功,`false` 表示失败。
   Future<bool> refresh() async {
     if (cancelToken.isCancelled) return false;
-    final userId =
-        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
-    // CancelScope mixin 已管理 cancelToken 生命周期,直接复用。
-    return refreshConversations(
-      ref,
-      userId,
-      cancelToken: cancelToken,
-      isBackground: false,
+    final resp = await fetchAndWrite(
       onError: (msg) {
         if (!cancelToken.isCancelled) state = ConvListError(message: msg);
       },
     );
+    return resp != null;
   }
 
   /// 删除会话(仅删除记录)。
   Future<void> deleteConversation(String conversationId) =>
       ops.deleteConversation(ref, conversationId);
 
-  // ── ReconnectCompensationService 入口 ──
+  // ── 会话列表统一拉取入口(首屏 / 刷新 / 重连补偿) ──
 
-  /// 供 ReconnectCompensationService 调用。
-  /// 数据已由 service 拉好,这里只**写库**(避免再调一次 RPC)。
-  /// Stream 推 UI 自动反映新数据。
-  Future<void> onConversationsFetched(ConvListResp resp) async {
-    final userId =
-        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
-    await writeConvListResp(ref, resp, userId);
+  /// 聚合「服务端拉取会话列表 → 写库」的单一入口。
+  ///
+  /// 含 module 级 inflight 守卫([fetchConversations] 内):首屏 build 与
+  /// 重连补偿步骤 1 并发触发时只发 **1 次** `repo.list()`,避免重复 RPC。
+  /// [onError] 由各场景自行决定语义(首屏填 [ConvListError]、补偿记 errors map)。
+  Future<ConvListResp?> fetchAndWrite({
+    void Function(String message)? onError,
+  }) async {
+    if (cancelToken.isCancelled) return null;
+    return fetchConversations(
+      ref,
+      _userId,
+      cancelToken: cancelToken,
+      onError: onError,
+    );
   }
 
   /// 供 ReconnectCompensationService 调用的收尾通知。
@@ -207,7 +229,7 @@ class ConversationListNotifier extends Notifier<ConversationListState>
   Future<void> debugOnChatMessage(ChatMessage msg) => handleChatMessage(
     ref,
     msg,
-    ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0',
+    _userId,
   );
 
   // ── 已读上报 ──

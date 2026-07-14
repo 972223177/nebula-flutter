@@ -1,19 +1,16 @@
 import 'dart:async';
 
-import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/conversation_touchpoint.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
+import 'package:nebula_flutter/core/services/user_info_service.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
-import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 
 /// 消息发送管线辅助类。
 ///
@@ -167,24 +164,18 @@ class ChatMessageSender {
     await upsertConv(conv);
     _log.info('会话已创建/恢复: $actualConvId');
 
-    // 未命名私聊：通过 user/batchGet 查询对方显示名
+    // 未命名私聊：通过 UserInfoService 查询对方显示名(local-first + 缓存写回)
     if ((conv.name == null || conv.name!.isEmpty) && conv.type == 'single') {
       final peerUid = ConversationIdUtils.extractPeerUid(actualConvId, userId);
       if (peerUid != null) {
         try {
-          final codec = _ref.read(grpcCodecProvider);
-          final batchResp = await codec.sendRequest(
-            method: ApiMethods.userBatchGet,
-            request: BatchIdRequest(uids: [Int64(peerUid)]),
-            fromBuffer: BatchGetUserResp.fromBuffer,
-            cancelToken: token,
-          );
-          if (!token.isCancelled && batchResp.users.isNotEmpty) {
-            final peer = batchResp.users.first;
-            if (peer.displayName.isNotEmpty) {
-              await upsertConv(conv.copyWith(name: peer.displayName));
-              _log.info('会话名称已更新: $actualConvId -> ${peer.displayName}');
-            }
+          final info =
+              await _ref.read(userInfoServiceProvider).resolve(peerUid);
+          if (!token.isCancelled &&
+              info != null &&
+              (info.displayName?.isNotEmpty ?? false)) {
+            await upsertConv(conv.copyWith(name: info.displayName));
+            _log.info('会话名称已更新: $actualConvId -> ${info.displayName}');
           }
         } catch (e) {
           _log.warning('查询用户信息失败: $e');

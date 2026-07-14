@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/services/local/database_provider.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/nebula_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
 import '../../conversation/data/models/conversation_model.dart';
@@ -65,18 +66,20 @@ class GroupListPage extends ConsumerWidget {
               message: '暂无群组',
             );
           }
-          return ListView.builder(
-            itemCount: groups.length,
-            itemBuilder: (context, index) {
-              final g = groups[index];
-              return ConversationTile(
-                conversation: g,
-                onTap: () => context.push(
-                  '${RoutePaths.conversations}/${g.conversationId}',
-                  extra: g.displayName,
-                ),
-              );
-            },
+          return NebulaListView(
+            child: ListView.builder(
+              itemCount: groups.length,
+              itemBuilder: (context, index) {
+                final g = groups[index];
+                return ConversationTile(
+                  key: ValueKey(g.conversationId),
+                  conversation: g,
+                  onTap: () => context.push(
+                    '${RoutePaths.conversations}/${g.conversationId}',
+                  ),
+                );
+              },
+            ),
           );
         },
       ),

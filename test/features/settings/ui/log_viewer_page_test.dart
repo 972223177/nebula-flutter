@@ -148,4 +148,74 @@ void main() {
     await tester.pumpWidget(_buildPage());
     expect(find.byIcon(Icons.copy), findsOneWidget);
   });
+
+  // ── 2.3 回归：定时器隔离到列表子组件，新增日志仍能在 1s 内出现 ──
+
+  testWidgets('运行中添加日志经 1s 定时器应出现在列表（不影响日志输出）',
+      (tester) async {
+    await tester.pumpWidget(_buildPage());
+    expect(find.text('运行时新增日志'), findsNothing);
+
+    LogBuffer.add(
+      LogEntry(
+        timestamp: DateTime(2026, 7, 4, 22, 0, 0),
+        level: LogLevel.info,
+        tag: 'Timer',
+        message: '运行时新增日志',
+      ),
+    );
+
+    // 等待一次 1s tick（不用 pumpAndSettle，避免周期定时器挂起）。
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('运行时新增日志'), findsOneWidget);
+  });
+
+  // ── 展开态按条目 id 记录（修复索引漂移，见 2.6 同类问题）──
+
+  testWidgets('超长日志可展开收起，且各条目按 id 独立记录不因新增日志漂移',
+      (tester) async {
+    const longMsg = 'l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10'; // ≥10 换行 → 可溢出展开
+    LogBuffer.add(LogEntry(
+      timestamp: DateTime(2026, 7, 4, 22, 0, 0),
+      level: LogLevel.info,
+      tag: 'A',
+      message: longMsg,
+    ));
+    LogBuffer.add(LogEntry(
+      timestamp: DateTime(2026, 7, 4, 22, 0, 1),
+      level: LogLevel.info,
+      tag: 'B',
+      message: longMsg,
+    ));
+
+    await tester.pumpWidget(_buildPage());
+
+    // 初始两条均可展开，无收起图标
+    expect(find.byIcon(Icons.expand_more), findsNWidgets(2));
+    expect(find.byIcon(Icons.expand_less), findsNothing);
+
+    // 点击第一条的 expand_more 图标展开
+    await tester.tap(find.byIcon(Icons.expand_more).first, warnIfMissed: true);
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // 展开后该条出现收起图标，另一条仍展开更多
+    expect(find.byIcon(Icons.expand_more), findsNWidgets(1));
+    expect(find.byIcon(Icons.expand_less), findsOneWidget);
+
+    // 新增一条日志后，已展开态不丢失（按 id 记录，而非随索引漂移）
+    LogBuffer.add(LogEntry(
+      timestamp: DateTime(2026, 7, 4, 22, 0, 2),
+      level: LogLevel.info,
+      tag: 'C',
+      message: '短消息',
+    ));
+    await tester.pump(const Duration(seconds: 1)); // 等 1s 定时器刷新列表
+    expect(find.byIcon(Icons.expand_less), findsOneWidget);
+
+    // 收起第一条，独立不影响其他条目
+    await tester.tap(find.byIcon(Icons.expand_less).first, warnIfMissed: true);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byIcon(Icons.expand_less), findsNothing);
+    expect(find.byIcon(Icons.expand_more), findsNWidgets(2));
+  });
 }

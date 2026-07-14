@@ -29,7 +29,16 @@ import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
+import 'package:nebula_flutter/core/services/active_chat_registry.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// 把 ConvListResp 里的会话全部注册为「活跃会话」(模拟用户已打开这些聊天页),
+/// 供需要验证步骤 2 消息补拉的用例使用——保持改造前"全量补拉"的断言语义。
+void registerAllActive(ProviderContainer c, ConvListResp resp) {
+  for (final conv in resp.conversations) {
+    c.read(activeChatRegistryProvider.notifier).register(conv.conversationId);
+  }
+}
 
 /// 记录调用的 Fake MessageRepository（subclass）。
 class FakeMessageRepository implements MessageRepository {
@@ -202,6 +211,10 @@ class FakeFriendRepository implements FriendRepository {
   @override
   Future<FriendBatchCheckRelationResp> batchCheck(List<int> uids, {CancelToken? cancelToken}) async =>
       FriendBatchCheckRelationResp();
+
+  @override
+  Future<BatchGetUserResp> userBatchGet(List<int> uids, {CancelToken? cancelToken}) async =>
+      BatchGetUserResp();
 }
 
 void main() {
@@ -257,6 +270,7 @@ void main() {
         ],
       );
       conversationRepo.listResponse = convList;
+      registerAllActive(container, convList);
       messageRepo.seqByConv = {
         'conv-1': MessageSeqResp(seq: Int64(10)),
         'conv-2': MessageSeqResp(seq: Int64(20)),
@@ -283,10 +297,10 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       // 5 个 RPC 都应被调
-      // (1) service 步 1: list 1 次
-      // (2) Notifier build() 初始拉取 microtask: list 1 次(合法初始化)
-      // 总计 2 次
-      expect(conversationRepo.listCalls, hasLength(2));
+      // (1) service 步 1: list
+      // (2) Notifier build() 初始拉取 microtask: list(合法初始化)
+      // 两者并发时经 inflight 守卫去重,list 调用为 1~2 次,但步骤 1 一定执行(>=1)。
+      expect(conversationRepo.listCalls.length, greaterThanOrEqualTo(1));
       expect(messageRepo.getSeqCalls, hasLength(2));
       // D 任务后 pull 只在 service 步 2 调 forward(补偿 gap),不绕道 chatNotifier
       // → 2 次:conv-1 / conv-2 各 1 次 forward pull
@@ -381,6 +395,7 @@ void main() {
         ],
       );
       conversationRepo.listResponse = convList;
+      registerAllActive(container, convList);
       // getSeqError 影响所有会话（subclass 限制无法 per-key），
       // 验证：getSeq 抛错 → 步骤 2 失败 → 步骤 3/4 仍执行
       messageRepo.getSeqError = StateError('seq rpc failed');
@@ -394,8 +409,9 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
-      // 步骤 1 成功(2 次 = service 步 1 + Notifier build 初始拉取)
-      expect(conversationRepo.listCalls, hasLength(2));
+      // 步骤 1 成功。build 与补偿并发时经 inflight 守卫去重,list 调用可能为
+      // 1 或 2 次,但步骤 1 一定执行(>=1)。
+      expect(conversationRepo.listCalls.length, greaterThanOrEqualTo(1));
       // 步骤 2 在第一个会话就抛错
       expect(messageRepo.getSeqCalls.length, greaterThanOrEqualTo(1));
       // 步骤 3 仍执行(2 次 = service 步 3 + ContactNotifier build 初始)
@@ -409,6 +425,7 @@ void main() {
         ],
       );
       conversationRepo.listResponse = convList;
+      registerAllActive(container, convList);
       messageRepo.seqByConv = {'conv-1': MessageSeqResp(seq: Int64(0))};
       friendRepo.requestsResponse = FriendRequestsResp();
       friendRepo.listResponse = FriendListResp();
@@ -432,6 +449,7 @@ void main() {
           ],
         );
         conversationRepo.listResponse = convList;
+      registerAllActive(container, convList);
         messageRepo.seqByConv = {'conv-1': MessageSeqResp(seq: Int64(42))};
         messageRepo.pullByConv = {'conv-1': PullMessagesResp()};
         friendRepo.requestsResponse = FriendRequestsResp();
@@ -486,6 +504,7 @@ void main() {
           ],
         );
         conversationRepo.listResponse = convList;
+      registerAllActive(container, convList);
         messageRepo.seqByConv = {'conv-1': MessageSeqResp(seq: Int64(80))};
 
         // 用 closure 模拟分页:每次 pull 看 cursor 决定返回哪些
@@ -543,6 +562,7 @@ void main() {
           ],
         );
         conversationRepo.listResponse = convList;
+      registerAllActive(container, convList);
         messageRepo.seqByConv = {'conv-1': MessageSeqResp(seq: Int64(100))};
         friendRepo.requestsResponse = FriendRequestsResp();
         friendRepo.listResponse = FriendListResp();
@@ -551,7 +571,7 @@ void main() {
         // 预先 upsert msgId=50 的消息(模拟本地已持有前 50 条)
         final messagesDao = container.read(messagesDaoProvider);
         await messagesDao.upsertBatch([
-          MessageModel(
+          const MessageModel(
             localId: 'preexisting-50',
             conversationId: 'conv-1',
             senderUid: 100,
@@ -593,6 +613,7 @@ void main() {
           ],
         );
         conversationRepo.listResponse = convList;
+      registerAllActive(container, convList);
         messageRepo.seqByConv = {'conv-1': MessageSeqResp(seq: Int64(5))};
         friendRepo.requestsResponse = FriendRequestsResp();
         friendRepo.listResponse = FriendListResp();
@@ -601,7 +622,7 @@ void main() {
         // 本地已持有 msgId=10(超过 serverSeq=5)
         final messagesDao = container.read(messagesDaoProvider);
         await messagesDao.upsertBatch([
-          MessageModel(
+          const MessageModel(
             localId: 'pre-10',
             conversationId: 'conv-1',
             senderUid: 100,
@@ -624,6 +645,48 @@ void main() {
       });
     });
 
+    test(
+      '步骤 2 仅补拉活跃会话：未注册的会话不触发 getSeq/pull',
+      () async {
+        final convList = ConvListResp(
+          conversations: [
+            ConversationBrief(conversationId: 'conv-1', type: 'private'),
+            ConversationBrief(conversationId: 'conv-2', type: 'private'),
+            ConversationBrief(conversationId: 'conv-3', type: 'private'),
+          ],
+        );
+        conversationRepo.listResponse = convList;
+        messageRepo.seqByConv = {
+          'conv-1': MessageSeqResp(seq: Int64(10)),
+          'conv-2': MessageSeqResp(seq: Int64(20)),
+          'conv-3': MessageSeqResp(seq: Int64(30)),
+        };
+        messageRepo.pullByConv = {
+          'conv-1': PullMessagesResp(),
+          'conv-2': PullMessagesResp(),
+          'conv-3': PullMessagesResp(),
+        };
+        friendRepo.requestsResponse = FriendRequestsResp();
+        friendRepo.listResponse = FriendListResp();
+        conversationRepo.groupMembersByConv = {};
+
+        // 只把 conv-1 注册为活跃会话(其余仅依赖步骤 1 概要刷新)
+        container.read(activeChatRegistryProvider.notifier).register('conv-1');
+
+        service.start();
+        eventController.add(
+          ReconnectSuccessEvent(reconnectedAt: DateTime.now()),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        // 仅活跃会话 conv-1 触发 getSeq + pull;conv-2/conv-3 不补拉
+        expect(messageRepo.getSeqCalls, hasLength(1));
+        expect(messageRepo.getSeqCalls.first.conversationId, equals('conv-1'));
+        expect(messageRepo.pullCalls, hasLength(1));
+        expect(messageRepo.pullCalls.first.conversationId, equals('conv-1'));
+      },
+    );
+
     test('isGroup 判定：type=group 调 groupMembers，type=private 不调', () async {
       final convList = ConvListResp(
         conversations: [
@@ -633,6 +696,7 @@ void main() {
         ],
       );
       conversationRepo.listResponse = convList;
+      registerAllActive(container, convList);
       conversationRepo.groupMembersByConv = {
         'g-1': GroupMembersResp(),
         'g-2': GroupMembersResp(),

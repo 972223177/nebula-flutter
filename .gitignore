@@ -49,6 +49,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/build/
 /android/.gradle/
 /android/local.properties
 /android/key.properties
@@ -76,3 +77,9 @@ skills-lock.json
 .codebuddy/plans/
 CODE_REVIEW*.md
 generated-images/
+
+# Design explorer generated artifacts
+design-explorer/
+docs/interaction-design-audit.md
+PERFORMANCE_REVIEW.md
+lib/features/ai_assistant/data/tool_handlers/api_keys.dart

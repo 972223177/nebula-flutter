@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,31 +7,77 @@ import '../../../core/theme/app_spacing.dart';
 
 /// 输入栏组件。
 class ChatInputBar extends StatefulWidget {
-  final Function(String) onSend;
+  /// 发送回调。返回 [Future] 以便输入栏展示「发送中」状态（2.4 反馈补全）。
+  final FutureOr<void> Function(String) onSend;
 
-  const ChatInputBar({super.key, required this.onSend});
+  /// 外部注入的 [TextEditingController]（可选）。
+  ///
+  /// 非 null 时复用外部实例（如 [chatInputControllerProvider] 提升的控制器），
+  /// dispose 由注入方负责；null 时内部创建并自管生命周期。
+  final TextEditingController? controller;
+
+  /// AI 图标是否可用（AI 已启用且已下载 chat 模型）。不可用时置灰。
+  final bool aiAvailable;
+
+  /// 点击 AI 图标回调（弹出 AI 建议半屏面板）。为 null 时不渲染图标。
+  final VoidCallback? onAiTap;
+
+  /// AI 图标不可用（如未下载聊天模型）时的点击回调（跳转模型下载页）。
+  /// 为 null 时不可用时图标纯置灰、无动作。
+  final VoidCallback? onAiUnavailableTap;
+
+  const ChatInputBar({
+    super.key,
+    required this.onSend,
+    this.controller,
+    this.aiAvailable = false,
+    this.onAiTap,
+    this.onAiUnavailableTap,
+  });
 
   @override
   State<ChatInputBar> createState() => _ChatInputBarState();
 }
 
 class _ChatInputBarState extends State<ChatInputBar> {
-  final _controller = TextEditingController();
+  late final TextEditingController _controller;
+  bool _ownsController = false;
   bool _hasText = false;
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.controller != null) {
+      _controller = widget.controller!;
+      _ownsController = false;
+    } else {
+      _controller = TextEditingController();
+      _ownsController = true;
+    }
+  }
 
   @override
   void dispose() {
-    _controller.dispose();
+    if (_ownsController) _controller.dispose();
     super.dispose();
   }
 
-  void _onSend() {
+  /// 只读访问内部/外部控制器（供上层经提升 Provider 写入，替代 GlobalKey 跨层）。
+  TextEditingController get controller => _controller;
+
+  Future<void> _onSend() async {
     final text = _controller.text.trim();
-    if (text.isEmpty) return;
-    widget.onSend(text);
-    HapticFeedback.lightImpact();
-    _controller.clear();
-    setState(() => _hasText = false);
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await widget.onSend(text);
+      HapticFeedback.lightImpact();
+      _controller.clear();
+      setState(() => _hasText = false);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   @override
@@ -57,8 +105,12 @@ class _ChatInputBarState extends State<ChatInputBar> {
               controller: _controller,
               maxLines: 5,
               minLines: 1,
-              textInputAction: TextInputAction.newline,
-              style: TextStyle(fontSize: 15, color: scheme.onSurface),
+              // 回车=发送（IM 惯例），与 onSubmitted 语义一致，避免 newline 下
+              // 部分输入法「既换行又发送 / 回车被拦截为发送而非换行」的语义冲突（1.9）。
+              textInputAction: TextInputAction.send,
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                color: scheme.onSurface,
+              ),
               decoration: InputDecoration(
                 hintText: '输入消息...',
                 hintStyle: TextStyle(color: scheme.onSurfaceVariant),
@@ -81,22 +133,62 @@ class _ChatInputBarState extends State<ChatInputBar> {
           ),
           // M3: 输入字段与发送按钮间距 8dp
           AppSpacing.gapSm,
+          if (widget.onAiTap != null || widget.onAiUnavailableTap != null)
+            Container(
+              // M3: FAB mini 40dp
+              width: AppSpacing.fabMiniSize,
+              height: AppSpacing.fabMiniSize,
+              margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                shape: BoxShape.circle,
+              ),
+              child: IconButton(
+                tooltip: widget.aiAvailable ? 'AI 建议' : '需先下载聊天模型',
+                onPressed: widget.aiAvailable
+                    ? widget.onAiTap
+                    : widget.onAiUnavailableTap,
+                icon: Icon(
+                  Icons.auto_awesome,
+                  size: 18,
+                  color: widget.aiAvailable
+                      ? scheme.primary
+                      : scheme.onSurfaceVariant,
+                ),
+                padding: EdgeInsets.zero,
+              ),
+            ),
+          AppSpacing.gapSm,
           Container(
             // M3: FAB mini 40dp
             width: AppSpacing.fabMiniSize,
             height: AppSpacing.fabMiniSize,
             margin: const EdgeInsets.only(bottom: AppSpacing.xs),
             decoration: BoxDecoration(
-              color: _hasText ? scheme.primary : scheme.surfaceContainerHighest,
+              color: _hasText || _sending
+                  ? scheme.primary
+                  : scheme.surfaceContainerHighest,
               shape: BoxShape.circle,
             ),
             child: IconButton(
-              onPressed: _hasText ? _onSend : null,
-              icon: Icon(
-                Icons.send_rounded,
-                size: 18,
-                color: _hasText ? scheme.onPrimary : scheme.onSurfaceVariant,
-              ),
+              tooltip: '发送',
+              onPressed: _sending || !_hasText ? null : () => _onSend(),
+              icon: _sending
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: scheme.onPrimary,
+                      ),
+                    )
+                  : Icon(
+                      Icons.send_rounded,
+                      size: 18,
+                      color: _hasText
+                          ? scheme.onPrimary
+                          : scheme.onSurfaceVariant,
+                    ),
               padding: EdgeInsets.zero,
             ),
           ),

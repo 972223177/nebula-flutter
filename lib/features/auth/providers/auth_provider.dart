@@ -61,6 +61,10 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 class AuthNotifier extends Notifier<AuthState> {
   late final TokenManager _tokenManager;
 
+  /// 防止 [checkAuth] 并发重入：启动微任务与前台恢复守卫可能同时触发，
+  /// 入口幂等避免重复 refresh（A1）。
+  bool _isChecking = false;
+
   @override
   AuthState build() {
     _tokenManager = ref.read(tokenManagerProvider);
@@ -73,14 +77,22 @@ class AuthNotifier extends Notifier<AuthState> {
   void authFailed() => state = const AuthUnauthenticated();
 
   /// 检查 Token 是否有效 → 委托 [TokenService.refresh]。
+  ///
+  /// 入口幂等：并发重入直接跳过，避免启动与前台恢复重复触发 refresh。
   Future<void> checkAuth() async {
-    final token = _tokenManager.getToken();
-    if (token != null && !_tokenManager.isTokenExpired()) {
-      state = const AuthLoading();
-      await ref.read(tokenServiceProvider.notifier).refresh();
-      return;
+    if (_isChecking) return;
+    _isChecking = true;
+    try {
+      final token = _tokenManager.getToken();
+      if (token != null && !_tokenManager.isTokenExpired()) {
+        state = const AuthLoading();
+        await ref.read(tokenServiceProvider.notifier).refresh();
+        return;
+      }
+      state = const AuthUnauthenticated();
+    } finally {
+      _isChecking = false;
     }
-    state = const AuthUnauthenticated();
   }
 
   /// 登录/注册成功后 → 委托 [TokenService.establish]。

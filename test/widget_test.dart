@@ -43,7 +43,7 @@ void main() {
           authStatusProvider.overrideWithValue(AuthStatus.unknown),
           sharedPreferencesProvider.overrideWithValue(prefs),
           tokenManagerProvider.overrideWithValue(TokenManager(prefs)),
-          grpcEngineProvider.overrideWithValue(GrpcEngine()),
+          grpcEngineProvider.overrideWithValue(GrpcEngine(getToken: () => null)),
         ],
         child: Consumer(
           builder: (context, ref, _) {

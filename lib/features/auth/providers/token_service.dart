@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/auth_status.dart';
+import '../../../core/services/local/database_provider.dart';
 import '../../../core/error/app_exceptions.dart';
 import '../../../core/utils/nebula_logger.dart';
 import '../../../core/widgets/top_notification.dart';
@@ -32,7 +33,7 @@ import 'auth_provider.dart';
 /// [establish] 递增 [_refreshGeneration]，让过期 refresh 在 `await` 恢复时自检失效，
 /// 避免层层 boolean flag 守卫。
 class TokenService extends Notifier<void> {
-  static final _log = NebulaLogger('TokenService');
+  static final _log = const NebulaLogger('TokenService');
 
   // ── 并发控制 ──
 
@@ -83,10 +84,10 @@ class TokenService extends Notifier<void> {
 
       final repo = ref.read(authRepositoryProvider);
       try {
-        final newToken = await repo.tokenReconnect(oldToken);
+        await repo.tokenReconnect(oldToken);
         if (_isStale(gen)) return;
-        final effective = newToken.isNotEmpty ? newToken : oldToken;
-        ref.read(grpcEngineProvider).updateToken(effective);
+        // 新 token 已通过 AuthRepository.tokenReconnect 写回 TokenManager，
+        // engine 在发送时实时拉取，无需主动 push。
         ref.read(authNotifierProvider.notifier).authSucceeded();
       } on UnauthorizedException {
         if (_isStale(gen)) return;
@@ -125,9 +126,9 @@ class TokenService extends Notifier<void> {
   Future<void> establish(String token) {
     // 递增 generation → 还在飞的 refresh 从此过时
     _refreshGeneration++;
-    ref.read(grpcEngineProvider).updateToken(token);
+    // token 已由 AuthRepository 写回 TokenManager，engine 发送时实时拉取。
     ref.read(authNotifierProvider.notifier).authSucceeded();
-    _log.info('Token 已同步到 GrpcEngine');
+    _log.info('Token 已通过 TokenManager 注册，engine 实时拉取');
     return Future.value();
   }
 
@@ -142,7 +143,9 @@ class TokenService extends Notifier<void> {
   Future<void> revoke() async {
     _refreshGeneration++;
     await ref.read(tokenManagerProvider).clearToken();
-    ref.read(grpcEngineProvider).updateToken('');
+    // 同时清本地用户资料缓存，避免同 uid 重登读到旧昵称/头像。
+    await ref.read(userInfoDaoProvider).clear();
+    // 清 token 后 engine 实时拉取得到 null，无需主动 push 空串。
     ref.read(authNotifierProvider.notifier).authFailed();
     // 主动断开旧 session 的流并立即重连（跳过 60s 宽限期），
     // 避免下次登录请求跑在已吊销的流上被服务端 DISCONNECT → 超时
@@ -169,7 +172,7 @@ class TokenService extends Notifier<void> {
     if (clearToken) {
       await ref.read(tokenManagerProvider).clearToken();
     }
-    ref.read(grpcEngineProvider).updateToken('');
+    // token 清除后 engine 实时拉取得到 null，无需主动 push 空串。
     ref.read(authNotifierProvider.notifier).authFailed();
   }
 

@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/widgets/app_refresh_indicator.dart';
-import '../../../../core/widgets/operation_spinner.dart';
-import '../../../../core/widgets/refresh_button.dart';
 import '../../../../core/widgets/refreshable_list_view.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../data/models/group_model.dart';
 import '../providers/group_info_view_model.dart';
 import 'group_member_tile.dart';
@@ -26,6 +24,7 @@ class GroupInfoContent extends StatelessWidget {
   final void Function(String) onEditName;
   final void Function(int, String) onKick;
   final void Function(String) onLeave;
+  final VoidCallback onEnterChat;
 
   const GroupInfoContent({
     super.key,
@@ -42,36 +41,25 @@ class GroupInfoContent extends StatelessWidget {
     required this.onEditName,
     required this.onKick,
     required this.onLeave,
+    required this.onEnterChat,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('群信息'),
-        actions: [
-          if (AppRefreshIndicator.isDesktop)
-            RefreshButton(onRefresh: onRefresh),
-          if (isOwner)
-            IconButton(
-              icon: OperationSpinner(
-                isLoading: isOperating,
-                child: const Icon(Icons.edit),
-              ),
-              onPressed: isOperating ? null : () => onEditName(group.name),
-            ),
-        ],
-      ),
-      body: RefreshableListView(
-        showDesktopButton: false, // AppBar 已有刷新按钮
-        onRefresh: onRefresh,
-        isEmpty: false,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            // 群基本信息
-            Padding(
-              padding: const EdgeInsets.all(16),
+    // 仅返回内容 body，Scaffold/AppBar 由父级 GroupInfoPage 统一管理，避免嵌套 Scaffold 双重 AppBar。
+    return RefreshableListView(
+      showDesktopButton: false, // AppBar 已有刷新按钮
+      onRefresh: onRefresh,
+      isEmpty: false,
+      // 统一滚动容器：外层 CustomScrollView + 内层 SliverList 承载成员列表，
+      // 取代原先「外层 ListView + 内层 ListView(shrinkWrap)」的双滚动容器，
+      // 避免内层 shrinkWrap 强制测量全部子项造成的布局抖动（U4）。
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
               child: Column(
                 children: [
                   CircleAvatar(
@@ -96,11 +84,14 @@ class GroupInfoContent extends StatelessWidget {
                 ],
               ),
             ),
-            const Divider(),
-            // 成员列表标题
-            Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          ),
+          const SliverToBoxAdapter(child: Divider()),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.sm,
+              ),
               child: Text(
                 '群成员',
                 style: theme.textTheme.titleSmall?.copyWith(
@@ -108,28 +99,38 @@ class GroupInfoContent extends StatelessWidget {
                 ),
               ),
             ),
-            // 成员列表
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: members.length,
-              itemBuilder: (context, index) {
-                final m = members[index];
-                return GroupMemberTile(
-                  member: m,
-                  isCurrentUser: m.uid == currentUserId,
-                  onKick: isOwner && m.uid != currentUserId && !isOperating
-                      ? () => onKick(m.uid, m.display)
-                      : null,
-                );
-              },
-            ),
-            const Divider(),
-            // 操作按钮
-            Padding(
-              padding: const EdgeInsets.all(16),
+          ),
+          // 成员列表：SliverList.builder（等价于 ListView.builder 的懒构建，
+          // 与外层 CustomScrollView 共享同一滚动上下文，无需 NeverScrollableScrollPhysics）。
+          SliverList.builder(
+            itemCount: members.length,
+            itemBuilder: (context, index) {
+              final m = members[index];
+              return GroupMemberTile(
+                member: m,
+                isCurrentUser: m.uid == currentUserId,
+                onKick: isOwner && m.uid != currentUserId && !isOperating
+                    ? () => onKick(m.uid, m.display)
+                    : null,
+              );
+            },
+          ),
+          const SliverToBoxAdapter(child: Divider()),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
               child: Column(
                 children: [
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      // 进行中(踢人/邀请/退出)禁用，避免 pop 触发 Notifier dispose 取消进行中的操作。
+                      onPressed: isOperating ? null : onEnterChat,
+                      icon: const Icon(Icons.chat_outlined),
+                      label: const Text('进入群聊'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
@@ -154,8 +155,8 @@ class GroupInfoContent extends StatelessWidget {
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

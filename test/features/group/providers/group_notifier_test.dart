@@ -6,10 +6,12 @@ import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository_provider.dart';
@@ -19,11 +21,19 @@ import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dar
 import 'package:nebula_flutter/generated/nebula/group/group.pb.dart' as proto;
 
 class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super();
+  _FakeEngine() : super(getToken: () => null);
 }
 
 class _FakeCodec extends GrpcCodec {
-  _FakeCodec() : super(_FakeEngine());
+  _FakeCodec()
+      : super(
+          _FakeEngine(),
+          unauthorizedHandler: GrpcUnauthorizedHandler(
+            _FakeEngine(),
+            refresh: () async {},
+            getToken: () => null,
+          ),
+        );
 }
 
 class _FakeTokenManager implements TokenManager {
@@ -129,7 +139,7 @@ void main() {
       await c.read(groupNotifierProvider.notifier).createGroup('g', [100, 200]);
       // 预置一个成员到 db,模拟 loadGroup 后状态
       await db.groupMembersDao.upsert(
-        GroupMemberModel(
+        const GroupMemberModel(
           uid: 200,
           groupId: 'g-test',
           username: 'bob',
@@ -144,11 +154,32 @@ void main() {
       expect(remaining, isNull);
     });
 
-    test('leaveGroup 调 repo.leave + 清空该群成员', () async {
+    test('leaveGroup 调 repo.leave + 清空成员 + 删除群会话行(P1-4)', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
+      // 预置群会话行(conversationId == groupId)与本人成员行,模拟已加入状态
+      await db.conversationsDao.upsert(const ConversationModel(
+        conversationId: 'g1',
+        userId: 100,
+        type: 'group',
+        name: '测试群',
+        lastUpdatedAt: 0,
+      ));
+      await db.groupMembersDao.upsert(
+        const GroupMemberModel(
+          groupId: 'g1',
+          uid: 100,
+          username: 'me',
+          role: 'member',
+          joinedAt: 0,
+        ),
+      );
       await c.read(groupNotifierProvider.notifier).leaveGroup('g1');
       expect(repo.leaveCalled, isTrue);
+      // 成员行应被清空
+      expect(await db.groupMembersDao.findByGroupAndUid('g1', 100), isNull);
+      // P1-4:退群后群会话行应被删,「我的群组」/主会话列表不再残留该群
+      expect(await db.conversationsDao.findById('g1'), isNull);
     });
 
     test('onMembersUpdated → 写入 group_members db (Phase 7 SSOT)', () async {
@@ -198,7 +229,7 @@ void main() {
     test('loadGroup → group_members 写入 + user_info 跨表传播(覆盖式)', () async {
       // 预置 user_info 行(过期值)
       final userInfoDao = db.userInfoDao;
-      await userInfoDao.upsert(UserInfoModel(
+      await userInfoDao.upsert(const UserInfoModel(
         uid: 1,
         username: 'alice',
         displayName: 'Stale Local',

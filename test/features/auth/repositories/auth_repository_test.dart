@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
@@ -10,7 +11,7 @@ import 'package:drift/native.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super();
+  _FakeEngine() : super(getToken: () => null);
 }
 
 class _FakeTokenManager implements TokenManager {
@@ -38,7 +39,14 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       repo = AuthRepository(
-        codec: GrpcCodec(_FakeEngine()),
+        codec: GrpcCodec(
+          _FakeEngine(),
+          unauthorizedHandler: GrpcUnauthorizedHandler(
+            _FakeEngine(),
+            refresh: () async {},
+            getToken: () => null,
+          ),
+        ),
         tokenManager: _FakeTokenManager(),
         deviceManager: DeviceManager(await SharedPreferences.getInstance()),
         userInfoDao: UserInfoDao(db),

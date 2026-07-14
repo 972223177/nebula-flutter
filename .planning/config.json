@@ -22,14 +22,27 @@
     "build": {
       "command": "dart analyze",
       "auto_build_check": true
-    }
+    },
+    "_auto_chain_active": false
   },
   "agents": {
-    "planner": { "model": "default" },
-    "executor": { "model": "default" },
-    "researcher": { "model": "lite" },
-    "validator": { "model": "lite" },
-    "verifier": { "model": "default" },
-    "plan_checker": { "model": "lite" }
+    "planner": {
+      "model": "default"
+    },
+    "executor": {
+      "model": "default"
+    },
+    "researcher": {
+      "model": "lite"
+    },
+    "validator": {
+      "model": "lite"
+    },
+    "verifier": {
+      "model": "default"
+    },
+    "plan_checker": {
+      "model": "lite"
+    }
   }
 }

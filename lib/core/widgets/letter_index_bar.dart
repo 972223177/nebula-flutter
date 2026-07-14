@@ -7,15 +7,13 @@ import 'package:flutter/material.dart';
 class LetterIndexBar extends StatelessWidget {
   final List<String> letters;
   final String? currentLetter;
-  final ValueChanged<String> onLetterSelected;
-  final ValueChanged<String> onDragLetter;
+  final ValueChanged<String> onLetterChanged;
 
   const LetterIndexBar({
     super.key,
     required this.letters,
     this.currentLetter,
-    required this.onLetterSelected,
-    required this.onDragLetter,
+    required this.onLetterChanged,
   });
 
   @override
@@ -26,6 +24,9 @@ class LetterIndexBar extends StatelessWidget {
       builder: (context, constraints) {
         final barH = constraints.maxHeight;
         if (barH <= 0) return const SizedBox.shrink();
+        // 每个字母均分整个索引条高度：渲染高度必须与命中算法一致，
+        // 否则「点 A 高亮 C」的跳转错位（原实现渲染用 clamp(12,22)、命中用均分，二者脱节）。
+        final itemH = barH / letters.length;
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -38,7 +39,7 @@ class LetterIndexBar extends StatelessWidget {
               final isActive = l == currentLetter;
               return SizedBox(
                 width: 28,
-                height: (barH / letters.length).clamp(12, 22).toDouble(),
+                height: itemH,
                 child: Center(
                   child: Text(
                     l,
@@ -59,10 +60,17 @@ class LetterIndexBar extends StatelessWidget {
     );
   }
 
+  /// 根据索引条内局部 y 坐标计算命中的字母（均分命中，与渲染高度一致）。
+  @visibleForTesting
+  String? letterAt(double localY, double barH) {
+    if (letters.isEmpty || barH <= 0) return null;
+    final itemH = barH / letters.length;
+    final idx = (localY / itemH).floor().clamp(0, letters.length - 1);
+    return letters[idx];
+  }
+
   void _onDrag(double localY, double barH) {
-    final idx =
-        (localY / (barH / letters.length)).floor().clamp(0, letters.length - 1);
-    final letter = letters[idx];
-    (letter == currentLetter ? onLetterSelected : onDragLetter).call(letter);
+    final letter = letterAt(localY, barH);
+    if (letter != null) onLetterChanged.call(letter);
   }
 }

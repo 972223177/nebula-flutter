@@ -8,8 +8,8 @@ import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
-import 'package:nebula_flutter/features/auth/providers/token_service.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
+import 'package:nebula_flutter/core/services/user_info_service.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
@@ -17,8 +17,10 @@ import 'package:nebula_flutter/features/chat/data/repositories/message_repositor
 import 'package:nebula_flutter/features/chat/providers/chat_message_sender.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_push_handler.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
+import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
+import 'package:nebula_flutter/core/utils/list_content_equality.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:uuid/uuid.dart';
 
@@ -46,6 +48,12 @@ class ChatLoaded extends ChatState {
   final int currentUserId;
   final String? sendError;
   final String? loadMoreError;
+  /// 首屏服务端同步错误（非破坏性）：本地消息已展示，仅提示重试。
+  ///
+  /// 与 [loadMoreError] 区分：后者是分页(更旧历史)加载失败。首屏同步失败时
+  /// 不再整体降级为 [ChatError]，而是保留本地消息并展示该错误，避免把已缓存
+  /// 的聊天记录也一并清成错误页（local-first 设计）。
+  final String? syncError;
   final bool isDissolved;
 
   ChatLoaded({
@@ -57,6 +65,7 @@ class ChatLoaded extends ChatState {
     this.currentUserId = 0,
     this.sendError,
     this.loadMoreError,
+    this.syncError,
     this.isDissolved = false,
   });
 
@@ -67,6 +76,7 @@ class ChatLoaded extends ChatState {
     int? currentUserId,
     String? sendError,
     String? loadMoreError,
+    String? syncError,
     bool? isDissolved,
     String? displayTitle,
   }) {
@@ -79,6 +89,7 @@ class ChatLoaded extends ChatState {
       currentUserId: currentUserId ?? this.currentUserId,
       sendError: sendError ?? this.sendError,
       loadMoreError: loadMoreError ?? this.loadMoreError,
+      syncError: syncError ?? this.syncError,
       isDissolved: isDissolved ?? this.isDissolved,
     );
   }
@@ -90,6 +101,22 @@ class ChatError extends ChatState {
   final String message;
   ChatError({required this.conversationId, required this.displayTitle, required this.message});
 }
+
+// 消息渲染相关字段投影(供 .distinctContent 后台比对去重用)。
+///
+/// 仅投影影响渲染的字段(localId/msgId/senderUid/content/messageType/status/
+/// sortKey),比全字段 [listEquals] 更贴合"是否需重建"语义。枚举用 `.index` 投影
+/// 为 int,保证能安全跨 isolate 发送(Drift 每次 emit 产出全新 [MessageModel]
+/// 实例,故不能依赖元素 identity 比较)。
+List<Object?> _messageKeys(MessageModel m) => [
+      m.localId,
+      m.msgId,
+      m.senderUid,
+      m.content,
+      m.messageType,
+      m.status.index,
+      m.sortKey,
+    ];
 
 // ==========================================================================
 // Notifier — SSOT 写法
@@ -103,7 +130,7 @@ class ChatError extends ChatState {
 class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   ChatNotifier(this.conversationId);
   final String conversationId;
-  static final _log = NebulaLogger('ChatNotifier');
+  static final _log = const NebulaLogger('ChatNotifier');
   static const _uuid = Uuid();
   StreamSubscription<List<MessageModel>>? _sub;
   final List<StreamSubscription> _pushSubs = [];
@@ -127,7 +154,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   /// 从 ContactNotifier 解析 peer 显示名（私聊）；群聊从 conversations 表取 name。
   String _computeDisplayTitle() {
     // 群聊：conversationId 是 UUID 格式，无法 extractPeerUid
-    if (!ConversationIdUtils.isPrivate(conversationId)) {
+    if (ConversationIdUtils.isGroup(conversationId)) {
       return _lookupGroupName();
     }
     // 私聊：从好友列表查 peer 显示名
@@ -177,11 +204,20 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
     // 唯一 state 写入点:Stream 回调
     // 若已有 ChatLoaded（后续 push），用 copyWith 保留 hasMore/isLoadingMore 等字段。
-    _sub = dao.watchByConversation(conversationId, userId: _userId).listen(
+    // 去重网关:Drift 的 watch 在 messages 表任意行变更时都会对本会话查询重发,
+    // 其他会话写库会导致本会话收到"内容未变"的新列表。.distinctContent 把逐元素
+    // 比对(经 compute 落到后台 isolate)嵌入数据流,仅在内容真正变化时向下游推,
+    // 消费者只管 copyWith/update,避免无关推送造成的整树 build 重入。首条必推
+    // (ChatLoading → ChatLoaded),后续仅在消息内容变化时才重建列表。
+    _sub = dao.watchByConversation(conversationId, userId: _userId)
+        .distinctContent(_messageKeys)
+        .listen(
       (msgs) {
         if (token.isCancelled) return;
         final prev = state;
         if (prev is ChatLoaded) {
+          // 用"当前" state 的 hasMore/isLoadingMore 等字段 copyWith,避免用过期
+          // 快照覆盖同期由 loadMore/_writeMessagesToDb 设置的这些字段。
           state = prev.copyWith(messages: msgs);
         } else {
           state = ChatLoaded(
@@ -224,7 +260,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       }
     });
     // 群聊：conversationList 加载完成后同步更新标题（ChatPage 可能比列表先渲染）
-    if (!ConversationIdUtils.isPrivate(conversationId)) {
+    if (ConversationIdUtils.isGroup(conversationId)) {
       ref.listen(conversationListProvider, (prev, next) {
         final current = state;
         if (current is ChatLoaded) {
@@ -239,16 +275,27 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     // 绑定 push handler 的写库回调（需在 _writeMessagesToDb 可用后）
     _pushHandler.writeMessagesToDb = _writeMessagesToDb;
 
-    // 预先捕获 notifier 引用（ref.onDispose 内不允许 ref.read）
+    // 捕获 notifier 引用：ref.onDispose 内不允许 ref.read，故在此处捕获。
+    // 这两个 provider 为全局非 autoDispose，会话期间不会因依赖变化而重建，
+    // 因此捕获的实例在 ChatNotifier 生命周期内（含 onDispose）始终有效。
     final convListNotifier = ref.read(conversationListProvider.notifier);
     final registry = ref.read(activeChatRegistryProvider.notifier);
 
-    // 注册为活跃会话（延迟执行，避免 scopedBuild 期间修改其他 provider）
-    Future.microtask(() => registry.register(conversationId));
+    // 注册为活跃会话：延迟到 microtask 执行（Riverpod 3 禁止在 build 初始化
+    // 阶段修改其他 provider）。用 ref.read 实时取当前 notifier 以避免 provider
+    // 重建后 stale；try/catch 兜底极快退出会话导致 container 已释放的场景。
+    Future.microtask(() {
+      try {
+        ref.read(activeChatRegistryProvider.notifier).register(conversationId);
+      } catch (_) {
+        // container 已释放，跳过注册（无副作用）
+      }
+    });
 
     ref.onDispose(() {
       // 离开会话：注销活跃会话 + 上报已读水位（延迟至 microtask，
-      // ref.onDispose 内禁止修改其他 provider 或通过 ref 访问）
+      // ref.onDispose 内禁止同步修改其他 provider，且 microtask 在全局
+      // provider 仍挂载时触发——生产环境 app 容器常驻，故总能成功执行）。
       Future.microtask(() {
         registry.unregister(conversationId);
         convListNotifier.reportRead(conversationId);
@@ -272,7 +319,12 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       if (token.isCancelled) return;
       await _clearConversationUnread();
       if (token.isCancelled) return;
+      // 进入单聊:后台刷新对方资料(local-first + TTL + 写回),保证昵称/头像新鲜(N2)。
+      // 采用 fire-and-forget:不阻塞聊天页加载,资料落库后由 Drift Stream 推到 UI。
+      _refreshPeerProfile(conversationId);
       // 进入会话：委派 ConversationListNotifier（全局生命周期）上报最新已读水位。
+      // 守卫：极快退出会话（container 已释放）时跳过，避免访问已卸载的 notifier。
+      if (token.isCancelled) return;
       convListNotifier.reportRead(conversationId);
     });
 
@@ -283,28 +335,88 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
   Future<void> _syncFromServer(CancelToken token) async {
     try {
-      final repo = ref.read(messageRepositoryProvider);
-      final resp = await repo.pull(
-        conversationId,
-        cursor: 0,
-        limit: 20,
-        direction: ApiMethods.pullBackward,
-        cancelToken: token,
-      ).timeout(const Duration(seconds: 10));
-
-      if (token.isCancelled) return;
-      await _writeMessagesToDb(resp);
-    } on UnauthorizedException {
-      TokenService.route(ref);
+      await _doPull(token);
     } catch (e) {
       if (token.isCancelled) return;
+      // 1403 = NOT_MEMBER：私聊会话尚未在服务端创建。自动创建后重试。
+      if (e is AppException && e.code == 1403 &&
+          !ConversationIdUtils.isGroup(conversationId)) {
+        final myUid = int.tryParse(_userId) ?? 0;
+        final peer = ConversationIdUtils.extractPeerUid(conversationId, myUid);
+        if (peer != null) {
+          try {
+            await ref.read(conversationRepositoryProvider).createPrivate(peer);
+            await _doPull(token);
+            return;
+          } on Object { /* 创建或重试 pull 仍然失败，走通用错误 */ }
+        }
+      }
       final prev = state;
-      state = ChatError(
-        conversationId: conversationId,
-        displayTitle: prev.displayTitle,
-        message: '$e',
-      );
+      if (prev is ChatLoaded) {
+        state = prev.copyWith(
+          syncError: e is TimeoutException ? '同步超时，点击重试' : '加载失败，点击重试',
+        );
+      } else {
+        state = ChatError(
+          conversationId: conversationId,
+          displayTitle: prev.displayTitle,
+          message: '$e',
+        );
+      }
     }
+  }
+
+  /// 执行一次 message/pull 并写入 DB。
+  Future<void> _doPull(CancelToken token) async {
+    final repo = ref.read(messageRepositoryProvider);
+    final resp = await repo.pull(
+      conversationId,
+      cursor: 0,
+      limit: 20,
+      direction: ApiMethods.pullBackward,
+      cancelToken: token,
+    ).timeout(const Duration(seconds: 10));
+    if (token.isCancelled) return;
+    await _writeMessagesToDb(resp);
+  }
+
+  /// 首屏同步失败后的重试：仅当已加载本地消息（[syncError] 场景）时可用，
+  /// 重新向服务端拉取首屏消息并清除错误标记。
+  ///
+  /// 注意：不能直接用 `copyWith(syncError: null)` —— [ChatLoaded.copyWith] 对可空错误
+  /// 字段使用 `?? this` 以便 watch 推送时保留 [sendError]（失败发送的提示需跨消息更新
+  /// 存活），故 null 无法清掉旧值。此处显式重建以将 [syncError] 置空。
+  void retrySync() {
+    final token = cancelToken;
+    if (token.isCancelled) return;
+    final current = state;
+    if (current is! ChatLoaded) return;
+    state = ChatLoaded(
+      conversationId: current.conversationId,
+      messages: current.messages,
+      displayTitle: current.displayTitle,
+      hasMore: current.hasMore,
+      isLoadingMore: current.isLoadingMore,
+      currentUserId: current.currentUserId,
+      sendError: current.sendError,
+      loadMoreError: current.loadMoreError,
+      syncError: null,
+      isDissolved: current.isDissolved,
+    );
+    _syncFromServer(token);
+  }
+
+  /// 把服务端 pull 回来的 proto 消息转 Domain 并按 `msgId` 去重。
+  ///
+  /// 命中本地已存在行时复用其 `localId`、沿用其当前状态(避免重复气泡与已读
+  /// 回退为 `sent`)；未命中才走 [MessageModel.fromProto] 生成新 `localId`。
+  Future<List<MessageModel>> _dedupPulled(List<dynamic> protos) async {
+    if (protos.isEmpty) return const [];
+    final dao = ref.read(messagesDaoProvider);
+    final msgIds =
+        protos.map<int>((m) => m.msgId?.toInt() ?? 0).where((id) => id > 0);
+    final existing = await dao.findExistingByMsgIds(conversationId, msgIds);
+    return mapPulledMessages(protos, existing);
   }
 
   /// 把 `PullMessagesResp` 写库并同步 `hasMore` 字段(Stream 自动推 messages)。
@@ -313,9 +425,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   /// 后者直接传入补偿流程已拉到的数据。
   Future<void> _writeMessagesToDb(PullMessagesResp resp) async {
     final dao = ref.read(messagesDaoProvider);
-    final newMsgs = resp.messages
-        .map((m) => MessageModel.fromProto(m, status: MessageStatus.sent))
-        .toList();
+    final newMsgs = await _dedupPulled(resp.messages);
     await dao.upsertBatch(newMsgs);
 
     // 更新 hasMore:Stream 不会自动更新这个字段,
@@ -379,6 +489,23 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     }
   }
 
+  /// 进入单聊时后台刷新对方资料(N2)。fire-and-forget:不阻塞聊天页加载,
+  /// 资料落库后由 Drift Stream 推到 UI 自动刷新昵称/头像。网络失败仅告警。
+  void _refreshPeerProfile(String conversationId) {
+    final myUid = int.tryParse(_userId) ?? 0;
+    final peerUid = ConversationIdUtils.extractPeerUid(conversationId, myUid);
+    if (peerUid == null) return;
+    unawaited(
+      ref
+          .read(userInfoServiceProvider)
+          .refresh(peerUid)
+          .then<dynamic>(
+            (_) {},
+            onError: (e) => _log.debug('进入会话刷新对方资料失败(忽略): $e'),
+          ),
+    );
+  }
+
   // ─── 分页加载 ───
 
   Future<void> loadMore() async {
@@ -393,7 +520,10 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
     try {
       final repo = ref.read(messageRepositoryProvider);
-      final earliest = current.messages.first;
+      // 以**最旧**消息为 cursor 向后拉历史。DAO 返回 sortKey DESC，
+      // messages[0] 为最新、messages.last 为最旧，必须用 last 而非 first，
+      // 否则 cursor 取到最新消息会重复拉取当前窗口。
+      final earliest = current.messages.last;
       final resp = await repo.pull(
         conversationId,
         cursor: earliest.sortKey,
@@ -404,9 +534,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
       if (token.isCancelled) return;
       final dao = ref.read(messagesDaoProvider);
-      final newMsgs = resp.messages
-          .map((m) => MessageModel.fromProto(m, status: MessageStatus.sent))
-          .toList();
+      final newMsgs = await _dedupPulled(resp.messages);
       // 批量 upsert,Stream 推 UI
       await dao.upsertBatch(newMsgs);
 
@@ -436,10 +564,12 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     if (stuck.isEmpty) return;
     if (token.isCancelled) return;
     _log.info('恢复 ${stuck.length} 条进程中断的 sending 消息为 failed');
-    for (final msg in stuck) {
-      if (token.isCancelled) return;
-      await dao.upsert(msg.copyWith(status: MessageStatus.failed));
-    }
+    // 批量 upsert:把 N 条逐条 IO 合并为单事务(性能项 B4)
+    await dao.upsertBatch(
+      stuck.map((m) => m.copyWith(status: MessageStatus.failed)).toList(
+        growable: false,
+      ),
+    );
   }
 
   /// 重试发送失败/中断的消息。
@@ -458,6 +588,11 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   }
 
   Future<void> _sendModel(MessageModel model, CancelToken token) async {
+    // 清除上一次发送错误，避免失败后永久残留、切走再回来重复弹通知。
+    final current = state;
+    if (current is ChatLoaded) {
+      state = current.copyWith(sendError: null);
+    }
     await _sender.sendModel(
       model,
       token,

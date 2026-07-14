@@ -6,6 +6,8 @@ import 'dart:math';
 import 'package:grpc/grpc.dart';
 import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 
+import '../server_clock.dart';
+
 /// 应用层心跳 + 握手探测控制器。
 ///
 /// 封装两套独立计时器：
@@ -46,8 +48,9 @@ class HeartbeatController {
   static const int _maxPingSeconds = 60;
   Timer? _pingTimer;
 
-  /// 本次 Timer 预期触发时间，用于补偿主 isolate 阻塞导致的延迟累积。
-  DateTime? _nextPingExpected;
+  /// 本次 Timer 预期触发时间（epoch ms），用于补偿主 isolate 阻塞导致的延迟累积。
+  /// 用 serverClock 而非 DateTime.now()，与项目"客户端时钟不可信"铁律一致。
+  int? _nextPingExpected;
 
   // ──────── 状态机回调 ────────
 
@@ -118,7 +121,7 @@ class HeartbeatController {
     if (isDisposed()) return;
     final seconds =
         _minPingSeconds + _random.nextInt(_maxPingSeconds - _minPingSeconds + 1);
-    _nextPingExpected = DateTime.now().add(Duration(seconds: seconds));
+    _nextPingExpected = serverClock.nowMs() + seconds * 1000;
     _pingTimer = Timer(Duration(seconds: seconds), _onPingTimer);
   }
 
@@ -127,12 +130,12 @@ class HeartbeatController {
     _sendPing();
     // 补偿 drift：若回调因主 isolate 繁忙而延迟触发，缩短下一跳间隔
     final drift = _nextPingExpected != null
-        ? DateTime.now().difference(_nextPingExpected!).inSeconds
+        ? ((serverClock.nowMs() - _nextPingExpected!) / 1000).round()
         : 0;
     final seconds =
         _minPingSeconds + _random.nextInt(_maxPingSeconds - _minPingSeconds + 1);
     final compensated = (seconds - drift).clamp(1, seconds);
-    _nextPingExpected = DateTime.now().add(Duration(seconds: compensated));
+    _nextPingExpected = serverClock.nowMs() + compensated * 1000;
     _pingTimer = Timer(Duration(seconds: compensated), _onPingTimer);
   }
 

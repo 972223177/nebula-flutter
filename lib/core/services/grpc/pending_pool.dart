@@ -18,7 +18,7 @@ import 'grpc_response.dart';
 ///
 /// 消除 GrpcEngine 中三处重复的 pending drain 逻辑。
 class PendingPool {
-  static final _log = NebulaLogger('PendingPool');
+  static final _log = const NebulaLogger('PendingPool');
   static final _uuid = const Uuid();
   static const Duration _requestTimeout = Duration(seconds: 30);
   static const Duration _lateResponseWindow = Duration(seconds: 30);

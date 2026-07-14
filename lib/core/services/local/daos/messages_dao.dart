@@ -26,6 +26,12 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
 
   /// 订阅指定会话的消息列表
   ///
+  /// 注意:`userId` 形参当前不参与 SQL 过滤。多用户隔离依赖
+  /// conversationId 在"按用户对/群"维度上全局唯一（单聊 ID 含双方 uid、
+  /// 群 ID 由服务端分配），因此跨用户经已知 conversationId 误读消息的实际
+  /// 风险极低；已在 `friend_requests`/`conversations` 表落实 userId 隔离。
+  /// 若后续需要更严格的消息级隔离，应为此表增加 `user_id` 列并在查询过滤。
+  ///
   /// 排序:`sortKey DESC` → `localId ASC`
   ///   - `sortKey` = `COALESCE(server_ts, client_ts)`(业务真实时间,贴齐
   ///     [MessageModel.sortKey])
@@ -45,6 +51,24 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     return query.watch().map(
           (rows) => rows.map(_toModel).toList(growable: false),
         );
+  }
+
+  /// 一次性读取指定会话最近的 [limit] 条消息（不订阅 Stream）。
+  ///
+  /// 用于 DynamicContextSelector 上下文选择：仅需最近若干条候选，
+  /// 避免 [watchByConversation] 一次载入全表（超大会话会全量读 + 阻塞主 isolate，
+  /// 见 P-2）。排序与 [watchByConversation] 一致（sortKey DESC + localId ASC），
+  /// 故返回的列表中 `msgs[0]` 为最新消息、`msgs.last` 为最旧。
+  Future<List<MessageModel>> listRecentByConversation(
+    String conversationId, {
+    int limit = kDefaultPageLimit,
+  }) async {
+    final rows = await (select(messages)
+          ..where((m) => m.conversationId.equals(conversationId))
+          ..orderBy([_sortBySortKeyDesc, _stableLocalIdAsc])
+          ..limit(limit))
+        .get();
+    return rows.map(_toModel).toList(growable: false);
   }
 
   /// 订阅指定会话的"分页窗口"(向上滚动加载历史用)。
@@ -95,7 +119,7 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
         // customSelect 不应用 TypeConverter,status 字段读出来是 int,
         // 手动用 MessageStatusConverter 转换
         final statusInt = row.read<int>('status');
-        final status = MessageStatusConverter().fromSql(statusInt);
+        final status = const MessageStatusConverter().fromSql(statusInt);
         return _toModel(Message(
           localId: row.read<String>('local_id'),
           conversationId: row.read<String>('conversation_id'),
@@ -171,6 +195,50 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
       ..where(messages.conversationId.equals(conversationId));
     final row = await query.getSingleOrNull();
     return row?.read(maxExpr) ?? 0;
+  }
+
+  /// 按 msgId 批量查本地映射（pull 去重用）。
+  ///
+  /// 服务端返回的 `ChatMessage` 不含 `clientMessageId`，无法关联本地乐观消息的
+  /// `localId`；但每条消息有全局唯一的 `msgId`。pull 落库前先用本方法把已存在
+  /// `msgId` 映射回原 `localId` 与其当前状态，传给 [MessageModel.fromProto]，
+  /// 这样：
+  ///   - 复用原 PK(`localId`) 覆盖，避免同一条消息因 PK 不同而重复落库
+  ///     （表现为两条重叠气泡）；
+  ///   - 沿用原状态，避免已读(`read`)消息被 pull 回落成 `sent` 单勾的视觉回退。
+  ///
+  /// 返回 `msgId → (localId, status)`；[msgIds] 中不存在于本地或 ≤0 的不在返回内。
+  Future<Map<int, ({String localId, MessageStatus status})>>
+      findExistingByMsgIds(
+    String conversationId,
+    Iterable<int> msgIds,
+  ) async {
+    final ids = msgIds.where((id) => id > 0).toList(growable: false);
+    if (ids.isEmpty) return const {};
+    final rows = await (selectOnly(messages)
+          ..addColumns([
+            messages.msgId,
+            messages.localId,
+            messages.status,
+          ])
+          ..where(
+            messages.conversationId.equals(conversationId) &
+                messages.msgId.isIn(ids),
+          ))
+        .get();
+    final map = <int, ({String localId, MessageStatus status})>{};
+    for (final row in rows) {
+      final msgId = row.read<int>(messages.msgId);
+      if (msgId == null) continue;
+      final status = const MessageStatusConverter().fromSql(
+        row.read<int>(messages.status) ?? MessageStatus.sending.index,
+      );
+      map[msgId] = (
+        localId: row.read<String>(messages.localId) ?? '',
+        status: status,
+      );
+    }
+    return map;
   }
 
   /// 清空某会话所有消息

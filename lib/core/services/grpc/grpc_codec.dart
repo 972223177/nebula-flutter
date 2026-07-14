@@ -10,6 +10,7 @@ import 'cancel_token.dart';
 import 'grpc_engine.dart';
 import 'grpc_error_code.dart';
 import 'grpc_response.dart';
+import 'grpc_unauthorized_handler.dart';
 
 /// 编解码层，作为 Repository 访问后端的唯一入口。
 ///
@@ -20,13 +21,28 @@ import 'grpc_response.dart';
 ///
 /// Uint8List 可见性边界：Repository 只接触强类型 Proto。
 class GrpcCodec {
-  static final _log = NebulaLogger('GrpcCodec');
+  static final _log = const NebulaLogger('GrpcCodec');
   final GrpcEngine _engine;
+
+  /// 脱敏 Proto 文本中的敏感字段（如 password），避免明文写入日志。
+  static String _redact(String text) {
+    return text.replaceAllMapped(
+      RegExp(r'(password:\s*)\S+'),
+      (m) => '${m.group(1)}***',
+    );
+  }
+
+  /// 授权失效拦截器：集中处理「1001/110x → 刷新 token → 重试一次」。
+  /// 认证编排由此委托出去，本类保持纯编解码职责。由 [grpcCodecProvider] 注入。
+  final GrpcUnauthorizedHandler _unauthorizedHandler;
 
   /// 请求序列号，用于日志中关联 request ↔ response（乱序场景可快速匹配）。
   static int _seq = 0;
 
-  GrpcCodec(this._engine);
+  GrpcCodec(
+    this._engine, {
+    required this._unauthorizedHandler,
+  });
 
   /// 序列化 + 注入 token → engine.send → 检查 code。
   /// 返回 (序列号, 成功响应)，序列号用于日志关联。
@@ -39,7 +55,8 @@ class GrpcCodec {
   }) async {
     final seq = ++_seq;
     // 仅非 Release 模式打印 Proto 请求体（debug 级别，写入 LogBuffer 供日志页查看）
-    _log.debug('[$seq] → $method request:\n${request.toString()}');
+    // 脱敏：LoginReq/RegisterReq 含明文 password，避免写入日志页。
+    _log.debug('[$seq] → $method request:\n${_redact(request.toString())}');
     final requestBytes = request.writeToBuffer();
     if (requiresAuth) {
       final token = _engine.currentToken;
@@ -50,10 +67,11 @@ class GrpcCodec {
         };
       }
     }
-    final response = await _engine.send(
-      method,
-      requestBytes,
+    final response = await _unauthorizedHandler.sendOrRetry(
+      method: method,
+      requestBytes: requestBytes,
       metadata: metadata,
+      requiresAuth: requiresAuth,
       cancelToken: cancelToken,
     );
     if (!response.isSuccess) {

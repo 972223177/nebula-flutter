@@ -1,0 +1,542 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:llamadart/llamadart.dart';
+
+import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
+import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
+import 'package:nebula_flutter/features/ai/data/dynamic_context_selector.dart';
+import 'package:nebula_flutter/features/ai/data/output_filter.dart';
+import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
+import 'package:nebula_flutter/features/ai/providers/ai_context_pref_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/chat_input_controller_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/dynamic_context_selector_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
+import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
+
+// ── Fakes ──
+
+class FakeLlmEngineChannel extends LlmEngineChannel {
+  @override
+  bool get isReady => true;
+}
+
+class FakeDetector extends PlatformCapabilityDetector {
+  @override
+  Future<int> getAvailableMemoryBytes() async => 8 * 1024 * 1024 * 1024;
+}
+
+/// 已加载、就绪的 ModelManager（仅覆盖 [status] getter 供 uiEnabled/mgrReady 判定）。
+class FakeModelManagerReady extends ModelManager {
+  FakeModelManagerReady()
+      : super(
+          FakeLlmEngineChannel(),
+          FakeLlmEngineChannel(),
+          FakeDetector(),
+          ModelStorageRepository(),
+        );
+
+  final ValueNotifier<ModelLoadStatus> _st =
+      ValueNotifier(const ModelLoadStatusReady());
+
+  @override
+  String? get loadedModelId => 'minicpm5';
+
+  @override
+  bool get isReady => true;
+
+  @override
+  bool get embeddingIsReady => true;
+
+  @override
+  ValueNotifier<ModelLoadStatus> get status => _st;
+}
+
+/// 直接返回 chatNotifier 内存 [messages] 的假上下文选择器。
+///
+/// H-1 修复后 [_buildHistory] 经 [DynamicContextSelector.selectContext] 取数，
+/// 真实实现依赖 DB；单测环境无 DB，故用此 fake 直接回放 ChatNotifier 的内存消息，
+/// 保留「setInput → 生成」管线测试的意图（不引入真实 DB 依赖）。
+class FakeDynamicContextSelector extends DynamicContextSelector {
+  final Ref _ref;
+
+  FakeDynamicContextSelector(this._ref)
+      : super(
+          FakeModelManagerReady(),
+          AppDatabase(NativeDatabase.memory()).messagesDao,
+          TextOnlyContentExtractor(),
+        );
+
+  @override
+  Future<List<MessageModel>> selectContext({
+    required String conversationId,
+    required String userId,
+    required bool isGroup,
+    String? selfMentionPattern,
+    String? currentInput,
+  }) async {
+    final chat = _ref.read(chatNotifierProvider(conversationId));
+    if (chat is! ChatLoaded) return const [];
+    return chat.messages;
+  }
+}
+
+/// 可控 generate 的 Fake SmartReplyService：记录调用次数 / 历史 / 输入 / 取消标志。
+class FakeSmartReplyService extends SmartReplyService {
+  FakeSmartReplyService() : super(FakeModelManagerReady(), OutputFilter());
+
+  int generateCalls = 0;
+  bool cancelled = false;
+  bool autoClose = true;
+  List<LlamaChatMessage>? lastHistory;
+  String? lastInput;
+
+  final List<SmartReplyCandidate> candidates = const [
+    SmartReplyCandidate(text: '回复一', index: 0),
+    SmartReplyCandidate(text: '回复二', index: 1),
+  ];
+
+  @override
+  Stream<List<SmartReplyCandidate>> generate({
+    required ReplyMode mode,
+    required List<LlamaChatMessage> history,
+    String? currentInput,
+    PolishStyle? polishStyle,
+    required String conversationId,
+  }) {
+    generateCalls++;
+    lastHistory = history;
+    lastInput = currentInput;
+    final c = StreamController<List<SmartReplyCandidate>>(
+      onCancel: () => cancelled = true,
+    );
+    Future.delayed(const Duration(milliseconds: 10), () {
+      if (!c.isClosed) c.add(candidates);
+      if (autoClose) {
+        Future.delayed(const Duration(milliseconds: 10), () {
+          if (!c.isClosed) c.close();
+        });
+      }
+    });
+    return c.stream;
+  }
+}
+
+/// 返回固定 ChatLoaded 的假 ChatNotifier（可经 setMessages 触发重建）。
+class FakeChatNotifier extends ChatNotifier {
+  FakeChatNotifier(super.conversationId);
+
+  List<MessageModel> _msgs = [
+    const MessageModel(
+      localId: 'm1',
+      conversationId: 'c1',
+      senderUid: 2,
+      content: '你好呀',
+      clientTs: 1000,
+    ),
+  ];
+
+  void setMessages(List<MessageModel> m) {
+    _msgs = m;
+    ref.invalidateSelf();
+  }
+
+  @override
+  ChatState scopedBuild() => ChatLoaded(
+        conversationId: conversationId,
+        displayTitle: 't',
+        messages: _msgs,
+        currentUserId: 1,
+      );
+}
+
+/// 直接返回就绪态（aiEnabled=true）的 ModelProvider 假实现。
+class FakeModelProvider extends ModelProvider {
+  @override
+  ModelProviderState build() => const ModelProviderReady(
+        aiEnabled: true,
+        defaultModelId: 'minicpm5',
+        downloadedIds: ['minicpm5'],
+      );
+}
+
+/// 未就绪的 ModelManager：记录 [load] 调用与所加载 [ModelInfo]，供验证
+/// 用户自带 GGUF（非预置 id）能否被解析并加载（边界：未知 id 不抛 [ArgumentError]）。
+class FakeModelManagerNotReady extends ModelManager {
+  FakeModelManagerNotReady()
+      : super(
+          FakeLlmEngineChannel(),
+          FakeLlmEngineChannel(),
+          FakeDetector(),
+          ModelStorageRepository(),
+        );
+
+  bool loadCalled = false;
+  ModelInfo? lastLoadedModel;
+
+  @override
+  bool get isReady => false;
+
+  @override
+  Future<void> load(
+    ModelInfo model, {
+    required ModelSlot slot,
+    int contextSize = 2048,
+  }) async {
+    loadCalled = true;
+    lastLoadedModel = model;
+  }
+
+  @override
+  String? get loadedModelId => lastLoadedModel?.id;
+}
+
+/// 默认模型指向用户自带 GGUF（非 [kModelScopeModels] id）的 ModelProvider 假实现。
+class _FakeCustomModelProvider extends ModelProvider {
+  @override
+  ModelProviderState build() => const ModelProviderReady(
+        aiEnabled: true,
+        defaultModelId: 'my-custom-7b-q4',
+        downloadedIds: ['my-custom-7b-q4'],
+      );
+
+  @override
+  Future<String> getDefaultModelId() async => 'my-custom-7b-q4';
+}
+
+/// 直接返回给定扫描态的 [ModelScanNotifier] 假实现（绕过真实目录扫描）。
+class _FakeScanNotifier extends ModelScanNotifier {
+  final ModelScanState _state;
+  _FakeScanNotifier(this._state);
+  @override
+  ModelScanState build() => _state;
+}
+
+/// 强制「禁用聊天记录上下文」= true 的偏好假实现（b1 / E4）。
+class FakeDisabledCtxNotifier extends AiContextPrefNotifier {
+  @override
+  bool build() => true;
+}
+
+/// 默认「禁用聊天记录上下文」= false 的偏好假实现。
+class FakeEnabledCtxNotifier extends AiContextPrefNotifier {
+  @override
+  bool build() => false;
+}
+
+// ── 测试辅助 ──
+
+ProviderContainer _makeContainer(FakeSmartReplyService svc,
+    {bool disableCtx = false}) {
+  return ProviderContainer(
+    overrides: [
+      smartReplyServiceProvider.overrideWithValue(svc),
+      modelProviderProvider.overrideWith(() => FakeModelProvider()),
+      modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
+      chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+      dynamicContextSelectorProvider
+          .overrideWith((ref) => FakeDynamicContextSelector(ref)),
+      aiContextPrefProvider.overrideWith(() =>
+          disableCtx ? FakeDisabledCtxNotifier() : FakeEnabledCtxNotifier()),
+    ],
+  );
+}
+
+/// 持有 listen 订阅，保证 autoDispose Provider 在异步等待期间不被回收
+/// （[container.read] 仅临时持有 listener，无引用后会被 autoDispose 回收重建）。
+(ProviderContainer, ProviderSubscription<SmartReplyState>,
+    SmartReplyNotifier) watchProvider(FakeSmartReplyService svc,
+    {bool disableCtx = false}) {
+  final c = _makeContainer(svc, disableCtx: disableCtx);
+  final sub = c.listen(smartReplyProvider('c1'), (_, _) {});
+  final notifier = c.read(smartReplyProvider('c1').notifier);
+  return (c, sub, notifier);
+}
+
+void main() {
+  test('空输入短路：build 不触发 generate', () {
+    final svc = FakeSmartReplyService();
+    final c = _makeContainer(svc);
+    expect(c.read(smartReplyProvider('c1')), isA<SmartReplyIdle>());
+    expect(svc.generateCalls, 0);
+    c.dispose();
+  });
+
+  test('openPanel + setInput 非空 → Loading → Ready（五态，无 Streaming）',
+      () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setInput('在吗，最近怎么样');
+    // 越过 polish debounce(500ms) + 流发射(10ms) + 关闭(10ms)
+    await Future.delayed(const Duration(milliseconds: 700));
+    final st = sub.read();
+    expect(st, isA<SmartReplyReady>());
+    expect((st as SmartReplyReady).candidates.length, 2);
+    expect(svc.generateCalls, 1);
+    // 约定：每次传入完整 history（非空）
+    expect(svc.lastHistory, isNotEmpty);
+    sub.close();
+    c.dispose();
+  });
+
+  /// 边界：用户自带 GGUF（id 不在 [kModelScopeModels]）设为默认模型，
+  /// 生成时 [ModelManager.load] 应能按扫描结果解析并加载，而非因 [modelInfoById]
+  /// 抛 [ArgumentError]（修复自带模型只能检测、无法真正驱动的缺口）。
+  test('用户自带 GGUF 设为默认 应 被解析并加载', () async {
+    final svc = FakeSmartReplyService();
+    final manager = FakeModelManagerNotReady();
+    final scan = ModelScanDone([
+      ScannedModel(
+        id: 'my-custom-7b-q4',
+        fileName: 'my-custom-7b-q4.gguf',
+        sizeBytes: 1024 * 1024 * 512,
+        sha256: 'a' * 64,
+        quant: 'Q4_K_M',
+      ),
+    ]);
+    final c = ProviderContainer(
+      overrides: [
+        smartReplyServiceProvider.overrideWithValue(svc),
+        modelProviderProvider.overrideWith(() => _FakeCustomModelProvider()),
+        modelManagerProvider.overrideWithValue(manager),
+        modelScanNotifierProvider.overrideWith(() => _FakeScanNotifier(scan)),
+        chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+        dynamicContextSelectorProvider
+            .overrideWith((ref) => FakeDynamicContextSelector(ref)),
+        aiContextPrefProvider.overrideWith(() => FakeEnabledCtxNotifier()),
+      ],
+    );
+    final sub = c.listen(smartReplyProvider('c1'), (_, _) {});
+    final notifier = c.read(smartReplyProvider('c1').notifier);
+    notifier.openPanel();
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 700));
+    expect(manager.loadCalled, isTrue, reason: '应触发模型加载');
+    expect(manager.lastLoadedModel?.id, 'my-custom-7b-q4',
+        reason: '应加载用户自带模型而非预置模型');
+    expect(sub.read(), isA<SmartReplyReady>(), reason: '生成应正常完成');
+    sub.close();
+    c.dispose();
+  });
+
+  test('setMode 切换重取新候选（生成 +1，mode 更新）', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setInput('帮我润色这句话');
+    await Future.delayed(const Duration(milliseconds: 700));
+    expect(sub.read(), isA<SmartReplyReady>());
+    notifier.setMode(ReplyMode.inputPolish);
+    // inputPolish debounce 为 500ms，需等待更久
+    await Future.delayed(const Duration(milliseconds: 650));
+    final st = sub.read();
+    expect(st.mode, ReplyMode.inputPolish);
+    expect(svc.generateCalls, 2);
+    sub.close();
+    c.dispose();
+  });
+
+  test('cancel() 取消在途流 → Idle 且 subscription 已取消', () async {
+    final svc = FakeSmartReplyService()..autoClose = false;
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setInput('hello');
+    await Future.delayed(const Duration(milliseconds: 600));
+    expect(sub.read(), isA<SmartReplyLoading>());
+    expect(svc.cancelled, isFalse);
+    notifier.cancel();
+    expect(sub.read(), isA<SmartReplyIdle>());
+    expect(svc.cancelled, isTrue);
+    sub.close();
+    c.dispose();
+  });
+
+  /// b1 / E4：禁用聊天记录上下文 → 强制 inputPolish 且 _buildHistory 返回空（不读历史）。
+  test('b1/E4 禁用上下文：强制 inputPolish 且 history 为空', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc, disableCtx: true);
+    notifier.setMode(ReplyMode.contextReply); // 试图用「建议」
+    notifier.openPanel();
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 700));
+    final st = sub.read();
+    expect(st.mode, ReplyMode.inputPolish, reason: '应回退到润色');
+    expect(svc.lastHistory, isEmpty, reason: '禁用上下文时不读取聊天记录');
+    sub.close();
+    c.dispose();
+  });
+
+  /// 用户担忧点：建议模式依赖聊天记录上下文，无历史时必须禁止生成（不调模型）。
+  test('建议模式无聊天记录：禁止凭空生成（不调模型，回退 Idle）', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply); // 有历史 → 允许，先成功生成一次
+    await Future.delayed(const Duration(milliseconds: 350));
+    expect(sub.read(), isA<SmartReplyReady>(), reason: '有历史时应正常生成');
+    expect(svc.generateCalls, 1);
+
+    // 清空聊天记录（历史被删），再次触发生成。
+    (c.read(chatNotifierProvider('c1').notifier) as FakeChatNotifier)
+        .setMessages([]);
+    notifier.refresh(); // 面板打开时重算，进入 _generate 安全网
+    await Future.delayed(const Duration(milliseconds: 350));
+    final st = sub.read();
+    expect(st, isA<SmartReplyIdle>(), reason: '无上下文不应生成');
+    expect(svc.generateCalls, 1, reason: '不应再次调用 generate');
+    sub.close();
+    c.dispose();
+  });
+
+  /// 反向保证：建议模式有历史时正常生成（安全网不误伤）。
+  test('建议模式有聊天记录：正常生成候选', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply); // 默认 FakeChatNotifier 含 1 条历史
+    await Future.delayed(const Duration(milliseconds: 350));
+    final st = sub.read();
+    expect(st, isA<SmartReplyReady>());
+    expect((st as SmartReplyReady).candidates.length, 2);
+    expect(svc.generateCalls, 1);
+    expect(svc.lastHistory, isNotEmpty, reason: '建议模式应传入聊天记录');
+    sub.close();
+    c.dispose();
+  });
+
+  /// b5：候选点击 applyCandidate 写入输入框并冻结重算（generate 计数不增）。
+  test('b5 候选点击冻结重算：applyCandidate 后 generate 不再 +1', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    // 模拟 ChatPage 经 ref.watch 保活输入框控制器（autoDispose 下需有监听者，
+    // 否则 provider 会被释放，applyCandidate 写入的将不是同一个 ctrl）。
+    final inputSub = c.listen(chatInputControllerProvider('c1'), (previous, next) {});
+    final ctrl = inputSub.read();
+    // 模拟 ChatPage 的输入框 listener，驱动 setInput。
+    ctrl.addListener(() => notifier.setInput(ctrl.text));
+    notifier.openPanel();
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 700));
+    expect(sub.read(), isA<SmartReplyReady>());
+    final before = svc.generateCalls;
+    notifier.applyCandidate('改写后的回复');
+    // 越过可能的 debounce，验证未触发新生成。
+    await Future.delayed(const Duration(milliseconds: 450));
+    expect(ctrl.text, '改写后的回复');
+    expect(svc.generateCalls, before, reason: '冻结期间不应重算');
+    sub.close();
+    c.dispose();
+  });
+
+  /// b6：面板打开时新消息到达不自动刷新（generate 计数不变，保持 Ready）。
+  test('b6 新消息不自动刷新：面板打开期间来消息保持 Ready', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 700));
+    expect(sub.read(), isA<SmartReplyReady>());
+    expect(svc.generateCalls, 1);
+    // 触发新消息：ChatLoaded 追加一条 → 旧 build 不 watch chatNotifier，不重算。
+    final chat = c.read(chatNotifierProvider('c1').notifier) as FakeChatNotifier;
+    chat.setMessages([
+      const MessageModel(
+        localId: 'm1',
+        conversationId: 'c1',
+        senderUid: 2,
+        content: '你好呀',
+        clientTs: 1000,
+      ),
+      const MessageModel(
+        localId: 'm2',
+        conversationId: 'c1',
+        senderUid: 1,
+        content: '在的',
+        clientTs: 2000,
+      ),
+    ]);
+    await Future.delayed(const Duration(milliseconds: 450));
+    expect(sub.read(), isA<SmartReplyReady>(), reason: '保持 Ready');
+    expect(svc.generateCalls, 1, reason: '新消息不应触发重新生成');
+    sub.close();
+    c.dispose();
+  });
+
+  /// E1：关闭途中不后台泄漏（加载中 closePanel → Idle + 流取消，不再写 state）。
+  test('E1 关闭途中不后台泄漏：加载中 closePanel → Idle + 流取消', () async {
+    final svc = FakeSmartReplyService()..autoClose = false;
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 600));
+    expect(sub.read(), isA<SmartReplyLoading>());
+    expect(svc.cancelled, isFalse);
+    notifier.closePanel();
+    expect(svc.cancelled, isTrue);
+    expect(sub.read(), isA<SmartReplyIdle>());
+    // 流即便后续到达也不应再写 state。
+    await Future.delayed(const Duration(milliseconds: 50));
+    expect(sub.read(), isA<SmartReplyIdle>());
+    sub.close();
+    c.dispose();
+  });
+
+  /// E2：面板打开但空草稿（润色）→ Idle，由面板渲染「请先输入」提示。
+  test('E2 空草稿润色态：openPanel 无输入 → Idle(inputPolish)', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    await Future.delayed(const Duration(milliseconds: 50));
+    final st = sub.read();
+    expect(st, isA<SmartReplyIdle>());
+    expect(st.mode, ReplyMode.inputPolish);
+    expect(svc.generateCalls, 0);
+    sub.close();
+    c.dispose();
+  });
+
+  /// E5：超长输入截断（不超过 kMaxPolishInputLength）。
+  test('E5 超长输入截断：currentInput 不超过 4000', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier) = watchProvider(svc);
+    notifier.openPanel();
+    notifier.setInput('a' * 5000);
+    await Future.delayed(const Duration(milliseconds: 700));
+    expect(sub.read(), isA<SmartReplyReady>());
+    expect(svc.lastInput!.length, lessThanOrEqualTo(4000));
+    sub.close();
+    c.dispose();
+  });
+
+  test('UI-06 契约：Provider 无 KV Cache 显式管理字段', () {
+    final file = File(
+      'lib/features/ai/providers/smart_reply_provider.dart',
+    );
+    final content = file.readAsStringSync();
+    for (final token in const [
+      'kvCache',
+      'reusePromptPrefix',
+      'cachePrefix',
+      'promptCache',
+    ]) {
+      expect(content.contains(token), isFalse,
+          reason: 'Provider 不应含 $token');
+    }
+  });
+}

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/route_paths.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
@@ -69,9 +71,12 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
         TopNotification.showErrorCtx(context, next.message);
       } else if (next is CreateGroupPageSuccess && prev is! CreateGroupPageSuccess) {
         // 群组已 upsert 到 Drift → 上一页（群组列表/会话列表）的 Stream
-        // 已自动收到推送并刷新。直接 pop 关闭创建页即可。
+        // 已自动收到推送并刷新。直达新群会话（断层 B 闭环）：用 pushReplacement
+        // 把创建页替换为新群会话，栈顶落在新群聊，无需手动找群。
         TopNotification.showSuccessCtx(context, '群组已创建');
-        context.pop();
+        context.pushReplacement(
+          '${RoutePaths.conversations}/${next.conversationId}',
+        );
       }
     });
 
@@ -101,7 +106,7 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
         children: [
           // 群名称
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(AppSpacing.lg),
             child: TextField(
               controller: _nameController,
               decoration: const InputDecoration(
@@ -114,7 +119,7 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
           // 选择提示
           if (_selectedUids.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
               child: Text(
                 '已选择 ${_selectedUids.length} 位好友',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -122,7 +127,7 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
                     ),
               ),
             ),
-          const SizedBox(height: 4),
+          AppSpacing.gapXs,
           const Divider(height: 1),
           // 好友列表
           Expanded(

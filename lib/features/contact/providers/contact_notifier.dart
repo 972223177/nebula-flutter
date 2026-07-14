@@ -7,6 +7,7 @@ import '../../../core/services/grpc/cancel_scope.dart';
 import '../../../core/services/grpc/cancel_token.dart';
 import '../../../core/services/local/database_provider.dart';
 import '../../../core/services/push/push_event_dispatcher.dart';
+import '../../../core/utils/list_content_equality.dart';
 import '../../../core/utils/nebula_logger.dart';
 import '../../../core/utils/pinyin_helper.dart';
 import '../../../features/auth/providers/auth_provider.dart';
@@ -51,6 +52,21 @@ class ContactError extends ContactState {
   const ContactError({required this.message});
 }
 
+// 好友渲染相关字段投影(供 .distinctContent 去重用)。
+//
+// 仅投影影响展示/分组的字段(uid/username/displayName/avatarUrl/remark/status)。
+// 好友流内容未变(如重连补偿重写相同好友)时,去重网关丢弃本次发射,跳过昂贵的
+// groupFriendsByPinyin 重算(性能项 U5/B2)。createdAt 不投影(不影响展示)。字段均为
+// 基础可发送类型,可直接跨 isolate。
+List<Object?> _friendKeys(FriendModel f) => [
+      f.uid,
+      f.username,
+      f.displayName,
+      f.avatarUrl,
+      f.remark,
+      f.status,
+    ];
+
 // ==========================================================================
 // Notifier — SSOT 写法（重构后）
 // ==========================================================================
@@ -67,11 +83,13 @@ class ContactError extends ContactState {
 // 重建,但测试中发现 StreamProvider 内部 stream 不触发 Notifier rebuild
 // (watcher 引用计数 + microtask 调度问题)。回退到显式 listen + 实例字段
 // 缓存,这是项目其他 Notifier 的统一模式,行为可预测且测试稳定。
-// 内存副本(latestFriends/latestReqs)是性能必要的——避免每次 Stream 推都
-// 重新计算 groupFriendsByPinyin。Drift 仍是唯一真相源(写路径 SSOT 严格
-// 遵守),Notifier 内的副本仅作为"已推送给 UI 的数据快照"用于 pinyin 分组。
+// 内存副本(latestFriends/latestReqs)是性能必要的——Drift 仍是唯一真相源
+// (写路径 SSOT 严格遵守),Notifier 内的副本仅作为"已推送给 UI 的数据快照"。
+// 拼音分组经 _groupedCache 缓存:仅好友流(_friendsSub)变化时重算,请求流
+// 变化(收申请/已读切换)复用上次结果,避免每次 Stream 推都重算
+// groupFriendsByPinyin(性能项 U5/B2)。
 class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactState> {
-  static final _log = NebulaLogger('ContactNotifier');
+  static final _log = const NebulaLogger('ContactNotifier');
 
   StreamSubscription<List<FriendModel>>? _friendsSub;
   StreamSubscription<List<FriendRequestModel>>? _reqsSub;
@@ -79,6 +97,9 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
   // 红点:实例字段保存 session 内的"已读"标记,build() 首次执行时
   // 重置为 false 避免循环依赖(Stream 推 state 时读取该字段)。
   bool _sessionRead = false;
+  // 拼音分组缓存：仅在好友流变化时由 _friendsSub 重算，请求流变化复用，
+  // 避免每次推送都重算 groupFriendsByPinyin（性能项 U5/B2）。
+  Map<String, List<FriendModel>> _groupedCache = const {};
   late final _pushHandler = ContactPushHandler(
     ref: ref,
     getUserId: () => _userId,
@@ -117,9 +138,15 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
       return const ContactLoading();
     }
 
-    final userIdInt = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
+    // 统一收敛 userId 取值到单点，避免 _userId 字符串('0') 与 userIdInt(0)
+    // 在 getCurrentUserId 为 null 的边缘下不一致（CG5）。
+    final rawUid = ref.read(tokenManagerProvider).getCurrentUserId();
+    final userIdInt = rawUid ?? 0;
+    final userId = userIdInt.toString();
     final friendsDao = ref.watch(friendsDaoProvider);
     final reqsDao = ref.watch(friendRequestsDaoProvider);
+    // 新会话/重订阅：清空上一次分组缓存，待好友流重新推入后重算。
+    _groupedCache = const {};
 
     // 缓存最新 friends / reqs 给 _composeState 合并
     List<FriendModel> latestFriends = [];
@@ -133,15 +160,20 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
         friends: latestFriends,
         incomingRequests: latestReqs,
         hasUnreadRequests: !_sessionRead && latestReqs.isNotEmpty,
-        groupedFriends: groupFriendsByPinyin(latestFriends),
+        groupedFriends: _groupedCache,
       );
     }
 
     // 唯一 state 写入点:Stream 回调
-    _friendsSub = friendsDao.watchAll(_userId).listen((friends) {
-      latestFriends = friends;
-      emitState();
-    });
+    // 去重网关:.distinctContent 在进 emitState 之前丢弃"内容未变重发"(如重连补偿
+    // 重写相同好友),从而跳过昂贵的 groupFriendsByPinyin 重算(性能项 U5/B2)。
+    _friendsSub = friendsDao.watchAll(userId).distinctContent(_friendKeys).listen(
+      (friends) {
+        latestFriends = friends;
+        _groupedCache = groupFriendsByPinyin(friends); // 仅好友内容变化才重算拼音
+        emitState();
+      },
+    );
 
     _reqsSub = reqsDao.watchPending(userIdInt).listen((reqs) {
       latestReqs = reqs;
@@ -206,33 +238,32 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
 
     // 好友请求(只 upsert PENDING/ACCEPTED/REJECTED,跳过临时状态)
     // 注意:FriendRequestItem proto 不含 toUid(toUid = 当前用户,即 userId)
-    for (final r in reqResp.requests) {
-      await reqsDao.upsert(FriendRequestModel(
-        requestId: r.requestId.toInt(),
-        fromUid: r.fromUid.toInt(),
-        toUid: userId,
-        fromUsername: r.fromUsername,
-        fromAvatar: r.fromAvatar,
-        message: r.message,
-        status: r.status,
-        createdAt: r.createdAt.toInt(),
-      ));
-    }
+    // 批量 upsert:把 N 条逐条 IO 合并为单事务(性能项 B4)。
+    await reqsDao.upsertBatch(reqResp.requests.map((r) => FriendRequestModel(
+          requestId: r.requestId.toInt(),
+          fromUid: r.fromUid.toInt(),
+          toUid: userId,
+          fromUsername: r.fromUsername,
+          fromAvatar: r.fromAvatar,
+          message: r.message,
+          status: r.status,
+          createdAt: r.createdAt.toInt(),
+        )).toList(growable: false));
 
-    // 好友列表
-    for (final f in friendsResp.friends) {
-      await friendsDao.upsert(
-        FriendModel(
-          uid: f.uid.toInt(),
-          username: f.username,
-          displayName: f.displayName,
-          avatarUrl: f.avatarUrl,
-          status: 'active',
-          createdAt: f.createdAt.toInt(),
-        ),
-        userId: userIdStr,
-      );
-    }
+    // 好友列表(批量 upsert,同上)
+    await friendsDao.upsertBatch(
+      friendsResp.friends
+          .map((f) => FriendModel(
+                uid: f.uid.toInt(),
+                username: f.username,
+                displayName: f.displayName,
+                avatarUrl: f.avatarUrl,
+                status: 'active',
+                createdAt: f.createdAt.toInt(),
+              ))
+          .toList(growable: false),
+      userId: userIdStr,
+    );
   }
 
   // ─── 页面级刷新：每次进入页面 / 下拉刷新时强制拉取最新 ───
@@ -264,19 +295,17 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
       if (token.isCancelled) return;
       final reqsDao = ref.read(friendRequestsDaoProvider);
       final userId = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
-      for (final r in reqResp.requests) {
-        if (token.isCancelled) return;
-        await reqsDao.upsert(FriendRequestModel(
-          requestId: r.requestId.toInt(),
-          fromUid: r.fromUid.toInt(),
-          toUid: userId,
-          fromUsername: r.fromUsername,
-          fromAvatar: r.fromAvatar,
-          message: r.message,
-          status: r.status,
-          createdAt: r.createdAt.toInt(),
-        ));
-      }
+      // 批量 upsert:把 N 条逐条 IO 合并为单事务(性能项 B4)
+      await reqsDao.upsertBatch(reqResp.requests.map((r) => FriendRequestModel(
+            requestId: r.requestId.toInt(),
+            fromUid: r.fromUid.toInt(),
+            toUid: userId,
+            fromUsername: r.fromUsername,
+            fromAvatar: r.fromAvatar,
+            message: r.message,
+            status: r.status,
+            createdAt: r.createdAt.toInt(),
+          )).toList(growable: false));
     } catch (e) {
       // 失败时保留缓存，仅打日志（页面有兜底 UI）
       if (!token.isCancelled) {
@@ -320,6 +349,12 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     // 这里用 customUpdate 做原子更新(避免 read-modify-write 竞态)。
     final reqsDao = ref.read(friendRequestsDaoProvider);
     await reqsDao.updateStatus(requestId: requestId, status: 'ACCEPTED');
+    // 镜像 onFriendAccepted：本地预写好友行,避免 FRIEND_ACCEPTED push
+    // 丢失/离线时好友不落地。先按 requestId 反查 fromUid,再走 userBatchGet 落库。
+    final req = await reqsDao.findByRequestId(requestId);
+    if (req != null && req.fromUid > 0) {
+      await _pushHandler.ensureFriendRow(req.fromUid);
+    }
   }
 
   Future<void> rejectRequest(int requestId, {CancelToken? cancelToken}) async {

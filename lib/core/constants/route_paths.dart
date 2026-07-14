@@ -13,9 +13,20 @@ class RoutePaths {
   static const String profileSettings = '/profile/settings';
   static const String contactsRequests = '/contacts/requests';
   static const String contactsAdd = '/contacts/add';
+  static const String friendProfile = '/contacts/:uid';
   static const String createGroup = '/group/create';
   static const String groupList = '/groups';
   static const String groupInfo = '/group/:groupId';
+  static const String modelSetup = '/model-setup';
+
+  // AI 助手
+  static const String aiAssistant = '/ai-assistant';
+  static const String characterCreate = '/ai-assistant/character/create';
+
+  // 法律文档（未登录可访问，见 AuthGuard 白名单）
+  static const String legalPrefix = '/legal';
+  static const String userAgreement = '/legal/user-agreement';
+  static const String privacyPolicy = '/legal/privacy-policy';
 
   // 非 Release：调试工具
   static const String debugPrefix = '/debug';

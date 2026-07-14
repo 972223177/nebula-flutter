@@ -6,6 +6,7 @@ import '../../../generated/nebula/conversation/conversation.pb.dart';
 import '../../../generated/nebula/friend/friend.pb.dart';
 import '../../../generated/nebula/message/message.pb.dart';
 import '../../../generated/nebula/message_type.pbenum.dart';
+import '../../../generated/nebula/sensitiveword/sensitive_word.pb.dart';
 import '../../utils/nebula_logger.dart';
 import '../grpc/grpc_codec.dart';
 import '../grpc/grpc_codec_provider.dart';
@@ -24,7 +25,7 @@ import '../grpc/grpc_codec_provider.dart';
 /// 每个 Stream getter 内部使用 lazy 缓存（首次访问时订阅一次并缓存 Stream 引用），
 /// 多次调用同类型 getter 返回相同 Stream 实例。
 class PushEventDispatcher {
-  static final _log = NebulaLogger('PushEventDispatcher');
+  static final _log = const NebulaLogger('PushEventDispatcher');
 
   final GrpcCodec _codec;
 
@@ -165,6 +166,18 @@ class PushEventDispatcher {
   Stream<Object?> get onDisconnect => _subscribe<Object?>(
         PushEventType.DISCONNECT.value,
         (_) => null,
+      );
+
+  // ─────────────────────────────────────────
+  // 敏感词（业务级，由 SensitiveWordNotifier 内部 listen）
+  // ─────────────────────────────────────────
+
+  /// 敏感词词库更新（SENSITIVE_WORD_UPDATED = 16）。
+  ///
+  /// 服务端词库重载成功后推送；客户端收到后由 [SensitiveWordNotifier] 重新拉取全量词库。
+  Stream<SensitiveWordUpdatedPayload> get onSensitiveWordUpdated => _subscribe(
+        PushEventType.SENSITIVE_WORD_UPDATED.value,
+        SensitiveWordUpdatedPayload.fromBuffer,
       );
 }
 

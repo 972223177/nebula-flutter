@@ -1,66 +1,117 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/route_paths.dart';
+import '../../../core/services/llm/llm_providers.dart';
+import '../../../core/services/llm/model_manager.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/utils/providers.dart';
 import '../../../core/widgets/nebula_sheet.dart';
+import '../../../features/ai/providers/model_setup_notifier.dart';
+import '../../../features/model_management/data/models/model_info.dart';
+import '../../../features/model_management/providers/model_provider.dart';
+import '../../../features/model_management/ui/dialogs/first_auth_dialog.dart';
+import '../../ai/providers/ai_context_pref_provider.dart';
 import '../../../generated/nebula/user/user.pbenum.dart';
 import '../providers/privacy_notifier.dart';
 import 'server_clock_debug_section.dart';
 
 /// 设置页（主题切换 + 好友申请模式 + 调试面板）。
-class SettingsPage extends ConsumerWidget {
+///
+/// 各分组（外观/隐私/AI/调试）已抽取为相互独立的 Widget，各自只 [ref.watch]
+/// 自身依赖的 Provider，因此仅当对应状态变化时才会触发该分组的 build，
+/// 避免全局或无关状态刷新影响其他分组（详见各 `*Section` 组件）。
+class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final themeMode = ref.watch(themeProvider);
-    final approvalMode = ref.watch(privacyNotifierProvider);
+  ConsumerState<SettingsPage> createState() => _SettingsPageState();
+}
 
-    // 进入页面时从服务端加载当前隐私配置
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(privacyNotifierProvider.notifier).load();
-    });
+class _SettingsPageState extends ConsumerState<SettingsPage> {
+  @override
+  void initState() {
+    super.initState();
+    // 进入页面一次性拉取隐私配置：放 initState（仅执行一次），
+    // 避免写在 build() 内被 ref.watch 变化反复触发 addPostFrameCallback 重复加载。
+    ref.read(privacyNotifierProvider.notifier).load();
+  }
 
+  @override
+  Widget build(BuildContext context) {
+    // 本页只负责组装各独立分组，自身不 watch 任何 Provider，
+    // 因此不会因任何分组状态变化而整体重建。
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
-        children: [
-          // ── 主题切换 ──
-          ListTile(
-            leading: const Icon(Icons.dark_mode),
-            title: const Text('主题模式'),
-            subtitle: Text(_themeLabel(themeMode)),
-            onTap: () => _showThemePicker(context, ref, themeMode),
-          ),
-          const Divider(height: 1),
-          // ── 好友申请模式 ──
-          ListTile(
-            leading: const Icon(Icons.person_add_alt),
-            title: const Text('好友申请模式'),
-            subtitle: Text(_approvalLabel(approvalMode)),
-            onTap: () => _showApprovalPicker(context, ref, approvalMode),
-          ),
-          const Divider(height: 1),
-          // ── ServerClock 调试(仅 debug 模式可见)──
-          // 内部用 kDebugMode 守卫,release 包整段不渲染
-          const ServerClockDebugSection(),
+        children: const [
+          _AppearanceSection(),
+          _PrivacySection(),
+          _AiSection(),
+          _DebugSection(),
         ],
       ),
     );
   }
+}
 
-  String _themeLabel(ThemeMode mode) => switch (mode) {
-        ThemeMode.system => '跟随系统',
-        ThemeMode.light => '浅色',
-        ThemeMode.dark => '深色',
-      };
+/// 设置项分组标题（P2-2）：小标题样式，走主题 `colorScheme.primary`，间距走令牌。
+Widget _sectionTitle(BuildContext context, String title) {
+  final scheme = Theme.of(context).colorScheme;
+  return Padding(
+    padding: const EdgeInsets.only(
+      left: AppSpacing.lg,
+      right: AppSpacing.lg,
+      top: AppSpacing.lg,
+      bottom: AppSpacing.sm,
+    ),
+    child: Text(
+      title,
+      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+            color: scheme.primary,
+            fontWeight: FontWeight.w600,
+          ),
+    ),
+  );
+}
 
-  String _approvalLabel(FriendApprovalMode mode) => switch (mode) {
-        FriendApprovalMode.WAIT_APPROVAL => '等待同意',
-        FriendApprovalMode.AUTO_ACCEPT => '自动接受',
-        FriendApprovalMode.AUTO_REJECT => '自动拒绝',
-        _ => '等待同意',
-      };
+String _themeLabel(ThemeMode mode) => switch (mode) {
+      ThemeMode.system => '跟随系统',
+      ThemeMode.light => '浅色',
+      ThemeMode.dark => '深色',
+    };
+
+String _approvalLabel(FriendApprovalMode mode) => switch (mode) {
+      FriendApprovalMode.WAIT_APPROVAL => '等待同意',
+      FriendApprovalMode.AUTO_ACCEPT => '自动接受',
+      FriendApprovalMode.AUTO_REJECT => '自动拒绝',
+      _ => '等待同意',
+    };
+
+/// 外观分组：仅依赖 [themeProvider]。主题变化时只有本分组重建。
+class _AppearanceSection extends ConsumerWidget {
+  const _AppearanceSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(themeProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionTitle(context, '外观'),
+        ListTile(
+          leading: const Icon(Icons.dark_mode),
+          title: const Text('主题模式'),
+          subtitle: Text(_themeLabel(themeMode)),
+          onTap: () => _showThemePicker(context, ref, themeMode),
+        ),
+        const Divider(height: 1),
+      ],
+    );
+  }
 
   Future<void> _showThemePicker(
       BuildContext context, WidgetRef ref, ThemeMode current) async {
@@ -77,6 +128,29 @@ class SettingsPage extends ConsumerWidget {
     if (mode != null) {
       ref.read(themeProvider.notifier).setMode(mode);
     }
+  }
+}
+
+/// 隐私分组：仅依赖 [privacyNotifierProvider]。好友申请模式变化时只有本分组重建。
+class _PrivacySection extends ConsumerWidget {
+  const _PrivacySection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final approvalMode = ref.watch(privacyNotifierProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionTitle(context, '隐私'),
+        ListTile(
+          leading: const Icon(Icons.person_add_alt),
+          title: const Text('好友申请模式'),
+          subtitle: Text(_approvalLabel(approvalMode)),
+          onTap: () => _showApprovalPicker(context, ref, approvalMode),
+        ),
+        const Divider(height: 1),
+      ],
+    );
   }
 
   Future<void> _showApprovalPicker(
@@ -95,5 +169,188 @@ class SettingsPage extends ConsumerWidget {
       },
     );
   }
+}
 
+/// 模型信息 subtitle（UI-04）：行1 = `ModelInfo.metaLine`（名称·大小·量化），
+/// 行2 = 后端·状态。scope 外 id（自定义导入/不同映射）回退显示原始 id + 后端·状态，
+/// 避免误显「未加载模型」（评审回填 MEDIUM-4）。
+///
+/// **未加载时的诚实回退**：`ModelManager` 的加载是聊天页首次推理时的懒加载，
+/// 设置页未点过推理时 `loadedModelId` 恒为 null。此时若已有下载好的 chat 模型，
+/// 应展示「已下载 · 待加载」而非笼统「未加载模型」，与聊天页「已就绪可用」一致。
+String _modelInfoText(ModelManager mgr, ModelProviderState aiState) {
+  final id = mgr.loadedModelId;
+  final statusLabel = _modelStatusLabel(mgr.status.value);
+  if (id != null) {
+    final info = kModelScopeModels.where((m) => m.id == id).firstOrNull;
+    final backend = mgr.loadedBackend?.name ?? '—';
+    final line1 = info?.metaLine ?? id;
+    return '$line1\n$backend · $statusLabel';
+  }
+  // 未加载：回退到已下载的默认（或首个）chat 模型信息。
+  final downloadedChat = aiState is ModelProviderReady
+      ? kModelScopeModels.where(
+          (m) => !m.isEmbedding && aiState.downloadedIds.contains(m.id))
+      : const Iterable<ModelInfo>.empty();
+  if (downloadedChat.isEmpty) return '未加载模型';
+  final defaultId =
+      aiState is ModelProviderReady ? aiState.defaultModelId : null;
+  final info = downloadedChat.firstWhere(
+    (m) => m.id == defaultId,
+    orElse: () => downloadedChat.first,
+  );
+  return '${info.metaLine}\n已下载 · 待加载';
+}
+
+/// 模型加载状态文案（两条分支共用，避免重复 switch）。
+String _modelStatusLabel(ModelLoadStatus status) => switch (status) {
+  ModelLoadStatusReady() => '已就绪',
+  ModelLoadStatusLoading() => '加载中',
+  ModelLoadStatusError() => '加载失败',
+};
+
+/// AI 分组：依赖 [modelProviderProvider] / [modelSetupNotifierProvider] /
+/// [aiContextPrefProvider] / [modelManagerProvider]。仅当以上任一状态变化时本分组重建。
+class _AiSection extends ConsumerWidget {
+  const _AiSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final aiState = ref.watch(modelProviderProvider);
+    final aiEnabled = aiState is ModelProviderReady ? aiState.aiEnabled : false;
+    // 设备能力以 [modelSetupNotifierProvider] 为唯一真实检测源（SSOT）——它构造即
+    // 异步跑 PlatformCapabilityDetector.detect()。此前误用 llm_providers 的占位
+    // Provider（恒返回 Unknown），导致设置页永远判定「不支持」。
+    final setupState = ref.watch(modelSetupNotifierProvider);
+    final aiSupported = setupState is ModelSetupSupported;
+    final aiChecking =
+        setupState is ModelSetupInitial || setupState is ModelSetupChecking;
+    final disableCtx = ref.watch(aiContextPrefProvider);
+
+    final scheme = Theme.of(context).colorScheme;
+    // 三态文案：检测中不误报「不支持」，避免检测尚未落定时的错误灰化提示。
+    final aiSubtitle = aiSupported
+        ? '在设备本地运行，不上传消息'
+        : (aiChecking ? '正在检测设备能力…' : '当前设备不支持 AI 推理');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionTitle(context, 'AI'),
+        SwitchListTile(
+          key: const Key('aiEnabledSwitch'),
+          secondary: Icon(Icons.auto_awesome, color: scheme.onSurfaceVariant),
+          title: const Text('AI 智能回复'),
+          subtitle: Text(aiSubtitle),
+          activeThumbColor: scheme.primary,
+          value: aiEnabled,
+          onChanged: aiSupported ? (v) => _onAiToggle(context, ref, v) : null,
+        ),
+        const Divider(height: 1),
+        SwitchListTile(
+          secondary: Icon(Icons.chat_bubble_outline, color: scheme.onSurfaceVariant),
+          title: const Text('禁用聊天记录上下文'),
+          subtitle: const Text('开启后「建议」不可用，润色也不读取聊天记录'),
+          activeThumbColor: scheme.primary,
+          value: disableCtx,
+          onChanged: aiEnabled ? (v) => _onContextToggle(context, ref, v) : null,
+        ),
+        const Divider(height: 1),
+        ListTile(
+          leading: Icon(Icons.memory, color: scheme.onSurfaceVariant),
+          title: const Text('模型信息'),
+          subtitle: Text(
+              _modelInfoText(ref.watch(modelManagerProvider), aiState)),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          leading: Icon(Icons.tune, color: scheme.onSurfaceVariant),
+          title: const Text('模型管理'),
+          subtitle: const Text('下载与管理 AI 模型'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => context.push(RoutePaths.modelSetup),
+        ),
+        const Divider(height: 1),
+      ],
+    );
+  }
+
+  /// AI 开关切换：首次开启（prefs 尚无记录）强弹 [FirstAuthDialog]（复用，不重建）；
+  /// 弹窗返回 `true` 后由本函数显式 [ModelProvider.enableAi]，不依赖弹窗内部
+  /// 副作用；返回 `false`（暂不使用/取消）开关保持关闭。非首次直接 enable/disable。
+  /// 每次实际变更后给出 SnackBar 反馈（P2-2）。
+  Future<void> _onAiToggle(
+      BuildContext context, WidgetRef ref, bool enabled) async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    if (enabled && prefs.getBool('ai_enabled_pref') == null) {
+      if (!context.mounted) return;
+      final agreed = await showDialog<bool>(
+        context: context,
+        builder: (_) => const FirstAuthDialog(),
+      );
+      // 与原弹窗内副作用等价：同意→enableAi；暂不使用→disableAi（记录拒绝）；
+      // 取消（null）不写，下次开启仍弹窗。副作用均由本函数显式执行。
+      if (agreed == true) {
+        await ref.read(modelProviderProvider.notifier).enableAi();
+        if (context.mounted) _showAiSnack(context, true);
+      } else if (agreed == false) {
+        await ref.read(modelProviderProvider.notifier).disableAi();
+      }
+      return;
+    }
+    final notifier = ref.read(modelProviderProvider.notifier);
+    if (enabled) {
+      await notifier.enableAi();
+    } else {
+      await notifier.disableAi();
+    }
+    if (context.mounted) _showAiSnack(context, enabled);
+  }
+
+  void _showAiSnack(BuildContext context, bool enabled) {
+    final messenger = ScaffoldMessenger.of(context);
+    // 连续切换时立即替换当前 SnackBar，而非排队等待（提升连续操作反馈体验）。
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(enabled ? '已开启 AI 智能回复' : '已关闭 AI 智能回复'),
+      ),
+    );
+  }
+
+  /// 禁用聊天记录上下文开关：写 pref 后给出 SnackBar 反馈（P2-2）。
+  Future<void> _onContextToggle(
+      BuildContext context, WidgetRef ref, bool disabled) async {
+    await ref.read(aiContextPrefProvider.notifier).setDisabled(disabled);
+    if (context.mounted) {
+      final messenger = ScaffoldMessenger.of(context);
+      // 连续切换时立即替换当前 SnackBar，而非排队等待。
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            disabled ? '已禁用聊天记录上下文' : '已启用聊天记录上下文',
+          ),
+        ),
+      );
+    }
+  }
+}
+
+/// 调试分组：仅 debug 模式可见。[ServerClockDebugSection] 自身已对 [kDebugMode]
+/// 守卫，且其内部实时刷新走独立的 [StreamBuilder]，不会触发本分组整体重建。
+class _DebugSection extends StatelessWidget {
+  const _DebugSection();
+
+  @override
+  Widget build(BuildContext context) {
+    // 仅 debug 模式显示（与 ServerClockDebugSection 内部守卫一致，避免空标题）。
+    if (!kDebugMode) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionTitle(context, '调试'),
+        const ServerClockDebugSection(),
+      ],
+    );
+  }
 }

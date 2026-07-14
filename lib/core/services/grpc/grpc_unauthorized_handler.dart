@@ -1,0 +1,76 @@
+import 'package:nebula_flutter/core/constants/api_methods.dart';
+import 'package:nebula_flutter/core/error/error_mapper.dart';
+
+import 'cancel_token.dart';
+import 'grpc_engine.dart';
+import 'grpc_response.dart';
+
+/// 授权失效统一拦截器（interceptor）。
+///
+/// 位于 [GrpcCodec]（编解码）与 [GrpcEngine]（传输）之间：所有经 codec 出口的
+/// 业务请求最终都通过 [sendOrRetry] 发送。当响应属于「授权失效」系列码
+/// (1001/1101/1102/1103) 时，先触发 [refresh]（= `TokenService.handleTokenInvalid`，
+/// 内部自动刷新，刷新失败才登出），再用刷新后的新 token **自动重试一次**原请求，
+/// 重试仍失败则直接透传响应，由上层 codec 映射为异常（业界标准：无感续期）。
+///
+/// 设计目的：
+/// - 避免每个 Repository/Notifier 各自 catch [UnauthorizedException] 触发的散弹式改动；
+/// - 把认证编排从「纯编解码」的 [GrpcCodec] 中剥离，保持各文件职责单一。
+class GrpcUnauthorizedHandler {
+  final GrpcEngine engine;
+
+  /// 授权失效回调，由 [grpcCodecProvider] 注入（= `TokenService.handleTokenInvalid`）。
+  final Future<void> Function() refresh;
+
+  /// 读取「当前最新 token」的回调，由 [grpcCodecProvider] 注入（= `TokenManager.getToken`）。
+  ///
+  /// 直接取自 token 持久化源头，而非 [GrpcEngine.currentToken]（engine 也是外部注入的
+  /// 传输镜像，不是 token 的权威来源；刷新链路 [AuthRepository.tokenReconnect] 会把
+  /// 新 token 写回 [TokenManager]，故刷新后此处读到的是权威最新值）。
+  final String? Function() getToken;
+
+  GrpcUnauthorizedHandler(
+    this.engine, {
+    required this.refresh,
+    required this.getToken,
+  });
+
+  /// 发送请求；遇授权失效则刷新 token 并重试一次。
+  Future<GrpcResponse> sendOrRetry({
+    required String method,
+    required List<int> requestBytes,
+    required Map<String, String> metadata,
+    required bool requiresAuth,
+    CancelToken? cancelToken,
+  }) async {
+    var response = await engine.send(
+      method,
+      requestBytes,
+      metadata: metadata,
+      cancelToken: cancelToken,
+    );
+    if (_isUnauthorizedCode(response.code)) {
+      await refresh();
+      // 用刷新后的最新 token 重建 metadata 并重试（requiresAuth 才注入）。
+      // token 取自持久化源头，而非 engine 镜像。
+      final retryMetadata = <String, String>{...metadata};
+      if (requiresAuth) {
+        retryMetadata[ApiMethods.authorizationHeader] = getToken() ?? '';
+      }
+      response = await engine.send(
+        method,
+        requestBytes,
+        metadata: retryMetadata,
+        cancelToken: cancelToken,
+      );
+    }
+    return response;
+  }
+
+  /// 是否属于「授权失效」系列码（映射为 `UnauthorizedException`）。
+  static bool _isUnauthorizedCode(int code) =>
+      code == ErrorMapper.unauthorized ||
+      code == ErrorMapper.tokenInvalid ||
+      code == ErrorMapper.tokenExpired ||
+      code == ErrorMapper.loginDeviceMismatch;
+}

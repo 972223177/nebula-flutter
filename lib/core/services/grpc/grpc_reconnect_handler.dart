@@ -24,7 +24,7 @@ class GrpcReconnectHandler {
   // Engine 的可变状态引用（通过 update 方法同步）
   Isolate? _isolate;
   SendPort? _isolateSendPort;
-  String? _token;
+  final String? Function() _getToken;
   String? _host;
   int _port;
 
@@ -37,7 +37,7 @@ class GrpcReconnectHandler {
     required this._sendBuffer,
     required this._isolate,
     required this._isolateSendPort,
-    required this._token,
+    required this._getToken,
     required this._host,
     required this._port,
   });
@@ -48,8 +48,6 @@ class GrpcReconnectHandler {
     _isolate = isolate;
     _isolateSendPort = sendPort;
   }
-
-  void updateToken(String? token) => _token = token;
 
   void updateHost(String? host, int port) {
     _host = host;
@@ -128,8 +126,9 @@ class GrpcReconnectHandler {
       return;
     }
     final metadata = <String, String>{};
-    if (_token != null && _token!.isNotEmpty) {
-      metadata[ApiMethods.authorizationHeader] = _token!;
+    final token = _getToken();
+    if (token != null && token.isNotEmpty) {
+      metadata[ApiMethods.authorizationHeader] = token;
     }
     _log.info('发送 ConnectCommand: host=$_host, port=$_port');
     _isolateSendPort!.send(

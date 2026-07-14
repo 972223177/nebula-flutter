@@ -41,7 +41,7 @@ enum _HandshakeState { probing, established, failed }
 
 /// 在独立线程中运行 gRPC 双向流。
 class GrpcIsolate {
-  static final _log = NebulaLogger('GrpcIsolate');
+  static final _log = const NebulaLogger('GrpcIsolate');
   static const int _protocolVersion = 1;
 
   final SendPort _mainSendPort;
@@ -137,6 +137,8 @@ class GrpcIsolate {
     _emit(const ConnectionStateEvent(type: ConnectionStateType.connecting));
     _handshakeState = _HandshakeState.probing;
     await _cleanupConnection();
+    // C2: 清理期间可能已被 dispose（App 退出），后续不再创建新连接。
+    if (_disposed) return;
 
     try {
       _createChannel(cmd);
@@ -159,8 +161,8 @@ class GrpcIsolate {
       port: cmd.port,
       options: ChannelOptions(
         credentials: kReleaseMode
-            ? ChannelCredentials.secure()
-            : ChannelCredentials.insecure(),
+            ? const ChannelCredentials.secure()
+            : const ChannelCredentials.insecure(),
         keepAlive: ClientKeepAliveOptions(
           pingInterval: Duration(seconds: 30 + _random.nextInt(15)),
           timeout: const Duration(seconds: 10),
@@ -366,7 +368,7 @@ class GrpcIsolate {
       '当前状态: call.isCancelled=${_call?.isCancelled}, requestController.isClosed=${_requestController?.isClosed}',
     );
     _emit(
-      ConnectionStateEvent(
+      const ConnectionStateEvent(
         type: ConnectionStateType.error,
         message: '探测超时：未收到 PONG',
       ),
@@ -476,11 +478,13 @@ class GrpcIsolate {
 
   // ──────── 断开 ────────
 
-  void _disconnect() {
+  Future<void> _disconnect() async {
     _disposed = true;
     _heartbeat.cancelHandshakeTimeout();
     _handshakeState = _HandshakeState.failed;
-    _cleanupConnection(); // fire-and-forget: disposed 已为 true，无需 await
+    // C2: 先完整释放连接资源（channel/call 等），再关闭命令端口，
+    // 避免关闭端口后仍可能有命令进入并使用半清理的 _channel。
+    await _cleanupConnection();
     _commandPort.close();
   }
 }

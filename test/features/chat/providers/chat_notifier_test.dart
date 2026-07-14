@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
@@ -25,11 +26,19 @@ const testConvId = 'conv-chat-1';
 // ── Fakes ─────────────────────────────────────────────────────────────────
 
 class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super();
+  _FakeEngine() : super(getToken: () => null);
 }
 
 class _FakeCodec extends GrpcCodec {
-  _FakeCodec() : super(_FakeEngine());
+  _FakeCodec()
+      : super(
+          _FakeEngine(),
+          unauthorizedHandler: GrpcUnauthorizedHandler(
+            _FakeEngine(),
+            refresh: () async {},
+            getToken: () => null,
+          ),
+        );
 }
 
 class _FakeTokenManager implements TokenManager {
@@ -53,6 +62,13 @@ class _FakeMessageRepository extends MessageRepository {
   _FakeMessageRepository() : super(codec: _FakeCodec());
   bool shouldThrow = false;
   bool callSend = false;
+  /// 首屏同步(初始 pull, cursor==0)是否抛错，用于验证「同步失败非破坏性」。
+  /// 抛错前延迟，确保 Drift watch 已先 emit 出 ChatLoaded（本地消息）。
+  bool initialPullThrows = false;
+  /// 是否返回分页历史（默认 false：pull 永远返回空，保留旧用例语义）。
+  bool returnsHistory = false;
+  /// 记录每次 pull 的 cursor，用于断言 loadMore 的 cursor 取值。
+  final List<int> capturedCursors = [];
 
   @override
   Future<SendMessageResp> send({
@@ -81,8 +97,40 @@ class _FakeMessageRepository extends MessageRepository {
     required String direction,
     CancelToken? cancelToken,
   }) async {
-    return PullMessagesResp(messages: [], hasMore: false);
+    capturedCursors.add(cursor);
+    // 首屏同步(cursor==0)抛错：延迟以确保本地消息已先 emit 为 ChatLoaded，
+    // 验证失败后保留本地消息而非降级 ChatError。
+    if (cursor == 0 && initialPullThrows) {
+      await Future.delayed(const Duration(milliseconds: 100));
+      throw Exception('pull 首屏失败');
+    }
+    // 历史分页(非首拉, cursor!=0)且开启失败开关时抛错（验证 loadMoreError）。
+    if (cursor != 0 && shouldThrow) throw Exception('pull 失败');
+    if (!returnsHistory) {
+      return PullMessagesResp(messages: [], hasMore: false);
+    }
+    if (cursor == 0) {
+      // 初始页：20 条（sortKey 1..20，DAO 落库后按 DESC 排序），仍有更多。
+      return PullMessagesResp(
+        messages: [for (int i = 1; i <= 20; i++) _mkMsg(i)],
+        hasMore: true,
+      );
+    }
+    // 历史页：更旧 20 条（sortKey < cursor），无更多。
+    return PullMessagesResp(
+      messages: [for (int i = cursor - 1; i >= cursor - 20; i--) _mkMsg(i)],
+      hasMore: false,
+    );
   }
+
+  ChatMessage _mkMsg(int sortKey) => ChatMessage(
+        conversationId: testConvId,
+        senderUid: Int64(200),
+        content: 'm-$sortKey',
+        clientTs: Int64(sortKey),
+        serverTs: Int64(sortKey),
+        messageType: ChatContentType.TEXT,
+      );
 }
 
 /// Fake ConversationListNotifier：拦截 reportRead 调用，不依赖真实 push 基础设施。
@@ -114,6 +162,21 @@ Future<ChatLoaded> _waitForLoaded(
     await Future<void>.delayed(const Duration(milliseconds: 25));
   }
   fail('ChatNotifier 在 ${maxIterations * 25}ms 内未到 ChatLoaded');
+}
+
+/// 等待消息数达到 [count]（分页加载后 Stream 异步推 state）。
+Future<ChatLoaded> _waitForMessageCount(
+  ProviderContainer container,
+  int count, {
+  int maxIterations = 40,
+}) async {
+  for (int i = 0; i < maxIterations; i++) {
+    final s = container.read(chatNotifierProvider(testConvId));
+    if (s is ChatLoaded && s.messages.length >= count) return s;
+    if (s is ChatError) fail('不应产生 ChatError: ${s.message}');
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+  }
+  fail('消息数未在 ${(maxIterations * 25)}ms 内达到 $count');
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────
@@ -172,7 +235,7 @@ void main() {
       await _waitForLoaded(c);
 
       // 直接写库,Stream 推 state
-      await db.messagesDao.upsert(MessageModel(
+      await db.messagesDao.upsert(const MessageModel(
         localId: 'm1',
         conversationId: testConvId,
         senderUid: 200,
@@ -237,6 +300,52 @@ void main() {
       fail('sendMessage FAILED 未在 750ms 内反映到 state');
     });
 
+    test('其他会话写库导致本会话查询重发 内容未变 应短路跳过 state(B1)', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(chatNotifierProvider(testConvId));
+      await _waitForLoaded(c);
+
+      // 写一条本会话消息
+      await db.messagesDao.upsert(const MessageModel(
+        localId: 'm1',
+        conversationId: testConvId,
+        senderUid: 200,
+        content: 'hello',
+        status: MessageStatus.delivered,
+        clientTs: 1000,
+        serverTs: 1000,
+      ));
+      ChatLoaded? s0;
+      for (int i = 0; i < 20; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+        if (s.messages.isNotEmpty) {
+          s0 = s;
+          break;
+        }
+      }
+      expect(s0, isNotNull, reason: '本会话消息应已反映到 state');
+
+      // 其他会话写库 → Drift 对本会话 watchByConversation 重发(内容相同)
+      await db.messagesDao.upsert(const MessageModel(
+        localId: 'other-1',
+        conversationId: 'conv-other',
+        senderUid: 200,
+        content: 'from other',
+        status: MessageStatus.delivered,
+        clientTs: 2000,
+        serverTs: 2000,
+      ));
+      // 等待可能的重发
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final s1 = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+      // 内容未变 → 短路跳过 state=,B1:单条消息不应触发整列表重建
+      expect(identical(s0, s1), isTrue,
+          reason: '其他会话写库导致的本会话查询重发,内容未变应被短路跳过 state');
+      expect(s1.messages.length, equals(1));
+    });
+
     test('sendMessage 空字符串 应静默丢弃(不调 repo 不写 db)', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
@@ -275,10 +384,146 @@ void main() {
       expect(after.messages.length, equals(1));
     });
 
+    test('loadMore 分页：以最旧消息为 cursor 追加历史，hasMore=false', () async {
+      repo.returnsHistory = true;
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(chatNotifierProvider(testConvId));
+      // 等初始 sync 写入 20 条
+      await _waitForMessageCount(c, 20);
+      final loaded = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+      expect(loaded.hasMore, isTrue);
+      // DAO 排序 sortKey DESC：messages[0] 最新(20)、messages.last 最旧(1)
+      expect(loaded.messages.first.sortKey, equals(20));
+      expect(loaded.messages.last.sortKey, equals(1));
+
+      // 触发分页
+      await c.read(chatNotifierProvider(testConvId).notifier).loadMore();
+      await _waitForMessageCount(c, 40);
+
+      final after = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+      expect(after.messages.length, equals(40));
+      expect(after.hasMore, isFalse);
+      // 验证 cursor 用的是最旧消息(1)而非最新(20)——回归守卫
+      expect(repo.capturedCursors, containsAllInOrder([0, 1]));
+      // 排序仍保持 DESC：最旧应在末尾(-19)
+      expect(after.messages.last.sortKey, equals(-19));
+    });
+
+    test('loadMore 分页：pull 失败应置 loadMoreError 且保留原消息', () async {
+      repo.returnsHistory = true;
+      repo.shouldThrow = true;
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(chatNotifierProvider(testConvId));
+      await _waitForMessageCount(c, 20);
+      final before = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
+      expect(before.hasMore, isTrue);
+      expect(before.isLoadingMore, isFalse);
+
+      await c.read(chatNotifierProvider(testConvId).notifier).loadMore();
+      // 等错误态落定
+      ChatLoaded? errored;
+      for (int i = 0; i < 40; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId));
+        if (s is ChatLoaded && s.loadMoreError != null) {
+          errored = s;
+          break;
+        }
+      }
+      expect(errored, isNotNull, reason: 'loadMore 失败应置 loadMoreError');
+      expect(errored!.messages.length, equals(20), reason: '原消息应保留');
+      expect(errored.hasMore, isTrue, reason: 'hasMore 保留以便重试');
+      expect(errored.isLoadingMore, isFalse);
+      // cursor 仍需取最旧消息(1)，不因失败而改变
+      expect(repo.capturedCursors, containsAllInOrder([0, 1]));
+    });
+
+    test('首屏同步失败 应保留本地消息并置 syncError（非破坏性）', () async {
+      repo.initialPullThrows = true;
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      // 预置一条本地消息，使 ChatLoaded 已有内容（验证不被整页错误清空）。
+      await db.messagesDao.upsert(const MessageModel(
+        localId: 'local-1',
+        conversationId: testConvId,
+        senderUid: 200,
+        content: '本地缓存消息',
+        status: MessageStatus.delivered,
+        clientTs: 1000,
+        serverTs: 1000,
+      ));
+      c.read(chatNotifierProvider(testConvId));
+
+      // 等待进入 ChatLoaded 且 syncError 被记录（首屏 pull 抛错）。
+      ChatLoaded? failed;
+      for (int i = 0; i < 60; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId));
+        if (s is ChatLoaded && s.syncError != null) {
+          failed = s;
+          break;
+        }
+        if (s is ChatError) fail('同步失败不应降级为整页 ChatError: ${s.message}');
+      }
+      expect(failed, isNotNull, reason: '同步失败应记录 syncError');
+      expect(failed!.messages, isNotEmpty, reason: '应保留本地消息');
+      expect(failed.messages.first.content, equals('本地缓存消息'));
+      expect(failed.syncError, isNotNull);
+    });
+
+    test('retrySync 成功 应清除 syncError 并加载服务端消息', () async {
+      repo.initialPullThrows = true;
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      await db.messagesDao.upsert(const MessageModel(
+        localId: 'local-1',
+        conversationId: testConvId,
+        senderUid: 200,
+        content: '本地缓存消息',
+        status: MessageStatus.delivered,
+        clientTs: 1000,
+        serverTs: 1000,
+      ));
+      c.read(chatNotifierProvider(testConvId));
+
+      // 等到 syncError 出现
+      bool sawError = false;
+      for (int i = 0; i < 60; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId));
+        if (s is ChatLoaded && s.syncError != null) {
+          sawError = true;
+          break;
+        }
+      }
+      expect(sawError, isTrue);
+
+      // 恢复服务端可用，触发重试
+      repo.initialPullThrows = false;
+      repo.returnsHistory = true;
+      c.read(chatNotifierProvider(testConvId).notifier).retrySync();
+
+      // 等待 syncError 清除且服务端消息到位（首屏 20 条）
+      ChatLoaded? recovered;
+      for (int i = 0; i < 80; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        final s = c.read(chatNotifierProvider(testConvId));
+        if (s is ChatLoaded && s.syncError == null && s.messages.length >= 20) {
+          recovered = s;
+          break;
+        }
+      }
+      expect(recovered, isNotNull, reason: '重试后应清除 syncError 并拉到消息');
+      expect(recovered!.syncError, isNull);
+      expect(recovered.messages.length, greaterThanOrEqualTo(20));
+    });
+
     test('sendMessage 成功后 conversations 表元数据应更新', () async {
       // 预置 conversations 行(模拟"进入 chat 前的会话元数据")
       await db.conversationsDao.upsert(
-        ConversationModel(
+        const ConversationModel(
           conversationId: testConvId,
           userId: 100,
           type: 'single',
@@ -337,6 +582,8 @@ void main() {
 
         // 退出会话（dispose 触发 ref.onDispose）
         c.dispose();
+        // onDispose 内的 reportRead 在延迟 microtask 中执行，等待其完成再断言
+        await Future<void>.delayed(Duration.zero);
         expect(
           fakeConvListNotifier.reportReadCalls,
           equals([testConvId, testConvId]),

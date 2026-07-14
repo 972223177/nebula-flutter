@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show stdout, stderr;
 
 import 'package:flutter/foundation.dart' show debugPrint;
 
@@ -80,6 +81,11 @@ class ApmLogEntry {
 
 /// 内存日志条目，与 [ApmLogEntry] 解耦，避免日志查看器依赖 APM 结构。
 class LogEntry {
+  /// 进程内自增稳定标识，用于 UI 层（如 LogViewerPage 展开态）按"条目身份"
+  /// 而非"列表索引"记录状态，避免日志新增导致索引漂移错位。
+  static int _nextId = 0;
+
+  final int id;
   final DateTime timestamp;
   final LogLevel level;
   final String tag;
@@ -87,14 +93,14 @@ class LogEntry {
   final Object? error;
   final StackTrace? stackTrace;
 
-  const LogEntry({
+  LogEntry({
     required this.timestamp,
     required this.level,
     required this.tag,
     required this.message,
     this.error,
     this.stackTrace,
-  });
+  }) : id = _nextId++;
 }
 
 /// 环形日志缓冲区，存储最近 [maxSize] 条日志。
@@ -251,16 +257,20 @@ class NebulaLogger {
     final timeStr = _formatTimestamp(timestamp);
     final tagStr = '[${tag.padRight(12)}]';
 
-    // ANSI 颜色码
-    const grey = '\x1B[90m';
-    const cyan = '\x1B[36m';
-    const green = '\x1B[32m';
-    const yellow = '\x1B[33m';
-    const red = '\x1B[31m';
-    const magenta = '\x1B[35m';
-    const white = '\x1B[97m';
-    const bgRed = '\x1B[41m';
-    const reset = '\x1B[0m';
+    // ANSI 颜色码：仅当输出终端支持时才上色，否则输出纯文本，
+    // 避免在非 TTY 环境（如 IDE 调试控制台 / iOS 模拟器 stdout 捕获）里
+    // 把转义码原样打印成一堆 `\x1B[36m` 符号。
+    final ansi = stdout.supportsAnsiEscapes || stderr.supportsAnsiEscapes;
+    const esc = '\x1B[';
+    final grey = ansi ? '${esc}90m' : '';
+    final cyan = ansi ? '${esc}36m' : '';
+    final green = ansi ? '${esc}32m' : '';
+    final yellow = ansi ? '${esc}33m' : '';
+    final red = ansi ? '${esc}31m' : '';
+    final magenta = ansi ? '${esc}35m' : '';
+    final white = ansi ? '${esc}97m' : '';
+    final bgRed = ansi ? '${esc}41m' : '';
+    final reset = ansi ? '${esc}0m' : '';
 
     final (levelStr, msgColor) = switch (level) {
       LogLevel.debug  => ('$grey[DEBUG]$reset', '$grey$message$reset'),

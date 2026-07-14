@@ -36,3 +36,12 @@ class RateLimitException extends AppException {
 
   const RateLimitException(super.message, {this.retryAfter = const Duration(seconds: 30), super.code});
 }
+
+/// LLM 运行时异常（llamadart native 加载/推理失败）。
+///
+/// 与 gRPC 层「永不 throw」模型不同，llamadart 的 [loadModel]/[create] 会抛异常
+/// （如 [LlamaModelException]）。调用方 Notifier（Phase 8 ModelProvider）应 try-catch
+/// 捕获并转为 sealed state（如 [LlmUnsupported]），不静默降级（AI-SPEC D2）。
+class LlmRuntimeException extends AppException {
+  const LlmRuntimeException(super.message, {super.code});
+}

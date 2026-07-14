@@ -14,6 +14,9 @@ class FriendModel {
   final String? remark;
   final String status; // 好友状态
   final int? createdAt;
+  /// 拼音首字母（A-Z 或 '#'），由 DAO 在写入时算好并持久化（性能项 B2）。
+  /// 分组时复用，避免运行时逐条查表；null 表示历史脏数据，分组回退计算。
+  final String? pinyin;
 
   const FriendModel({
     required this.uid,
@@ -23,6 +26,7 @@ class FriendModel {
     this.remark,
     this.status = 'active',
     this.createdAt,
+    this.pinyin,
   });
 
   /// 显示名：displayName > username > 'Unknown'。
@@ -43,6 +47,7 @@ class FriendModel {
       remark: Value(remark),
       status: Value(status),
       createdAt: Value(createdAt),
+      pinyin: Value(pinyin),
     );
   }
 
@@ -56,6 +61,7 @@ class FriendModel {
       remark: data.remark,
       status: data.status,
       createdAt: data.createdAt,
+      pinyin: data.pinyin,
     );
   }
 
@@ -70,6 +76,7 @@ class FriendModel {
       remark: remark ?? this.remark,
       status: status ?? this.status,
       createdAt: createdAt,
+      pinyin: pinyin,
     );
   }
 
@@ -84,6 +91,7 @@ class FriendModel {
       remark: json['remark'] as String?,
       status: json['status'] as String? ?? 'active',
       createdAt: json['createdAt'] as int?,
+      pinyin: json['pinyin'] as String?,
     );
   }
 
@@ -95,6 +103,7 @@ class FriendModel {
         'remark': remark,
         'status': status,
         'createdAt': createdAt,
+        'pinyin': pinyin,
       };
 }
 

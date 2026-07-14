@@ -14,7 +14,7 @@ void main() {
     });
 
     test('ViewStateSuccess 携带 data', () {
-      final state = ViewStateSuccess<String>('hello');
+      final state = const ViewStateSuccess<String>('hello');
       expect(state.data, equals('hello'));
       expect(state, isA<ViewState<String>>());
     });

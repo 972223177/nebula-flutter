@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_spacing.dart';
+
 /// 通用底部弹窗组件 — 全局统一 M3 视觉与交互规范。
 ///
 /// ## 快捷工厂
@@ -233,7 +235,12 @@ class _SingleSelectAsyncSheetState<T>
         children: [
           if (widget.title != null) ...[
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+              padding: const EdgeInsets.fromLTRB(
+              AppSpacing.xl,
+              AppSpacing.xl,
+              AppSpacing.xl,
+              AppSpacing.md,
+            ),
               child: Text(
                 widget.title!,
                 style: theme.textTheme.titleMedium?.copyWith(
