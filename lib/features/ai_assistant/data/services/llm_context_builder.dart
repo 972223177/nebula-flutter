@@ -13,6 +13,7 @@ class LlmContextBuilder {
       character.systemPrompt,
       AiAssistantPrompts.capabilityBoundary,
       AiAssistantPrompts.weatherSkill,
+      AiAssistantPrompts.searchSkill,
       AiAssistantPrompts.antiInjectionGuard,
     ].join('\n\n');
   }

@@ -57,7 +57,8 @@ protoc --plugin="protoc-gen-dart=$PROTOC_GEN_DART" --dart_out="$DART_OUT_DIR" \
   "$PROTO_SRC_DIR/nebula/auth/auth.proto" \
   "$PROTO_SRC_DIR/nebula/group/group.proto" \
   "$PROTO_SRC_DIR/nebula/admin.proto" \
-  "$PROTO_SRC_DIR/nebula/sensitiveword/sensitive_word.proto"
+  "$PROTO_SRC_DIR/nebula/sensitiveword/sensitive_word.proto" \
+  "$PROTO_SRC_DIR/nebula/external/external_service.proto"
 
 echo ""
 echo "生成完成！ Dart 文件已输出到: $DART_OUT_DIR"

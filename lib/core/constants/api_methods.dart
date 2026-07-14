@@ -35,6 +35,12 @@ class ApiMethods {
   // ── chat ──
   static const String chatSend = 'chat/send';
 
+  // ── external service ──
+  /// 天气查询（和风天气），走服务端代理以保护 API Key 和配额。
+  static const String externalQueryWeather = 'external/query_weather';
+  /// 网页搜索（Serper API），走服务端代理以保护 API Key 和配额。
+  static const String externalWebSearch = 'external/web_search';
+
   // ── privacy ──
   static const String userSetPrivacy = 'user/setPrivacy';
   static const String userGetPrivacy = 'user/getPrivacy';
