@@ -27,6 +27,10 @@ import '../data/services/input_sanitizer.dart';
 import '../data/services/llm_context_builder.dart';
 import 'ai_assistant_partial_text_provider.dart';
 
+/// Agent Skill 标记正则（预编译，避免每次 sendMessage 重复编译）。
+final _weatherMarkerRegExp = RegExp(r'^\[WEATHER:([^\]]+)\]');
+final _searchMarkerRegExp = RegExp(r'^\[SEARCH:([^\]]+)\]');
+
 /// AI 助手 Notifier（页面级 ViewModel，autoDispose）。
 ///
 /// ## 生命周期管理
@@ -289,10 +293,8 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     //   [SEARCH:查询词]  → 网页搜索（gRPC external/web_search）
     if (result != null && result.isNotEmpty) {
       String? injectedData;
-      final weatherMarker =
-          RegExp(r'^\[WEATHER:([^\]]+)\]').firstMatch(result);
-      final searchMarker =
-          RegExp(r'^\[SEARCH:([^\]]+)\]').firstMatch(result);
+      final weatherMarker = _weatherMarkerRegExp.firstMatch(result);
+      final searchMarker = _searchMarkerRegExp.firstMatch(result);
 
       if (weatherMarker != null) {
         final city = weatherMarker.group(1)!;
