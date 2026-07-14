@@ -114,9 +114,15 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
   /// - 后端 `conversation/group_members` 直查 DB 拉取,**保证最新**
   /// - 因此用 `replaceFromProto`(整组替换)写入 group_members 表
   /// - 同时把每个成员的元数据 upsert 到 user_info 表(供 chat/contact 跨路径复用)
+  ///
+  /// **不设置 `state = GroupLoading`**:RPC 期间保持当前 state 不变,避免同步
+  /// set state 触发所有 watch 该 provider 的 widget rebuild。GroupInfoPageNotifier
+  /// 在 RPC 期间 rebuild 会让 CancelScope.cancelToken 被误取消 → PendingPool
+  /// 14ms 内 forceComplete → 响应晚到被误报"窗口过期"。Loading 态由调用方
+  /// (GroupInfoPageNotifier 自身的 GroupInfoPageLoading / AppRefreshIndicator)
+  /// 兜底,groupNotifier 不必再发中间态。
   Future<void> loadGroup(String groupId, {CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
-    state = const GroupLoading();
     try {
       final repo = ref.read(groupRepositoryProvider);
       final resp = await repo.groupMembers(cancelToken: token, groupId);
