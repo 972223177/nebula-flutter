@@ -2,35 +2,33 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/route_paths.dart';
-import '../../../model_management/providers/model_provider.dart';
+import '../../providers/ai_assistant_entry_provider.dart';
 import 'ai_assistant_entry_tile.dart';
 
 /// 会话列表中的 AI 助手虚拟条目。
 ///
-/// 独立 [ConsumerWidget]，自行 watch [aiChatAvailableProvider]：
-/// - 仅在 AI 推理可用（已启用且至少落盘一个非 embedding 模型）时渲染 [AiAssistantEntryTile]；
-/// - 否则返回零尺寸占位，不占用列表视觉空间，也不触发整列表重建。
+/// 纯展示组件：仅消费 [aiAssistantEntryProvider] 的状态——
+/// [AiAssistantEntryReady.preparing] 驱动 tile 的等待 UI，[AiAssistantEntryNavigate]
+/// 经 [ref.listen] 触发导航；点击只发出 `open()` 意图，不承载任何业务逻辑。
 ///
-/// 抽离后 [ConversationListPage] 的 itemBuilder 不再内联 [ref.watch]，
-/// 模型状态变化只重建本条目子树。
+/// 始终渲染 [AiAssistantEntryTile]（commit `060bf6c` 改为「始终显示入口」，
+/// 无模型时点击引导去下载）。
 class AiAssistantEntryItem extends ConsumerWidget {
   const AiAssistantEntryItem({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // 始终显示 AI 助手条目。无已下载 LLM 时点击引导至模型设置页下载。
+    final state = ref.watch(aiAssistantEntryProvider);
+
+    // 导航副作用统一由 ViewModel 状态驱动，符合项目 MVN 约定（login/register 等同款）。
+    ref.listen<AiAssistantEntryState>(aiAssistantEntryProvider, (_, next) {
+      if (next is AiAssistantEntryNavigate) context.push(next.route);
+    });
+
+    final loading = state is AiAssistantEntryReady && state.preparing;
     return AiAssistantEntryTile(
-      onTap: () {
-        final modelState = ref.read(modelProviderProvider);
-        final hasModel = modelState is ModelProviderReady &&
-            modelState.downloadedIds.any((id) => id != 'minilm_embed');
-        if (!hasModel) {
-          context.push(RoutePaths.modelSetup);
-        } else {
-          context.push(RoutePaths.aiAssistant);
-        }
-      },
+      onTap: () => ref.read(aiAssistantEntryProvider.notifier).open(),
+      loading: loading,
     );
   }
 }

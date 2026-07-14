@@ -204,6 +204,13 @@ class ModelProvider extends Notifier<ModelProviderState> {
 }
 
 /// 模型管理 Provider（全局状态源）。
+///
+/// TODO(优化点): 当前为默认 autoDispose，进入 AI 助手入口每次点击都会重新
+/// `build` 并 `await refreshDownloadedIds()` 列举模型目录（通常仅几~几十 ms，
+/// 且已由入口显式 await 保证正确性，属刻意的简单正确）。若后续想省去重复列举，
+/// 可在启动期（Splash）预触发一次扫描并为 provider 加 `keepAlive`，使
+/// downloadedIds 跨页面重建缓存；但需注意 [ModelProvider.build] 当前会重置
+/// 列表，配合 keepAlive 时需同步处理重建逻辑。
 final modelProviderProvider =
     NotifierProvider<ModelProvider, ModelProviderState>(ModelProvider.new);
 

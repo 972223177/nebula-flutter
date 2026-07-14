@@ -6,7 +6,14 @@ import '../../../../core/theme/app_spacing.dart';
 class AiAssistantEntryTile extends StatelessWidget {
   final VoidCallback onTap;
 
-  const AiAssistantEntryTile({super.key, required this.onTap});
+  /// 是否处于准备/加载态：为 true 时禁用点击并展示进度指示，提示用户正在准备。
+  final bool loading;
+
+  const AiAssistantEntryTile({
+    super.key,
+    required this.onTap,
+    this.loading = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -34,8 +41,14 @@ class AiAssistantEntryTile extends StatelessWidget {
           '你的 AI 聊天伙伴',
           style: TextStyle(color: scheme.onSurfaceVariant),
         ),
-        trailing: Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
-        onTap: onTap,
+        trailing: loading
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+        onTap: loading ? null : onTap,
       ),
     );
   }
