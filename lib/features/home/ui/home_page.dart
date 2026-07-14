@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../core/widgets/network_banner.dart';
-import '../../../core/widgets/top_notification.dart';
 import '../../contact/providers/contact_notifier.dart';
 import '../../contact/ui/contacts_drawer.dart';
 
@@ -23,7 +22,6 @@ class HomePage extends ConsumerStatefulWidget {
 
 class _HomePageState extends ConsumerState<HomePage> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
-  DateTime? _lastBackPress;
 
   @override
   Widget build(BuildContext context) {
@@ -31,31 +29,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     final contact = ref.watch(contactNotifierProvider);
     final hasUnread = contact is ContactLoaded && contact.hasUnreadRequests;
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        // 若有上层路由（如 ChatPage），PopScope 的 canPop: false 可能错误拦截了
-        // 针对上层路由的 pop 事件，此时应委托 GoRouter 执行真正的 pop
-        final goRouter = GoRouter.of(context);
-        if (goRouter.canPop()) {
-          goRouter.pop();
-          return;
-        }
-        // 已是栈底，执行双击退出逻辑
-        if (!_scaffoldKey.currentState!.isDrawerOpen) {
-          final now = DateTime.now();
-          if (_lastBackPress == null ||
-              now.difference(_lastBackPress!) > const Duration(seconds: 2)) {
-            _lastBackPress = now;
-            TopNotification.showInfo('再按一次退出应用');
-            return;
-          }
-          _lastBackPress = null;
-        }
-        context.pop();
-      },
-      child: Scaffold(
+    return Scaffold(
       key: _scaffoldKey,
       drawer: const ContactsDrawer(),
       appBar: AppBar(
@@ -91,7 +65,6 @@ class _HomePageState extends ConsumerState<HomePage> {
             label: '我的',
           ),
         ],
-      ),
       ),
     );
   }

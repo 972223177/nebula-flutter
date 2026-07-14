@@ -22,7 +22,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   bool _obscurePassword = true;
   bool _agreed = false;
-  DateTime? _lastBackPress;
 
   @override
   void dispose() {
@@ -64,36 +63,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     ColorScheme scheme,
     bool isLoading,
   ) {
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        // 若有上层路由（如 RegisterPage），PopScope 的 canPop: false 可能错误拦截了
-        // 针对上层路由的 pop 事件，此时应委托 GoRouter 执行真正的 pop
-        final goRouter = GoRouter.of(context);
-        if (goRouter.canPop()) {
-          goRouter.pop();
-          return;
-        }
-        // 已是栈底，执行双击退出逻辑
-        final now = DateTime.now();
-        if (_lastBackPress == null ||
-            now.difference(_lastBackPress!) > const Duration(seconds: 2)) {
-          _lastBackPress = now;
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              const SnackBar(
-                content: Text('再按一次退出应用'),
-                duration: Duration(seconds: 2),
-              ),
-            );
-          return;
-        }
-        _lastBackPress = null;
-        context.pop();
-      },
-      child: Scaffold(
+    return Scaffold(
         body: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -225,7 +195,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             },
           ),
         ),
-      ),
-    );
+      );
   }
 }
