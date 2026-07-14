@@ -1,4 +1,5 @@
-import 'package:flutter/widgets.dart';
+import 'package:animations/animations.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -76,8 +77,28 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       // ── 顶层全屏路由（遮盖底部 Tab） ──
       GoRoute(
         path: '/conversations/:conversationId',
-        builder: (context, state) =>
-            ChatPage(conversationId: state.pathParameters['conversationId']!),
+        // Chat 进入采用 SharedAxis（X 轴水平侧滑）强调「对话空间」的横向延展感，
+        // 与 pageTransitionsTheme 的全局 FadeThrough 形成可见的层次：
+        // 页面级水平侧滑 + 气泡级 [Entrance] 垂直 slideY(0,1)→0，方向正交，
+        // 避免动画互相掩盖（z 轴缩放会让气泡级入场被「吃掉」）。
+        // FadeThrough 是淡入 + 微缩放，单层节奏不足以拉开气泡级入场动画的存在感。
+        pageBuilder: (context, state) => CustomTransitionPage<void>(
+          key: state.pageKey,
+          child: ChatPage(
+            conversationId: state.pathParameters['conversationId']!,
+          ),
+          transitionDuration: const Duration(milliseconds: 400),
+          reverseTransitionDuration: const Duration(milliseconds: 320),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            return SharedAxisTransition(
+              animation: animation,
+              secondaryAnimation: secondaryAnimation,
+              transitionType: SharedAxisTransitionType.horizontal,
+              fillColor: Theme.of(context).colorScheme.surface,
+              child: child,
+            );
+          },
+        ),
       ),
       GoRoute(
         path: RoutePaths.profileSettings,
