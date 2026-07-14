@@ -17,6 +17,7 @@ import 'core/widgets/debug_tool_fab.dart';
 import 'core/widgets/operation_loading.dart';
 import 'core/widgets/top_notification.dart';
 import 'features/model_management/providers/model_management_providers.dart'; // ignore: unused_import
+import 'router/app_back_dispatcher.dart';
 import 'router/app_router.dart';
 
 /// Nebula 品牌色（与 AppTheme._seedColor 一致）
