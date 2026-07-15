@@ -13,6 +13,15 @@ abstract final class AppColors {
   /// 主品牌色（M3 seed），电光靛蓝紫。
   static const Color seed = Color(0xFF5B5BD6);
 
+  /// 深紫底（启动屏 / 沉浸式 surface 场景）。
+  ///
+  /// 不跟随系统亮度切换：与 Android `launch_background_color` (#1A1545) 同源，
+  /// 让「Android 系统 splash → Flutter splash」两段过渡保持视觉一致；
+  /// 同时 splash 处于 Flutter 早期 init 窗口，避开
+  /// `MediaQuery.platformBrightnessOf` 在第一帧前未稳定的空白态。
+  /// 见 `assets/icons/source/nebula_icon.svg` 的渐变起点同色。
+  static const Color seedDeep = Color(0xFF1A1545);
+
   /// 互补强调色（极光青绿），用于 glow 渐变 / tertiary 派生。
   static const Color aurora = Color(0xFF00B8A9);
 

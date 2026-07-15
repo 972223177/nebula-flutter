@@ -180,40 +180,44 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
   }
 
   Widget _buildSplashPage() {
-    // 跟随系统亮度：直接使用对应主题的背景色（surface），不显示品牌色，
-    // 亮/暗模式下均为各自主题的 background 底色。
-    final brightness = MediaQuery.platformBrightnessOf(context);
-    final scheme = brightness == Brightness.dark
-        ? AppTheme.dark.colorScheme
-        : AppTheme.light.colorScheme;
-    final bgColor = scheme.surface;
-    final fgColor = scheme.onSurface;
-
-    return Directionality(
+    // 启动页是品牌视觉锚点，不跟随系统亮度切换：
+    //   · 底色固定为 `AppColors.seedDeep`，与 Android 系统 splash
+    //     (LaunchTheme.windowSplashScreenBackground = #1A1545) 同源，
+    //     保证「系统 splash -> Flutter splash」过渡无视觉跳变；
+    //   · 避开 FlutterActivity 第一帧前 `MediaQuery.platformBrightnessOf`
+    //     未稳定导致的亮色 surface 渗漏（曾表现为 splash 显示白底）。
+    // 文字与加载指示固定取 onDeep（白色）与极光青绿强调，与底色高对比。
+    return const Directionality(
       textDirection: TextDirection.ltr,
       child: Material(
-        color: bgColor,
+        color: AppColors.seedDeep,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.chat_bubble_outline, color: fgColor, size: 64),
-              const SizedBox(height: 24),
+              // 双极光轨品牌 glyph — 与 AppIcon / Adaptive Icon 同源。
+              _AuroraOrbitGlyph(
+                size: 72,
+                indigo: AppColors.seed,
+                aurora: AppColors.aurora,
+              ),
+              SizedBox(height: 24),
               Text(
                 'Nebula',
                 style: TextStyle(
-                  color: fgColor,
+                  color: Colors.white,
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(height: 32),
+              SizedBox(height: 32),
               SizedBox(
                 width: 24,
                 height: 24,
                 child: CircularProgressIndicator(
                   strokeWidth: 2.5,
-                  valueColor: AlwaysStoppedAnimation<Color>(fgColor),
+                  valueColor:
+                      AlwaysStoppedAnimation<Color>(AppColors.aurora),
                 ),
               ),
             ],
@@ -250,5 +254,144 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
       ),
     ),
   );
+}
+
+/// 启动页品牌 glyph —「双极光轨」与 AppIcon 同源的极简重绘。
+///
+/// 视觉构图复用 `assets/icons/source/nebula_icon.svg` 的几何比例（rx/ry/stroke/
+/// rotation），通过 [CustomPaint] 在 Dart 侧实时绘制，避免热启动时依赖额外素材或
+/// 图片资源。颜色来自 [AppColors.seed] / [AppColors.aurora]，业务下游禁止硬编码
+/// 这两个常量（详见 `docs/material3-design.md` 暗色极光令牌层）。
+///
+/// 适用于仅在 Dart 启动短暂窗口显示的场景（启动页）；完整 AppIcon / Adaptive Icon
+/// 由 `tools/generate_app_icon.py` 从 SVG 主稿生成。
+class _AuroraOrbitGlyph extends StatelessWidget {
+  const _AuroraOrbitGlyph({
+    required this.size,
+    required this.indigo,
+    required this.aurora,
+  });
+
+  /// glyph 边长（dp）。
+  final double size;
+
+  /// 靛蓝紫（取自 [AppColors.seed]）。
+  final Color indigo;
+
+  /// 极光青绿（取自 [AppColors.aurora]）。
+  final Color aurora;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _AuroraOrbitPainter(
+            indigo: indigo,
+            aurora: aurora,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AuroraOrbitPainter extends CustomPainter {
+  _AuroraOrbitPainter({required this.indigo, required this.aurora});
+
+  final Color indigo;
+  final Color aurora;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final cx = w / 2;
+    final cy = w / 2;
+
+    // 与 nebula_icon.svg 主稿保持比例一致的几何参数：
+    // rx/ry/stroke 取 SVG 在 1024 画布上的归一化值，便于任意 size 复用。
+    final rx = w * 0.3225;
+    final ry = w * 0.1465;
+    final stroke = w * 0.0762;
+    final bloomR = w * 0.166;
+    final coreR = w * 0.0156;
+    final innerGlowR = w * 0.0352;
+
+    // 中心 halo（极光青绿柔光），用来铺氛围。
+    final haloPaint = Paint()
+      ..shader = RadialGradient(
+        colors: <Color>[
+          aurora.withValues(alpha: 0.28),
+          aurora.withValues(alpha: 0.0),
+        ],
+      ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: w / 2));
+    canvas.drawCircle(Offset(cx, cy), w / 2, haloPaint);
+
+    void drawOrbit(double angleDeg, Color baseColor, Color highlight) {
+      canvas.save();
+      canvas.translate(cx, cy);
+      canvas.rotate(angleDeg * 3.14159265 / 180);
+      final rect = Rect.fromCenter(
+        center: Offset.zero,
+        width: rx * 2,
+        height: ry * 2,
+      );
+      final ringPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.round
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[highlight, baseColor],
+        ).createShader(rect);
+      canvas.drawOval(rect, ringPaint);
+      canvas.restore();
+    }
+
+    // 靛蓝紫轨道（-26°）。
+    drawOrbit(
+      -26,
+      indigo,
+      Color.lerp(indigo, Colors.white, 0.45) ?? indigo,
+    );
+    // 极光青绿轨道（+26°）。
+    drawOrbit(
+      26,
+      aurora,
+      Color.lerp(aurora, Colors.white, 0.55) ?? aurora,
+    );
+
+    // 中心 bloom（多层径向）。
+    final bloomPaint = Paint()
+      ..shader = RadialGradient(
+        colors: <Color>[
+          Colors.white,
+          aurora.withValues(alpha: 0.85),
+          aurora.withValues(alpha: 0.45),
+          aurora.withValues(alpha: 0.0),
+        ],
+        stops: const <double>[0.0, 0.22, 0.55, 1.0],
+      ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: bloomR));
+    canvas.drawCircle(Offset(cx, cy), bloomR, bloomPaint);
+
+    // 内部青绿晕 + 白色高光核心。
+    canvas.drawCircle(
+      Offset(cx, cy),
+      innerGlowR,
+      Paint()..color = aurora.withValues(alpha: 0.55),
+    );
+    canvas.drawCircle(
+      Offset(cx, cy),
+      coreR,
+      Paint()..color = Colors.white,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _AuroraOrbitPainter old) =>
+      old.indigo != indigo || old.aurora != aurora;
 }
 

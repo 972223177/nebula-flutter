@@ -1,5 +1,7 @@
 package com.ly.nebula
 
+import android.os.Bundle
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -8,6 +10,14 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.nebula.flutter/platform_capability"
         private const val LIFECYCLE_CHANNEL = "nebula/lifecycle"
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // 必须在 super.onCreate 之前调用，让 androidx.core.splashscreen 在
+        // FlutterActivity 初始化前接管 window，将 brand 极光深紫 splash 渲染上屏。
+        // splash 在 Flutter 绘制首帧后自动消失。
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
