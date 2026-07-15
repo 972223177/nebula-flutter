@@ -37,6 +37,13 @@ class _TopBannerState extends State<TopBanner>
   late final Animation<Offset> _slide;
   Timer? _dismissTimer;
 
+  /// 向上拖拽超过此距离(px)即视为关闭手势,与速度阈值互补,
+  /// 避免合成手势下 velocity 估算失真导致不关闭。
+  static const double _dismissDragThreshold = 45;
+
+  /// 当前拖拽累计位移(向上为负),用于距离阈值判定。
+  double _dragOffsetY = 0;
+
   @override
   void initState() {
     super.initState();
@@ -48,8 +55,15 @@ class _TopBannerState extends State<TopBanner>
       begin: const Offset(0, -1.2),
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.elasticOut));
-    _controller.forward();
+    // 入场动画完成后再排自动消失 Timer:入场期间 _controller 仍在 forward,
+    // 若此时 Timer 触发,_dismiss() 的 isAnimating 守卫会直接 no-op,
+    // 而 Timer 只触发一次且不重排,会导致 onDismiss 永久丢失。
+    _controller.forward().then((_) {
+      if (mounted) _startDismissTimer();
+    });
+  }
 
+  void _startDismissTimer() {
     _dismissTimer = Timer(widget.duration, _autoDismiss);
   }
 
@@ -122,9 +136,18 @@ class _TopBannerState extends State<TopBanner>
         );
       },
       child: GestureDetector(
+        onVerticalDragStart: (_) => _dragOffsetY = 0,
+        onVerticalDragUpdate: (details) {
+          if (details.primaryDelta != null) {
+            _dragOffsetY += details.primaryDelta!;
+          }
+        },
         onVerticalDragEnd: (details) {
-          if (details.primaryVelocity != null &&
-              details.primaryVelocity! < -200) {
+          // 快甩(高负速度)或拖拽超过距离阈值,均视为关闭手势。
+          final flickUp = details.primaryVelocity != null &&
+              details.primaryVelocity! < -200;
+          final draggedUp = _dragOffsetY <= -_dismissDragThreshold;
+          if (flickUp || draggedUp) {
             _dismissTimer?.cancel();
             _dismissTimer = null;
             _dismiss();
