@@ -194,8 +194,15 @@ class _UserTile extends StatelessWidget {
         );
       case FriendRelationStatus.PENDING_RECEIVED:
         final isOperating = addingUid == uid;
+        // isLoading 时**不**把按钮置为 disabled：disabled 暗灰背景 + 深色
+        // onPrimary 在暗色极光下几乎不可见（详见 login_page 注释）。保持
+        // active 视觉让 loading 用 onPrimary 在 primary 背景上高对比度。
+        // 防重入：vm.acceptReceivedRequest / vm.addFriend 首行即设置
+        // `addingUid: uid`（同步），第二次点击进入 onPressed 时 addingUid
+        // 已更新，UI 层 `isOperating` 再次判定为 true，vm 内部也会通过
+        // `state.addingUid` 守卫。
         return FilledButton(
-          onPressed: isOperating ? null : () => vm.acceptReceivedRequest(uid, requestId!),
+          onPressed: () => vm.acceptReceivedRequest(uid, requestId!),
           style: FilledButton.styleFrom(
             // M3: 文字按钮最小 64×40，shrinkWrap 避免默认 padding 撑大点击区。
             minimumSize: AppSpacing.dialogButtonMinSize,
@@ -211,7 +218,7 @@ class _UserTile extends StatelessWidget {
       default: // NONE or REJECTED or null
         final isOperating = addingUid == uid;
         return FilledButton(
-          onPressed: isOperating ? null : () => vm.addFriend(uid),
+          onPressed: () => vm.addFriend(uid),
           style: FilledButton.styleFrom(
             // M3: 文字按钮最小 64×40，shrinkWrap 避免默认 padding 撑大点击区。
             minimumSize: AppSpacing.dialogButtonMinSize,

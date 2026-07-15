@@ -177,8 +177,13 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                           // 「关闭」它（勾选切换时会触发断言崩溃）。这里改为：
                           // 仅未勾选时用 Tooltip 包裹按钮，已勾选则直接返回按钮，
                           // 交互效果与原来一致（禁用时长按提示、启用时无提示）。
+                          // isLoading 时**不**把按钮置为 disabled：见 login_page
+                          // 注释的同款根因（disabled 暗灰背景 + 深色 onPrimary =
+                          // 几乎不可见）。保持 active 视觉后 loading 用 onPrimary
+                          // 在 primary 背景上高对比度。防重入由 RegisterNotifier
+                          // 内部 `if (state is RegisterPageLoading) return;` 保障。
                           final button = FilledButton(
-                            onPressed: isLoading || !_agreed ? null : _onRegister,
+                            onPressed: !_agreed ? null : _onRegister,
                             style: FilledButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 16),
                             ),

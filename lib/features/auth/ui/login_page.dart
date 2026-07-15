@@ -202,8 +202,16 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             // 「关闭」它（勾选切换时会触发断言崩溃）。这里改为：
                             // 仅未勾选时用 Tooltip 包裹按钮，已勾选则直接返回按钮，
                             // 交互效果与原来一致（禁用时长按提示、启用时无提示）。
+                            // isLoading 时**不**把按钮置为 disabled：disabled 状态下
+                            // 背景采用 M3 默认的 onSurface@12%（暗色 surface 之上渲染
+                            // 近似全黑），而 `onPrimary` 是暗色极光主题下的深紫
+                            // （L≈0.03），两者对比度几乎为零，loading 会"消失"。
+                            // 保持 active 视觉后，背景仍为 primary 亮紫，loading 用
+                            // onPrimary 在 primary 上是高对比度（深紫 vs 亮紫）。
+                            // 防重入由 LoginNotifier 内部 `if (state is LoginPageLoading)`
+                            // 守卫保障（M3 推荐：loading 时按钮保持 active 视觉）。
                             final button = FilledButton(
-                              onPressed: isLoading || !_agreed ? null : _onLogin,
+                              onPressed: !_agreed ? null : _onLogin,
                               // 移除显式 padding: 沿用全局主题
                               child: isLoading
                                   ? SizedBox(

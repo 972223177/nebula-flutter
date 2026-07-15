@@ -129,13 +129,16 @@ class _AiInputBarState extends State<AiInputBar> {
                       ),
                 child: IconButton(
                   onPressed: _hasText && !widget.disabled && !_sending ? () => _onSend() : null,
+                  // 发送中背景是极光渐变（亮色三段），`onPrimary` 是暗色深紫，
+                  // 在靛蓝/亮紫段对比度低。改用白色 spinner，圆形线段在三个
+                  // 亮色段上都能保持可见（详见 chat_input_bar 同款注释）。
                   icon: _sending
-                      ? SizedBox(
+                      ? const SizedBox(
                           width: 18,
                           height: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: scheme.onPrimary,
+                            color: Colors.white,
                           ),
                         )
                       : Icon(Icons.send_rounded, size: 18, color: _hasText ? scheme.onPrimary : scheme.onSurfaceVariant),

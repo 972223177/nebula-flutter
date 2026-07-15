@@ -126,8 +126,14 @@ class _IPConfigPageState extends ConsumerState<IPConfigPage> {
               const SizedBox(height: AppSpacing.xl),
 
               // ── 确认 ──
+              // isLoading 时**不**把按钮置为 disabled：disabled 暗灰背景 +
+              // 深色 onPrimary 在暗色极光下几乎不可见（详见 login_page 注释）。
+              // 保持 active 视觉让 loading 用 onPrimary 在 primary 背景上
+              // 高对比度；防重入由 _switching 本地 state + _submit 同步进入
+              // 临界区保障（[_submit] 首行即 setState(_switching=true)，
+              // 第二次点击进入 onPressed 时 _switching 已是 true）。
               FilledButton.icon(
-                onPressed: _switching ? null : _submit,
+                onPressed: _submit,
                 icon: _switching
                     ? SizedBox(
                         width: 18,

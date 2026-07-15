@@ -196,13 +196,16 @@ class _ChatInputBarState extends State<ChatInputBar> {
             child: IconButton(
               tooltip: '发送',
               onPressed: _sending || !_hasText ? null : () => _onSend(),
+              // 发送中背景是极光渐变（#5B5BD6 → #7B5CF0 → #00B8A9 均为亮色），
+              // `onPrimary` 在暗色极光下是深紫（L≈0.03），在靛蓝/亮紫段几乎
+              // 不可见。改用白色 spinner，圆形线段在三个亮色段上都能保持可见。
               icon: _sending
-                  ? SizedBox(
+                  ? const SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: scheme.onPrimary,
+                        color: Colors.white,
                       ),
                     )
                   : Icon(
