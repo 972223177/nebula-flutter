@@ -315,6 +315,7 @@ class _AiSection extends ConsumerWidget {
       if (!context.mounted) return;
       final agreed = await showDialog<bool>(
         context: context,
+        barrierDismissible: true,
         builder: (_) => const FirstAuthDialog(),
       );
       // 与原弹窗内副作用等价：同意→enableAi；暂不使用→disableAi（记录拒绝）；

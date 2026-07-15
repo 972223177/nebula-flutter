@@ -5,6 +5,18 @@ import '../theme/app_spacing.dart';
 
 /// 通用弹窗组件 — 全局统一 M3 视觉与交互规范。
 ///
+/// ## Dismiss 行为约定（项目级，详见 docs/dialog-dismiss-policy.md）
+///
+/// 所有 helper 入口默认允许点击遮罩或系统返回键关闭,无差别支持各阶段
+/// dismiss（包括 async 弹窗的 loading 态）。
+///
+/// - 普通入口：`barrierDismissible` 默认 `true`。
+/// - Async 入口（`confirmAsync`）：**loading 态也允许 dismiss**,业务层不
+///   应假设 onConfirm 一定会"运行到底";若需在 loading 态强制保持,
+///   显式传 `barrierDismissible: false`。
+/// - 项目当前**没有**必须强制阻断用户交互的场景（2026-07 评审结论）;
+///   后续如出现新场景,由使用处显式覆盖默认值。
+///
 /// ## 快捷工厂
 /// ```dart
 /// // 普通确认
@@ -34,15 +46,20 @@ class NebulaDialog {
   // ── 工厂 ──
 
   /// 普通确认弹窗。返回 `true` 表示用户点击了确认。
+  ///
+  /// 默认点击遮罩或系统返回键可关闭。如需强制保持，传
+  /// [barrierDismissible] = false（业务自行处理关闭路径）。
   static Future<bool> confirm(
     BuildContext context, {
     required String title,
     required String message,
     String confirmText = '确定',
     String cancelText = '取消',
+    bool barrierDismissible = true,
   }) async {
     final result = await showDialog<bool>(
       context: context,
+      barrierDismissible: barrierDismissible,
       builder: (_) => _NebulaAlertDialog(
         title: title,
         message: message,
@@ -54,15 +71,20 @@ class NebulaDialog {
   }
 
   /// 破坏性操作弹窗（红色确认按钮）。返回 `true` 表示用户点击了确认。
+  ///
+  /// 默认点击遮罩或系统返回键可关闭。如需强制保持，传
+  /// [barrierDismissible] = false。
   static Future<bool> destructive(
     BuildContext context, {
     required String title,
     required String message,
     String confirmText = '确定',
     String cancelText = '取消',
+    bool barrierDismissible = true,
   }) async {
     final result = await showDialog<bool>(
       context: context,
+      barrierDismissible: barrierDismissible,
       builder: (_) => _NebulaAlertDialog(
         title: title,
         message: message,
@@ -75,6 +97,9 @@ class NebulaDialog {
   }
 
   /// 单行输入弹窗。返回用户输入文本，取消返回 `null`。
+  ///
+  /// 默认点击遮罩或系统返回键可关闭。如需强制保持，传
+  /// [barrierDismissible] = false。
   static Future<String?> input(
     BuildContext context, {
     required String title,
@@ -83,10 +108,12 @@ class NebulaDialog {
     String confirmText = '确定',
     String cancelText = '取消',
     String? labelText,
+    bool barrierDismissible = true,
   }) {
     final controller = TextEditingController(text: initial);
     return showDialog<String>(
       context: context,
+      barrierDismissible: barrierDismissible,
       builder: (ctx) => _NebulaInputDialog(
         title: title,
         controller: controller,
@@ -105,7 +132,10 @@ class NebulaDialog {
   /// [onConfirm] 返回 `true` 则弹窗关闭并返回 `true`；
   /// 抛异常则 actions 区显示错误 + 重试/取消按钮。
   ///
-  /// loading 态禁止所有退出方式（barrierDismissible=false + PopScope）。
+  /// **dismiss 行为**：默认允许点击遮罩或系统返回键在**任意阶段**关闭弹窗，
+  /// 包括 loading 态。业务层应自行处理 [onConfirm] 的取消/回滚，避免业务
+  /// 流程与 UI 关闭状态不一致。如确需在 loading 态强制保持，传
+  /// [barrierDismissible] = false。
   static Future<bool> confirmAsync(
     BuildContext context, {
     required String title,
@@ -115,10 +145,11 @@ class NebulaDialog {
     String confirmText = '确定',
     String cancelText = '取消',
     NebulaDialogStyle confirmStyle = NebulaDialogStyle.primary,
+    bool barrierDismissible = true,
   }) async {
     final result = await showDialog<bool>(
       context: context,
-      barrierDismissible: false,
+      barrierDismissible: barrierDismissible,
       builder: (_) => _ConfirmAsyncDialog(
         title: title,
         message: message,
@@ -137,6 +168,9 @@ class NebulaDialog {
   /// 完全自定义弹窗。`contentSlot` 控制 content 区域内容，
   /// `actionSlot` 控制底部按钮区域（覆盖默认取消/确认）。
   /// 返回 `true` 表示确认，`false` 表示取消。
+  ///
+  /// 默认点击遮罩或系统返回键可关闭。如需强制保持，传
+  /// [barrierDismissible] = false。
   static Future<bool> show(
     BuildContext context, {
     required String title,
@@ -146,9 +180,11 @@ class NebulaDialog {
     NebulaDialogStyle confirmStyle = NebulaDialogStyle.primary,
     Widget Function(BuildContext)? contentSlot,
     Widget Function(BuildContext, VoidCallback onConfirm)? actionSlot,
+    bool barrierDismissible = true,
   }) async {
     final result = await showDialog<bool>(
       context: context,
+      barrierDismissible: barrierDismissible,
       builder: (_) => _NebulaAlertDialog(
         title: title,
         message: message,
@@ -316,26 +352,23 @@ class _ConfirmAsyncDialogState extends State<_ConfirmAsyncDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return PopScope(
-      canPop: _stage != _AsyncStage.loading,
-      child: Animate(
-        effects: _dialogEffects,
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
-          ),
-          insetPadding:
-              const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-          titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-          contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-          actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
-          buttonPadding: const EdgeInsets.symmetric(horizontal: 12),
-          actionsOverflowDirection: VerticalDirection.up,
-          actionsOverflowAlignment: OverflowBarAlignment.end,
-          title: Text(widget.title),
-          content: _buildContent(theme),
-          actions: _buildActions(theme),
+    return Animate(
+      effects: _dialogEffects,
+      child: AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         ),
+        insetPadding:
+            const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+        titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+        contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
+        buttonPadding: const EdgeInsets.symmetric(horizontal: 12),
+        actionsOverflowDirection: VerticalDirection.up,
+        actionsOverflowAlignment: OverflowBarAlignment.end,
+        title: Text(widget.title),
+        content: _buildContent(theme),
+        actions: _buildActions(theme),
       ),
     );
   }

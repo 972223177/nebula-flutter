@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/entrance.dart';
+import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../data/models/ai_chat_state.dart';
 import '../data/models/ai_message.dart';
@@ -341,31 +342,14 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     );
   }
 
-  void _confirmClear(AiAssistantNotifier notifier) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('清空聊天记录'),
-        content: const Text('确定清空与 Nebula 助手的所有聊天记录吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              minimumSize: const Size(64, 40),
-            ),
-            onPressed: () {
-              Navigator.of(context).pop();
-              notifier.clearHistory();
-            },
-            child: const Text('确定清空'),
-          ),
-        ],
-      ),
+  Future<void> _confirmClear(AiAssistantNotifier notifier) async {
+    final ok = await NebulaDialog.destructive(
+      context,
+      title: '清空聊天记录',
+      message: '确定清空与 Nebula 助手的所有聊天记录吗？',
+      confirmText: '确定清空',
     );
+    if (ok) notifier.clearHistory();
   }
 
   /// 角色数据发生增删改后，失效「角色列表 / 当前角色」Provider，
@@ -386,7 +370,10 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
 
     showModalBottomSheet(
       context: context,
+      // ★ 必须 useRootNavigator: true(同 NebulaSheet,见 nebula_sheet.dart 注释)
+      useRootNavigator: true,
       isScrollControlled: true,
+      isDismissible: true,
       builder: (_) => CharacterPicker(
         characters: characters,
         currentId: currentId,
@@ -440,28 +427,12 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     );
   }
 
-  Future<bool?> _confirmDelete(String name) {
-    final scheme = Theme.of(context).colorScheme;
-    return showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('删除角色'),
-        content: Text('确定删除角色「$name」吗？此操作不可撤销。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: scheme.error,
-              foregroundColor: scheme.onError,
-            ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+  Future<bool> _confirmDelete(String name) {
+    return NebulaDialog.destructive(
+      context,
+      title: '删除角色',
+      message: '确定删除角色「$name」吗？此操作不可撤销。',
+      confirmText: '删除',
     );
   }
 

@@ -94,6 +94,7 @@ class _ManualModeGuideState extends ConsumerState<ManualModeGuide> {
             TextButton(
               onPressed: () => showDialog(
                 context: context,
+                barrierDismissible: true,
                 builder: (_) => const LargeFileRiskDialog(),
               ),
               child: const Text('查看大文件风险'),

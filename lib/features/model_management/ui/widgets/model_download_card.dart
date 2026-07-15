@@ -247,6 +247,7 @@ class _ActionRow extends ConsumerWidget {
           final haveMb = availableRam / (1024 * 1024);
           await showDialog<void>(
             context: context,
+            barrierDismissible: true,
             builder: (_) => RamShortageDialog(
               neededMb: neededMb.toStringAsFixed(0),
               availableMb: haveMb.toStringAsFixed(0),
@@ -263,6 +264,7 @@ class _ActionRow extends ConsumerWidget {
     if (results.contains(ConnectivityResult.mobile) && context.mounted) {
       final confirmed = await showDialog<bool>(
         context: context,
+        barrierDismissible: true,
         builder: (_) => CellularConfirmDialog(
           modelName: model.name,
           size: model.sizeLabel,

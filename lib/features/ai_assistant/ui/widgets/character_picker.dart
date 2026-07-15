@@ -146,6 +146,9 @@ class CharacterPicker extends StatelessWidget {
   void _showRoleActions(BuildContext context, CharacterRole role) {
     showModalBottomSheet(
       context: context,
+      // ★ 必须 useRootNavigator: true(同 NebulaSheet,见 nebula_sheet.dart 注释)
+      useRootNavigator: true,
+      isDismissible: true,
       builder: (_) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

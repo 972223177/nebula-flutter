@@ -99,7 +99,11 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
     }
     if (paused && mounted) {
       unawaited(
-        showDialog(context: context, builder: (_) => const BackgroundPauseDialog()),
+        showDialog(
+          context: context,
+          barrierDismissible: true,
+          builder: (_) => const BackgroundPauseDialog(),
+        ),
       );
     }
   }
@@ -119,6 +123,7 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
       unawaited(
         showDialog(
           context: context,
+          barrierDismissible: true,
           builder: (_) => DiskSpaceDialog(
             neededGb: (next.neededGb ?? 0).toStringAsFixed(1),
             availableGb: (next.availableGb ?? 0).toStringAsFixed(1),
@@ -139,6 +144,7 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
       if (!mounted) return;
       final agreed = await showDialog<bool>(
         context: context,
+        barrierDismissible: true,
         builder: (_) => const FirstAuthDialog(),
       );
       if (!mounted) return;
