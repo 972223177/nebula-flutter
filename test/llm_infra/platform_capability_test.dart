@@ -1,8 +1,10 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:nebula_flutter/core/services/llm/llm_capability.dart';
+import 'package:nebula_flutter/core/services/platform_capability/mobile/platform_capability_android.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
 import 'package:nebula_flutter/features/ai/data/oom_monitor.dart';
@@ -121,6 +123,64 @@ void main() {
   });
 
   // ── 09-07 getAvailableMemoryBytes / OomMonitor ──────────────────────────────
+
+  group('getAvailableMemoryBytes 缓存（避免 2s 轮询重复检测日志）', () {
+    setUpAll(() => TestWidgetsFlutterBinding.ensureInitialized());
+
+    const channel = MethodChannel('com.nebula.flutter/platform_capability');
+
+    /// 注册 mock：统计 [getCapabilityFacts]（即原生全量检测）被调用次数。
+    void installMock(int Function() count) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getCapabilityFacts') {
+          count();
+          return {
+            'availableMemoryBytes': 8 * _oneGb,
+            'totalMemoryBytes': 8 * _oneGb,
+            'gpuBackend': 'vulkan',
+            'isGpuAvailable': true,
+            'platform': 'android',
+          };
+        }
+        return null;
+      });
+    }
+
+    void uninstallMock() =>
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+
+    test('Android impl 多次调用 getAvailableMemoryBytes 应 仅触发一次原生检测',
+        () async {
+      var detectCount = 0;
+      installMock(() => detectCount++);
+      try {
+        final impl = AndroidPlatformCapability();
+        await impl.getAvailableMemoryBytes();
+        await impl.getAvailableMemoryBytes();
+        await impl.getAvailableMemoryBytes();
+        expect(detectCount, equals(1));
+      } finally {
+        uninstallMock();
+      }
+    });
+
+    test('Detector 多次轮询 getAvailableMemoryBytes 应 仅触发一次原生检测',
+        () async {
+      var detectCount = 0;
+      installMock(() => detectCount++);
+      try {
+        final detector = PlatformCapabilityDetector();
+        await detector.getAvailableMemoryBytes();
+        await detector.getAvailableMemoryBytes();
+        await detector.getAvailableMemoryBytes();
+        expect(detectCount, equals(1));
+      } finally {
+        uninstallMock();
+      }
+    }, skip: !Platform.isAndroid);
+  });
 
   test('Detector.getAvailableMemoryBytes 在桌面端 应 返回非负且页对齐（成功）或 0（保守兜底）',
       () async {

@@ -20,6 +20,10 @@ const int _minSupportedMemoryBytes = 4 * 1024 * 1024 * 1024; // 4GB
 class PlatformCapabilityDetector {
   CapabilityFacts? _cachedFacts;
 
+  /// 平台能力实现实例（懒创建且全程复用，保证 impl 级 [_cachedFacts] 跨调用持久，
+  /// 避免 OOM 2s 轮询每次新建 impl → 缓存失效 → 反复触发全量检测并打印日志）。
+  PlatformCapability? _impl;
+
   static final _log = const NebulaLogger('PlatformCapabilityDetector');
 
   /// 主入口：检测并裁决设备是否支持端侧 LLM 推理。
@@ -48,8 +52,13 @@ class PlatformCapabilityDetector {
     }
   }
 
-  /// 按平台选择采集实现。
-  PlatformCapability _selectImplementation() {
+  /// 按平台选择采集实现（懒创建并缓存单例，供 [detect]/[detectFacts]/
+  /// [getAvailableMemoryBytes]/[getFreeDiskBytes] 复用同一实例，使其 [_cachedFacts]
+  /// 在 App 生命周期内只采集一次，彻底消除 OOM 2s 轮询重复检测日志）。
+  PlatformCapability _selectImplementation() =>
+      _impl ??= _createImplementation();
+
+  PlatformCapability _createImplementation() {
     if (Platform.isIOS) return IosPlatformCapability();
     if (Platform.isAndroid) return AndroidPlatformCapability();
     return DesktopPlatformCapability();
@@ -58,6 +67,7 @@ class PlatformCapabilityDetector {
   /// 清空缓存（供 retry 调用）。
   void invalidateCache() {
     _cachedFacts = null;
+    _impl = null;
     _log.info('平台能力缓存已清空');
   }
 
