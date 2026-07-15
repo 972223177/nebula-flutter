@@ -54,6 +54,30 @@ static void my_application_activate(GApplication* application) {
 
   gtk_window_set_default_size(window, 1280, 720);
 
+  // GTK 应用级 CSS — 给所有 window 兜底品牌深紫背景。
+  //
+  // 与 Android `launch_background_color` #1A1545 / macOS MainFlutterWindow 的
+  // `nebulaBrandColor` / Flutter 侧 `AppColors.seedDeep` 同源。
+  //
+  // 注意：Flutter Linux runner 默认在 `first_frame_cb` 之前不调用
+  // `gtk_widget_show` 暴露窗口（详见下方），所以正常路径下不会出现启动白闪；
+  // 此处 CSS 主要防御某些 WM 在 realize -> show 之间短时暴露 window frame 的场景。
+  {
+    GtkCssProvider* css_provider = gtk_css_provider_new();
+    const char* css =
+        "window {"
+        "  background-color: #1A1545;"
+        "  background-image: none;"
+        "}";
+    gtk_css_provider_load_from_data(css_provider, css, -1, nullptr);
+    if (GdkScreen* default_screen = gdk_screen_get_default()) {
+      gtk_style_context_add_provider_for_screen(
+          default_screen, GTK_STYLE_PROVIDER(css_provider),
+          GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    }
+    g_object_unref(css_provider);
+  }
+
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);

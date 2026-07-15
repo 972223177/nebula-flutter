@@ -16,6 +16,7 @@ Nebula 应用图标一次性生成器。
   · macOS    `macos/Runner/Assets.xcassets/AppIcon.appiconset/`
   · Android  `android/app/src/main/res/`
               + Android Adaptive Icon（mipmap-anydpi-v26 + drawable）
+  · iOS LaunchScreen logo（透明 PNG） — `ios/Runner/Assets.xcassets/LaunchImage.imageset/`
 
 用法：
     python3 tools/generate_app_icon.py            # 一次性覆盖全部
@@ -68,6 +69,9 @@ FG_SOURCE = (
 IOS_DIR = PROJECT_ROOT / "ios" / "Runner" / "Assets.xcassets" / "AppIcon.appiconset"
 MAC_DIR = (
     PROJECT_ROOT / "macos" / "Runner" / "Assets.xcassets" / "AppIcon.appiconset"
+)
+IOS_LAUNCH_DIR = (
+    PROJECT_ROOT / "ios" / "Runner" / "Assets.xcassets" / "LaunchImage.imageset"
 )
 ANDROID_RES = PROJECT_ROOT / "android" / "app" / "src" / "main" / "res"
 
@@ -183,6 +187,13 @@ ANDROID_FG_DENSITY = {
     "xxxhdpi": 432,
 }
 
+# iOS LaunchScreen 居中 logo（透明 PNG），与 storyboard 引用名 `LaunchImage` 配套
+IOS_LAUNCH_TARGETS: list[tuple[str, int]] = [
+    ("LaunchImage.png", 168),
+    ("LaunchImage@2x.png", 336),
+    ("LaunchImage@3x.png", 504),
+]  # 1x/2x/3x，正方形画布（nebula icon foreground 自身是 1:1）
+
 
 # ── 平台执行 ──
 def gen_ios(master: bytes, *, check: bool) -> None:
@@ -190,6 +201,18 @@ def gen_ios(master: bytes, *, check: bool) -> None:
     for name, size in IOS_TARGETS:
         data = flatten_white_bg(master, size)
         write(IOS_DIR / name, data, check=check)
+
+
+def gen_ios_launch(fg_master: bytes, *, check: bool) -> None:
+    """iOS LaunchScreen 居中 logo（透明 PNG，替换原 1x1 占位）。
+
+    与 `LaunchScreen.storyboard` 的 imageView 引用名 `LaunchImage` 配套；
+    透明背景让 storyboard 的 backgroundColor 直接成为最终视觉底色。
+    """
+    print("iOS LaunchImage.imageset ...")
+    for name, size in IOS_LAUNCH_TARGETS:
+        data = resize_png(fg_master, size)
+        write(IOS_LAUNCH_DIR / name, data, check=check)
 
 
 def gen_macos(master: bytes, *, check: bool) -> None:
@@ -287,6 +310,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     fg_master = render_master(FG_SOURCE, 432)
 
     gen_ios(master, check=args.check)
+    gen_ios_launch(fg_master, check=args.check)
     gen_macos(master, check=args.check)
     gen_android_legacy(master, check=args.check)
     gen_android_adaptive(fg_master, check=args.check)

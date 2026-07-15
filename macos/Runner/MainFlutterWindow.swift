@@ -1,11 +1,13 @@
 import Cocoa
 import FlutterMacOS
 
-/// Nebula 品牌色（与 AppTheme._seedColor #4A90D9 一致）
+/// Nebula 启动期品牌底色 — 极光深紫（与 Android `launch_background_color` /
+/// `AppColors.seedDeep` 同源 #1A1545），保证「Android splash -> macOS splash」
+/// 视觉一致，并避开 FlutterEngine 首帧前的黑/白闪烁。
 private let nebulaBrandColor = NSColor(
-  red: 0x4A / 0xFF,
-  green: 0x90 / 0xFF,
-  blue: 0xD9 / 0xFF,
+  red: 0x1A / 0xFF,
+  green: 0x15 / 0xFF,
+  blue: 0x45 / 0xFF,
   alpha: 1.0
 )
 
