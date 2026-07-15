@@ -112,7 +112,7 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
     super.initState();
     _backDispatcher = LoadingBarrierBackDispatcher(
       container: ProviderScope.containerOf(context, listen: false),
-    )..install();
+    );
     Future.microtask(_bootstrap);
   }
 

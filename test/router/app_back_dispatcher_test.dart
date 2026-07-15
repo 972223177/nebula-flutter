@@ -11,25 +11,16 @@ import 'package:nebula_flutter/router/app_router.dart';
 
 /// LoadingBarrierBackDispatcher 的端到端测试。
 ///
-/// 重点覆盖系统返回键的处理优先级，覆盖三个关键陷阱（2026-07 二次修订）：
-///
-/// 1. **GoRouter 17.x 嵌套 Navigator 架构** — 单一 `goRouter.canPop()` 或
-///    `rootNavigator.canPop()` 都不够，必须取并集。
-/// 2. **弹窗 ModalRoute push 到 rootNavigator** — `GoRouter.canPop()` 看不见
-///    (用并集版本可补)。
-/// 3. **二级 GoRoute 在嵌套 Navigator** — `rootNavigator.canPop()` 看不见
-///    (用并集版本可补)。
-///
-/// 单测同时验证三个场景：
-/// - 根路由 + 无弹窗：消费 + 提示退出
-/// - 二级页面 + 无弹窗：交给 Flutter 标准 pop，**不退到桌面**
-/// - 任意场景 + 弹窗打开：交给 Navigator 标准 pop 关闭弹窗
+/// 核心断言：自定义 dispatcher 只负责「全局 Loading 遮罩优先消费」，
+/// 其余（二级 GoRoute 出栈 / Dialog / BottomSheet / Drawer 关闭 / 根路由双击退出）
+/// 全部交由 go_router 原生返回链路（[super.didPopRoute]）。断言重点验证：
+/// 任何「有内容可 pop」的场景都**绝不触发 SystemNavigator.pop 退到桌面**，
+/// 只有根路由双击才真正退出。
 void main() {
   // SystemNavigator.pop 在测试环境会触发 native 通道，需要 mock 防止泄漏。
   // SystemChannels.platform 使用 JSONMethodCodec,不是默认的 StandardMethodCodec。
   TestWidgetsFlutterBinding.ensureInitialized();
-  const systemChannel =
-      MethodChannel('flutter/platform', JSONMethodCodec());
+  const systemChannel = MethodChannel('flutter/platform', JSONMethodCodec());
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   String? lastSystemPop;
@@ -46,7 +37,36 @@ void main() {
     messenger.setMockMethodCallHandler(systemChannel, null);
   });
 
-  /// 构造简化的 GoRouter,模拟生产环境 GoRouter 嵌套 Navigator 架构。
+  /// 与 [mountApp] 同构，但允许传入自定义路由表（如 StatefulShellRoute / Drawer）。
+  Future<(ProviderContainer, LoadingBarrierBackDispatcher, GoRouter)> pumpApp(
+    WidgetTester tester,
+    GlobalKey<NavigatorState> navKey,
+    GoRouter router,
+  ) async {
+    final container = ProviderContainer(overrides: [
+      globalNavigatorKeyProvider.overrideWithValue(navKey),
+      goRouterProvider.overrideWithValue(router),
+    ]);
+    final dispatcher = LoadingBarrierBackDispatcher(container: container);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          routeInformationProvider: router.routeInformationProvider,
+          routeInformationParser: router.routeInformationParser,
+          routerDelegate: router.routerDelegate,
+          backButtonDispatcher: dispatcher,
+          builder: (_, child) =>
+              Stack(children: [child!, const LoadingBarrier()]),
+        ),
+      ),
+    );
+    return (container, dispatcher, router);
+  }
+
+  /// 构造简化 GoRouter + 自定义 backButtonDispatcher，模拟生产环境
+  /// （routeInformation* + routerDelegate + backButtonDispatcher，不用 routerConfig，
+  /// 因二者互斥）。
   /// `useSub` 为 true 时加 /sub 路由,模拟二级页面。
   Future<(ProviderContainer, LoadingBarrierBackDispatcher, GoRouter)>
       mountApp(
@@ -66,95 +86,55 @@ void main() {
           GoRoute(path: '/sub', builder: (_, _) => const _SimpleSubPage()),
       ],
     );
-    final container = ProviderContainer(overrides: [
-      globalNavigatorKeyProvider.overrideWithValue(navKey),
-      goRouterProvider.overrideWithValue(router),
-    ]);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(
-          routerConfig: router,
-          // 与生产一致的 builder 注入 LoadingBarrier，确保 loading 分支可达。
-          builder: (_, child) =>
-              Stack(children: [child!, const LoadingBarrier()]),
-        ),
-      ),
-    );
-    final dispatcher = LoadingBarrierBackDispatcher(container: container);
-    return (container, dispatcher, router);
+    return pumpApp(tester, navKey, router);
   }
 
-  group('LoadingBarrierBackDispatcher.handleBackPress', () {
-    // ── 根路由 + 无弹窗 ──
+  group('LoadingBarrierBackDispatcher.didPopRoute', () {
+    // ── 根路由 + 无弹窗：首次提示、二次退出 ──
 
-    testWidgets('根路由 + 无弹窗 → 首次返回键消费 + 不退出', (tester) async {
+    testWidgets('根路由 + 无弹窗 → 首次返回键消费(提示) 且不退出', (tester) async {
       final (container, dispatcher, _) = await mountApp(tester);
 
-      final consumed = await dispatcher.handleBackPress();
+      final handled = await dispatcher.didPopRoute();
 
-      expect(consumed, isTrue, reason: '首次返回键应被消费(显示退出提示)');
-      expect(lastSystemPop, isNull,
-          reason: '首次返回键不应真正调用 SystemNavigator.pop');
+      expect(handled, isTrue, reason: '首次返回键应被消费(显示退出提示)');
+      expect(lastSystemPop, isNull, reason: '首次不应真正退出 app');
       container.dispose();
     });
 
-    testWidgets('根路由 + 二次返回 → 第二次调用 SystemNavigator.pop 真正退出',
+    testWidgets('根路由 + 二次返回 → 第二次 SystemNavigator.pop 真正退出',
         (tester) async {
       final (container, dispatcher, _) = await mountApp(tester);
 
-      await dispatcher.handleBackPress(); // 首次 → 提示
-      await dispatcher.handleBackPress(); // 二次 → 真正退出
+      await dispatcher.didPopRoute(); // 首次 → 提示
+      await dispatcher.didPopRoute(); // 二次 → 真正退出
 
       expect(lastSystemPop, equals('invoked'));
       container.dispose();
     });
 
-    // ── 二级页面 + 无弹窗(2026-07 关键回归)──
+    // ── 二级页面 + 无弹窗(关键回归)──
 
     testWidgets(
-        '★ 二级页面 + 无弹窗 → handleBackPress 返回 false(交给 Flutter 标准 pop)',
+        '★ 二级页面 + 无弹窗 → didPopRoute 消费(由 go_router pop 子路由) 且不退出',
         (tester) async {
-      // 这是之前修复留下的回归：原版用 rootNavigator.canPop() 完全看不到
-      // 嵌套 Navigator 里的 GoRoute，导致二级页面按返回键直接退到桌面。
+      // 历史回归:Android 16 上 dispatcher 曾因单用 canPop 看不全嵌套
+      // GoRoute,导致二级页面按返回键直接退到桌面。现交由 go_router 原生
+      // _findCurrentNavigator().maybePop() 处理。
       final (container, dispatcher, router) =
           await mountApp(tester, useSub: true);
 
-      // 用 push 模拟生产环境行为;go 是 replace 不压栈,匹配栈深度永远 = 1。
       router.push('/sub');
       await tester.pumpAndSettle();
       expect(find.text('sub-page'), findsOneWidget);
 
-      final consumed = await dispatcher.handleBackPress();
-
-      expect(consumed, isFalse,
-          reason:
-              '二级页面必须不消费,让 Flutter 标准 pop 关闭子路由,Android 16 不能退到桌面');
-      expect(lastSystemPop, isNull,
-          reason: '二级页面按返回键绝不应触发 SystemNavigator.pop');
-      container.dispose();
-    });
-
-    testWidgets('★ 二级页面 + 模拟系统返回 → 子路由关闭、不退出',
-        (tester) async {
-      // 端到端:验证修复后用户实际体验——二级页面按返回键真的能 pop,
-      // 而不是退到桌面。
-      final (container, _, router) = await mountApp(tester, useSub: true);
-
-      router.push('/sub');
-      await tester.pumpAndSettle();
-      expect(find.text('sub-page'), findsOneWidget);
-
-      final didPop = await tester.binding.handlePopRoute();
+      final handled = await dispatcher.didPopRoute();
       await tester.pumpAndSettle();
 
-      expect(didPop, isTrue);
-      expect(find.text('sub-page'), findsNothing,
-          reason: '子路由应在系统返回键后被 pop');
-      expect(find.text('root-page'), findsOneWidget,
-          reason: '应回到根路由');
-      expect(lastSystemPop, isNull,
-          reason: '绝不应退出 app');
+      expect(handled, isTrue, reason: 'go_router 应消费并返回 true');
+      expect(lastSystemPop, isNull, reason: '二级页面按返回键绝不应退出 app');
+      expect(find.text('sub-page'), findsNothing, reason: '子路由应被 pop');
+      expect(find.text('root-page'), findsOneWidget, reason: '应回到根路由');
       container.dispose();
     });
 
@@ -165,12 +145,6 @@ void main() {
       // - Home 在 ShellRoute 内(/conversations tab)
       // - 用户从 Drawer 点"添加好友" → context.push('/contacts/add')
       // - 用户什么都没干直接按返回键 → 期望关闭 AddFriendPage 回 Home
-      //
-      // 历史回归:Android 16 上 dispatcher 曾因为:
-      // 1. 单用 goRouter.canPop() 看不全嵌套 GoRoute
-      // 2. 单用 rootNavigator.canPop() 看不全嵌套 Navigator 里的 Route
-      // 3. showModalBottomSheet 默认 useRootNavigator=false
-      // 三种情况都会导致 Android 上直接退到桌面。
       final navKey = GlobalKey<NavigatorState>(debugLabel: 'test-root');
       final router = GoRouter(
         navigatorKey: navKey,
@@ -195,30 +169,15 @@ void main() {
           ),
         ],
       );
-      final container = ProviderContainer(overrides: [
-        globalNavigatorKeyProvider.overrideWithValue(navKey),
-        goRouterProvider.overrideWithValue(router),
-      ]);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(
-            routerConfig: router,
-            builder: (_, child) =>
-                Stack(children: [child!, const LoadingBarrier()]),
-          ),
-        ),
-      );
+      final (container, dispatcher, _) = await pumpApp(tester, navKey, router);
 
-      // 进入 /conversations (ShellRoute tab)
       expect(find.text('conv-list'), findsOneWidget);
 
-      // 从 Drawer push 添加好友页(模拟生产路径:context.push('/contacts/add'))
       router.push('/contacts/add');
       await tester.pumpAndSettle();
       expect(find.text('add-friend'), findsOneWidget);
 
-      // 模拟 Android 系统返回键:用户什么都没干直接按返回
+      // 模拟 Android 系统返回键
       final didPop = await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
@@ -227,18 +186,14 @@ void main() {
           reason: 'AddFriendPage 应在系统返回键后被 pop');
       expect(find.text('conv-list'), findsOneWidget,
           reason: '应回到 ConversationListPage,而不是退到桌面');
-      expect(lastSystemPop, isNull,
-          reason: '绝不应触发 SystemNavigator.pop 退到桌面');
-
+      expect(lastSystemPop, isNull, reason: '绝不应退出 app');
       container.dispose();
     });
 
-    // ── 弹窗 + 任意路由 ──
+    // ── 弹窗 / BottomSheet ──
 
-    testWidgets('弹窗(Dialog)在二级页面打开 → 返回键先关弹窗不退出',
+    testWidgets('弹窗(Dialog)在二级页面打开 → didPopRoute 消费(关弹窗) 且不退出',
         (tester) async {
-      // 二级页面 + Dialog 同时打开的复合场景,验证两个 canPop 都为 true 时
-      // 不会走到退出分支;Flutter 标准 pop 流程按栈顺序先关 ModalRoute。
       final (container, dispatcher, router) =
           await mountApp(tester, useSub: true);
 
@@ -246,41 +201,39 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('sub-page'), findsOneWidget);
 
-      // 二级页面里弹 Dialog
       await tester.tap(find.text('open-dialog'));
       await tester.pumpAndSettle();
       expect(find.text('dialog-content'), findsOneWidget);
 
-      final consumed = await dispatcher.handleBackPress();
+      final handled = await dispatcher.didPopRoute();
+      await tester.pumpAndSettle();
 
-      expect(consumed, isFalse,
-          reason: '二级页面 + 弹窗 → 必须交给 Navigator 标准 pop');
+      expect(handled, isTrue, reason: 'go_router 应消费(关闭 Dialog)');
       expect(lastSystemPop, isNull);
+      expect(find.text('dialog-content'), findsNothing, reason: 'Dialog 应被关闭');
       container.dispose();
     });
 
-    testWidgets('根路由 + Dialog 弹起 → handleBackPress 返回 false',
+    testWidgets('根路由 + Dialog 弹起 → didPopRoute 消费(关弹窗) 且不退出',
         (tester) async {
-      // Dialog 默认 useRootNavigator: true,push 到 rootNavigator。
       final (container, dispatcher, _) = await mountApp(tester);
 
       await tester.tap(find.text('open-dialog'));
       await tester.pumpAndSettle();
       expect(find.text('dialog-content'), findsOneWidget);
 
-      final consumed = await dispatcher.handleBackPress();
+      final handled = await dispatcher.didPopRoute();
+      await tester.pumpAndSettle();
 
-      expect(consumed, isFalse,
-          reason: '弹窗打开时必须不消费,让 Navigator 标准 pop 关闭弹窗');
+      expect(handled, isTrue, reason: 'go_router 应消费(关闭 Dialog)');
       expect(lastSystemPop, isNull);
+      expect(find.text('dialog-content'), findsNothing);
       container.dispose();
     });
 
     testWidgets('根路由 + Dialog 弹起 → 模拟系统返回 → Dialog 关闭、不退出',
         (tester) async {
-      // 端到端:模拟 Android 系统返回键(handlePopRoute),验证修复后用户
-      // 实际体验——弹窗真的会被关闭,而不是直接退到桌面。
-      final (container, _, _) = await mountApp(tester);
+      final (container, dispatcher, _) = await mountApp(tester);
 
       await tester.tap(find.text('open-dialog'));
       await tester.pumpAndSettle();
@@ -296,35 +249,116 @@ void main() {
       container.dispose();
     });
 
-    testWidgets('BottomSheet(useRootNavigator:true) → handleBackPress 返回 false',
+    testWidgets('BottomSheet(useRootNavigator:true) → didPopRoute 消费(关 sheet) 且不退出',
         (tester) async {
-      // 验证 NebulaSheet helper 加 useRootNavigator: true 后的行为:
-      // sheet 推到 rootNavigator,可以被感知。
       final (container, dispatcher, _) = await mountApp(tester);
 
       await tester.tap(find.text('open-sheet'));
       await tester.pumpAndSettle();
       expect(find.text('sheet-content'), findsOneWidget);
 
-      final consumed = await dispatcher.handleBackPress();
+      final handled = await dispatcher.didPopRoute();
+      await tester.pumpAndSettle();
 
-      expect(consumed, isFalse, reason: 'BottomSheet 弹起时必须不消费');
+      expect(handled, isTrue, reason: 'go_router 应消费(关闭 BottomSheet)');
       expect(lastSystemPop, isNull);
+      expect(find.text('sheet-content'), findsNothing);
+      container.dispose();
+    });
+
+    // ── Drawer：验证 go_router 原生返回链路能关闭 Drawer ──
+
+    testWidgets('Drawer 打开 → didPopRoute 消费(关闭 Drawer) 且不退出',
+        (tester) async {
+      final navKey = GlobalKey<NavigatorState>(debugLabel: 'test-root');
+      final router = GoRouter(
+        navigatorKey: navKey,
+        initialLocation: '/',
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => const _DrawerHome(),
+          ),
+        ],
+      );
+      final (container, dispatcher, _) = await pumpApp(tester, navKey, router);
+      await tester.pumpAndSettle();
+
+      final state = tester.state<ScaffoldState>(find.byType(Scaffold));
+      state.openDrawer();
+      await tester.pumpAndSettle();
+      expect(state.isDrawerOpen, isTrue, reason: 'Drawer 应已打开');
+
+      final handled = await dispatcher.didPopRoute();
+      await tester.pumpAndSettle();
+
+      expect(handled, isTrue, reason: 'go_router 应消费(关闭 Drawer)');
+      expect(state.isDrawerOpen, isFalse, reason: 'Drawer 应被关闭');
+      expect(lastSystemPop, isNull, reason: '绝不应退出 app');
+      container.dispose();
+    });
+
+    testWidgets(
+        '★ Drawer 在 StatefulShellRoute 外壳(HomePage)打开 → didPopRoute 关闭 Drawer 且不退出',
+        (tester) async {
+      // 复现生产 HomePage 结构:Drawer 位于 StatefulShellRoute 的 **外壳**
+      // builder 中(渲染在根 navigator 上),而非 branch 内。shell 持有 Drawer,
+      // branch 内是普通页面。验证 go_router 17 的 _findCurrentNavigator()
+      // .maybePop() 能否经根 navigator 关闭 Drawer LocalHistoryEntry。
+      final navKey = GlobalKey<NavigatorState>(debugLabel: 'test-root');
+      final shellKey = GlobalKey<ScaffoldState>();
+      final router = GoRouter(
+        navigatorKey: navKey,
+        initialLocation: '/conversations',
+        routes: [
+          StatefulShellRoute.indexedStack(
+            builder: (_, _, shell) => Scaffold(
+              key: shellKey,
+              drawer: const Drawer(child: Text('drawer-content')),
+              body: shell,
+            ),
+            branches: [
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: '/conversations',
+                    builder: (_, _) => const Scaffold(body: Text('conv-list')),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+      final (container, dispatcher, _) = await pumpApp(tester, navKey, router);
+      await tester.pumpAndSettle();
+
+      final state = shellKey.currentState!;
+      state.openDrawer();
+      await tester.pumpAndSettle();
+      expect(state.isDrawerOpen, isTrue, reason: 'Drawer 应已打开');
+
+      final handled = await dispatcher.didPopRoute();
+      await tester.pumpAndSettle();
+
+      expect(handled, isTrue, reason: 'go_router 应消费(关闭 Drawer)');
+      expect(state.isDrawerOpen, isFalse, reason: 'Drawer 应被关闭');
+      expect(lastSystemPop, isNull, reason: '绝不应退出 app');
       container.dispose();
     });
 
     // ── loading 遮罩 ──
 
-    testWidgets('loading 激活 → 返回键先关闭 loading,不退出',
+    testWidgets('loading 激活 → 返回键先关闭 loading、消费 且不退出',
         (tester) async {
       final (container, dispatcher, _) = await mountApp(tester);
 
       container.read(operationNotifierProvider.notifier).start('处理中');
       expect(container.read(operationNotifierProvider).isActive, isTrue);
 
-      final consumed = await dispatcher.handleBackPress();
+      final handled = await dispatcher.didPopRoute();
 
-      expect(consumed, isTrue, reason: 'loading 态下消费返回键');
+      expect(handled, isTrue, reason: 'loading 态下消费返回键');
       expect(container.read(operationNotifierProvider).isActive, isFalse,
           reason: 'loading 应被关闭');
       expect(lastSystemPop, isNull, reason: 'loading 态下不应真正退出');
@@ -335,8 +369,8 @@ void main() {
         (tester) async {
       final (container, dispatcher, _) = await mountApp(tester);
 
-      await dispatcher.handleBackPress(); // 首次：提示
-      await dispatcher.handleBackPress(); // 二次(2s 内)：真正退出
+      await dispatcher.didPopRoute(); // 首次：提示
+      await dispatcher.didPopRoute(); // 二次(2s 内)：真正退出
 
       expect(lastSystemPop, equals('invoked'));
       container.dispose();
@@ -407,6 +441,18 @@ class _SimpleSubPage extends StatelessWidget {
           ],
         );
       }),
+    );
+  }
+}
+
+/// 带 Drawer 的占位 widget,用于验证系统返回键经 go_router 原生链路关闭 Drawer。
+class _DrawerHome extends StatelessWidget {
+  const _DrawerHome();
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      drawer: Drawer(child: Text('drawer-content')),
+      body: Center(child: Text('root-page')),
     );
   }
 }

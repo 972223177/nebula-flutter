@@ -5,100 +5,67 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/utils/exit_double_back_guard.dart';
 import '../core/widgets/operation_loading.dart';
 import '../core/widgets/top_notification.dart';
-import 'app_router.dart';
 
 /// 系统返回键处理器（根 [RootBackButtonDispatcher]）。
 ///
-/// 是 Android 系统返回键的**唯一可靠切入点**：页面级 [PopScope] 在
-/// [StatefulShellRoute] 等嵌套 Navigator 场景下收不到系统返回。故「遮罩关闭」与
-/// 「二次返回退出」都集中在此处理，避免与页面级逻辑重复/失效。
+/// 只拦截「全局 Loading 遮罩」这一项 Router 标准机制覆盖不到的全局优先级，
+/// 其余（GoRoute 出栈、嵌套 branch 路由、Dialog/BottomSheet 关闭、Drawer 关闭、
+/// PopScope 阻止退出）全部委托给 [super.didPopRoute] —— 即 go_router 经由
+/// [BackButtonDispatcher] 的标准返回链路。
 ///
-/// 处理优先级：
-/// 1. loading 遮罩激活 → 先关闭遮罩，消费返回（不退出）；
-/// 2. GoRouter 路由栈**或** root Navigator 栈任一可 pop →
-///    交给 Flutter 标准 pop 流程（[Navigator.maybePop] 按栈顺序关闭
-///    ModalRoute / GoRoute，不触发退出提示）；
-/// 3. 已在根路由（Home/Login）→ 首次提示「再按一次退出应用」，窗口期内再次返回才
-///    真正退出（[SystemNavigator.pop]）。
+/// ## 为什么不再手写 canPop / maybePop / Drawer 回调
 ///
-/// **为何取并集**（2026-07 二次修订）：GoRouter 17.x 用嵌套 Navigator
-/// 架构，单一 API 无法覆盖：
-/// - `GoRouter.canPop()` 感知嵌套 GoRoute（Push 子路由后栈深度 > 1），
-///   **也**感知 rootNavigator 上的 ModalRoute（canPop 实现第一步就检查
-///   rootNavigator.canPop()）。但**不感知** push 到嵌套 Navigator 但
-///   不在 ShellRoute 下的 BottomSheet（详见 docs/dialog-dismiss-policy.md）。
-/// - `rootNavigator.canPop()` 感知 ModalRoute，**不感知**嵌套 GoRoute
-///   （rootNavigator 上只有一个占位 Route）。
+/// go_router（13+，本项目 17.3.0）接管了系统返回键，其
+/// [GoRouterDelegate.popRoute] 通过 `_findCurrentNavigator().maybePop()` 正确回溯
+/// 当前激活的 branch navigator，从而原生处理：
+///   - 二级 GoRoute 出栈（嵌套 Navigator 中的页面）；
+///   - rootNavigator 上的 Dialog / BottomSheet（[ModalRoute]）；
+///   - 挂在 branch navigator 上的 Drawer [LocalHistoryEntry]；
+///   - 页面的 [PopScope]。
+/// 早期手写 `goRouter.canPop() || nav.canPop()` 并集判断与 `nav.maybePop()` 是在
+/// 复刻 go_router 已在做的事，且在不同场景（弹窗 / 嵌套 / 根路由）下判断口径不一致，
+/// 是历次「补丁」反复出问题的根因。直接信任 [super.didPopRoute] 即可消除这类补丁。
 ///
-/// `router.canPop() || rootNavigator.canPop()` 任一为 true 就让 Flutter
-/// 标准 pop 流程处理（[Navigator.maybePop] 按栈顺序依次关闭
-/// ModalRoute / GoRoute，无需 dispatcher 额外分类）。
+/// ## 处理优先级
 ///
-/// **重要前提**：所有 BottomSheet 必须显式 `useRootNavigator: true`，
-/// 否则 sheet 推到嵌套 Navigator，GoRouter.canPop 和 rootNavigator.canPop
-/// 都看不到 → Android 16 上退到桌面（详见 docs/dialog-dismiss-policy.md）。
+/// 1. Loading 遮罩激活 → 关闭遮罩，消费返回（全局 Overlay，Router 管不到）
+/// 2. 其余交由 [super.didPopRoute]（go_router 标准链路）
+/// 3. [super] 返回 false（根路由且无可 pop）→ 二次退出守卫（双击退出）
 ///
-/// **AndroidManifest 配套**：必须设置
-/// `android:enableOnBackInvokedCallback="true"`，
-/// 否则 Flutter OnBackInvokedCallback 链路不生效，Android 系统直接
-/// finish Activity（详见 commit 同名 commit message）。
+/// ## 前提
+///
+/// - 所有 BottomSheet 必须指定 `useRootNavigator: true`，否则 sheet 推入嵌套
+///   Navigator，[maybePop] 看不到 → 退到桌面。
+/// - AndroidManifest 必须设置 `android:enableOnBackInvokedCallback="true"`
+///   （predictive back，Android 13+/16 强制）。
+/// - 不要在原生层重写 `onBackPressed` 拦截返回键：Android 13+ 已弃用该 API，
+///   Android 16 强制 predictive back，原生拦截会在下个版本失效。
 class LoadingBarrierBackDispatcher extends RootBackButtonDispatcher {
-  /// 全局 Riverpod 容器（生产环境是顶层 [ProviderContainer]，测试环境
-  /// 由 `ProviderContainer(overrides: ...)` 提供）。
   final ProviderContainer container;
-
-  /// rootNavigator 的 key（从 [globalNavigatorKeyProvider] 读取，与
-  /// [GoRouter] 的 navigatorKey 共用同一个实例）。
-  GlobalKey<NavigatorState> get _rootNavigatorKey =>
-      container.read(globalNavigatorKeyProvider);
 
   final ExitDoubleBackGuard _exitGuard = ExitDoubleBackGuard();
 
   LoadingBarrierBackDispatcher({required this.container});
 
-  /// 注册根返回回调。在 [MaterialApp.router] 构建前调用一次即可。
-  void install() {
-    addCallback(handleBackPress);
-  }
-
-  /// 系统返回键处理入口。[RootBackButtonDispatcher] 回调 + `@visibleForTesting`
-  /// 暴露给测试调用，断言不同场景下的消费/不消费语义。
-  @visibleForTesting
-  Future<bool> handleBackPress() async {
-    // 1. loading 遮罩激活 → 关闭遮罩并消费返回（不退出）。
+  @override
+  Future<bool> didPopRoute() async {
+    // 1. Loading 遮罩（全局 Overlay，Router 标准机制覆盖不到）。
     final op = container.read(operationNotifierProvider);
     if (op.isActive) {
       container.read(operationNotifierProvider.notifier).stop();
       return true;
     }
 
-    // 2. ★ 关键修复（2026-07 二次修订）：取并集覆盖所有场景。
-    //
-    //    GoRouter 17.x 用嵌套 Navigator 架构，二级页面的 GoRoute 推入
-    //    嵌套 Navigator，rootNavigator 上只有一个占位 Route。单一 API
-    //    都不够：
-    //
-    //    - goRouter.canPop()：感知嵌套 GoRoute ✓，rootNavigator ModalRoute ✓
-    //      (GoRouter 17.3.0 canPop 实现第一步就检查 navigatorKey.currentState)
-    //    - rootNavigator.canPop()：感知 rootNavigator ModalRoute ✓，
-    //      嵌套 GoRoute ✗（rootNavigator 上看不到）
-    //
-    //    只用任一 API 都会在某种场景下误判。Android 16 实测：
-    //    - 弹窗打开（根路由 + Dialog）：原 dispatcher 用 goRouter.canPop
-    //      时返回 false → 走退出分支 → 弹窗不响应
-    //    - 二级页面（嵌套 GoRoute，无弹窗）：只看 rootNavigator 时
-    //      返回 false → 走退出分支 → Android 16 直接退到桌面
-    //
-    //    取并集任一为 true → return false → Flutter 标准 pop 流程
-    //    (Navigator.maybePop) 按栈顺序自动关闭 ModalRoute / GoRoute，
-    //    无需 dispatcher 额外分类。
-    final router = container.read(goRouterProvider);
-    final nav = _rootNavigatorKey.currentState;
-    if (router.canPop() || (nav != null && nav.canPop())) {
-      return false;
-    }
+    // 2. 其余全部交由 go_router 原生返回链路（见类注释）。
+    final handled = await super.didPopRoute();
+    if (handled) return true;
 
-    // 3. 根路由（GoRoute 栈仅根 + rootNavigator 仅占位 Route）→ 二次返回才退出。
+    // 3. 根路由且无可 pop → 二次退出守卫。
+    return _handleRootExit();
+  }
+
+  /// 二次退出守卫。
+  Future<bool> _handleRootExit() async {
     if (_exitGuard.shouldExit()) {
       await SystemNavigator.pop();
       return true;
