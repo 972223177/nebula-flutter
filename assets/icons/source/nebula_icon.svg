@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Nebula 应用图标设计源 · 方案 B「双极光轨 (Twin Orbit)」
+
+  设计意图：
+  主题：暗色极光 / Glow（feat/ui-dark-aurora）。
+  语言：
+    · 圆角方块底 = M3 28dp / 22% 圆角令牌
+      （AppSpacing.radiusXl 在 1024 上的视觉等效）。
+    · 靛蓝紫 → 极光青绿 双色对位 = `lib/core/theme/app_colors.dart` 的
+      `AppColors.seed` (#5B5BD6) 与 `AppColors.aurora` (#00B8A9)。
+    · 中心 bloom + 弱投影 = 替代 M3 在暗色下几乎不可见的硬投影，
+      对应 `lib/core/widgets/app_glow.dart` 的视觉策略。
+  视觉语义：
+    · 两条交叉的椭圆轨道 = 两端客户端正在通信的「对话环」；
+    · 交汇处的发光点 = 同步 / 已送达的语义指代；
+    · 背景微光星点 = 呼应 Nebula =「星云」的命名意象。
+
+  平台要求：
+  · 总画布 1024 × 1024。
+  · 内容被视为「safe zone 1024 (整机) + 自适应 72dp 安全圈」，
+    中心 66% 区域（678 × 678）保留主要图形；外圈装饰仅作氛围。
+  · 由 `tools/generate_app_icon.py` 一次性渲染到 iOS / macOS / Android
+    各端所有尺寸（含 Adaptive Icon foreground/background）。
+-->
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 1024 1024"
+     width="1024" height="1024"
+     shape-rendering="geometricPrecision">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#1A1545"/>
+      <stop offset="55%"  stop-color="#241B5F"/>
+      <stop offset="100%" stop-color="#2E2578"/>
+    </linearGradient>
+
+    <radialGradient id="haloGrad" cx="50%" cy="50%" r="55%">
+      <stop offset="0%"   stop-color="#00B8A9" stop-opacity="0.32"/>
+      <stop offset="45%"  stop-color="#5B5BD6" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#1A1545" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="ringIndigo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#9A8FFF"/>
+      <stop offset="100%" stop-color="#5B5BD6"/>
+    </linearGradient>
+
+    <linearGradient id="ringAurora" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%"   stop-color="#00B8A9"/>
+      <stop offset="100%" stop-color="#5EEAD4"/>
+    </linearGradient>
+
+    <radialGradient id="bloomGrad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%"   stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="22%"  stop-color="#E8FFF7" stop-opacity="0.85"/>
+      <stop offset="55%"  stop-color="#5EEAD4" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#00B8A9" stop-opacity="0"/>
+    </radialGradient>
+
+    <clipPath id="squircle">
+      <rect x="0" y="0" width="1024" height="1024" rx="230" ry="230"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <rect width="1024" height="1024" fill="url(#bgGrad)"/>
+    <rect width="1024" height="1024" fill="url(#haloGrad)"/>
+
+    <g fill="#FFFFFF">
+      <circle cx="190" cy="210" r="2.6" opacity="0.55"/>
+      <circle cx="820" cy="180" r="3.2" opacity="0.65"/>
+      <circle cx="780" cy="800" r="2.2" opacity="0.45"/>
+      <circle cx="170" cy="820" r="3.0" opacity="0.55"/>
+      <circle cx="270" cy="380" r="1.8" opacity="0.55"/>
+      <circle cx="700" cy="600" r="2.2" opacity="0.50"/>
+      <circle cx="610" cy="220" r="1.6" opacity="0.40"/>
+      <circle cx="380" cy="780" r="1.8" opacity="0.45"/>
+    </g>
+    <g fill="#5EEAD4">
+      <circle cx="310" cy="150" r="2.0" opacity="0.50"/>
+      <circle cx="850" cy="500" r="1.8" opacity="0.45"/>
+      <circle cx="500" cy="870" r="2.4" opacity="0.55"/>
+    </g>
+
+    <g transform="translate(512 512) rotate(-26)">
+      <ellipse cx="0" cy="0" rx="330" ry="150"
+               fill="none"
+               stroke="url(#ringIndigo)"
+               stroke-width="78"
+               stroke-linecap="round"
+               opacity="0.96"/>
+    </g>
+
+    <g transform="translate(512 512) rotate(26)">
+      <ellipse cx="0" cy="0" rx="330" ry="150"
+               fill="none"
+               stroke="url(#ringAurora)"
+               stroke-width="78"
+               stroke-linecap="round"
+               opacity="0.96"/>
+    </g>
+
+    <circle cx="512" cy="512" r="170" fill="url(#bloomGrad)"/>
+    <circle cx="512" cy="512" r="36" fill="#5EEAD4" opacity="0.55"/>
+    <circle cx="512" cy="512" r="16" fill="#FFFFFF"/>
+  </g>
+</svg>
