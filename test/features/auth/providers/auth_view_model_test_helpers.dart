@@ -25,7 +25,7 @@ class FakeGrpcCodec implements GrpcCodec {
     required R Function(List<int>) fromBuffer,
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async =>
       throw UnimplementedError('FakeGrpcCodec 在 ViewModel 测试中不被使用');
 
@@ -35,7 +35,7 @@ class FakeGrpcCodec implements GrpcCodec {
     required GeneratedMessage request,
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async =>
       throw UnimplementedError();
 
@@ -90,7 +90,7 @@ class FakeAuthRepository extends AuthRepository {
   final Completer<String> registerCompleter = Completer<String>();
 
   @override
-  Future<String> login(String username, String password, {CancelToken? cancelToken}) async {
+  Future<String> login(String username, String password, {ReadOnlyCancelToken? cancelToken}) async {
     loginCallCount++;
     return loginCompleter.future;
   }
@@ -100,7 +100,7 @@ class FakeAuthRepository extends AuthRepository {
     required String username,
     required String password,
     required String nickname,
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async {
     registerCallCount++;
     return registerCompleter.future;

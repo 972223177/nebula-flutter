@@ -16,7 +16,7 @@ class GroupRepository {
   final GrpcCodec _codec;
 
   /// 创建群聊。
-  Future<CreateGroupResp> create(String name, List<int> memberUids, {CancelToken? cancelToken}) {
+  Future<CreateGroupResp> create(String name, List<int> memberUids, {ReadOnlyCancelToken? cancelToken}) {
     final request = CreateGroupReq(
       name: name,
       memberUids: memberUids.map((u) => Int64(u)).toList(),
@@ -32,7 +32,7 @@ class GroupRepository {
   /// 邀请成员入群。
   ///
   /// 后端无业务响应体，仅检查 code=200。
-  Future<void> invite(String groupId, List<int> uids, {CancelToken? cancelToken}) async {
+  Future<void> invite(String groupId, List<int> uids, {ReadOnlyCancelToken? cancelToken}) async {
     await _sendVoid(
       InviteMemberReq(
         conversationId: groupId,
@@ -44,7 +44,7 @@ class GroupRepository {
   }
 
   /// 退出群聊。
-  Future<void> leave(String groupId, {CancelToken? cancelToken}) async {
+  Future<void> leave(String groupId, {ReadOnlyCancelToken? cancelToken}) async {
     await _sendVoid(
       LeaveGroupReq(conversationId: groupId),
       ApiMethods.groupLeave,
@@ -53,7 +53,7 @@ class GroupRepository {
   }
 
   /// 踢出成员。
-  Future<void> kick(String groupId, int uid, {CancelToken? cancelToken}) async {
+  Future<void> kick(String groupId, int uid, {ReadOnlyCancelToken? cancelToken}) async {
     await _sendVoid(
       KickMemberReq(conversationId: groupId, uid: Int64(uid)),
       ApiMethods.groupKick,
@@ -62,7 +62,7 @@ class GroupRepository {
   }
 
   /// 编辑群信息（群名 / 头像）。
-  Future<void> update(String groupId, {String? name, String? avatarUrl, CancelToken? cancelToken}) async {
+  Future<void> update(String groupId, {String? name, String? avatarUrl, ReadOnlyCancelToken? cancelToken}) async {
     await _sendVoid(
       EditGroupReq(
         conversationId: groupId,
@@ -75,7 +75,7 @@ class GroupRepository {
   }
 
   /// 查询群成员列表（复用已有 API）。
-  Future<GroupMembersResp> groupMembers(String groupId, {CancelToken? cancelToken}) {
+  Future<GroupMembersResp> groupMembers(String groupId, {ReadOnlyCancelToken? cancelToken}) {
     final request = GroupMembersReq(conversationId: groupId);
     return _codec.sendRequest<GroupMembersReq, GroupMembersResp>(
       method: ApiMethods.conversationGroupMembers,
@@ -89,7 +89,7 @@ class GroupRepository {
   Future<void> _sendVoid(
     GeneratedMessage request,
     String method, {
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async {
     await _codec.send(
       method: method,

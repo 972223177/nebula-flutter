@@ -62,7 +62,7 @@ class _FakeRepo extends ConversationRepository {
   Exception? nextError;
 
   @override
-  Future<ConvListResp> list({int limit = 50, int cursor = 0, CancelToken? cancelToken}) async {
+  Future<ConvListResp> list({int limit = 50, int cursor = 0, ReadOnlyCancelToken? cancelToken}) async {
     if (nextError != null) throw nextError!;
     return nextResp ??
         ConvListResp(conversations: [

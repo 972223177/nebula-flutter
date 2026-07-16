@@ -36,7 +36,7 @@ class _FakeCodec extends GrpcCodec {
     required R Function(List<int>) fromBuffer,
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async {
     if (method == ApiMethods.userBatchGet) {
       userBatchGetCalls++;

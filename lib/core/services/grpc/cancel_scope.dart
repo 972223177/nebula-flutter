@@ -31,8 +31,9 @@ import 'cancel_token.dart';
 mixin CancelScope<T> on Notifier<T> {
   CancelToken? _cancelToken;
 
-  /// 当前生命周期的 CancelToken。
-  CancelToken get cancelToken => _cancelToken!;
+  /// 当前生命周期的 CancelToken（只读视图，不含 [cancel] 方法）。
+  /// 取消仅在 [build] 中由本 mixin 内部管理，外部无法调用。
+  ReadOnlyCancelToken get cancelToken => _cancelToken!;
 
   /// mixin 接管 build()，自动完成 token 创建和 dispose 注册。
   ///

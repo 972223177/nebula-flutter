@@ -44,7 +44,7 @@ class MessageRepository {
     ChatContentType messageType = ChatContentType.TEXT,
     int? clientTs,
     int? targetUid,
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) {
     final request = SendMessageReq(
       conversationId: conversationId,
@@ -74,7 +74,7 @@ class MessageRepository {
   Future<void> read({
     required String conversationId,
     required int lastReadMsgId,
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) {
     final request = ReadReportReq(
       conversationId: conversationId,
@@ -99,7 +99,7 @@ class MessageRepository {
     int cursor = 0,
     int limit = 50,
     required String direction,
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) {
     final request = PullMessagesReq(
       conversationId: conversationId,

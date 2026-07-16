@@ -156,7 +156,7 @@ class _FakeRepo extends ModelDownloadRepository {
   Future<Directory> ensureModelsDirectory() async => _dir;
 
   @override
-  Stream<DownloadProgress> start(ModelInfo model, {CancelToken? cancelToken}) {
+  Stream<DownloadProgress> start(ModelInfo model, {ReadOnlyCancelToken? cancelToken}) {
     startInvoked = true;
     final controller = StreamController<DownloadProgress>();
     controller.add(const Canceled());

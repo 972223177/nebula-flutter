@@ -43,7 +43,7 @@ class PendingPool {
   /// 并以 [GrpcErrorCode.requestCancelled] 完成 completer —— Future 被 resolve，
   /// 上层通过 `token.isCancelled` 守卫跳过结果处理。不 complete 会导致调用方的
   /// `await` 链永久挂起（详见 CancelScope 文档中的分析）。
-  String register(Completer<GrpcResponse> completer, {CancelToken? cancelToken}) {
+  String register(Completer<GrpcResponse> completer, {ReadOnlyCancelToken? cancelToken}) {
     final id = _uuid.v4();
     _pending[id] = completer;
     // 用 serverClock.now() 替代 DateTime.now():客户端时钟错乱会让

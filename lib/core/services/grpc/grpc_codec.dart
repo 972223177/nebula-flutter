@@ -51,7 +51,7 @@ class GrpcCodec {
     required GeneratedMessage request,
     required Map<String, String> metadata,
     required bool requiresAuth,
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async {
     final seq = ++_seq;
     // 仅非 Release 模式打印 Proto 请求体（debug 级别，写入 LogBuffer 供日志页查看）
@@ -103,7 +103,7 @@ class GrpcCodec {
     required R Function(List<int>) fromBuffer,
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async {
     final (seq, response) = await _prepareAndSend(
       method: method,
@@ -139,7 +139,7 @@ class GrpcCodec {
     required GeneratedMessage request,
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async {
     final (seq, response) = await _prepareAndSend(
       method: method,

@@ -78,7 +78,7 @@ class _FakeMessageRepository extends MessageRepository {
     ChatContentType messageType = ChatContentType.TEXT,
     int? clientTs,
     int? targetUid,
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async {
     callSend = true;
     if (shouldThrow) throw Exception('发送失败');
@@ -95,7 +95,7 @@ class _FakeMessageRepository extends MessageRepository {
     int cursor = 0,
     int limit = 50,
     required String direction,
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async {
     capturedCursors.add(cursor);
     // 首屏同步(cursor==0)抛错：延迟以确保本地消息已先 emit 为 ChatLoaded，

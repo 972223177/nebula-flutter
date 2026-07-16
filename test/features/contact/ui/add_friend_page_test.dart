@@ -19,7 +19,7 @@ class _FakeContactNotifier extends ContactNotifier {
   @override
   Future<SearchUserResp> searchUser(
     String keyword, {
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async {
     return SearchUserResp(users: users);
   }
@@ -27,7 +27,7 @@ class _FakeContactNotifier extends ContactNotifier {
   @override
   Future<FriendBatchCheckRelationResp> batchCheckRelations(
     List<int> uids, {
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async {
     return FriendBatchCheckRelationResp();
   }

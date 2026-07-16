@@ -132,7 +132,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
   /// [FriendRelationItem] proto 已携带该字段（tag 3）。此前遗漏提取，
   /// 导致 [AddFriendPageState.requestIds] 始终为空、[requestId!] 解包崩溃。
   Future<(Map<int, FriendRelationStatus>, Map<int, int>)> _fetchStatuses(
-      List<int> uids, int gen, CancelToken token) async {
+      List<int> uids, int gen, ReadOnlyCancelToken token) async {
     if (uids.isEmpty) {
       return (<int, FriendRelationStatus>{}, <int, int>{});
     }

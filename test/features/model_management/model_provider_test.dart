@@ -115,7 +115,7 @@ class _FakeRepo extends ModelDownloadRepository {
   @override
   Stream<DownloadProgress> start(
     ModelInfo model, {
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async* {
     startCalled = true;
     yield Downloading(
@@ -135,7 +135,7 @@ class _FakePausedRepo extends ModelDownloadRepository {
   @override
   Stream<DownloadProgress> start(
     ModelInfo model, {
-    CancelToken? cancelToken,
+    ReadOnlyCancelToken? cancelToken,
   }) async* {
     yield Downloading(
       percent: 0.5,

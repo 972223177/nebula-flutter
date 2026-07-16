@@ -15,7 +15,7 @@ class BufferedRequest {
   final String method;
   final List<int> requestBytes;
   final Map<String, String> metadata;
-  final CancelToken? cancelToken;
+  final ReadOnlyCancelToken? cancelToken;
 
   BufferedRequest({
     required this.completer,
