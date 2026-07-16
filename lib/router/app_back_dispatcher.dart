@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/utils/exit_double_back_guard.dart';
 import '../core/widgets/operation_loading.dart';
-import '../core/widgets/top_notification.dart';
+import 'root_back_handler.dart';
 
 /// 系统返回键处理器（根 [RootBackButtonDispatcher]）。
 ///
@@ -27,20 +25,23 @@ import '../core/widgets/top_notification.dart';
 /// dispatcher 上将挂 2 个回调，[invokeCallback] 内部 `_callbacks.single`
 /// 会抛 `StateError: Too many elements`（2026-07 生产崩溃）。覆盖
 /// [invokeCallback] 即可在不增加回调数量的前提下，于框架回调之前插入自定义逻辑。
+///
+/// **Android 13+ predictive back 注意**：根路由若无 [PopScope]，框架会判定
+/// 「无内容可 pop」而将返回交还系统（直接 finish Activity，本类不被调用）。
+/// 因此真正在根路由拦截返回已由 HomePage 的 [PopScope] 承担；本类仍作为旧 Android
+/// / 非 predictive back 路径的兜底，二者通过 [handleRootBack] 共用同一守卫逻辑。
 class LoadingBarrierBackDispatcher extends RootBackButtonDispatcher {
   /// 全局 Riverpod 容器（生产环境是顶层 [ProviderContainer]，测试环境
   /// 由 `ProviderContainer(overrides: ...)` 提供）。
   final ProviderContainer container;
 
-  final ExitDoubleBackGuard _exitGuard = ExitDoubleBackGuard();
-
   LoadingBarrierBackDispatcher({required this.container});
 
-  /// 覆盖 [BackButtonDispatcher.invokeCallback]，注入「遮罩关闭 / 根路由双击退出」
-  /// 逻辑，未消费时回退到框架自身的路由 pop 回调。
+  /// 覆盖 [BackButtonDispatcher.invokeCallback]：loading 遮罩优先关闭，其余
+  /// 交给框架处理抽屉 / 子页 / 弹窗；框架未消费（根路由无内容可 pop）时，
+  /// 交由 [handleRootBack] 执行二次返回退出守卫。
   ///
-  /// 返回 true 表示本次返回已被消费；返回 false 则交由 [super.invokeCallback]
-  /// （即 [MaterialApp.router] 注册的回调）走标准 [Navigator.maybePop]。
+  /// 返回 true 表示本次返回已被消费。
   @override
   Future<bool> invokeCallback(Future<bool> defaultValue) async {
     // 1. loading 遮罩激活 → 关闭遮罩并消费返回（不退出）。
@@ -56,11 +57,6 @@ class LoadingBarrierBackDispatcher extends RootBackButtonDispatcher {
     if (popped) return true;
 
     // 3. 真正在根路由（无抽屉 / 子页 / 弹窗可关闭）→ 二次返回才退出。
-    if (_exitGuard.shouldExit()) {
-      await SystemNavigator.pop();
-      return true;
-    }
-    TopNotification.showInfo('再按一次退出应用');
-    return true;
+    return handleRootBack(container);
   }
 }

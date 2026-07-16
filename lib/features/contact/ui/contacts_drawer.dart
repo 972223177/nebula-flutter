@@ -11,13 +11,11 @@ import '../../../core/theme/app_spacing.dart';
 import '../providers/contact_list_view_model.dart';
 import 'contact_select_list.dart';
 
-/// 抽屉内跳转子页面：先关闭抽屉自身（pop 由 [Scaffold.drawer] 推入的
-/// [LocalHistoryEntry]，从而关闭抽屉），再在根导航器 push 目标页。
-/// 避免「子页 → 抽屉 → 首页」需返回两次。
+/// 抽屉内跳转子页面：直接在根导航器 push 目标页，**不关闭**抽屉自身的
+/// [LocalHistoryEntry]。目标页全屏覆盖在抽屉之上，从目标页返回后抽屉
+/// 仍保持原样（展开），符合「抽屉内进入子页 → 返回回到抽屉」的预期。
 void _navigate(BuildContext context, String path, {Object? extra}) {
-  final router = GoRouter.of(context);
-  context.pop();
-  router.push(path, extra: extra);
+  GoRouter.of(context).push(path, extra: extra);
 }
 
 /// 联系人抽屉面板内容（不含 [Drawer] 包裹，宽度/背景由 [ContactsDrawerPage] 控制）。

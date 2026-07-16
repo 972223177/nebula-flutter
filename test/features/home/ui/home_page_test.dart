@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -73,5 +74,88 @@ void main() {
 
     // 抽屉面板内容应可见（联系人标题）。
     expect(find.text('联系人'), findsWidgets);
+  });
+
+  testWidgets('根路由系统返回应被 PopScope 拦截、不退出（二次返回才退出）',
+      (tester) async {
+    // mock SystemNavigator.pop，验证根路由返回是否被消费（不真正退出）。
+    const systemChannel =
+        MethodChannel('flutter/platform', JSONMethodCodec());
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    String? lastSystemPop;
+    messenger.setMockMethodCallHandler(systemChannel, (call) async {
+      if (call.method == 'SystemNavigator.pop') lastSystemPop = 'invoked';
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(systemChannel, null));
+
+    final router = _buildRouter();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          contactNotifierProvider.overrideWith(() => _FakeContactNotifier()),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 首次系统返回：PopScope(canPop:false) 接管 → 提示，不应退出。
+    final didPop1 = await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(didPop1, isTrue, reason: '首次返回应被 PopScope 消费');
+    expect(lastSystemPop, isNull, reason: '首次返回不应真正退出');
+
+    // 窗口期内再次返回：二次返回守卫触发真正退出。
+    final didPop2 = await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(didPop2, isTrue);
+    expect(lastSystemPop, equals('invoked'),
+        reason: '根路由二次返回应真正退出');
+  });
+
+  testWidgets('抽屉展开时系统返回应关闭抽屉、不触发退出守卫',
+      (tester) async {
+    // mock SystemNavigator.pop，验证返回是否被消费（不真正退出）。
+    const systemChannel =
+        MethodChannel('flutter/platform', JSONMethodCodec());
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    String? lastSystemPop;
+    messenger.setMockMethodCallHandler(systemChannel, (call) async {
+      if (call.method == 'SystemNavigator.pop') lastSystemPop = 'invoked';
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(systemChannel, null));
+
+    final router = _buildRouter();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          contactNotifierProvider.overrideWith(() => _FakeContactNotifier()),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scaffold =
+        tester.state<ScaffoldState>(find.byType(Scaffold).first);
+
+    // 打开抽屉。
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    expect(scaffold.isDrawerOpen, isTrue, reason: '点击菜单后抽屉应打开');
+
+    // 抽屉展开时按返回：应由框架原生关闭抽屉（[LocalHistoryEntry]），
+    // 而非被 PopScope 拦截触发退出守卫。
+    final didPop = await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(didPop, isTrue, reason: '返回应被消费（关闭抽屉）');
+    expect(scaffold.isDrawerOpen, isFalse,
+        reason: '抽屉展开时返回应关闭抽屉，而非卡住');
+    expect(lastSystemPop, isNull,
+        reason: '关闭抽屉的返回不应触发应用退出');
   });
 }

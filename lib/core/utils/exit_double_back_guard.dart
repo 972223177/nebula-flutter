@@ -1,3 +1,5 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 /// 二次返回退出守卫。
 ///
 /// 在根路由（Home/Login）下，首次系统返回仅提示「再按一次退出应用」，
@@ -32,3 +34,11 @@ class ExitDoubleBackGuard {
   /// 清空计时状态（如离开根路由时调用，避免旧计时跨页面残留）。
   void reset() => _lastBackPress = null;
 }
+
+/// 跨 [LoadingBarrierBackDispatcher] 与 HomePage [PopScope] 共享的二次返回守卫实例。
+///
+/// 二者都需拦截根路由系统返回并复用同一计时窗口：若各自持有独立实例，
+/// 两次返回会落到不同计时器上导致「双击退出」判断失效。以 provider 承载，
+/// 在单个 [ProviderContainer] 内为单例，跨测试（各自独立 container）天然隔离。
+final exitDoubleBackGuardProvider =
+    Provider<ExitDoubleBackGuard>((ref) => ExitDoubleBackGuard());

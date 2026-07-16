@@ -21,6 +21,7 @@ import 'core/widgets/top_notification.dart';
 import 'features/model_management/providers/model_management_providers.dart'; // ignore: unused_import
 import 'router/app_back_dispatcher.dart';
 import 'router/app_router.dart';
+import 'router/root_back_handler.dart';
 
 /// Nebula 品牌色（与 [AppColors.seed] 一致）。
 const _brandColor = AppColors.seed;
@@ -102,6 +103,7 @@ class NebulaApp extends ConsumerStatefulWidget {
 class _NebulaAppState extends ConsumerState<NebulaApp> {
   static final _log = const NebulaLogger('Bootstrap');
 
+
   Object? _error;
 
   /// 系统返回键处理器：遮罩激活时按返回键先关闭遮罩。
@@ -159,6 +161,14 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
       routeInformationParser: router.routeInformationParser,
       routerDelegate: router.routerDelegate,
       backButtonDispatcher: _backDispatcher,
+      // 强制 Flutter 接管所有系统返回（predictive back）。GoRouter 的嵌套
+      // Navigator 在 Android 13+ predictive back 下，根 shell 路由（isFirst +
+      // bubble）会向系统误报 `canHandlePop: false`，与抽屉/子页/弹窗的 `true`
+      // 在 RouteNotificationMessages 聚合时被覆盖 → 系统直接 finish Activity。
+      // 本项目所有返回本就应由 Flutter 接管（抽屉/弹窗先关，根路由交 PopScope /
+      // BackButtonDispatcher 做二次退出，真正退出走显式 SystemNavigator.pop），
+      // 故恒置 true，确保框架始终处理返回。详见 docs/_meta/ 之外的返回改造说明。
+      onNavigationNotification: forceFrameworkHandlesBack,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: ref.watch(themeProvider),
