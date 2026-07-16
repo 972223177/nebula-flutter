@@ -14,7 +14,8 @@ import '../../contact/ui/contacts_drawer.dart';
 
 /// 首页。
 /// 使用 StatefulShellRoute.indexedStack 保持底部 Tab 状态。
-/// 联系人通过左侧 [ContactsDrawer] 抽屉访问。
+/// 联系人通过 [Scaffold.drawer]（[ContactsDrawerPage]）访问，滑入/遮罩/
+/// 返回键关闭由框架原生处理，上一页保留在抽屉背后可见。
 class HomePage extends ConsumerStatefulWidget {
   final StatefulNavigationShell navigationShell;
 
@@ -25,8 +26,6 @@ class HomePage extends ConsumerStatefulWidget {
 }
 
 class _HomePageState extends ConsumerState<HomePage> {
-  final _scaffoldKey = GlobalKey<ScaffoldState>();
-
   @override
   Widget build(BuildContext context) {
     // 未读好友申请红点
@@ -36,8 +35,8 @@ class _HomePageState extends ConsumerState<HomePage> {
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      key: _scaffoldKey,
-      drawer: const ContactsDrawer(),
+      // 联系人抽屉：由 Scaffold.drawer 管理滑入/遮罩/返回，上一页保留在背后。
+      drawer: const ContactsDrawerPage(),
       appBar: AppBar(
         leading: Container(
           // 有未读好友申请时给菜单图标主色光晕，提示有待处理（呼应未读胶囊）。
@@ -57,7 +56,7 @@ class _HomePageState extends ConsumerState<HomePage> {
               child: const Icon(Icons.menu),
             ),
             tooltip: '联系人',
-            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            onPressed: () => Scaffold.of(context).openDrawer(),
           ),
         ),
         actions: [

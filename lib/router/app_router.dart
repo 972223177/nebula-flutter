@@ -30,8 +30,8 @@ import 'route_observer.dart';
 
 /// GoRouter 配置。
 ///
-/// Tab: 消息 | 我的。联系人通过左侧 Drawer 访问。
-/// ChatPage / SettingsPage 是顶层全屏路由，遮盖底部导航。
+/// Tab: 消息 | 我的。联系人抽屉由 [Scaffold.drawer]（[ContactsDrawerPage]）
+/// 承载，不在路由表中。ChatPage / SettingsPage 是顶层全屏路由，遮盖底部导航。
 final goRouterProvider = Provider<GoRouter>((ref) {
   final authListenable = ref.watch(authListenableProvider);
   return GoRouter(
