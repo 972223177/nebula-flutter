@@ -50,13 +50,17 @@ class _HomePageState extends ConsumerState<HomePage> {
                   ),
                 )
               : null,
-          child: IconButton(
-            icon: Badge(
-              isLabelVisible: hasUnread,
-              child: const Icon(Icons.menu),
+          child: Builder(
+            builder: (drawerContext) => IconButton(
+              icon: Badge(
+                isLabelVisible: hasUnread,
+                child: const Icon(Icons.menu),
+              ),
+              tooltip: '联系人',
+              // 用 Builder 取 Scaffold 之下的 context，否则 Scaffold.of
+              // 从 HomePage 自身 context（在 Scaffold 之上）查找会失败。
+              onPressed: () => Scaffold.of(drawerContext).openDrawer(),
             ),
-            tooltip: '联系人',
-            onPressed: () => Scaffold.of(context).openDrawer(),
           ),
         ),
         actions: [
