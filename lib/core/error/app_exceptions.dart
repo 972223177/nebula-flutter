@@ -37,6 +37,13 @@ class RateLimitException extends AppException {
   const RateLimitException(super.message, {this.retryAfter = const Duration(seconds: 30), super.code});
 }
 
+/// CancelToken 主动取消请求（Notifier dispose 或手动调用）。
+/// 与 [NetworkException]（网络断开）、[ServerException]（服务端错误）并列，
+/// Notifier catch 块可通过类型区分取消 vs 真实错误。
+class CancelledException extends AppException {
+  const CancelledException([super.message = '请求已取消']);
+}
+
 /// LLM 运行时异常（llamadart native 加载/推理失败）。
 ///
 /// 与 gRPC 层「永不 throw」模型不同，llamadart 的 [loadModel]/[create] 会抛异常

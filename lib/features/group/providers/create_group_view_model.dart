@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/error/app_exceptions.dart';
 import '../../../core/services/grpc/cancel_scope.dart';
 import '../../../core/services/local/database_provider.dart';
 import '../../../core/services/server_clock.dart';
@@ -57,34 +58,37 @@ class CreateGroupPageNotifier extends Notifier<CreateGroupPageState> with Cancel
   /// 成功时返回 convoId 供 Widget 跳转。
   /// 同时把新群组 upsert 到 Drift（type='group'），
   /// 触发 [userGroupsProvider] 的 watchGroups Stream 自动推送新群到"我的群组"列表。
-  Future<String?> create(String name, List<int> memberUids) async {
-    final token = cancelToken;
+  Future<String?> create(String name, List<int> memberUids) => withCancelOrNull((token) async {
     state = const CreateGroupPageCreating();
-    final resp = await ref
-        .read(groupNotifierProvider.notifier)
-        .createGroup(name, memberUids, cancelToken: token);
-    if (token.isCancelled) return null;
-    if (resp == null) {
-      // createGroup 内部已设 GroupError，由 ref.listen 转发
+    try {
+      final resp = await ref
+          .read(groupNotifierProvider.notifier)
+          .createGroup(name, memberUids, cancelToken: token);
+      if (resp == null) {
+        // createGroup 内部已设 GroupError，由 ref.listen 转发
+        return null;
+      }
+
+      // 把新群组 upsert 到本地 Drift
+      // → 触发 watchGroups Stream → "我的群组"页自动刷新
+      final userId =
+          ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
+      final dao = ref.read(conversationsDaoProvider);
+      await dao.upsert(ConversationModel(
+        conversationId: resp.conversationId,
+        userId: userId,
+        type: 'group',
+        name: resp.name.isNotEmpty ? resp.name : null,
+        lastUpdatedAt: serverClock.nowMs(),
+      ));
+
+      state = CreateGroupPageSuccess(resp.conversationId);
+      return resp.conversationId;
+    } catch (e) {
+      state = CreateGroupPageError('$e');
       return null;
     }
-
-    // 把新群组 upsert 到本地 Drift
-    // → 触发 watchGroups Stream → "我的群组"页自动刷新
-    final userId =
-        ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
-    final dao = ref.read(conversationsDaoProvider);
-    await dao.upsert(ConversationModel(
-      conversationId: resp.conversationId,
-      userId: userId,
-      type: 'group',
-      name: resp.name.isNotEmpty ? resp.name : null,
-      lastUpdatedAt: serverClock.nowMs(),
-    ));
-
-    state = CreateGroupPageSuccess(resp.conversationId);
-    return resp.conversationId;
-  }
+  });
 }
 
 final createGroupViewModelProvider =

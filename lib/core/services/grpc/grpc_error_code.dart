@@ -42,4 +42,11 @@ class GrpcErrorCode {
 
   /// 响应 bytes 反序列化失败（proto 结构不匹配）。
   static const int deserializeFailed = 1011;
+
+  /// CancelToken 主动取消请求（rebuild 或 dispose）。
+  /// 不同于 [requestTimeout]（自然超时）、[connectionReset]（连接断开），
+  /// 本码标识调用方主动通过 CancelToken 放弃请求，
+  /// completer 仍会被 complete，Future 不会永久挂起，
+  /// 上层通过 `token.isCancelled` 守卫跳过结果处理。
+  static const int requestCancelled = 1012;
 }

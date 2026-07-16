@@ -1,4 +1,5 @@
 import 'app_exceptions.dart';
+import '../services/grpc/grpc_error_code.dart';
 
 /// 错误码 → AppException 统一映射。
 class ErrorMapper {
@@ -16,12 +17,15 @@ class ErrorMapper {
   static const int tokenExpired = 1102;
   static const int loginDeviceMismatch = 1103;
 
-  /// 将业务响应码映射为对应的 AppException。
+  /// 将响应码映射为对应的 AppException。
   ///
-  /// 注意：gRPC 引擎内部错误码（1006+ 段）不应走到这里，
-  /// 它们由 GrpcCodec 在反序列化前完成转换；此处仅兜底。
+  /// 引擎内部取消码 [GrpcErrorCode.requestCancelled] 映射为
+  /// [CancelledException]，便于 Notifier 按类型区分取消 vs 服务端错误。
   static AppException map(int code, String message) {
     return switch (code) {
+      // ── 引擎内部码：由 PendingPool/GrpcEngine 产生 ──
+      GrpcErrorCode.requestCancelled => const CancelledException(),
+      // ── 业务码 ──
       unauthorized => UnauthorizedException(message, code: code),
       tokenInvalid => UnauthorizedException('Token 无效', code: code),
       tokenExpired => UnauthorizedException('Token 已过期', code: code),
