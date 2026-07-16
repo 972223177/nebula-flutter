@@ -206,7 +206,7 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
 
   // ─── 数据加载 ───
 
-  Future<void> _loadAll(int userId, ReadOnlyCancelToken token) async {
+  Future<void> _loadAll(int userId, CancelToken token) async {
     try {
       final repo = ref.read(friendRepositoryProvider);
       final reqResp = await repo.requests(
@@ -273,7 +273,7 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
   // - 写入 Drift → Stream 推 UI（不走 state 直接 setState）
   // - 不抛错到 state：失败时只打日志，已有缓存仍可用
   // - 调用方传入 cancelToken：页面离开时 token.cancel() 中断未完成请求
-  Future<bool> refreshContacts({ReadOnlyCancelToken? cancelToken}) async {
+  Future<bool> refreshContacts({CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     try {
       await _loadAll(ref.read(tokenManagerProvider).getCurrentUserId() ?? 0, token);
@@ -284,7 +284,7 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     }
   }
 
-  Future<void> refreshRequests({ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> refreshRequests({CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     try {
       final repo = ref.read(friendRepositoryProvider);
@@ -319,27 +319,27 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
   // 全部接收外部 cancelToken：调用方(AddFriendNotifier 等 autoDispose)
   // 离开页面 → token.cancel() → PendingPool 移除对应 completer，response 永不到来
 
-  Future<SearchUserResp> searchUser(String keyword, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<SearchUserResp> searchUser(String keyword, {CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     final repo = ref.read(friendRepositoryProvider);
     return repo.searchUser(cancelToken: token, keyword);
   }
 
   Future<FriendBatchCheckRelationResp> batchCheckRelations(
-      List<int> uids, {ReadOnlyCancelToken? cancelToken}) async {
+      List<int> uids, {CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     final repo = ref.read(friendRepositoryProvider);
     return repo.batchCheck(cancelToken: token, uids);
   }
 
   Future<void> addFriend(int toUid,
-      {String? message, ReadOnlyCancelToken? cancelToken}) async {
+      {String? message, CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     final repo = ref.read(friendRepositoryProvider);
     await repo.add(cancelToken: token, toUid, message: message);
   }
 
-  Future<void> acceptRequest(int requestId, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> acceptRequest(int requestId, {CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     final repo = ref.read(friendRepositoryProvider);
     await repo.accept(cancelToken: token, requestId);
@@ -357,7 +357,7 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     }
   }
 
-  Future<void> rejectRequest(int requestId, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> rejectRequest(int requestId, {CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     final repo = ref.read(friendRepositoryProvider);
     await repo.reject(cancelToken: token, requestId);
@@ -366,7 +366,7 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     await reqsDao.updateStatus(requestId: requestId, status: 'REJECTED');
   }
 
-  Future<void> deleteFriend(int uid, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> deleteFriend(int uid, {CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     final currentUid =
         ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;

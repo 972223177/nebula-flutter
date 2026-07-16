@@ -14,7 +14,7 @@ class ConversationRepository {
   final GrpcCodec _codec;
 
   /// 拉取会话列表。
-  Future<ConvListResp> list({int limit = 50, int cursor = 0, ReadOnlyCancelToken? cancelToken}) {
+  Future<ConvListResp> list({int limit = 50, int cursor = 0, CancelToken? cancelToken}) {
     final request = ConvListReq(limit: limit, cursor: Int64(cursor));
     return _codec.sendRequest<ConvListReq, ConvListResp>(
       method: ApiMethods.conversationList,
@@ -25,7 +25,7 @@ class ConversationRepository {
   }
 
   /// 创建或恢复到好友的私聊会话（幂等）。
-  Future<String> createPrivate(int uid, {ReadOnlyCancelToken? cancelToken}) {
+  Future<String> createPrivate(int uid, {CancelToken? cancelToken}) {
     final request = CreatePrivateConversationReq(uid: Int64(uid));
     return _codec
         .sendRequest<CreatePrivateConversationReq, CreatePrivateConversationResp>(
@@ -38,7 +38,7 @@ class ConversationRepository {
   }
 
   /// 删除会话（软删除当前用户 member）。
-  Future<void> delete(String conversationId, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> delete(String conversationId, {CancelToken? cancelToken}) async {
     final request = DeleteConversationReq(conversationId: conversationId);
     await _codec.send(
       method: ApiMethods.conversationDelete,
@@ -48,7 +48,7 @@ class ConversationRepository {
   }
 
   /// 查询群成员列表。
-  Future<GroupMembersResp> groupMembers(String conversationId, {ReadOnlyCancelToken? cancelToken}) {
+  Future<GroupMembersResp> groupMembers(String conversationId, {CancelToken? cancelToken}) {
     final request = GroupMembersReq(conversationId: conversationId);
     return _codec.sendRequest<GroupMembersReq, GroupMembersResp>(
       method: ApiMethods.conversationGroupMembers,

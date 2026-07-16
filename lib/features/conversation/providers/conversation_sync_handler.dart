@@ -42,7 +42,7 @@ const _log = NebulaLogger('ConvSyncHandler');
 Future<ConvListResp?> fetchConversations(
   Ref ref,
   String userId, {
-  ReadOnlyCancelToken? cancelToken,
+  CancelToken? cancelToken,
   void Function(String message)? onError,
 }) async {
   try {
@@ -65,7 +65,7 @@ Future<ConvListResp>? _convListInFlight;
 Future<ConvListResp> _guardedFetchConvList(
   Ref ref,
   String userId,
-  ReadOnlyCancelToken token,
+  CancelToken token,
 ) {
   if (_convListInFlight != null) return _convListInFlight!;
   final completer = Completer<ConvListResp>();

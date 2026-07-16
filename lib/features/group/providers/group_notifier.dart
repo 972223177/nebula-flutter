@@ -31,7 +31,7 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     getUserId: () => _userId,
     getState: () => state,
     setState: (s) => state = s,
-    loadGroup: (id, {ReadOnlyCancelToken? cancelToken}) => loadGroup(id, cancelToken: cancelToken),
+    loadGroup: (id, {CancelToken? cancelToken}) => loadGroup(id, cancelToken: cancelToken),
   );
 
   String get _userId =>
@@ -83,7 +83,7 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
   // ─── 操作方法 ───
 
   Future<CreateGroupResp?> createGroup(
-      String name, List<int> memberUids, {ReadOnlyCancelToken? cancelToken}) async {
+      String name, List<int> memberUids, {CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     state = const GroupLoading();
     try {
@@ -122,7 +122,7 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
   /// Loading 态由调用方兜底时可自行选择引用(GroupInfoPageNotifier 通过
   /// ref.watch(groupNotifierProvider) 读取,群成员 stream
   /// 走 groupMembersDaoProvider.watchByGroup,不由本 state 驱动)。
-  Future<void> loadGroup(String groupId, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> loadGroup(String groupId, {CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     state = const GroupLoading();
     try {
@@ -173,7 +173,7 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     }
   }
 
-  Future<void> inviteMember(String groupId, List<int> uids, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> inviteMember(String groupId, List<int> uids, {CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     try {
       await ref.read(groupRepositoryProvider).invite(groupId, uids, cancelToken: token);
@@ -182,7 +182,7 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     }
   }
 
-  Future<void> kickMember(String groupId, int uid, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> kickMember(String groupId, int uid, {CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     try {
       await ref.read(groupRepositoryProvider).kick(groupId, uid, cancelToken: token);
@@ -194,7 +194,7 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     }
   }
 
-  Future<void> leaveGroup(String groupId, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> leaveGroup(String groupId, {CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     try {
       await ref.read(groupRepositoryProvider).leave(groupId, cancelToken: token);
@@ -211,7 +211,7 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
   }
 
   Future<void> updateGroup(String groupId,
-      {String? name, String? avatarUrl, ReadOnlyCancelToken? cancelToken}) async {
+      {String? name, String? avatarUrl, CancelToken? cancelToken}) async {
     final token = cancelToken ?? this.cancelToken;
     try {
       await ref

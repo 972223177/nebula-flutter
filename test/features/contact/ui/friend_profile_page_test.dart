@@ -161,7 +161,7 @@ class _RemovingContactNotifier extends ContactNotifier {
       );
 
   @override
-  Future<void> deleteFriend(int uid, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> deleteFriend(int uid, {CancelToken? cancelToken}) async {
     // 删除写库后 Stream 推空：好友从列表移除，触发资料页重渲染。
     state = const ContactLoaded(
       friends: [],
@@ -182,7 +182,7 @@ class _FakeContactNotifier extends ContactNotifier {
       ContactLoaded(friends: friends, groupedFriends: {'A': friends});
 
   @override
-  Future<void> deleteFriend(int uid, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> deleteFriend(int uid, {CancelToken? cancelToken}) async {
     deleteCalled = true;
   }
 }
@@ -199,7 +199,7 @@ class _FlakyContactNotifier extends ContactNotifier {
       ContactLoaded(friends: friends, groupedFriends: {'A': friends});
 
   @override
-  Future<void> deleteFriend(int uid, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> deleteFriend(int uid, {CancelToken? cancelToken}) async {
     deleteCalls++;
     if (deleteCalls == 1) {
       throw Exception('network error');

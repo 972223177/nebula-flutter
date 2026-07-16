@@ -64,33 +64,33 @@ class _FakeFriendRepository extends FriendRepository {
   @override
   Future<FriendRequestsResp> requests({
     FriendRequestDirection direction = FriendRequestDirection.INCOMING,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     return FriendRequestsResp(requests: mockRequests);
   }
 
   @override
-  Future<FriendListResp> list({int cursor = 0, int limit = 50, ReadOnlyCancelToken? cancelToken}) async {
+  Future<FriendListResp> list({int cursor = 0, int limit = 50, CancelToken? cancelToken}) async {
     return FriendListResp(friends: mockFriends);
   }
 
   @override
-  Future<void> accept(int requestId, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> accept(int requestId, {CancelToken? cancelToken}) async {
     acceptCalled = true;
   }
 
   @override
-  Future<void> reject(int requestId, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> reject(int requestId, {CancelToken? cancelToken}) async {
     rejectCalled = true;
   }
 
   @override
-  Future<void> delete(int uid, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> delete(int uid, {CancelToken? cancelToken}) async {
     deleteCalled = true;
   }
 
   @override
-  Future<FriendAddResp> add(int toUid, {String? message, ReadOnlyCancelToken? cancelToken}) async {
+  Future<FriendAddResp> add(int toUid, {String? message, CancelToken? cancelToken}) async {
     addCalled = true;
     return FriendAddResp();
   }

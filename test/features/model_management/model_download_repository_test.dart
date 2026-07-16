@@ -59,7 +59,7 @@ class _FakeClient implements ModelDownloadClient {
     dynamic savePath, {
     ProgressCallback? onReceiveProgress,
     Map<String, dynamic>? queryParameters,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
     bool deleteOnError = true,
     FileAccessMode fileAccessMode = FileAccessMode.write,
     String lengthHeader = Headers.contentLengthHeader,

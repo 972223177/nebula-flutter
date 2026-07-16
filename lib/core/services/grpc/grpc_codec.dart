@@ -51,7 +51,7 @@ class GrpcCodec {
     required GeneratedMessage request,
     required Map<String, String> metadata,
     required bool requiresAuth,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     final seq = ++_seq;
     // 仅非 Release 模式打印 Proto 请求体（debug 级别，写入 LogBuffer 供日志页查看）
@@ -75,6 +75,10 @@ class GrpcCodec {
       cancelToken: cancelToken,
     );
     if (!response.isSuccess) {
+      // 取消路径 vs 业务错误路径：类型区分，让 Notifier catch 块按需处理
+      if (response.code == GrpcErrorCode.requestCancelled) {
+        throw const CancelledException();
+      }
       _log.warning(
         '[$seq] Request failed: $method code=${response.code} msg=${response.message}',
       );
@@ -103,7 +107,7 @@ class GrpcCodec {
     required R Function(List<int>) fromBuffer,
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     final (seq, response) = await _prepareAndSend(
       method: method,
@@ -139,7 +143,7 @@ class GrpcCodec {
     required GeneratedMessage request,
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     final (seq, response) = await _prepareAndSend(
       method: method,

@@ -80,7 +80,7 @@ class FakeGrpcEngine implements GrpcEngine {
     String method,
     List<int> requestBytes, {
     Map<String, String> metadata = const {},
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     if (_sendQueue.isNotEmpty) return _sendQueue.removeAt(0);
     if (_sendResponse != null) return _sendResponse!;

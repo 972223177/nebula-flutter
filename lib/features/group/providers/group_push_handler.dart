@@ -17,7 +17,7 @@ class GroupPushHandler {
   final String Function() _getUserId;
   final GroupState Function() _getState;
   final void Function(GroupState) _setState;
-  final Future<void> Function(String, {ReadOnlyCancelToken? cancelToken}) _loadGroup;
+  final Future<void> Function(String, {CancelToken? cancelToken}) _loadGroup;
 
   GroupPushHandler({
     required this._ref,
@@ -27,7 +27,7 @@ class GroupPushHandler {
     required this._loadGroup,
   });
 
-  void onGroupCreated(GroupCreatedPayload payload, ReadOnlyCancelToken token) {
+  void onGroupCreated(GroupCreatedPayload payload, CancelToken token) {
     if (token.isCancelled) return;
     final currentUserId = int.tryParse(_getUserId()) ?? 0;
     _setState(
@@ -43,7 +43,7 @@ class GroupPushHandler {
     );
   }
 
-  void onGroupInvited(GroupInvitedPayload payload, ReadOnlyCancelToken token) {
+  void onGroupInvited(GroupInvitedPayload payload, CancelToken token) {
     if (token.isCancelled) return;
     final current = _getState();
     if (current is GroupLoaded) return; // 不覆盖正在查看的群
@@ -61,7 +61,7 @@ class GroupPushHandler {
     );
   }
 
-  void onGroupDissolved(GroupDissolvedPayload payload, ReadOnlyCancelToken token) {
+  void onGroupDissolved(GroupDissolvedPayload payload, CancelToken token) {
     if (token.isCancelled) return;
     final current = _getState();
     if (current is GroupLoaded &&
@@ -94,7 +94,7 @@ class GroupPushHandler {
     );
   }
 
-  void onMemberJoined(MemberJoinedPayload payload, ReadOnlyCancelToken token) {
+  void onMemberJoined(MemberJoinedPayload payload, CancelToken token) {
     if (token.isCancelled) return;
     _loadGroup(payload.conversationId, cancelToken: token);
   }

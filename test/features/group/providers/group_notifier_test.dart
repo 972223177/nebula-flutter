@@ -57,25 +57,25 @@ class _FakeGroupRepository extends GroupRepository {
   final List<proto.GroupMember> members;
 
   @override
-  Future<CreateGroupResp> create(String name, List<int> memberUids, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<CreateGroupResp> create(String name, List<int> memberUids, {CancelToken? cancelToken}) async {
     createCalled = true;
     return CreateGroupResp(conversationId: 'g-test', name: name);
   }
 
   @override
-  Future<GroupMembersResp> groupMembers(String groupId, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<GroupMembersResp> groupMembers(String groupId, {CancelToken? cancelToken}) async {
     loadCalled = true;
     return GroupMembersResp(members: members);
   }
 
-  @override Future<void> leave(String groupId, {ReadOnlyCancelToken? cancelToken}) async { leaveCalled = true; }
-  @override Future<void> kick(String groupId, int uid, {ReadOnlyCancelToken? cancelToken}) async { kickCalled = true; }
-  @override Future<ConvListResp> invite(String groupId, List<int> uids, {ReadOnlyCancelToken? cancelToken}) async {
+  @override Future<void> leave(String groupId, {CancelToken? cancelToken}) async { leaveCalled = true; }
+  @override Future<void> kick(String groupId, int uid, {CancelToken? cancelToken}) async { kickCalled = true; }
+  @override Future<ConvListResp> invite(String groupId, List<int> uids, {CancelToken? cancelToken}) async {
     inviteCalled = true;
     return ConvListResp();
   }
   @override
-  Future<void> update(String groupId, {String? name, String? avatarUrl, ReadOnlyCancelToken? cancelToken}) async {}
+  Future<void> update(String groupId, {String? name, String? avatarUrl, CancelToken? cancelToken}) async {}
 }
 
 /// 可指定成员的 mock repo(用于 loadGroup + user_info enrich 集成测试)

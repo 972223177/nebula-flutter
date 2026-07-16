@@ -41,7 +41,7 @@ class GrpcUnauthorizedHandler {
     required List<int> requestBytes,
     required Map<String, String> metadata,
     required bool requiresAuth,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     var response = await engine.send(
       method,

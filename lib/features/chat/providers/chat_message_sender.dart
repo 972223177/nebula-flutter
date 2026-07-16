@@ -53,7 +53,7 @@ class ChatMessageSender {
   /// 失败则标记为 failed，并调用 [onError] 回调。
   Future<void> sendModel(
     MessageModel model,
-    ReadOnlyCancelToken token, {
+    CancelToken token, {
     required Future<MessageModel?> Function(String localId) findByClientId,
     required Future<void> Function(MessageModel) upsert,
     required void Function(String error) onError,
@@ -146,7 +146,7 @@ class ChatMessageSender {
     dynamic protoConv,
     String actualConvId,
     ConversationModel? existingConv,
-    ReadOnlyCancelToken token,
+    CancelToken token,
     Future<void> Function(ConversationModel) upsertConv,
   ) async {
     final userId = int.tryParse(_userId) ?? 0;

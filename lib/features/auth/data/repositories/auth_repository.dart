@@ -31,7 +31,7 @@ class AuthRepository {
   Future<String> login(
     String username,
     String password, {
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     final request = LoginReq(
       username: username,
@@ -84,7 +84,7 @@ class AuthRepository {
   /// Token 重连
   Future<String> tokenReconnect(
     String token, {
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     final request = LoginReq(
       token: token,
@@ -127,7 +127,7 @@ class AuthRepository {
     required String username,
     required String password,
     required String nickname,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     final request = RegisterReq(
       username: username,

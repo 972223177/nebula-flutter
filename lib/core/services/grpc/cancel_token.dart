@@ -1,20 +1,5 @@
 import 'dart:async';
 
-/// 只读的取消令牌视图，不暴露 [cancel] 方法。
-///
-/// 业务层（Notifier、Repository、GrpcCodec）应使用此接口类型接收 token，
-/// 确保不会误调 [cancel]。唯一有权调用 [cancel] 的是 [CancelScope] 内部。
-///
-/// 手动场景（model_download 等）仍需 [CancelToken] 以调用 [cancel]。
-abstract class ReadOnlyCancelToken {
-  /// 是否已取消。
-  bool get isCancelled;
-
-  /// 等待取消信号。
-  /// PendingPool 层通过 `.then()` 监听，cancel 后清理 Completer。
-  Future<void> get whenCancel;
-}
-
 /// 请求取消令牌。
 ///
 /// ## 推荐用法：通过 [CancelScope] mixin 接入 Notifier
@@ -48,11 +33,10 @@ abstract class ReadOnlyCancelToken {
 ///
 /// cancel 后 [PendingPool] 以 [GrpcErrorCode.requestCancelled] 完成对应 completer，
 /// Future 被 resolve，调用方通过 `token.isCancelled` 守卫跳过结果处理。
-class CancelToken implements ReadOnlyCancelToken {
+class CancelToken {
   final _completer = Completer<void>();
 
   /// 是否已取消。
-  @override
   bool get isCancelled => _completer.isCompleted;
 
   /// 等待取消信号。
@@ -61,7 +45,6 @@ class CancelToken implements ReadOnlyCancelToken {
   /// 此 future 本身永不抛错（cancel 路径是 complete()，不会 error）。
   /// 调用方注册 `.then(...)` 回调时仍应自行 try-catch + unhandled error 防护，
   /// 避免回调内异常向上冒泡到 PendingPool 调用方。
-  @override
   Future<void> get whenCancel => _completer.future;
 
   /// 取消所有关联请求。

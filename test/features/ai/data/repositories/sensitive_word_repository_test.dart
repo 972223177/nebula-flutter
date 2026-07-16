@@ -23,7 +23,7 @@ class _FakeGrpcCodec implements GrpcCodec {
     required R Function(List<int>) fromBuffer,
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     sendRequestCount++;
     if (method == ApiMethods.sensitiveWordReload) {
@@ -40,7 +40,7 @@ class _FakeGrpcCodec implements GrpcCodec {
     required GeneratedMessage request,
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     reloadCalled = true;
   }

@@ -90,7 +90,7 @@ class FakeMessageRepository implements MessageRepository {
     int cursor = 0,
     int limit = 50,
     required String direction,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) {
     pullCalls.add((
       method: 'pull',
@@ -114,7 +114,7 @@ class FakeMessageRepository implements MessageRepository {
     ChatContentType messageType = ChatContentType.TEXT,
     int? clientTs,
     int? targetUid,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async =>
       SendMessageResp();
 
@@ -122,7 +122,7 @@ class FakeMessageRepository implements MessageRepository {
   Future<void> read({
     required String conversationId,
     required int lastReadMsgId,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {}
 }
 
@@ -136,14 +136,14 @@ class FakeConversationRepository implements ConversationRepository {
   Object? groupMembersError;
 
   @override
-  Future<ConvListResp> list({int limit = 50, int cursor = 0, ReadOnlyCancelToken? cancelToken}) {
+  Future<ConvListResp> list({int limit = 50, int cursor = 0, CancelToken? cancelToken}) {
     listCalls.add((method: 'list', conversationId: ''));
     if (listError != null) throw listError!;
     return Future.value(listResponse ?? ConvListResp());
   }
 
   @override
-  Future<GroupMembersResp> groupMembers(String conversationId, {ReadOnlyCancelToken? cancelToken}) {
+  Future<GroupMembersResp> groupMembers(String conversationId, {CancelToken? cancelToken}) {
     groupMembersCalls.add((
       method: 'groupMembers',
       conversationId: conversationId,
@@ -155,10 +155,10 @@ class FakeConversationRepository implements ConversationRepository {
   }
 
   @override
-  Future<String> createPrivate(int uid, {ReadOnlyCancelToken? cancelToken}) async => 'conv-$uid';
+  Future<String> createPrivate(int uid, {CancelToken? cancelToken}) async => 'conv-$uid';
 
   @override
-  Future<void> delete(String conversationId, {ReadOnlyCancelToken? cancelToken}) async {}
+  Future<void> delete(String conversationId, {CancelToken? cancelToken}) async {}
 }
 
 /// 记录调用的 Fake FriendRepository（subclass）。
@@ -172,7 +172,7 @@ class FakeFriendRepository implements FriendRepository {
   @override
   Future<FriendRequestsResp> requests({
     FriendRequestDirection direction = FriendRequestDirection.INCOMING,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) {
     calls.add((method: 'requests'));
     if (requestsError != null) throw requestsError!;
@@ -180,7 +180,7 @@ class FakeFriendRepository implements FriendRepository {
   }
 
   @override
-  Future<FriendListResp> list({int cursor = 0, int limit = 50, ReadOnlyCancelToken? cancelToken}) {
+  Future<FriendListResp> list({int cursor = 0, int limit = 50, CancelToken? cancelToken}) {
     calls.add((method: 'list'));
     if (listError != null) throw listError!;
     return Future.value(listResponse ?? FriendListResp());
@@ -191,29 +191,29 @@ class FakeFriendRepository implements FriendRepository {
     String keyword, {
     int cursor = 0,
     int limit = 20,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async =>
       SearchUserResp();
 
   @override
-  Future<FriendAddResp> add(int toUid, {String? message, ReadOnlyCancelToken? cancelToken}) async =>
+  Future<FriendAddResp> add(int toUid, {String? message, CancelToken? cancelToken}) async =>
       FriendAddResp();
 
   @override
-  Future<void> accept(int requestId, {ReadOnlyCancelToken? cancelToken}) async {}
+  Future<void> accept(int requestId, {CancelToken? cancelToken}) async {}
 
   @override
-  Future<void> reject(int requestId, {ReadOnlyCancelToken? cancelToken}) async {}
+  Future<void> reject(int requestId, {CancelToken? cancelToken}) async {}
 
   @override
-  Future<void> delete(int uid, {ReadOnlyCancelToken? cancelToken}) async {}
+  Future<void> delete(int uid, {CancelToken? cancelToken}) async {}
 
   @override
-  Future<FriendBatchCheckRelationResp> batchCheck(List<int> uids, {ReadOnlyCancelToken? cancelToken}) async =>
+  Future<FriendBatchCheckRelationResp> batchCheck(List<int> uids, {CancelToken? cancelToken}) async =>
       FriendBatchCheckRelationResp();
 
   @override
-  Future<BatchGetUserResp> userBatchGet(List<int> uids, {ReadOnlyCancelToken? cancelToken}) async =>
+  Future<BatchGetUserResp> userBatchGet(List<int> uids, {CancelToken? cancelToken}) async =>
       BatchGetUserResp();
 }
 

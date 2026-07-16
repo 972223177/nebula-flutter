@@ -45,7 +45,7 @@ class FakeGrpcCodec implements GrpcCodec {
     required R Function(List<int>) fromBuffer,
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     throw UnimplementedError('FakeGrpcCodec.sendRequest 不被测试使用');
   }
@@ -56,7 +56,7 @@ class FakeGrpcCodec implements GrpcCodec {
     required GeneratedMessage request,
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     throw UnimplementedError('FakeGrpcCodec.send 不被测试使用');
   }

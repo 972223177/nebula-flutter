@@ -226,7 +226,7 @@ class GrpcEngine {
     String method,
     List<int> requestBytes, {
     Map<String, String> metadata = const {},
-    ReadOnlyCancelToken? cancelToken,
+    CancelToken? cancelToken,
   }) async {
     // ── 边界校验 ──
     if (!_methodPattern.hasMatch(method)) {

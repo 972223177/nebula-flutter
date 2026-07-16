@@ -333,7 +333,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
   // ─── 初始/分页拉取 ───
 
-  Future<void> _syncFromServer(ReadOnlyCancelToken token) async {
+  Future<void> _syncFromServer(CancelToken token) async {
     try {
       await _doPull(token);
     } catch (e) {
@@ -367,7 +367,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   }
 
   /// 执行一次 message/pull 并写入 DB。
-  Future<void> _doPull(ReadOnlyCancelToken token) async {
+  Future<void> _doPull(CancelToken token) async {
     final repo = ref.read(messageRepositoryProvider);
     final resp = await repo.pull(
       conversationId,
@@ -426,7 +426,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   ///
   /// 需要传入 [cancelToken]：内部 Future 回调中使用的 cancel 守卫需要捕获
   /// 当前周期的 token，而非 getter（rebuild 后 getter 返回新 token，守卫失效）。
-  Future<void> _writeMessagesToDb(PullMessagesResp resp, {ReadOnlyCancelToken? cancelToken}) async {
+  Future<void> _writeMessagesToDb(PullMessagesResp resp, {CancelToken? cancelToken}) async {
     final dao = ref.read(messagesDaoProvider);
     final newMsgs = await _dedupPulled(resp.messages);
     await dao.upsertBatch(newMsgs);
@@ -558,7 +558,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     }
   }
 
-  Future<void> _recoverStuckMessages(ReadOnlyCancelToken token) async {
+  Future<void> _recoverStuckMessages(CancelToken token) async {
     if (token.isCancelled) return;
     final dao = ref.read(messagesDaoProvider);
     final stuck = await dao.findByConversationAndStatus(
@@ -591,7 +591,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     await _sendModel(msg.copyWith(status: MessageStatus.sending, clientTs: now), token);
   }
 
-  Future<void> _sendModel(MessageModel model, ReadOnlyCancelToken token) async {
+  Future<void> _sendModel(MessageModel model, CancelToken token) async {
     // 清除上一次发送错误，避免失败后永久残留、切走再回来重复弹通知。
     final current = state;
     if (current is ChatLoaded) {
