@@ -17,6 +17,14 @@ import 'cancel_token.dart';
 ///   }
 /// }
 /// ```
+///
+/// ## rebuild 语义
+///
+/// build() 因 ref.watch 依赖变化而重建时，入口先 cancel 旧 token
+/// （避免旧异步方法继续持有已失效 token 写 state），再创建新生命周期 token。
+/// 旧 token 对应的 completer 由 [PendingPool.register] 以
+/// [GrpcErrorCode.requestCancelled] 完成，调用方的 `await` 链继续执行，
+/// 经 `token.isCancelled` 守卫跳过结果处理，不会永久挂起。
 mixin CancelScope<T> on Notifier<T> {
   CancelToken? _cancelToken;
 

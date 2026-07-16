@@ -571,6 +571,12 @@ class GrpcEngine {
   ///
   /// 将 [_sendBuffer] 中的请求通过 Isolate 侧重新发送，
   /// 每个请求注册新 PendingPool 条目。
+  ///
+  /// cancelToken 仍透传给 [PendingPool.register]：现 PendingPool 的 cancelToken
+  /// 回调已改为 complete completer（而非只移除不 complete），
+  /// 因此 dispatch 后 cancelToken 触发不会挂起——completer 以
+  /// [GrpcErrorCode.requestCancelled] 完成，调用方 `token.isCancelled` 守卫正常拦截。
+  /// 缓冲期间已取消的请求跳过 dispatch，避免无意义地发送。
   void _flushSendBuffer() {
     if (_sendBuffer.isEmpty) return;
     if (_isolateSendPort == null) {
@@ -581,6 +587,13 @@ class GrpcEngine {
     _log.info('flushSendBuffer: 冲刷 ${_sendBuffer.length} 个缓冲请求');
     while (_sendBuffer.isNotEmpty) {
       final req = _sendBuffer.removeAt(0);
+
+      // 缓冲期间 cancelToken 已取消 → 跳过，不注册不 dispatch。
+      if (req.cancelToken?.isCancelled == true) {
+        _log.info('flushSendBuffer: 跳过已取消的缓冲请求: ${req.method}');
+        continue;
+      }
+
       // 刷新 token（仅当原请求已携带 authorization 时才更新）
       final metadata = <String, String>{...req.metadata};
       final token = _getToken();
@@ -590,6 +603,8 @@ class GrpcEngine {
         metadata[ApiMethods.authorizationHeader] = token;
       }
 
+      // 透传 cancelToken:现 PendingPool 的 cancelToken 回调会 complete
+      // completer（而非只移除不 complete）,因此 dispatch 后取消不会挂起。
       final requestId = _pool.register(
         req.completer,
         cancelToken: req.cancelToken,

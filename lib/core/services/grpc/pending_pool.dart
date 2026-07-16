@@ -40,7 +40,9 @@ class PendingPool {
   /// 自动绑定 30s 超时：超时未完成则自动 complete [GrpcErrorCode.requestTimeout] + 移除。
   ///
   /// 通过 [cancelToken] 支持主动取消：token.cancel() 后移除 Completer + 清理 Timer，
-  /// **不** complete Completer —— Future 永不 resolve，已 dispose 的 ViewModel 无人 await。
+  /// 并以 [GrpcErrorCode.requestCancelled] 完成 completer —— Future 被 resolve，
+  /// 上层通过 `token.isCancelled` 守卫跳过结果处理。不 complete 会导致调用方的
+  /// `await` 链永久挂起（详见 CancelScope 文档中的分析）。
   String register(Completer<GrpcResponse> completer, {CancelToken? cancelToken}) {
     final id = _uuid.v4();
     _pending[id] = completer;
@@ -76,11 +78,14 @@ class PendingPool {
       cancelToken.whenCancel.then((_) {
         try {
           if (!completer.isCompleted) {
-            // 标记为"已 forceComplete":按 CancelToken 语义不 complete completer
-            // (Future 永不 resolve),但服务端晚到响应仍需走 _lateWindow 分支
-            // 正确分类。否则响应回来会被误报为"未注册"。
+            // 标记为"已 forceComplete":服务端晚到的响应仍需走 _lateWindow 分支
+            // 正确分类。同时 complete completer,避免调用方 await 永久挂起。
+            // onDone() 先行清理 _pending/_sentAt,因此后续晚到响应走 _lateWindow 分支。
             _lateWindow.add(id);
             onDone();
+            completer.complete(
+              const GrpcResponse(code: GrpcErrorCode.requestCancelled, message: '请求已取消'),
+            );
           }
         } catch (e, st) {
           _log.error('cancelToken 回调执行失败: $e', error: e, stackTrace: st);
@@ -144,16 +149,19 @@ class PendingPool {
   ///
   /// 用于连接断开、forceReconnect、isolate 清理等场景。
   /// 返回排空的请求数量。
+  ///
+  /// 与其他三条 forceComplete 路径一致，排空前将 requestId 加入 [_lateWindow]，
+  /// 确保后续服务端晚到的响应走"窗口过期后晚到响应"分支，避免误报为"未注册"。
   int drain(String message) {
     final count = _pending.length;
-    for (final c in _pending.values) {
-      if (!c.isCompleted) {
-        c.complete(GrpcResponse(code: GrpcErrorCode.connectionReset, message: message));
+    for (final entry in _pending.entries) {
+      if (!entry.value.isCompleted) {
+        _lateWindow.add(entry.key);
+        entry.value.complete(GrpcResponse(code: GrpcErrorCode.connectionReset, message: message));
       }
     }
     _pending.clear();
     _sentAt.clear();
-    _lateWindow.clear();
     _log.info('排空 $count 个 pending 请求: $message');
     return count;
   }
@@ -162,8 +170,13 @@ class PendingPool {
   ///
   /// 重连成功后旧 pending 可能收到晚到响应，设置 30s 窗口，
   /// 超时未到则强制完成。
+  ///
+  /// 同时清理上一轮连接的 [_lateWindow] 残留（包括 [drain]、超时、
+  /// cancelToken 等 forceComplete 路径遗留的 id）。新连接建立后，
+  /// 上一轮的晚到 id 已无意义，若响应再次到达应视为"未注册"。
   void startLateWindow() {
     _lateTimer?.cancel();
+    _lateWindow.clear();
     if (_pending.isEmpty) return;
     _lateTimer = Timer(_lateResponseWindow, () {
       _lateTimer = null;
@@ -186,11 +199,14 @@ class PendingPool {
     });
   }
 
-  /// 取消晚到响应窗口（断连/清理时）。
+  /// 取消晚到响应窗口定时器（断连/清理时）。
+  ///
+  /// 注意：不清理 [_lateWindow]。[_lateWindow] 由 [drain] 写入、
+  /// 由 [startLateWindow] 在新连接周期开始时清理，
+  /// 确保 drain 排空的 id 在应答晚到时能被正确分类。
   void cancelLateWindow() {
     _lateTimer?.cancel();
     _lateTimer = null;
-    _lateWindow.clear();
   }
 
   /// 彻底清理（dispose）。
