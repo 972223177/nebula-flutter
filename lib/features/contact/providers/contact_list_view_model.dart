@@ -64,7 +64,7 @@ class ContactListPageNotifier extends Notifier<ContactListPageState> with Cancel
   /// 返回 `true` 表示成功，`false` 表示失败。
   Future<bool> refresh() async {
     final token = cancelToken;
-    return ref.read(contactNotifierProvider.notifier).refreshContacts(cancelToken: token);
+    return (await ref.read(contactNotifierProvider.notifier).refreshContacts(cancelToken: token)) ?? false;
   }
 }
 

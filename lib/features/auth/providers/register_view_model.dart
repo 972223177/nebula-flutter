@@ -37,21 +37,18 @@ class RegisterNotifier extends Notifier<RegisterPageState> with CancelScope<Regi
     required String username,
     required String password,
     required String nickname,
-  }) async {
-    // 二次防护：链路上已处于注册中则忽略重入。
+  }) => withCancel((token) async {
     if (state is RegisterPageLoading) return;
     state = const RegisterPageLoading();
     try {
       final repo = ref.read(authRepositoryProvider);
-      final token = await repo.register(
+      final tokenStr = await repo.register(
         username: username,
         password: password,
         nickname: nickname,
-        cancelToken: cancelToken,
+        cancelToken: token,
       );
-      // 关键修复：markAuthenticated 完成前保持 Loading，防止成功瞬间连点重入。
-      await ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
-      // markAuthenticated 成功后路由跳转会销毁该 autoDispose provider，跳过复位。
+      await ref.read(authNotifierProvider.notifier).markAuthenticated(token: tokenStr);
       if (ref.mounted) state = const RegisterPageIdle();
     } on ServerException catch (e) {
       state = RegisterPageError(e.message);
@@ -60,7 +57,7 @@ class RegisterNotifier extends Notifier<RegisterPageState> with CancelScope<Regi
     } catch (e) {
       state = const RegisterPageError('注册失败，请稍后重试');
     }
-  }
+  });
 }
 
 final registerViewModelProvider =

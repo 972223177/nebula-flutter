@@ -206,22 +206,20 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
 
   // ─── 数据加载 ───
 
-  Future<void> _loadAll(int userId, CancelToken token) async {
+  Future<void> _loadAll(int userId, CancelToken token) => withCancel((t) async {
     try {
       final repo = ref.read(friendRepositoryProvider);
       final reqResp = await repo.requests(
         cancelToken: token,
         direction: FriendRequestDirection.BOTH,
       );
-      if (token.isCancelled) return;
       final friendsResp = await repo.list(cancelToken: token);
-      if (token.isCancelled) return;
       await _writeFriendsToDb(reqResp, friendsResp, userId);
     } catch (e) {
       if (token.isCancelled) return;
       state = ContactError(message: '$e');
     }
-  }
+  });
 
   /// 把 `FriendRequestsResp` + `FriendListResp` 写库(Stream 自动推 UI)。
   ///
@@ -273,46 +271,16 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
   // - 写入 Drift → Stream 推 UI（不走 state 直接 setState）
   // - 不抛错到 state：失败时只打日志，已有缓存仍可用
   // - 调用方传入 cancelToken：页面离开时 token.cancel() 中断未完成请求
-  Future<bool> refreshContacts({CancelToken? cancelToken}) async {
-    final token = cancelToken ?? this.cancelToken;
+  Future<bool?> refreshContacts({CancelToken? cancelToken}) => withCancelOrNull((token) async {
+    final t = cancelToken ?? token;
     try {
-      await _loadAll(ref.read(tokenManagerProvider).getCurrentUserId() ?? 0, token);
+      await _loadAll(ref.read(tokenManagerProvider).getCurrentUserId() ?? 0, t);
       return state is! ContactError;
     } catch (e) {
       _log.debug('加载联系人列表失败: $e');
       return false;
     }
-  }
-
-  Future<void> refreshRequests({CancelToken? cancelToken}) async {
-    final token = cancelToken ?? this.cancelToken;
-    try {
-      final repo = ref.read(friendRepositoryProvider);
-      final reqResp = await repo.requests(
-        cancelToken: token,
-        direction: FriendRequestDirection.BOTH,
-      );
-      if (token.isCancelled) return;
-      final reqsDao = ref.read(friendRequestsDaoProvider);
-      final userId = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
-      // 批量 upsert:把 N 条逐条 IO 合并为单事务(性能项 B4)
-      await reqsDao.upsertBatch(reqResp.requests.map((r) => FriendRequestModel(
-            requestId: r.requestId.toInt(),
-            fromUid: r.fromUid.toInt(),
-            toUid: userId,
-            fromUsername: r.fromUsername,
-            fromAvatar: r.fromAvatar,
-            message: r.message,
-            status: r.status,
-            createdAt: r.createdAt.toInt(),
-          )).toList(growable: false));
-    } catch (e) {
-      // 失败时保留缓存，仅打日志（页面有兜底 UI）
-      if (!token.isCancelled) {
-        _log.warning('refreshRequests 失败: $e');
-      }
-    }
-  }
+  });
 
   // ─── 用户操作 ───
   //
@@ -339,11 +307,10 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     await repo.add(cancelToken: token, toUid, message: message);
   }
 
-  Future<void> acceptRequest(int requestId, {CancelToken? cancelToken}) async {
-    final token = cancelToken ?? this.cancelToken;
+  Future<void> acceptRequest(int requestId, {CancelToken? cancelToken}) => withCancel((token) async {
+    final t = cancelToken ?? token;
     final repo = ref.read(friendRepositoryProvider);
-    await repo.accept(cancelToken: token, requestId);
-    if (token.isCancelled) return;
+    await repo.accept(cancelToken: t, requestId);
     // 直接按 requestId 写库(status='ACCEPTED'),不依赖内存 state。
     // 由于 friend_requests 表没有按 requestId 唯一查询的便捷方法,
     // 这里用 customUpdate 做原子更新(避免 read-modify-write 竞态)。
@@ -355,40 +322,37 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     if (req != null && req.fromUid > 0) {
       await _pushHandler.ensureFriendRow(req.fromUid);
     }
-  }
+  });
 
-  Future<void> rejectRequest(int requestId, {CancelToken? cancelToken}) async {
-    final token = cancelToken ?? this.cancelToken;
+  Future<void> rejectRequest(int requestId, {CancelToken? cancelToken}) => withCancel((token) async {
+    final t = cancelToken ?? token;
     final repo = ref.read(friendRepositoryProvider);
-    await repo.reject(cancelToken: token, requestId);
-    if (token.isCancelled) return;
+    await repo.reject(cancelToken: t, requestId);
     final reqsDao = ref.read(friendRequestsDaoProvider);
     await reqsDao.updateStatus(requestId: requestId, status: 'REJECTED');
-  }
+  });
 
-  Future<void> deleteFriend(int uid, {CancelToken? cancelToken}) async {
-    final token = cancelToken ?? this.cancelToken;
+  Future<void> deleteFriend(int uid, {CancelToken? cancelToken}) => withCancel((token) async {
+    final t = cancelToken ?? token;
     final currentUid =
         ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
     final repo = ref.read(friendRepositoryProvider);
-    await repo.delete(cancelToken: token, uid);
-    if (token.isCancelled) return;
+    await repo.delete(cancelToken: t, uid);
     // 删除好友 → 同步删除本地 + remote 会话
     if (currentUid > 0) {
       final convId = ConversationIdUtils.buildPrivateConversationId(currentUid, uid);
       final convRepo = ref.read(conversationRepositoryProvider);
       final convDao = ref.read(conversationsDaoProvider);
       try {
-        await convRepo.delete(convId, cancelToken: token);
+        await convRepo.delete(convId, cancelToken: t);
       } catch (e) {
         _log.debug('远端删除会话失败: $e');
       }
-      if (token.isCancelled) return;
       await convDao.deleteById(convId);
     }
     final friendsDao = ref.read(friendsDaoProvider);
     await friendsDao.deleteById(uid, userId: _userId);
-  }
+  });
 
   void markRequestsRead() {
     _sessionRead = true;
