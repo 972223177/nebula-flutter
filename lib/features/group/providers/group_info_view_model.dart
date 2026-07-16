@@ -128,14 +128,15 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
       _membersSub = null;
     }
     _currentGroupId = groupId;
+    final token = captureToken();
     await ref
         .read(groupNotifierProvider.notifier)
-        .loadGroup(groupId, cancelToken: cancelToken);
+        .loadGroup(groupId, cancelToken: token);
   }
 
   /// 邀请成员。
   Future<void> inviteMember(String groupId, List<int> uids) async {
-    final token = cancelToken;
+    final token = captureToken();
     try {
       _setOperating('正在邀请...');
       await ref
@@ -156,7 +157,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
   /// 踢出成员。
   Future<void> kickMember(String groupId, int uid) async {
-    final token = cancelToken;
+    final token = captureToken();
     try {
       _setOperating('正在踢出...');
       await ref
@@ -173,7 +174,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
   /// 退出群聊。
   Future<void> leaveGroup(String groupId) async {
-    final token = cancelToken;
+    final token = captureToken();
     try {
       _setOperating('正在退出...');
       await ref
@@ -190,7 +191,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
   /// 更新群名称/头像。
   Future<void> updateGroup(String groupId, {String? name}) async {
-    final token = cancelToken;
+    final token = captureToken();
     try {
       _setOperating('正在保存...');
       await ref

@@ -101,7 +101,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
     // 捕获调用瞬间的 token，贯穿搜索/批量查询全链。
     // CancelScope 在 build 重建/页面离开时 cancel，PendingPool 移除对应 completer，
     // 后续 await 永不 resolve，状态写入全部跳过（无需在每个 await 后重复守卫）。
-    final token = cancelToken;
+    final token = captureToken();
     if (token.isCancelled) return;
     if (resetToSearching) state = const AddFriendPageSearching();
     try {
@@ -162,7 +162,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
   }
 
   Future<void> addFriend(int toUid) async {
-    final token = cancelToken;
+    final token = captureToken();
     final current = state;
     if (current is! AddFriendPageResults) return;
 
@@ -218,7 +218,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
 
   /// 接受对方的好友申请（当前用户是被申请方）。
   Future<void> acceptReceivedRequest(int uid, int requestId) async {
-    final token = cancelToken;
+    final token = captureToken();
     final current = state;
     if (current is! AddFriendPageResults) return;
 

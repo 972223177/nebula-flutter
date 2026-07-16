@@ -47,7 +47,7 @@ class RegisterNotifier extends Notifier<RegisterPageState> with CancelScope<Regi
         username: username,
         password: password,
         nickname: nickname,
-        cancelToken: cancelToken,
+        cancelToken: captureToken(),
       );
       // 关键修复：markAuthenticated 完成前保持 Loading，防止成功瞬间连点重入。
       await ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);
