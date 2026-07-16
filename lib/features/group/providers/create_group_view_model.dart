@@ -58,7 +58,7 @@ class CreateGroupPageNotifier extends Notifier<CreateGroupPageState> with Cancel
   /// 同时把新群组 upsert 到 Drift（type='group'），
   /// 触发 [userGroupsProvider] 的 watchGroups Stream 自动推送新群到"我的群组"列表。
   Future<String?> create(String name, List<int> memberUids) async {
-    final token = captureToken();
+    final token = cancelToken;
     state = const CreateGroupPageCreating();
     final resp = await ref
         .read(groupNotifierProvider.notifier)

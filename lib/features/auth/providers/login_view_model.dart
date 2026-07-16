@@ -39,7 +39,7 @@ class LoginNotifier extends Notifier<LoginPageState> with CancelScope<LoginPageS
     state = const LoginPageLoading();
     try {
       final repo = ref.read(authRepositoryProvider);
-      final token = await repo.login(username, password, cancelToken: captureToken());
+      final token = await repo.login(username, password, cancelToken: cancelToken);
       // 关键修复：markAuthenticated（含全局认证态切换与路由跳转）完成前保持 Loading，
       // 避免成功瞬间到页面销毁之间按钮短暂恢复可点导致连点重入。
       await ref.read(authNotifierProvider.notifier).markAuthenticated(token: token);

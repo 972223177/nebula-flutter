@@ -91,7 +91,7 @@ class ConversationListNotifier extends Notifier<ConversationListState>
     final authStatus = ref.watch(authStatusProvider);
     // 捕获本轮 build 的 token：回调/microtask 用此而非 getter，避免
     // build 重建后 getter 返回新 token 导致 cancel 守卫失效。
-    final token = captureToken();
+    final token = cancelToken;
 
     // 清理旧订阅(避免 push event 在切用户后泄漏)
     _sub?.cancel();
@@ -184,7 +184,7 @@ class ConversationListNotifier extends Notifier<ConversationListState>
   /// [RefreshIndicator] 自身已有动画反馈。写库后由 Stream 推 UI;若数据未变
   /// 则 Stream 不推、UI 维持当前 Ready 态。返回 `true` 表示成功,`false` 表示失败。
   Future<bool> refresh() async {
-    final token = captureToken();
+    final token = cancelToken;
     if (token.isCancelled) return false;
     final resp = await fetchAndWrite(
       onError: (msg) {
@@ -202,7 +202,7 @@ class ConversationListNotifier extends Notifier<ConversationListState>
   Future<ConvListResp?> fetchAndWrite({
     void Function(String message)? onError,
   }) async {
-    final token = captureToken();
+    final token = cancelToken;
     if (token.isCancelled) return null;
     return fetchConversations(
       ref,

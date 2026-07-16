@@ -4,102 +4,48 @@ import 'cancel_token.dart';
 
 /// 取消作用域 mixin，供 [Notifier] 使用。
 ///
-/// 自动接管 `build()`：作废旧 token → 创建新生命周期 token → 注册 dispose。
+/// 自动接管 `build()`：创建新生命周期 token → 注册 dispose。
 /// 子类只需实现 [scopedBuild]，零样板代码。
 ///
-/// ## 正确的 token 使用方式
-///
-/// 所有异步方法**必须**在入口处调用一次 [captureToken] 捕获当前 token：
-///
 /// ```dart
-/// Future<void> loadData() async {
-///   final token = captureToken();          // ← 捕获
-///   await repo.fetch(cancelToken: token);  // ← 传捕获的 token
-///   if (token.isCancelled) return;         // ← 用捕获的 token 守卫
-///   state = Loaded(data);
+/// class LoginNotifier extends Notifier<LoginPageState> with CancelScope<LoginPageState> {
+///   @override
+///   LoginPageState scopedBuild() => const LoginPageIdle();
+///
+///   Future<void> login(String u, String p) async {
+///     final resp = await repo.login(u, p, cancelToken: cancelToken);
+///   }
 /// }
 /// ```
 ///
-/// **禁止**在回调中重复调用 [captureToken]：
+/// ## 取消时机
 ///
-/// ```dart
-/// // ❌ 错误：每次回调都捕获一个新 token，rebuild 后守卫失效
-/// _sub = stream.listen((_) {
-///   if (captureToken().isCancelled) return;
-///   state = ...;
-/// });
+/// cancelToken **仅在 dispose 时取消**，rebuild 时不会取消旧 token。
 ///
-/// // ✅ 正确：在订阅前捕获一次，回调中复用
-/// final token = captureToken();
-/// _sub = stream.listen((_) {
-///   if (token.isCancelled) return;
-///   state = ...;
-/// });
-/// ```
+/// 这与 .NET CancellationToken、Dio CancelToken 等行业标准一致——取消只关联
+/// 生命周期（widget/notifier 销毁），不因 rebuild 中断在途请求。
 ///
-/// ## rebuild 语义
-///
-/// build() 因 ref.watch 依赖变化而重建时，入口先 cancel 旧 token
-/// （避免旧异步方法继续持有已失效 token 写 state），再创建新生命周期 token。
-/// 旧 token 对应的 completer 由 [PendingPool.register][PendingPool.register] 以
-/// [GrpcErrorCode.requestCancelled] 完成，调用方的 `await` 链继续执行，
-/// 经 `token.isCancelled` 守卫跳过结果处理，不会永久挂起。
+/// rebuild 后旧请求正常完成，数据由新请求自然覆盖（或从 SSOT 层读取最新值）。
+/// 旧 token 对应的 completer 在 PendingPool 中等待响应正常到达后 complete，
+/// 不会永久挂起。
 mixin CancelScope<T> on Notifier<T> {
   CancelToken? _cancelToken;
 
   /// 当前生命周期的 CancelToken。
-  ///
-  /// ⚠️ **在异步方法/回调中请使用 [captureToken] 而非此 getter。**
-  /// getter 每次调用返回当前字段值，Notifier rebuild 后字段被替换，
-  /// 旧引用持有的 token 仍然有效（已被 cancel），
-  /// 但 getter 返回的已是不再相关的 token。
-  /// 详见 [captureToken] 的文档示例。
   CancelToken get cancelToken => _cancelToken!;
 
-  /// 捕获当前生命周期的 CancelToken。
+  /// mixin 接管 build()，自动完成 token 创建和 dispose 注册。
   ///
-  /// **每个异步方法/回调闭包在入口处调用一次，后续全部使用捕获的值。**
-  /// 方法命名强调"捕获"语义，提醒开发者这是一次性快照。
-  ///
-  /// ```dart
-  /// Future<void> loadData() async {
-  ///   final token = captureToken();
-  ///   await repo.fetch(cancelToken: token);
-  ///   if (token.isCancelled) return;
-  ///   state = Loaded(data);
-  /// }
-  /// ```
-  ///
-  /// 禁止在回调中重复调用：
-  /// ```dart
-  /// // ❌ 各次返回不同 token，rebuild 后守卫失效
-  /// _sub = stream.listen((_) {
-  ///   if (captureToken().isCancelled) return;
-  ///   state = ...;
-  /// });
-  ///
-  /// // ✅ 订阅前捕获一次，回调中复用
-  /// final token = captureToken();
-  /// _sub = stream.listen((_) {
-  ///   if (token.isCancelled) return;
-  ///   state = ...;
-  /// });
-  /// ```
-  CancelToken captureToken() => _cancelToken!;
-
-  /// mixin 接管 build()，自动完成 token 创建/销毁。
-  ///
-  /// 重建语义：build() 因 ref.watch 依赖变化而重建时，入口先 cancel 旧 token
-  /// （避免旧异步方法继续持有已失效 token 写 state），再创建新生命周期 token。
+  /// 每次 build 创建新 token，**不取消**旧 token——取消仅发生在 dispose 时。
   /// ref.onDispose 注册的回调在 Riverpod 3.x 中由框架在下次 build 前自动清理，
   /// 不会累积（旧版 `DisposeOnce` 模式已 revert，见 b38f317）。
   @override
   T build() {
-    _cancelToken?.cancel();
-    final newToken = CancelToken();
-    _cancelToken = newToken;
-    // 闭包捕获 newToken 而非字段：即使字段后续被替换，本回调仍 cancel 当前 build 周期对应的 token
-    ref.onDispose(() => newToken.cancel());
+    _cancelToken = CancelToken();
+    // 闭包捕获 _cancelToken 字段而非局部 newToken：字段在 dispose 时可能已被
+    // 后续 build 覆盖，但 dispose 时最后一次 build 的 token 即当前有效 token，
+    // 取消它对已在途的旧请求无害（它们绑定的是之前的 token，未被取消）。
+    ref.onDispose(() => _cancelToken?.cancel());
     return scopedBuild();
   }
 

@@ -15,7 +15,7 @@ class _TestNotifier extends Notifier<_TestState> with CancelScope<_TestState> {
   Future<int> read() async {
     // 模拟一个 long-running 操作：可被 cancelToken 中断
     for (var i = 0; i < 3; i++) {
-      if (captureToken().isCancelled) return -1;
+      if (cancelToken.isCancelled) return -1;
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
     return 1;

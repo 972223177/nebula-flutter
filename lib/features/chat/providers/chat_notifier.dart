@@ -188,7 +188,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   ChatState scopedBuild() {
     // 闭包捕获本轮 build 的 token，避开 build 重建时字段被替换导致
     // 旧 stream/microtask 误读新 token 跳过 cancel 守卫。
-    final token = captureToken();
+    final token = cancelToken;
 
     // 同步计算标题，所有状态立即可用，无需等待异步数据
     final title = _computeDisplayTitle();
@@ -387,7 +387,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   /// 字段使用 `?? this` 以便 watch 推送时保留 [sendError]（失败发送的提示需跨消息更新
   /// 存活），故 null 无法清掉旧值。此处显式重建以将 [syncError] 置空。
   void retrySync() {
-    final token = captureToken();
+    final token = cancelToken;
     if (token.isCancelled) return;
     final current = state;
     if (current is! ChatLoaded) return;
@@ -433,7 +433,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
     // 更新 hasMore:Stream 不会自动更新这个字段,
     // 用 Future（事件队列）确保 Drift Stream 回调先设 ChatLoaded，再补 hasMore。
-    final token = cancelToken ?? captureToken();
+    final token = cancelToken ?? this.cancelToken;
     Future(() {
       if (token.isCancelled) return;
       final current = state;
@@ -449,7 +449,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
     if (content.trim().isEmpty) return;
     // 捕获调用瞬间的 token：避免 build 重建后字段被替换，
     // 旧 sendMessage 链继续用新 token 跳过 cancel 守卫。
-    final token = captureToken();
+    final token = cancelToken;
     if (token.isCancelled) return;
 
     final localId = _uuid.v4();
@@ -513,7 +513,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   // ─── 分页加载 ───
 
   Future<void> loadMore() async {
-    final token = captureToken();
+    final token = cancelToken;
     final current = state;
     if (current is! ChatLoaded || !current.hasMore || current.isLoadingMore) {
       return;
@@ -578,7 +578,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
   /// 重试发送失败/中断的消息。
   Future<void> retryMessage(String localId) async {
-    final token = captureToken();
+    final token = cancelToken;
     final dao = ref.read(messagesDaoProvider);
     final msg = await dao.findByClientId(localId);
     if (msg == null || msg.conversationId != conversationId) return;

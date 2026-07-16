@@ -69,7 +69,7 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> with Cancel
       // 进入页面即标记已读，清除红点
       ref.read(contactNotifierProvider.notifier).markRequestsRead();
       final repo = ref.read(friendRepositoryProvider);
-      final resp = await repo.requests(cancelToken: captureToken());
+      final resp = await repo.requests(cancelToken: cancelToken);
       final currentUserId = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
       final requests = resp.requests.map((r) => FriendRequestModel(
             requestId: r.requestId.toInt(),
@@ -98,7 +98,7 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> with Cancel
   Future<void> accept(int requestId) async {
     _addAccepting(requestId);
     try {
-      await ref.read(contactNotifierProvider.notifier).acceptRequest(requestId, cancelToken: captureToken());
+      await ref.read(contactNotifierProvider.notifier).acceptRequest(requestId, cancelToken: cancelToken);
       if (cancelToken.isCancelled) return;
       // 成功后清错误：防止上一次失败残留
       _errorMessage = null;
@@ -113,7 +113,7 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> with Cancel
   Future<void> reject(int requestId) async {
     _addRejecting(requestId);
     try {
-      await ref.read(contactNotifierProvider.notifier).rejectRequest(requestId, cancelToken: captureToken());
+      await ref.read(contactNotifierProvider.notifier).rejectRequest(requestId, cancelToken: cancelToken);
       if (cancelToken.isCancelled) return;
       // 成功后清错误：防止上一次失败残留
       _errorMessage = null;
