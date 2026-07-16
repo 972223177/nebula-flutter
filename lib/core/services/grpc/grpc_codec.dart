@@ -75,10 +75,6 @@ class GrpcCodec {
       cancelToken: cancelToken,
     );
     if (!response.isSuccess) {
-      // 取消路径 vs 业务错误路径：类型区分，让 Notifier catch 块按需处理
-      if (response.code == GrpcErrorCode.requestCancelled) {
-        throw const CancelledException();
-      }
       _log.warning(
         '[$seq] Request failed: $method code=${response.code} msg=${response.message}',
       );
