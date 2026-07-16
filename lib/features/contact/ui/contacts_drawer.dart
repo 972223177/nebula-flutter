@@ -11,8 +11,9 @@ import '../../../core/theme/app_spacing.dart';
 import '../providers/contact_list_view_model.dart';
 import 'contact_select_list.dart';
 
-/// 抽屉内跳转子页面：先关闭抽屉自身（pop [Drawer] 路由），
-/// 再在根导航器 push 目标页。避免「子页 → 抽屉 → 首页」需返回两次。
+/// 抽屉内跳转子页面：先关闭抽屉自身（pop 由 [Scaffold.drawer] 推入的
+/// [LocalHistoryEntry]，从而关闭抽屉），再在根导航器 push 目标页。
+/// 避免「子页 → 抽屉 → 首页」需返回两次。
 void _navigate(BuildContext context, String path, {Object? extra}) {
   final router = GoRouter.of(context);
   context.pop();
