@@ -245,15 +245,82 @@ def gen_android_adaptive(fg_master: bytes, *, check: bool) -> None:
 
     # 1) ic_launcher.xml + ic_launcher_round.xml — v26+ 引用前景 + 背景 drawable
     v26 = ANDROID_RES / "mipmap-anydpi-v26"
+    # monochrome 必须指向独立的单色矢量 drawable，不能复用彩色 foreground
+    # （彩色渐变会被 Themed Icon 系统蒙版裁掉背景，视觉割裂）。
     launcher_xml = """<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ic_launcher_background"/>
     <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
-    <monochrome android:drawable="@mipmap/ic_launcher_foreground"/>
+    <!-- Android 13+ Themed Icon：系统按主题色蒙版本 drawable 后再着色。
+         必须使用单色矢量（@drawable/ic_launcher_monochrome），不可用
+         @mipmap/ic_launcher_foreground（彩色渐变会被系统裁掉背景）。 -->
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome"/>
 </adaptive-icon>
 """
     write(v26 / "ic_launcher.xml", launcher_xml.encode("utf-8"), check=check)
     write(v26 / "ic_launcher_round.xml", launcher_xml.encode("utf-8"), check=check)
+
+    # 1b) ic_launcher_monochrome.xml — Android 13+ Themed Icon 专用单色矢量。
+    # 几何参数与 `nebula_icon_foreground.svg` 同源（视口 432×432、orbit
+    # rx=140 ry=64 stroke=34、旋转 ±26°、中心 bloom），但全部统一白色，
+    # 由系统在 Themed Icon 模式下按主题色蒙版后着色。
+    monochrome_xml = """<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Nebula 单色图标（Android 13+ Themed Icon / monochrome mask）。
+
+  几何参数与 `assets/icons/source/nebula_icon_foreground.svg` 同源
+  （视口 432×432、orbit rx=140 ry=64 stroke=34、旋转 ±26°、中心 bloom），
+  但全部元素统一为白色填充/描边，让系统按主题色蒙版后再着色，避免在
+  Themed Icon 模式下出现彩色 foreground 被裁掉背景的视觉割裂。
+
+  与 `ic_launcher_foreground.png`（彩色）形成「彩色 vs 主题色」双适配：
+  · 普通 launcher：使用 ic_launcher_foreground（彩色 + 渐变）
+  · Themed Icon（Android 13+ 系统启用）：系统用本 drawable 按主题色蒙版
+
+  由 `tools/generate_app_icon.py` 同步生成（避免人工维护）。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="432"
+    android:viewportHeight="432">
+
+    <group android:translateX="216" android:translateY="216">
+
+        <!-- 靛蓝紫轨道（−26°）单色线稿 -->
+        <group android:rotation="-26">
+            <path
+                android:strokeColor="#FFFFFF"
+                android:strokeWidth="34"
+                android:strokeLineCap="round"
+                android:fillColor="#00000000"
+                android:pathData="M -140,0 a 140,64 0 1,0 280,0 a 140,64 0 1,0 -280,0" />
+        </group>
+
+        <!-- 极光青绿轨道（+26°）单色线稿 -->
+        <group android:rotation="26">
+            <path
+                android:strokeColor="#FFFFFF"
+                android:strokeWidth="34"
+                android:strokeLineCap="round"
+                android:fillColor="#00000000"
+                android:pathData="M -140,0 a 140,64 0 1,0 280,0 a 140,64 0 1,0 -280,0" />
+        </group>
+
+        <!-- 中心 bloom（单色同心圆，对应彩色版的 bloomGrad 中心高光） -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M 0,-76 a 76,76 0 1,0 0.0001,0 z" />
+        <!-- 内圈小高光核心 -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M 0,-7 a 7,7 0 1,0 0.0001,0 z" />
+
+    </group>
+</vector>
+"""
+    drawable = ANDROID_RES / "drawable"
+    write(drawable / "ic_launcher_monochrome.xml", monochrome_xml.encode("utf-8"), check=check)
 
     # 2) 背景 drawable：渐变（暗色极光底色）
     #    用 gradient xml 而非 PNG，省体积、可主题化。
