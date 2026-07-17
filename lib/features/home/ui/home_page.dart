@@ -7,6 +7,7 @@ import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/constants/route_paths.dart';
+import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../core/widgets/network_banner.dart';
@@ -145,26 +146,18 @@ class _DrawerMenuButton extends ConsumerWidget {
     // 未读好友申请红点
     final contact = ref.watch(contactNotifierProvider);
     final hasUnread = contact is ContactLoaded && contact.hasUnreadRequests;
-    final scheme = Theme.of(context).colorScheme;
 
-    return Container(
-      // 有未读好友申请时给菜单图标主色光晕，提示有待处理（呼应未读胶囊）。
-      decoration: hasUnread
-          ? BoxDecoration(
-              shape: BoxShape.circle,
-              boxShadow: AppElevation.glow(
-                scheme.primary,
-                opacity: 0.45,
-                blur: 14,
-              ),
-            )
-          : null,
-      child: IconButton(
-        icon: Badge(isLabelVisible: hasUnread, child: const Icon(Icons.menu)),
-        tooltip: '联系人',
-        // 本按钮 context 已在 Scaffold 之下（AppBar.leading），可直接 Scaffold.of。
-        onPressed: () => Scaffold.of(context).openDrawer(),
-      ),
+    // plan PR2 ①：未读好友申请红点用 [AppBadge.dot] 替代 stock M3
+    // `Badge(isLabelVisible: ...)`，统一「主品牌色贯穿」未读视觉语汇
+    // （数字胶囊与红点均 primary + glow）。无未读时退化为裸 Icon，避免
+    // 红点空挂。
+    return IconButton(
+      icon: hasUnread
+          ? const AppBadge.dot(child: Icon(Icons.menu))
+          : const Icon(Icons.menu),
+      tooltip: '联系人',
+      // 本按钮 context 已在 Scaffold 之下（AppBar.leading），可直接 Scaffold.of。
+      onPressed: () => Scaffold.of(context).openDrawer(),
     );
   }
 }

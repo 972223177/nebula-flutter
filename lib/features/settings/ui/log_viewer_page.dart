@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/nebula_logger.dart';
+import '../../../core/widgets/nebula_divider.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
 
@@ -165,7 +166,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
                 ),
               ),
             ),
-          if (tags.isNotEmpty) Divider(height: 1, color: scheme.outlineVariant),
+          if (tags.isNotEmpty) const NebulaDivider(padding: EdgeInsets.zero),
 
           // ── Seq 过滤指示器 ──
           if (_seqFilter != null)

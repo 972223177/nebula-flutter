@@ -10,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/providers.dart';
+import '../../../core/widgets/nebula_divider.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../features/ai/providers/model_setup_notifier.dart';
@@ -125,7 +126,7 @@ class _AppearanceSection extends ConsumerWidget {
           subtitle: Text(_themeLabel(themeMode)),
           onTap: () => _showThemePicker(context, ref, themeMode),
         ),
-        const Divider(height: 1),
+        const NebulaDivider(padding: EdgeInsets.zero),
       ],
     );
   }
@@ -168,7 +169,7 @@ class _PrivacySection extends ConsumerWidget {
           subtitle: Text(_approvalLabel(approvalMode)),
           onTap: () => _showApprovalPicker(context, ref, approvalMode),
         ),
-        const Divider(height: 1),
+        const NebulaDivider(padding: EdgeInsets.zero),
       ],
     );
   }
@@ -284,7 +285,7 @@ class _AiSection extends ConsumerWidget {
           value: aiEnabled,
           onChanged: aiSupported ? (v) => _onAiToggle(context, ref, v) : null,
         ),
-        const Divider(height: 1),
+        const NebulaDivider(padding: EdgeInsets.zero),
         SwitchListTile(
           secondary: Icon(
             Icons.chat_bubble_outline,
@@ -298,7 +299,7 @@ class _AiSection extends ConsumerWidget {
               ? (v) => _onContextToggle(context, ref, v)
               : null,
         ),
-        const Divider(height: 1),
+        const NebulaDivider(padding: EdgeInsets.zero),
         ListTile(
           leading: Icon(Icons.memory, color: scheme.onSurfaceVariant),
           title: const Text('模型信息'),
@@ -306,7 +307,7 @@ class _AiSection extends ConsumerWidget {
             _modelInfoText(ref.watch(modelManagerProvider), aiState),
           ),
         ),
-        const Divider(height: 1),
+        const NebulaDivider(padding: EdgeInsets.zero),
         ListTile(
           leading: Icon(Icons.tune, color: scheme.onSurfaceVariant),
           title: const Text('模型管理'),
@@ -314,7 +315,7 @@ class _AiSection extends ConsumerWidget {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => context.push(RoutePaths.modelSetup),
         ),
-        const Divider(height: 1),
+        const NebulaDivider(padding: EdgeInsets.zero),
       ],
     );
   }

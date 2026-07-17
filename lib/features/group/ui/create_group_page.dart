@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/nebula_divider.dart';
 import '../../../../core/widgets/nebula_scaffold.dart';
 import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
@@ -130,7 +131,7 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
               ),
             ),
           AppSpacing.gapXs,
-          const Divider(height: 1),
+          const NebulaDivider(padding: EdgeInsets.zero),
           // 好友列表
           Expanded(
             child: switch (contactState) {

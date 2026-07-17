@@ -154,10 +154,22 @@ class AppTheme {
       ),
 
       // ── Chips ──
+      // 暗色极光主场：chip 选中态用 primary @ 15% 半透明底（与「极光光晕」
+      // 视觉同源，呼应主品牌色贯穿），未选中态保留 outlineVariant 1px 描边。
+      // light 模式走 stock M3（无 selectedColor / 无描边）。
+      // 注：selected glow（AppElevation.glow 包裹）需要重写 build 链路，
+      // 当前用 selectedColor + side 表达「选中」语义，已足够视觉区分。
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+          side: isDark
+              ? BorderSide(
+                  color: scheme.outlineVariant.withValues(alpha: 0.3),
+                )
+              : BorderSide.none,
         ),
+        selectedColor: isDark ? scheme.primary.withValues(alpha: 0.15) : null,
+        checkmarkColor: isDark ? scheme.primary : null,
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.sm,
           vertical: 0,

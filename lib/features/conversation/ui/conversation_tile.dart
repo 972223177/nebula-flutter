@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../providers/conversation_list_provider.dart';
@@ -144,32 +145,9 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
             ),
             if (hasUnread) ...[
               AppSpacing.gapXs,
-              Container(
-                // 未读数胶囊：8dp 水平 / 2dp 垂直，圆角 12dp
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.primary,
-                  borderRadius: BorderRadius.circular(AppSpacing.md),
-                  // 未读胶囊：品牌主色 + 同色光晕，暗色下突出"待读"焦点。
-                  boxShadow: AppElevation.glow(
-                    scheme.primary,
-                    opacity: 0.45,
-                    blur: 14,
-                  ),
-                ),
-                child: Text(
-                  widget.conversation.unreadCount >= 99
-                      ? '99+'
-                      : '${widget.conversation.unreadCount}',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onPrimary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
+              // plan PR2 ①：未读胶囊抽到 [AppBadge.count] 组件统一视觉，
+              // 与 home_page 菜单红点共构「主品牌色贯穿」未读语汇。
+              AppBadge.count(widget.conversation.unreadCount),
             ],
           ],
         ),
