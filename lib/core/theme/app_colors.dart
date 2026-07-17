@@ -44,6 +44,27 @@ abstract final class AppColors {
   static const Color info = Color(0xFF4FC3F7);
   static const Color danger = Color(0xFFF0656A);
 
+  // ── 暗色极光主场附加语义色 ──
+  // 与 [seedDeep] 配套使用：启动页 / 启动失败页 / 沉浸式 Surface 上的前景色。
+  // 走 token 而非 [Colors.white] 直引：避免下游随意改白度（如 #F0F0F0）
+  // 导致与 Android 系统 splash / AppIcon 视觉割裂。
+
+  /// 深紫底之上的对比前景（启动页主标题、加载指示等）。
+  static const Color onDeep = Color(0xFFFFFFFF);
+
+  /// 深紫底之上的次级前景（启动失败页按钮文本，70% 白度）。
+  static const Color onDeepMuted = Color(0xB3FFFFFF);
+
+  /// 暗色极光主场弹窗 / 底部 sheet 遮罩（20% 黑，弱于 M3 默认 32% Colors.black54）。
+  ///
+  /// 让背景层极光渐变不被完全遮黑；详见 [AppTheme] dialog/barrierColor 说明。
+  static const Color barrierDark = Color(0x33000000);
+
+  /// 透明占位（AppBar / BottomNav 在暗色下让 Scaffold 底色透出）。
+  ///
+  /// 等价于 [Colors.transparent]，但走 token 让「暗色透出」语义可被 grep / 全量替换。
+  static const Color transparent = Color(0x00000000);
+
   /// 由 [seed] 派生完整 [ColorScheme]（亮 / 暗）。
   static ColorScheme scheme(Brightness brightness) => ColorScheme.fromSeed(
         seedColor: seed,

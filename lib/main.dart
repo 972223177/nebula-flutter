@@ -220,7 +220,7 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
               Text(
                 'Nebula',
                 style: TextStyle(
-                  color: Colors.white,
+                  color: AppColors.onDeep,
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
                 ),
@@ -254,11 +254,11 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline, color: Colors.white, size: 48),
+            const Icon(Icons.error_outline, color: AppColors.onDeep, size: 48),
             const SizedBox(height: 16),
             const Text(
               '启动失败',
-              style: TextStyle(color: Colors.white, fontSize: 18),
+              style: TextStyle(color: AppColors.onDeep, fontSize: 18),
             ),
             const SizedBox(height: 8),
             TextButton(
@@ -266,7 +266,7 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
                 setState(() => _error = null);
                 Future.microtask(_bootstrap);
               },
-              child: const Text('重试', style: TextStyle(color: Colors.white70)),
+              child: const Text('重试', style: TextStyle(color: AppColors.onDeepMuted)),
             ),
           ],
         ),

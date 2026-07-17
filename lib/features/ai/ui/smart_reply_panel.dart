@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../data/smart_reply_service.dart';
@@ -31,8 +32,8 @@ void showSmartReplyPanel(BuildContext context,
     useRootNavigator: true,
     isScrollControlled: true,
     isDismissible: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: Colors.black54,
+    backgroundColor: AppColors.transparent,
+    barrierColor: AppColors.barrierDark,
     // 直接返回 sheet 本体，不要再用全屏 Stack / Positioned.fill 包装：
     // Positioned.fill 会撑爆 BottomSheet 的尺寸，使其 elevation 投影铺满
     // 全屏并从 sheet 两侧溢出成"只覆盖 dialog 宽度的竖向光晕带"。

@@ -123,12 +123,17 @@ class _RequestTile extends StatelessWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(4, 8, 12, 8),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.xs,
+          AppSpacing.sm,
+          AppSpacing.md,
+          AppSpacing.sm,
+        ),
         child: Row(
           children: [
             // 头像
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
               child: Container(
                 // 暗色极光：好友请求头像外裹品牌主色微光，与好友/会话头像统一。
                 decoration: BoxDecoration(
@@ -166,7 +171,7 @@ class _RequestTile extends StatelessWidget {
                     ),
                   ),
                   if (hasMsg) ...[
-                    const SizedBox(height: 2),
+                    const SizedBox(height: AppSpacing.xs / 2),
                     Text(
                       msg,
                       maxLines: 1,
@@ -179,7 +184,7 @@ class _RequestTile extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
+            AppSpacing.gapSm,
             // 操作按钮：仅待处理(PENDING)请求可操作；其余按真实状态展示文案。
             if (isOperating)
               SizedBox(
@@ -200,7 +205,7 @@ class _RequestTile extends StatelessWidget {
                     tooltip: '拒绝',
                     onTap: onReject,
                   ),
-                  const SizedBox(width: 8),
+                  AppSpacing.gapSm,
                   _ActionButton(
                     icon: Icons.check,
                     color: scheme.primary,

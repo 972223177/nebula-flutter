@@ -54,10 +54,10 @@ class AppTheme {
         // 暗色极光：AppBar 透明以让 Scaffold 底色（seedDeep + 极光渐变）
         // 透出，与沉浸式 Scaffold（extendBodyBehindAppBar）协同形成玻璃感；
         // light 模式保持 stock `scheme.surface`。
-        backgroundColor: isDark ? Colors.transparent : scheme.surface,
+        backgroundColor: isDark ? AppColors.transparent : scheme.surface,
         foregroundColor: scheme.onSurface,
         // 暗色下避免滚动时 surfaceTint 染色覆盖极光底。
-        surfaceTintColor: isDark ? Colors.transparent : null,
+        surfaceTintColor: isDark ? AppColors.transparent : null,
         titleSpacing: AppSpacing.lg,
         actionsPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.xs,
@@ -199,7 +199,7 @@ class AppTheme {
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         elevation: 0,
         type: BottomNavigationBarType.fixed,
-        backgroundColor: isDark ? Colors.transparent : scheme.surface,
+        backgroundColor: isDark ? AppColors.transparent : scheme.surface,
       ),
 
       // ── Dialog / Sheet / Drawer（统一 28dp 圆角 + 暗色极光主场）──
@@ -216,7 +216,7 @@ class AppTheme {
         backgroundColor: isDark
             ? AppColors.seedDeep.withValues(alpha: 0.95)
             : null,
-        barrierColor: isDark ? const Color(0x33000000) : null,
+        barrierColor: isDark ? AppColors.barrierDark : null,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         ),
