@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../contact/data/repositories/friend_repository_provider.dart';
 import '../../../core/theme/app_elevation.dart';
+import '../../../core/widgets/nebula_divider.dart';
 import '../../../../generated/nebula/user/user.pb.dart';
 
 /// 用户搜索选择器（Phase 3）。
@@ -30,10 +31,7 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
   @override
   List<Widget>? buildActions(BuildContext context) {
     return [
-      IconButton(
-        icon: const Icon(Icons.clear),
-        onPressed: () => query = '',
-      ),
+      IconButton(icon: const Icon(Icons.clear), onPressed: () => query = ''),
     ];
   }
 
@@ -46,8 +44,7 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
   }
 
   @override
-  Widget buildResults(BuildContext context) =>
-      _buildSearchResults(context);
+  Widget buildResults(BuildContext context) => _buildSearchResults(context);
 
   @override
   Widget buildSuggestions(BuildContext context) {
@@ -75,8 +72,9 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
           return const Center(child: Text('未找到相关用户'));
         }
 
-        return ListView.builder(
+        return ListView.separated(
           itemCount: users.length,
+          separatorBuilder: (_, _) => const NebulaDivider(),
           itemBuilder: (context, index) {
             final user = users[index];
             return ListTile(
@@ -94,20 +92,17 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
                 child: CircleAvatar(
                   backgroundColor: scheme.primaryContainer,
                   foregroundColor: scheme.onPrimaryContainer,
-                  child: Text((user.username.isNotEmpty
-                          ? user.username[0]
-                          : '?')
-                      .toUpperCase()),
+                  child: Text(
+                    (user.username.isNotEmpty ? user.username[0] : '?')
+                        .toUpperCase(),
+                  ),
                 ),
               ),
-              title: Text(user.displayName.isNotEmpty
-                  ? user.displayName
-                  : user.username),
-              subtitle: Text('UID: ${user.uid}'),
-              onTap: () => close(
-                context,
-                {user.uid.toInt()},
+              title: Text(
+                user.displayName.isNotEmpty ? user.displayName : user.username,
               ),
+              subtitle: Text('UID: ${user.uid}'),
+              onTap: () => close(context, {user.uid.toInt()}),
             );
           },
         );

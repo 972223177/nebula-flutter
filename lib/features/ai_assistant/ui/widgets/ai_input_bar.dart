@@ -57,8 +57,15 @@ class _AiInputBarState extends State<AiInputBar> {
     // MediaQuery.padding.bottom，避免与 SafeArea 重复计算导致底部过高留白。
     return Container(
       decoration: BoxDecoration(
-        color: scheme.surface,
-        border: Border(top: BorderSide(color: scheme.outlineVariant, width: 0.5)),
+        // 暗色极光主场：与 Scaffold 背景同源（AppColors.seedDeep），
+        // 让输入栏视觉融入背景层，靠 outlineVariant 上边线划分（plan PR1A 后续）。
+        // light 模式保持 scheme.surface（stock M3）。
+        color: Theme.of(context).brightness == Brightness.dark
+            ? AppColors.seedDeep
+            : scheme.surface,
+        border: Border(
+          top: BorderSide(color: scheme.outlineVariant, width: 0.5),
+        ),
       ),
       padding: const EdgeInsets.only(
         left: AppSpacing.lg,
@@ -79,13 +86,15 @@ class _AiInputBarState extends State<AiInputBar> {
                   maxLines: 5,
                   minLines: 1,
                   textInputAction: TextInputAction.send,
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: scheme.onSurface,
-                      ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
                   decoration: InputDecoration(
                     hintText: widget.disabled ? '助手正在回复中...' : '输入消息...',
                     hintStyle: TextStyle(
-                      color: scheme.onSurfaceVariant.withValues(alpha: widget.disabled ? 0.4 : 0.6),
+                      color: scheme.onSurfaceVariant.withValues(
+                        alpha: widget.disabled ? 0.4 : 0.6,
+                      ),
                     ),
                     filled: true,
                     fillColor: scheme.surfaceContainerHighest,
@@ -98,7 +107,8 @@ class _AiInputBarState extends State<AiInputBar> {
                       vertical: AppSpacing.md,
                     ),
                   ),
-                  onChanged: (v) => setState(() => _hasText = v.trim().isNotEmpty),
+                  onChanged: (v) =>
+                      setState(() => _hasText = v.trim().isNotEmpty),
                   onSubmitted: widget.disabled ? null : (_) => _onSend(),
                 ),
               ),
@@ -128,7 +138,9 @@ class _AiInputBarState extends State<AiInputBar> {
                         shape: BoxShape.circle,
                       ),
                 child: IconButton(
-                  onPressed: _hasText && !widget.disabled && !_sending ? () => _onSend() : null,
+                  onPressed: _hasText && !widget.disabled && !_sending
+                      ? () => _onSend()
+                      : null,
                   // 发送中背景是极光渐变（亮色三段），`onPrimary` 是暗色深紫，
                   // 在靛蓝/亮紫段对比度低。改用白色 spinner，圆形线段在三个
                   // 亮色段上都能保持可见（详见 chat_input_bar 同款注释）。
@@ -141,7 +153,13 @@ class _AiInputBarState extends State<AiInputBar> {
                             color: Colors.white,
                           ),
                         )
-                      : Icon(Icons.send_rounded, size: 18, color: _hasText ? scheme.onPrimary : scheme.onSurfaceVariant),
+                      : Icon(
+                          Icons.send_rounded,
+                          size: 18,
+                          color: _hasText
+                              ? scheme.onPrimary
+                              : scheme.onSurfaceVariant,
+                        ),
                   padding: EdgeInsets.zero,
                 ),
               ),
@@ -152,7 +170,12 @@ class _AiInputBarState extends State<AiInputBar> {
             TextButton.icon(
               onPressed: widget.onStop,
               icon: Icon(Icons.stop, size: 16, color: scheme.error),
-              label: Text('停止生成', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.error)),
+              label: Text(
+                '停止生成',
+                style: Theme.of(
+                  context,
+                ).textTheme.labelSmall?.copyWith(color: scheme.error),
+              ),
             ),
           ],
         ],

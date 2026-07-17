@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/nebula_scaffold.dart';
 
 /// 法律文档展示页（用户协议 / 隐私政策）。
 ///
@@ -21,7 +22,7 @@ class LegalDocumentPage extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    return Scaffold(
+    return NebulaScaffold(
       appBar: AppBar(title: Text(title)),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -34,8 +35,9 @@ class LegalDocumentPage extends StatelessWidget {
             children: [
               Text(
                 '生效日期：2025 年 1 月 1 日',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: scheme.onSurfaceVariant),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
               AppSpacing.gapLg,
               ...sections.expand(
@@ -63,8 +65,9 @@ class LegalDocumentPage extends StatelessWidget {
               ),
               Text(
                 '如对本协议有任何疑问，可通过应用内反馈渠道与我们联系。',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: scheme.onSurfaceVariant),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),

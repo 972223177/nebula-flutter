@@ -89,7 +89,12 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
     return Container(
       decoration: BoxDecoration(
-        color: scheme.surface,
+        // 暗色极光主场：与 Scaffold 背景同源（AppColors.seedDeep），
+        // 让输入栏视觉融入背景层，靠 outlineVariant 上边线划分（plan PR1A 后续）。
+        // light 模式保持 scheme.surface（stock M3）。
+        color: Theme.of(context).brightness == Brightness.dark
+            ? AppColors.seedDeep
+            : scheme.surface,
         border: Border(top: BorderSide(color: scheme.outlineVariant)),
       ),
       // M3: 输入栏 12dp 左 / 8dp 右 / 8dp 上 / 8dp + 安全区下
@@ -110,9 +115,9 @@ class _ChatInputBarState extends State<ChatInputBar> {
               // 回车=发送（IM 惯例），与 onSubmitted 语义一致，避免 newline 下
               // 部分输入法「既换行又发送 / 回车被拦截为发送而非换行」的语义冲突（1.9）。
               textInputAction: TextInputAction.send,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                color: scheme.onSurface,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
               decoration: InputDecoration(
                 hintText: '输入消息...',
                 hintStyle: TextStyle(color: scheme.onSurfaceVariant),
@@ -146,11 +151,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                 shape: BoxShape.circle,
                 // AI 可用时给品牌主色微光，引导用户使用 AI 建议。
                 boxShadow: widget.aiAvailable
-                    ? AppElevation.glow(
-                        scheme.primary,
-                        opacity: 0.3,
-                        blur: 12,
-                      )
+                    ? AppElevation.glow(scheme.primary, opacity: 0.3, blur: 12)
                     : null,
               ),
               child: IconButton(

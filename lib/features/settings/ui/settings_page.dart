@@ -10,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/providers.dart';
+import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../features/ai/providers/model_setup_notifier.dart';
 import '../../../features/model_management/data/models/model_info.dart';
@@ -45,7 +46,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     // 本页只负责组装各独立分组，自身不 watch 任何 Provider，
     // 因此不会因任何分组状态变化而整体重建。
-    return Scaffold(
+    return NebulaScaffold(
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
         children: const [
@@ -72,25 +73,25 @@ Widget _sectionTitle(BuildContext context, String title) {
     child: Text(
       title,
       style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            color: scheme.primary,
-            fontWeight: FontWeight.w600,
-          ),
+        color: scheme.primary,
+        fontWeight: FontWeight.w600,
+      ),
     ),
   );
 }
 
 String _themeLabel(ThemeMode mode) => switch (mode) {
-      ThemeMode.system => '跟随系统',
-      ThemeMode.light => '浅色',
-      ThemeMode.dark => '深色',
-    };
+  ThemeMode.system => '跟随系统',
+  ThemeMode.light => '浅色',
+  ThemeMode.dark => '深色',
+};
 
 String _approvalLabel(FriendApprovalMode mode) => switch (mode) {
-      FriendApprovalMode.WAIT_APPROVAL => '等待同意',
-      FriendApprovalMode.AUTO_ACCEPT => '自动接受',
-      FriendApprovalMode.AUTO_REJECT => '自动拒绝',
-      _ => '等待同意',
-    };
+  FriendApprovalMode.WAIT_APPROVAL => '等待同意',
+  FriendApprovalMode.AUTO_ACCEPT => '自动接受',
+  FriendApprovalMode.AUTO_REJECT => '自动拒绝',
+  _ => '等待同意',
+};
 
 /// 外观分组：仅依赖 [themeProvider]。主题变化时只有本分组重建。
 class _AppearanceSection extends ConsumerWidget {
@@ -130,7 +131,10 @@ class _AppearanceSection extends ConsumerWidget {
   }
 
   Future<void> _showThemePicker(
-      BuildContext context, WidgetRef ref, ThemeMode current) async {
+    BuildContext context,
+    WidgetRef ref,
+    ThemeMode current,
+  ) async {
     final mode = await NebulaSheet.singleSelect<ThemeMode>(
       context,
       title: '选择主题',
@@ -170,7 +174,10 @@ class _PrivacySection extends ConsumerWidget {
   }
 
   Future<void> _showApprovalPicker(
-      BuildContext context, WidgetRef ref, FriendApprovalMode current) async {
+    BuildContext context,
+    WidgetRef ref,
+    FriendApprovalMode current,
+  ) async {
     await NebulaSheet.singleSelectAsync<FriendApprovalMode>(
       context,
       title: '好友申请',
@@ -206,11 +213,13 @@ String _modelInfoText(ModelManager mgr, ModelProviderState aiState) {
   // 未加载：回退到已下载的默认（或首个）chat 模型信息。
   final downloadedChat = aiState is ModelProviderReady
       ? kModelScopeModels.where(
-          (m) => !m.isEmbedding && aiState.downloadedIds.contains(m.id))
+          (m) => !m.isEmbedding && aiState.downloadedIds.contains(m.id),
+        )
       : const Iterable<ModelInfo>.empty();
   if (downloadedChat.isEmpty) return '未加载模型';
-  final defaultId =
-      aiState is ModelProviderReady ? aiState.defaultModelId : null;
+  final defaultId = aiState is ModelProviderReady
+      ? aiState.defaultModelId
+      : null;
   final info = downloadedChat.firstWhere(
     (m) => m.id == defaultId,
     orElse: () => downloadedChat.first,
@@ -277,19 +286,25 @@ class _AiSection extends ConsumerWidget {
         ),
         const Divider(height: 1),
         SwitchListTile(
-          secondary: Icon(Icons.chat_bubble_outline, color: scheme.onSurfaceVariant),
+          secondary: Icon(
+            Icons.chat_bubble_outline,
+            color: scheme.onSurfaceVariant,
+          ),
           title: const Text('禁用聊天记录上下文'),
           subtitle: const Text('开启后「建议」不可用，润色也不读取聊天记录'),
           activeThumbColor: scheme.primary,
           value: disableCtx,
-          onChanged: aiEnabled ? (v) => _onContextToggle(context, ref, v) : null,
+          onChanged: aiEnabled
+              ? (v) => _onContextToggle(context, ref, v)
+              : null,
         ),
         const Divider(height: 1),
         ListTile(
           leading: Icon(Icons.memory, color: scheme.onSurfaceVariant),
           title: const Text('模型信息'),
           subtitle: Text(
-              _modelInfoText(ref.watch(modelManagerProvider), aiState)),
+            _modelInfoText(ref.watch(modelManagerProvider), aiState),
+          ),
         ),
         const Divider(height: 1),
         ListTile(
@@ -309,7 +324,10 @@ class _AiSection extends ConsumerWidget {
   /// 副作用；返回 `false`（暂不使用/取消）开关保持关闭。非首次直接 enable/disable。
   /// 每次实际变更后给出 SnackBar 反馈（P2-2）。
   Future<void> _onAiToggle(
-      BuildContext context, WidgetRef ref, bool enabled) async {
+    BuildContext context,
+    WidgetRef ref,
+    bool enabled,
+  ) async {
     final prefs = ref.read(sharedPreferencesProvider);
     if (enabled && prefs.getBool('ai_enabled_pref') == null) {
       if (!context.mounted) return;
@@ -342,26 +360,23 @@ class _AiSection extends ConsumerWidget {
     // 连续切换时立即替换当前 SnackBar，而非排队等待（提升连续操作反馈体验）。
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
-      SnackBar(
-        content: Text(enabled ? '已开启 AI 智能回复' : '已关闭 AI 智能回复'),
-      ),
+      SnackBar(content: Text(enabled ? '已开启 AI 智能回复' : '已关闭 AI 智能回复')),
     );
   }
 
   /// 禁用聊天记录上下文开关：写 pref 后给出 SnackBar 反馈（P2-2）。
   Future<void> _onContextToggle(
-      BuildContext context, WidgetRef ref, bool disabled) async {
+    BuildContext context,
+    WidgetRef ref,
+    bool disabled,
+  ) async {
     await ref.read(aiContextPrefProvider.notifier).setDisabled(disabled);
     if (context.mounted) {
       final messenger = ScaffoldMessenger.of(context);
       // 连续切换时立即替换当前 SnackBar，而非排队等待。
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            disabled ? '已禁用聊天记录上下文' : '已启用聊天记录上下文',
-          ),
-        ),
+        SnackBar(content: Text(disabled ? '已禁用聊天记录上下文' : '已启用聊天记录上下文')),
       );
     }
   }
@@ -378,10 +393,7 @@ class _DebugSection extends StatelessWidget {
     if (!kDebugMode) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _sectionTitle(context, '调试'),
-        const ServerClockDebugSection(),
-      ],
+      children: [_sectionTitle(context, '调试'), const ServerClockDebugSection()],
     );
   }
 }

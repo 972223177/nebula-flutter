@@ -36,6 +36,7 @@ class GroupInfoPageReady extends GroupInfoPageState {
   final int currentUserId;
   final bool isOwner;
   final String? errorMessage;
+
   /// 非 null 时表示正在执行操作，工具栏按钮 disabled。
   final String? operatingMessage;
 
@@ -81,7 +82,8 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
     if (_currentGroupId == null) {
       // 首次 build:等待 loadGroup(groupId) 触发
-      if (groupState is GroupError) return GroupInfoPageError(groupState.message);
+      if (groupState is GroupError)
+        return GroupInfoPageError(groupState.message);
       return const GroupInfoPageLoading();
     }
 
@@ -93,9 +95,9 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
           .read(groupMembersDaoProvider)
           .watchByGroup(newGroupId)
           .listen((rows) {
-        _members = rows;
-        _emit();
-      });
+            _members = rows;
+            _emit();
+          });
       // Provider dispose 时取消订阅,避免泄漏
       ref.onDispose(() {
         _membersSub?.cancel();
@@ -133,17 +135,18 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   }
 
   /// 邀请成员。
-  Future<void> inviteMember(String groupId, List<int> uids) => withCancel((token) async {
-    _setOperating('正在邀请...');
-    await ref
-        .read(groupNotifierProvider.notifier)
-        .inviteMember(groupId, uids, cancelToken: token);
-    await ref
-        .read(groupNotifierProvider.notifier)
-        .loadGroup(groupId, cancelToken: token);
-    _errorMessage = null;
-    _emit();
-  });
+  Future<void> inviteMember(String groupId, List<int> uids) =>
+      withCancel((token) async {
+        _setOperating('正在邀请...');
+        await ref
+            .read(groupNotifierProvider.notifier)
+            .inviteMember(groupId, uids, cancelToken: token);
+        await ref
+            .read(groupNotifierProvider.notifier)
+            .loadGroup(groupId, cancelToken: token);
+        _errorMessage = null;
+        _emit();
+      });
 
   /// 踢出成员。
   Future<void> kickMember(String groupId, int uid) => withCancel((token) async {
@@ -166,14 +169,15 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   });
 
   /// 更新群名称/头像。
-  Future<void> updateGroup(String groupId, {String? name}) => withCancel((token) async {
-    _setOperating('正在保存...');
-    await ref
-        .read(groupNotifierProvider.notifier)
-        .updateGroup(groupId, name: name, cancelToken: token);
-    _errorMessage = null;
-    _emit();
-  });
+  Future<void> updateGroup(String groupId, {String? name}) =>
+      withCancel((token) async {
+        _setOperating('正在保存...');
+        await ref
+            .read(groupNotifierProvider.notifier)
+            .updateGroup(groupId, name: name, cancelToken: token);
+        _errorMessage = null;
+        _emit();
+      });
 
   /// 消费一次性错误。
   void clearError() {
@@ -194,6 +198,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
     }
   }
 
+  // ignore: unused_element
   void _patchError(String message) {
     _errorMessage = message;
     _emit();
@@ -215,5 +220,5 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
 final groupInfoViewModelProvider =
     NotifierProvider.autoDispose<GroupInfoPageNotifier, GroupInfoPageState>(
-  GroupInfoPageNotifier.new,
-);
+      GroupInfoPageNotifier.new,
+    );

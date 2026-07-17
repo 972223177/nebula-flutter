@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/refreshable_list_view.dart';
+import '../../../../core/widgets/nebula_divider.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../data/models/group_model.dart';
@@ -116,16 +117,27 @@ class GroupInfoContent extends StatelessWidget {
           ),
           // 成员列表：SliverList.builder（等价于 ListView.builder 的懒构建，
           // 与外层 CustomScrollView 共享同一滚动上下文，无需 NeverScrollableScrollPhysics）。
+          // 成员 tile 之间用 NebulaDivider 视觉同源；SliverList 没有
+          // .separated 变体，在 itemBuilder 内 Column 包裹即可（不影响虚拟化，
+          // SliverList 按 Column 总高度累加 itemExtent）。section divider
+          // （line 102/132 的 SliverToBoxAdapter(Divider())）保持 stock，
+          // 因为它们是区块分隔而非 tile 分隔。
           SliverList.builder(
             itemCount: members.length,
             itemBuilder: (context, index) {
               final m = members[index];
-              return GroupMemberTile(
-                member: m,
-                isCurrentUser: m.uid == currentUserId,
-                onKick: isOwner && m.uid != currentUserId && !isOperating
-                    ? () => onKick(m.uid, m.display)
-                    : null,
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (index > 0) const NebulaDivider(),
+                  GroupMemberTile(
+                    member: m,
+                    isCurrentUser: m.uid == currentUserId,
+                    onKick: isOwner && m.uid != currentUserId && !isOperating
+                        ? () => onKick(m.uid, m.display)
+                        : null,
+                  ),
+                ],
               );
             },
           ),
@@ -142,7 +154,9 @@ class GroupInfoContent extends StatelessWidget {
                     // FilledButton 体育场形，使投影与按钮外形贴合。
                     child: Container(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusLg,
+                        ),
                         boxShadow: AppElevation.glow(
                           theme.colorScheme.primary,
                           opacity: 0.35,
@@ -171,8 +185,10 @@ class GroupInfoContent extends StatelessWidget {
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       onPressed: isOperating ? null : () => onLeave(group.name),
-                      icon: Icon(Icons.exit_to_app,
-                          color: theme.colorScheme.error),
+                      icon: Icon(
+                        Icons.exit_to_app,
+                        color: theme.colorScheme.error,
+                      ),
                       label: Text(
                         '退出群聊',
                         style: TextStyle(color: theme.colorScheme.error),

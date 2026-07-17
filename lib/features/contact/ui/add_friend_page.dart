@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/operation_spinner.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/nebula_divider.dart';
+import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -37,19 +39,24 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
     final theme = Theme.of(context);
 
     ref.listen<AddFriendPageState>(addFriendViewModelProvider, (prev, next) {
-      if (next is AddFriendPageSearchError && prev is! AddFriendPageSearchError) {
+      if (next is AddFriendPageSearchError &&
+          prev is! AddFriendPageSearchError) {
         TopNotification.showErrorCtx(context, next.message);
       }
       if (next is AddFriendPageResults) {
         if (next.errorMessage != null) {
-          final prevError = prev is AddFriendPageResults ? prev.errorMessage : null;
+          final prevError = prev is AddFriendPageResults
+              ? prev.errorMessage
+              : null;
           if (next.errorMessage != prevError) {
             TopNotification.showErrorCtx(context, next.errorMessage!);
             vm.clearError();
           }
         }
         if (next.successMessage != null) {
-          final prevSuccess = prev is AddFriendPageResults ? prev.successMessage : null;
+          final prevSuccess = prev is AddFriendPageResults
+              ? prev.successMessage
+              : null;
           if (next.successMessage != prevSuccess) {
             TopNotification.showSuccess(next.successMessage!);
             vm.clearSuccess();
@@ -58,7 +65,7 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
       }
     });
 
-    return Scaffold(
+    return NebulaScaffold(
       appBar: AppBar(title: const Text('添加好友')),
       body: Column(
         children: [
@@ -79,24 +86,30 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
           ),
           switch (state) {
             AddFriendPageIdle() => const SizedBox.shrink(),
-            AddFriendPageSearching() =>               const Padding(
-                padding: EdgeInsets.all(AppSpacing.lg),
-                child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
-              ),
+            AddFriendPageSearching() => const Padding(
+              padding: EdgeInsets.all(AppSpacing.lg),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
+            ),
             AddFriendPageSearchError() => EmptyState(
               icon: Icons.error_outline,
               message: '搜索失败，请重试',
               onRetry: vm.refresh,
             ),
-            AddFriendPageResults(:final users, :final statuses, :final requestIds, :final addingUid) =>
+            AddFriendPageResults(
+              :final users,
+              :final statuses,
+              :final requestIds,
+              :final addingUid,
+            ) =>
               Expanded(
                 child: RefreshableListView(
                   onRefresh: vm.refresh,
                   isEmpty: users.isEmpty,
                   emptyBuilder: (_) => const Text('未找到用户'),
-                  child: ListView.builder(
+                  child: ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
                     itemCount: users.length,
+                    separatorBuilder: (_, _) => const NebulaDivider(),
                     itemBuilder: (context, index) {
                       final user = users[index];
                       final uid = user.uid.toInt();
@@ -142,7 +155,9 @@ class _UserTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = (user.displayName.isNotEmpty ? user.displayName : user.username) as String;
+    final name =
+        (user.displayName.isNotEmpty ? user.displayName : user.username)
+            as String;
     final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
 
     return ListTile(
@@ -180,7 +195,10 @@ class _UserTile extends StatelessWidget {
       case FriendRelationStatus.FRIEND:
         return TextButton(
           onPressed: null,
-          child: Text('已是好友', style: TextStyle(color: theme.colorScheme.outline)),
+          child: Text(
+            '已是好友',
+            style: TextStyle(color: theme.colorScheme.outline),
+          ),
         );
       case FriendRelationStatus.PENDING_SENT:
         return OperationSpinner(
@@ -188,8 +206,10 @@ class _UserTile extends StatelessWidget {
           size: 16,
           child: TextButton(
             onPressed: null,
-            child: Text('等待验证',
-                style: TextStyle(color: theme.colorScheme.primary)),
+            child: Text(
+              '等待验证',
+              style: TextStyle(color: theme.colorScheme.primary),
+            ),
           ),
         );
       case FriendRelationStatus.PENDING_RECEIVED:

@@ -31,7 +31,8 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     getUserId: () => _userId,
     getState: () => state,
     setState: (s) => state = s,
-    loadGroup: (id, {CancelToken? cancelToken}) => loadGroup(id, cancelToken: cancelToken),
+    loadGroup: (id, {CancelToken? cancelToken}) =>
+        loadGroup(id, cancelToken: cancelToken),
   );
 
   String get _userId =>
@@ -62,13 +63,33 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     _pushSubs.clear();
 
     final dispatcher = ref.read(pushEventDispatcherProvider);
-    _pushSubs.add(dispatcher.onGroupCreated.listen((p) => _pushHandler.onGroupCreated(p, token)));
-    _pushSubs.add(dispatcher.onGroupInvited.listen((p) => _pushHandler.onGroupInvited(p, token)));
-    _pushSubs.add(dispatcher.onGroupDissolved.listen((p) => _pushHandler.onGroupDissolved(p, token)));
-    _pushSubs.add(dispatcher.onGroupUpdated.listen(_pushHandler.onGroupUpdated));
-    _pushSubs.add(dispatcher.onMemberJoined.listen((p) => _pushHandler.onMemberJoined(p, token)));
+    _pushSubs.add(
+      dispatcher.onGroupCreated.listen(
+        (p) => _pushHandler.onGroupCreated(p, token),
+      ),
+    );
+    _pushSubs.add(
+      dispatcher.onGroupInvited.listen(
+        (p) => _pushHandler.onGroupInvited(p, token),
+      ),
+    );
+    _pushSubs.add(
+      dispatcher.onGroupDissolved.listen(
+        (p) => _pushHandler.onGroupDissolved(p, token),
+      ),
+    );
+    _pushSubs.add(
+      dispatcher.onGroupUpdated.listen(_pushHandler.onGroupUpdated),
+    );
+    _pushSubs.add(
+      dispatcher.onMemberJoined.listen(
+        (p) => _pushHandler.onMemberJoined(p, token),
+      ),
+    );
     _pushSubs.add(dispatcher.onMemberLeft.listen(_pushHandler.onMemberLeft));
-    _pushSubs.add(dispatcher.onMemberKicked.listen(_pushHandler.onMemberKicked));
+    _pushSubs.add(
+      dispatcher.onMemberKicked.listen(_pushHandler.onMemberKicked),
+    );
 
     ref.onDispose(() {
       for (final s in _pushSubs) {
@@ -83,7 +104,10 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
   // ─── 操作方法 ───
 
   Future<CreateGroupResp?> createGroup(
-      String name, List<int> memberUids, {CancelToken? cancelToken}) => withCancelOrNull((token) async {
+    String name,
+    List<int> memberUids, {
+    CancelToken? cancelToken,
+  }) => withCancelOrNull((token) async {
     final t = cancelToken ?? token;
     state = const GroupLoading();
     try {
@@ -101,67 +125,85 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
   });
 
   /// 加载群信息(进入群信息页时调用)。
-  Future<void> loadGroup(String groupId, {CancelToken? cancelToken}) => withCancel((token) async {
-    final t = cancelToken ?? token;
-    state = const GroupLoading();
-    try {
-      final repo = ref.read(groupRepositoryProvider);
-      final resp = await repo.groupMembers(cancelToken: t, groupId);
+  Future<void> loadGroup(String groupId, {CancelToken? cancelToken}) =>
+      withCancel((token) async {
+        final t = cancelToken ?? token;
+        state = const GroupLoading(); //fix me
+        try {
+          final repo = ref.read(groupRepositoryProvider);
+          final resp = await repo.groupMembers(cancelToken: t, groupId);
 
-      // 整组写入 group_members(SSOT 唯一入口)
-      await ref.read(groupMembersDaoProvider).replaceFromProto(
-            groupId,
-            resp,
-            updatedAtMs: serverClock.nowMs(),
-          );
+          // 整组写入 group_members(SSOT 唯一入口)
+          await ref
+              .read(groupMembersDaoProvider)
+              .replaceFromProto(
+                groupId,
+                resp,
+                updatedAtMs: serverClock.nowMs(),
+              );
 
-      // 跨表传播:把每个成员的元数据 upsert 到 user_info 表
-      if (resp.members.isNotEmpty) {
-        final userInfoDao = ref.read(userInfoDaoProvider);
-        final now = serverClock.nowMs();
-        await userInfoDao.upsertBatch(resp.members.map((m) => UserInfoModel(
-              uid: m.uid.toInt(),
-              username: m.username,
-              displayName: m.displayName.isEmpty ? null : m.displayName,
-              avatarUrl: m.avatarUrl.isEmpty ? null : m.avatarUrl,
-              updatedAt: now,
-            )).toList(growable: false));
-      }
-
-      // 群元数据(从 conversations 表取 — SSOT 化)
-      final currentState = state;
-      final group = currentState is GroupLoaded
-          ? currentState.group.copyWith(memberCount: resp.members.length)
-          : GroupModel(
-              groupId: groupId,
-              name: await _getConversationName(groupId),
-              ownerUid: int.parse(_userId),
-              createdAt: 0,
-              memberCount: resp.members.length,
+          // 跨表传播:把每个成员的元数据 upsert 到 user_info 表
+          if (resp.members.isNotEmpty) {
+            final userInfoDao = ref.read(userInfoDaoProvider);
+            final now = serverClock.nowMs();
+            await userInfoDao.upsertBatch(
+              resp.members
+                  .map(
+                    (m) => UserInfoModel(
+                      uid: m.uid.toInt(),
+                      username: m.username,
+                      displayName: m.displayName.isEmpty ? null : m.displayName,
+                      avatarUrl: m.avatarUrl.isEmpty ? null : m.avatarUrl,
+                      updatedAt: now,
+                    ),
+                  )
+                  .toList(growable: false),
             );
+          }
 
-      state = GroupLoaded(
-        group: group,
-        currentUserId: int.parse(_userId),
-      );
+          // 群元数据(从 conversations 表取 — SSOT 化)
+          final currentState = state;
+          final group = currentState is GroupLoaded
+              ? currentState.group.copyWith(memberCount: resp.members.length)
+              : GroupModel(
+                  groupId: groupId,
+                  name: await _getConversationName(groupId),
+                  ownerUid: int.parse(_userId),
+                  createdAt: 0,
+                  memberCount: resp.members.length,
+                );
+
+          state = GroupLoaded(group: group, currentUserId: int.parse(_userId));
+        } catch (e) {
+          state = GroupError(message: '$e');
+        }
+      });
+
+  Future<void> inviteMember(
+    String groupId,
+    List<int> uids, {
+    CancelToken? cancelToken,
+  }) => withCancel((token) async {
+    final t = cancelToken ?? token;
+    try {
+      await ref
+          .read(groupRepositoryProvider)
+          .invite(groupId, uids, cancelToken: t);
     } catch (e) {
       state = GroupError(message: '$e');
     }
   });
 
-  Future<void> inviteMember(String groupId, List<int> uids, {CancelToken? cancelToken}) => withCancel((token) async {
+  Future<void> kickMember(
+    String groupId,
+    int uid, {
+    CancelToken? cancelToken,
+  }) => withCancel((token) async {
     final t = cancelToken ?? token;
     try {
-      await ref.read(groupRepositoryProvider).invite(groupId, uids, cancelToken: t);
-    } catch (e) {
-      state = GroupError(message: '$e');
-    }
-  });
-
-  Future<void> kickMember(String groupId, int uid, {CancelToken? cancelToken}) => withCancel((token) async {
-    final t = cancelToken ?? token;
-    try {
-      await ref.read(groupRepositoryProvider).kick(groupId, uid, cancelToken: t);
+      await ref
+          .read(groupRepositoryProvider)
+          .kick(groupId, uid, cancelToken: t);
       // 踢人后立即删 db 行(不等 push),Stream 推 UI 反映
       await ref.read(groupMembersDaoProvider).deleteByGroupAndUid(groupId, uid);
     } catch (e) {
@@ -169,20 +211,27 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     }
   });
 
-  Future<void> leaveGroup(String groupId, {CancelToken? cancelToken}) => withCancel((token) async {
-    final t = cancelToken ?? token;
-    try {
-      await ref.read(groupRepositoryProvider).leave(groupId, cancelToken: t);
-      // 离开群:清空本群全部成员 + 删除本地群会话行
-      await ref.read(groupMembersDaoProvider).deleteByGroup(groupId);
-      await ref.read(conversationsDaoProvider).deleteById(groupId);
-    } catch (e) {
-      state = GroupError(message: '$e');
-    }
-  });
+  Future<void> leaveGroup(String groupId, {CancelToken? cancelToken}) =>
+      withCancel((token) async {
+        final t = cancelToken ?? token;
+        try {
+          await ref
+              .read(groupRepositoryProvider)
+              .leave(groupId, cancelToken: t);
+          // 离开群:清空本群全部成员 + 删除本地群会话行
+          await ref.read(groupMembersDaoProvider).deleteByGroup(groupId);
+          await ref.read(conversationsDaoProvider).deleteById(groupId);
+        } catch (e) {
+          state = GroupError(message: '$e');
+        }
+      });
 
-  Future<void> updateGroup(String groupId,
-      {String? name, String? avatarUrl, CancelToken? cancelToken}) => withCancel((token) async {
+  Future<void> updateGroup(
+    String groupId, {
+    String? name,
+    String? avatarUrl,
+    CancelToken? cancelToken,
+  }) => withCancel((token) async {
     final t = cancelToken ?? token;
     try {
       await ref
@@ -213,13 +262,12 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
   /// UI 通过 Drift stream 自动 rebuild。
   void onMembersUpdated(String groupId, GroupMembersResp resp) {
     // fire-and-forget:不让 push 路径阻塞,失败由下一次重连再试
-    ref.read(groupMembersDaoProvider).replaceFromProto(
-          groupId,
-          resp,
-          updatedAtMs: serverClock.nowMs(),
-        );
+    ref
+        .read(groupMembersDaoProvider)
+        .replaceFromProto(groupId, resp, updatedAtMs: serverClock.nowMs());
   }
 }
 
-final groupNotifierProvider =
-    NotifierProvider<GroupNotifier, GroupState>(GroupNotifier.new);
+final groupNotifierProvider = NotifierProvider<GroupNotifier, GroupState>(
+  GroupNotifier.new,
+);

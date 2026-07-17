@@ -16,15 +16,13 @@ import 'core/theme/app_motion.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/nebula_logger.dart';
 import 'core/widgets/debug_tool_fab.dart';
+import 'core/widgets/nebula_background.dart';
 import 'core/widgets/operation_loading.dart';
 import 'core/widgets/top_notification.dart';
 import 'features/model_management/providers/model_management_providers.dart'; // ignore: unused_import
 import 'router/app_back_dispatcher.dart';
 import 'router/app_router.dart';
 import 'router/root_back_handler.dart';
-
-/// Nebula 品牌色（与 [AppColors.seed] 一致）。
-const _brandColor = AppColors.seed;
 
 /// 跨平台「退出前释放 LLM 引擎」握手通道。
 ///
@@ -103,7 +101,6 @@ class NebulaApp extends ConsumerStatefulWidget {
 class _NebulaAppState extends ConsumerState<NebulaApp> {
   static final _log = const NebulaLogger('Bootstrap');
 
-
   Object? _error;
 
   /// 系统返回键处理器：遮罩激活时按返回键先关闭遮罩。
@@ -177,9 +174,17 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
       themeAnimationDuration: AppMotion.medium,
       themeAnimationCurve: AppMotion.standard,
       builder: (context, child) {
+        // 暗色极光主场（commit ui-dark-aurora）：让所有页面浮在
+        // NebulaBackground（Stack[AuroraGradient + 双 halo + child]）之上，
+        // 与启动期 5 端底色 / Android SplashScreen（commit 3906751 / 433c78b）
+        // 视觉一致。light 模式走 stock `scheme.surface` 平涂。
+        //
+        // 仅包裹 child：DebugToolFab 与 LoadingBarrier 仍叠在最上层，
+        // 不受背景影响（fab 是浮动调试入口、barrier 是全屏遮罩）。
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Stack(
           children: [
-            child!,
+            if (isDark) NebulaBackground(child: child!) else child!,
             // 仅非 Release 模式显示调试工具悬浮按钮
             if (!kReleaseMode) const DebugToolFab(),
             const LoadingBarrier(),
@@ -226,8 +231,7 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
                 height: 24,
                 child: CircularProgressIndicator(
                   strokeWidth: 2.5,
-                  valueColor:
-                      AlwaysStoppedAnimation<Color>(AppColors.aurora),
+                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.aurora),
                 ),
               ),
             ],
@@ -239,8 +243,13 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
 
   Widget _buildErrorPage() => Directionality(
     textDirection: TextDirection.ltr,
+    // 启动失败页背景与 splash / 主 app 一致（AppColors.seedDeep），
+    // 避免「系统 splash（seedDeep） → Flutter splash（seedDeep） →
+    // 启动失败页（原本 AppColors.seed）→ 主 app（seedDeep）」之间的
+    // 颜色跳变。三处全部 seedDeep（commit 3906751 / 433c78b 已为
+    // splash / 启动页 glyph 打下基础，本 PR 收口启动失败页 + 主 app）。
     child: Material(
-      color: _brandColor,
+      color: AppColors.seedDeep,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -298,10 +307,7 @@ class _AuroraOrbitGlyph extends StatelessWidget {
       height: size,
       child: RepaintBoundary(
         child: CustomPaint(
-          painter: _AuroraOrbitPainter(
-            indigo: indigo,
-            aurora: aurora,
-          ),
+          painter: _AuroraOrbitPainter(indigo: indigo, aurora: aurora),
         ),
       ),
     );
@@ -362,17 +368,9 @@ class _AuroraOrbitPainter extends CustomPainter {
     }
 
     // 靛蓝紫轨道（-26°）。
-    drawOrbit(
-      -26,
-      indigo,
-      Color.lerp(indigo, Colors.white, 0.45) ?? indigo,
-    );
+    drawOrbit(-26, indigo, Color.lerp(indigo, Colors.white, 0.45) ?? indigo);
     // 极光青绿轨道（+26°）。
-    drawOrbit(
-      26,
-      aurora,
-      Color.lerp(aurora, Colors.white, 0.55) ?? aurora,
-    );
+    drawOrbit(26, aurora, Color.lerp(aurora, Colors.white, 0.55) ?? aurora);
 
     // 中心 bloom（多层径向）。
     final bloomPaint = Paint()
@@ -393,15 +391,10 @@ class _AuroraOrbitPainter extends CustomPainter {
       innerGlowR,
       Paint()..color = aurora.withValues(alpha: 0.55),
     );
-    canvas.drawCircle(
-      Offset(cx, cy),
-      coreR,
-      Paint()..color = Colors.white,
-    );
+    canvas.drawCircle(Offset(cx, cy), coreR, Paint()..color = Colors.white);
   }
 
   @override
   bool shouldRepaint(covariant _AuroraOrbitPainter old) =>
       old.indigo != indigo || old.aurora != aurora;
 }
-

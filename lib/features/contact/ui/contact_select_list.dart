@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/letter_index_bar.dart';
+import '../../../core/widgets/nebula_divider.dart';
 import '../data/models/friend_model.dart';
 
 /// 联系人选择列表 — 共享于抽屉列表 & 创建群聊。
@@ -35,12 +36,8 @@ class _Row {
   final String? letter;
   final FriendModel? friend;
   final bool isHeader;
-  _Row.header(this.letter)
-      : friend = null,
-        isHeader = true;
-  _Row.tile(this.friend)
-      : letter = null,
-        isHeader = false;
+  _Row.header(this.letter) : friend = null, isHeader = true;
+  _Row.tile(this.friend) : letter = null, isHeader = false;
 }
 
 class _ContactSelectListState extends State<ContactSelectList> {
@@ -118,7 +115,11 @@ class _ContactSelectListState extends State<ContactSelectList> {
 
     return Stack(
       children: [
-        // 左侧好友列表（ListView.builder 虚拟化，大数量可回收复用）
+        // 左侧好友列表（ListView.builder 虚拟化，大数量可回收复用）。
+        // 分隔规则：仅在「tile 之间」插入 NebulaDivider，**不在**分组头与
+        // 首个 tile 之间插入（否则 header 视觉紧贴 divider 显突兀）。判断
+        // "上一行也是 tile" 才插入，避免 listView.separated 把 divider
+        // 错放 header 之上。
         ListView.builder(
           controller: _scrollController,
           itemCount: _rows.length,
@@ -132,14 +133,21 @@ class _ContactSelectListState extends State<ContactSelectList> {
               );
             }
             final f = row.friend!;
+            final showDivider = index > 0 && !_rows[index - 1].isHeader;
             // 稳定 key（uid）：好友增删/重排时仅受影响项重建，其余 tile 复用。
-            return _FriendTile(
-              key: ValueKey('friend:${f.uid}'),
-              friend: f,
-              isChecked: widget.selectedUids.contains(f.uid),
-              showCheckbox: isSelectMode,
-              onToggle: widget.onToggle,
-              onTap: widget.onTap,
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showDivider) const NebulaDivider(),
+                _FriendTile(
+                  key: ValueKey('friend:${f.uid}'),
+                  friend: f,
+                  isChecked: widget.selectedUids.contains(f.uid),
+                  showCheckbox: isSelectMode,
+                  onToggle: widget.onToggle,
+                  onTap: widget.onTap,
+                ),
+              ],
             );
           },
         ),
@@ -171,25 +179,25 @@ class _SectionHeader extends StatelessWidget {
     final theme = Theme.of(context);
     return SizedBox(
       height: ContactSelectList.headerH,
-        child: Padding(
-          // M3: 列表分区头 20dp 左对齐 / 12dp 上 / 16dp 右 / 4dp 下
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.xl - AppSpacing.xs, // 20
-            AppSpacing.md, // 12
-            AppSpacing.lg, // 16
-            AppSpacing.xs, // 4
-          ),
-          child: Semantics(
-            header: true,
-            child: Text(
-              letter,
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
+      child: Padding(
+        // M3: 列表分区头 20dp 左对齐 / 12dp 上 / 16dp 右 / 4dp 下
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.xl - AppSpacing.xs, // 20
+          AppSpacing.md, // 12
+          AppSpacing.lg, // 16
+          AppSpacing.xs, // 4
+        ),
+        child: Semantics(
+          header: true,
+          child: Text(
+            letter,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ),
+      ),
     );
   }
 }
@@ -219,11 +227,7 @@ class _FriendTile extends StatelessWidget {
     final avatar = Container(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        boxShadow: AppElevation.glow(
-          scheme.primary,
-          opacity: 0.25,
-          blur: 12,
-        ),
+        boxShadow: AppElevation.glow(scheme.primary, opacity: 0.25, blur: 12),
       ),
       child: CircleAvatar(
         radius: 18,
@@ -270,8 +274,9 @@ class _FriendTile extends StatelessWidget {
                 Expanded(
                   child: Text(
                     friend.display,
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(fontWeight: FontWeight.w500),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ],

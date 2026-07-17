@@ -7,6 +7,8 @@ import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/string_utils.dart';
 import '../../../core/widgets/nebula_dialog.dart';
+import '../../../core/widgets/nebula_list_tile.dart';
+import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../data/models/user_info_model.dart';
@@ -22,43 +24,45 @@ class ProfilePage extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    return Scaffold(
+    return NebulaScaffold(
       // 个人中心无 AppBar，需自行 SafeArea 避免状态栏/刘海遮挡顶部内容。
       body: SafeArea(
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 200),
           child: switch (state) {
             ProfileLoading() => ShimmerList(
-                key: const ValueKey('loading'),
-                itemCount: 3,
-                builder: (_) => const Padding(
-                  padding: EdgeInsets.symmetric(
-                      horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
-                  child: _ProfileShimmerTile(),
+              key: const ValueKey('loading'),
+              itemCount: 3,
+              builder: (_) => const Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                  vertical: AppSpacing.sm,
                 ),
+                child: _ProfileShimmerTile(),
               ),
+            ),
             ProfileError(:final message) => Center(
-                key: const ValueKey('error'),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.error_outline, size: 48, color: scheme.error),
-                    const SizedBox(height: 16),
-                    Text(message),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: () => ref.invalidate(profileNotifierProvider),
-                      child: const Text('重试'),
-                    ),
-                  ],
-                ),
+              key: const ValueKey('error'),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.error_outline, size: 48, color: scheme.error),
+                  const SizedBox(height: 16),
+                  Text(message),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () => ref.invalidate(profileNotifierProvider),
+                    child: const Text('重试'),
+                  ),
+                ],
               ),
+            ),
             ProfileLoaded(:final info) => _ProfileContent(
-                key: const ValueKey('loaded'),
-                theme: theme,
-                info: info,
-                onLogout: () => _confirmLogout(context, ref),
-              ),
+              key: const ValueKey('loaded'),
+              theme: theme,
+              info: info,
+              onLogout: () => _confirmLogout(context, ref),
+            ),
           },
         ),
       ),
@@ -153,25 +157,23 @@ class _ProfileContent extends StatelessWidget {
         // ── 设置 ──
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          child: Card(
-            child: ListTile(
-              leading: Icon(Icons.settings_outlined, color: scheme.primary),
-              title: const Text('设置'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push(RoutePaths.profileSettings),
-            ),
+          child: NebulaListTile(
+            leading: Icon(Icons.settings_outlined, color: scheme.primary),
+            title: const Text('设置'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push(RoutePaths.profileSettings),
           ),
         ),
         // ── 退出登录 ──
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          child: Card(
-            child: ListTile(
-              leading: Icon(Icons.logout, color: scheme.error),
-              title: Text('退出登录',
-                  style: theme.textTheme.bodyLarge?.copyWith(color: scheme.error)),
-              onTap: onLogout,
+          child: NebulaListTile(
+            leading: Icon(Icons.logout, color: scheme.error),
+            title: Text(
+              '退出登录',
+              style: theme.textTheme.bodyLarge?.copyWith(color: scheme.error),
             ),
+            onTap: onLogout,
           ),
         ),
       ],
@@ -208,14 +210,18 @@ class _ProfileShimmerTile extends StatelessWidget {
               width: 100,
               height: 14,
               decoration: BoxDecoration(
-                  color: c, borderRadius: BorderRadius.circular(AppSpacing.radiusSm)),
+                color: c,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+              ),
             ),
             const SizedBox(height: 6),
             Container(
               width: 60,
               height: 10,
               decoration: BoxDecoration(
-                  color: c, borderRadius: BorderRadius.circular(AppSpacing.radiusXs)),
+                color: c,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
+              ),
             ),
           ],
         ),

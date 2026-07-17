@@ -6,6 +6,7 @@ import '../../chat/providers/connection_provider.dart';
 import '../../../core/services/grpc/grpc_host_resolver.dart';
 import '../../../core/services/grpc/grpc_isolate_event.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
 
 /// IP/Port 配置页面，用于开发环境切换后端服务器地址。
@@ -46,7 +47,7 @@ class _IPConfigPageState extends ConsumerState<IPConfigPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
-    return Scaffold(
+    return NebulaScaffold(
       appBar: AppBar(title: const Text('服务器配置')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.lg),

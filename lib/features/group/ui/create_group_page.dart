@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/nebula_scaffold.dart';
 import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
 import '../../contact/providers/contact_list_view_model.dart';
@@ -69,7 +70,8 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
     ) {
       if (next is CreateGroupPageError && prev is! CreateGroupPageError) {
         TopNotification.showErrorCtx(context, next.message);
-      } else if (next is CreateGroupPageSuccess && prev is! CreateGroupPageSuccess) {
+      } else if (next is CreateGroupPageSuccess &&
+          prev is! CreateGroupPageSuccess) {
         // 群组已 upsert 到 Drift → 上一页（群组列表/会话列表）的 Stream
         // 已自动收到推送并刷新。直达新群会话（断层 B 闭环）：用 pushReplacement
         // 把创建页替换为新群会话，栈顶落在新群聊，无需手动找群。
@@ -82,7 +84,7 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
 
     final isCreating = createState is CreateGroupPageCreating;
 
-    return Scaffold(
+    return NebulaScaffold(
       appBar: AppBar(
         title: const Text('创建群聊'),
         actions: [
@@ -123,8 +125,8 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
               child: Text(
                 '已选择 ${_selectedUids.length} 位好友',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
+                  color: Theme.of(context).colorScheme.primary,
+                ),
               ),
             ),
           AppSpacing.gapXs,
@@ -133,33 +135,33 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
           Expanded(
             child: switch (contactState) {
               ContactListPageLoading() => ShimmerList(
-                  itemCount: 8,
-                  builder: (_) => ListTile(
-                    dense: true,
-                    leading: CircleAvatar(
-                      radius: 18,
-                      backgroundColor:
-                          Theme.of(context).colorScheme.surfaceContainerHighest,
-                    ),
-                    title: Container(
-                      width: 100,
-                      height: 12,
-                      color: Theme.of(context)
-                          .colorScheme
-                          .surfaceContainerHighest,
-                    ),
+                itemCount: 8,
+                builder: (_) => ListTile(
+                  dense: true,
+                  leading: CircleAvatar(
+                    radius: 18,
+                    backgroundColor: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                  ),
+                  title: Container(
+                    width: 100,
+                    height: 12,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
                   ),
                 ),
+              ),
               ContactListPageError(:final message) => EmptyState(
-                  icon: Icons.error_outline,
-                  message: message,
-                ),
-              ContactListPageReady(:final groupedFriends) =>
-                ContactSelectList(
-                  groupedFriends: groupedFriends,
-                  selectedUids: _selectedUids,
-                  onToggle: _toggle,
-                ),
+                icon: Icons.error_outline,
+                message: message,
+              ),
+              ContactListPageReady(:final groupedFriends) => ContactSelectList(
+                groupedFriends: groupedFriends,
+                selectedUids: _selectedUids,
+                onToggle: _toggle,
+              ),
             },
           ),
         ],

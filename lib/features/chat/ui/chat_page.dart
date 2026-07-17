@@ -5,8 +5,9 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
-import '../../../core/widgets/nebula_list_view.dart';
 import '../../../core/widgets/nebula_dialog.dart';
+import '../../../core/widgets/nebula_list_view.dart';
+import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../ai/providers/chat_input_controller_provider.dart';
@@ -57,7 +58,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _smartReplyNotifier = ref.read(
       smartReplyProvider(widget.conversationId).notifier,
     );
-    _inputController = ref.read(chatInputControllerProvider(widget.conversationId));
+    _inputController = ref.read(
+      chatInputControllerProvider(widget.conversationId),
+    );
     // 注册监听：键入驱动 setInput；发送 clear() 触发空串 → setInput(null) → cancel()。
     _inputController!.addListener(_onInputChanged);
     // 分页：滚动到顶部（更旧消息一侧）自动加载历史。
@@ -180,7 +183,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     });
 
     if (state is ChatLoading) {
-      return Scaffold(
+      return NebulaScaffold(
         appBar: AppBar(title: Text(_safeTitle(state))),
         body: ShimmerList(
           itemCount: 6,
@@ -190,7 +193,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
 
     if (state is ChatError) {
-      return Scaffold(
+      return NebulaScaffold(
         appBar: AppBar(title: Text(_safeTitle(state))),
         body: EmptyState(
           icon: Icons.error_outline,
@@ -210,7 +213,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       // openPanel/closePanel 管理，此处仅维持引用，避免 autoDispose 卸载）。
       ref.watch(smartReplyProvider(convId));
 
-      return Scaffold(
+      return NebulaScaffold(
         // UI-03：键盘弹起时推挤内容上移，避免输入栏被遮挡。
         resizeToAvoidBottomInset: true,
         appBar: AppBar(
@@ -241,9 +244,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
             if (chat.syncError != null)
               _ChatSyncErrorBanner(
                 message: chat.syncError!,
-                onRetry: () => ref
-                    .read(chatNotifierProvider(convId).notifier)
-                    .retrySync(),
+                onRetry: () =>
+                    ref.read(chatNotifierProvider(convId).notifier).retrySync(),
               ),
             Expanded(
               child: NebulaListView(
@@ -306,8 +308,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                   aiAvailable: ref.watch(aiChatAvailableProvider),
                   onAiTap: () =>
                       showSmartReplyPanel(context, conversationId: convId),
-                  onAiUnavailableTap: () =>
-                      context.push(RoutePaths.modelSetup),
+                  onAiUnavailableTap: () => context.push(RoutePaths.modelSetup),
                 ),
               ),
             ],
@@ -316,7 +317,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       );
     }
 
-    return Scaffold(
+    return NebulaScaffold(
       appBar: AppBar(title: Text(_safeTitle(state))),
       body: const SizedBox.shrink(),
     );
@@ -346,10 +347,7 @@ class _ChatSyncErrorBanner extends StatelessWidget {
   final String message;
   final VoidCallback onRetry;
 
-  const _ChatSyncErrorBanner({
-    required this.message,
-    required this.onRetry,
-  });
+  const _ChatSyncErrorBanner({required this.message, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
@@ -363,15 +361,18 @@ class _ChatSyncErrorBanner extends StatelessWidget {
       color: scheme.errorContainer,
       child: Row(
         children: [
-          Icon(Icons.cloud_off_outlined, size: 18, color: scheme.onErrorContainer),
+          Icon(
+            Icons.cloud_off_outlined,
+            size: 18,
+            color: scheme.onErrorContainer,
+          ),
           AppSpacing.gapSm,
           Expanded(
             child: Text(
               message,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: scheme.onErrorContainer),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: scheme.onErrorContainer),
             ),
           ),
           TextButton.icon(

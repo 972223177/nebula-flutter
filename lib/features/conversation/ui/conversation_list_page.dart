@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/entrance.dart';
+import '../../../core/widgets/nebula_divider.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../providers/conversation_list_provider.dart';
-import '../providers/swipe_dragging_provider.dart';
-import '../../../core/widgets/swipe_action_registry.dart';
 import '../../ai_assistant/ui/widgets/ai_assistant_entry_item.dart';
 import 'conversation_tile.dart';
 
@@ -22,8 +22,6 @@ class ConversationListPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(conversationListProvider);
     final vm = ref.read(conversationListProvider.notifier);
-    // 侧滑拖拽中禁用列表滚动，避免与横向拖拽争抢（1.10）。
-    final dragging = ref.watch(swipeDraggingProvider);
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),
@@ -47,16 +45,14 @@ class ConversationListPage extends ConsumerWidget {
             icon: Icons.chat_bubble_outline,
             message: '暂无会话',
           ),
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (_) {
-              SwipeActionRegistry.closeAll();
-              return false;
-            },
-            child: ListView.builder(
-              physics: dragging
-                  ? const NeverScrollableScrollPhysics()
-                  : null,
+          // plan PR1B 后续修复：用 flutter_slidable 替换自实现 SwipeLayer。
+          // SlidableAutoCloseBehavior 内置：
+          // - 列表滚动自动收起已展开 Slidable
+          // - 新展开自动收起其他已展开 Slidable（groupTag 隔离）
+          child: SlidableAutoCloseBehavior(
+            child: ListView.separated(
               itemCount: conversations.length + 1, // +1: AI 助手虚拟条目
+              separatorBuilder: (_, _) => const NebulaDivider(),
               itemBuilder: (context, index) {
                 // plan 微交互：列表项 stagger fadeIn + slideY（30ms 间隔，
                 // 上限 15 项 → 总入场 ≤ 450ms）。基于 Entrance 的 Ticker，

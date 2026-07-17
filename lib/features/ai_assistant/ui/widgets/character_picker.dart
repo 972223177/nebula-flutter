@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/nebula_divider.dart';
 import '../../../ai_assistant/data/models/character_role.dart';
 
 /// 角色选择底部弹窗。
@@ -67,11 +68,11 @@ class CharacterPicker extends StatelessWidget {
                 child: ListView.separated(
                   controller: scrollController,
                   itemCount: characters.length,
-                  separatorBuilder: (_, _) => Divider(
-                    height: 0.5,
-                    color: scheme.outlineVariant,
-                    indent: 64,
-                  ),
+                  // 极光渐变 hairline divider，padding.left=64 与 leading 头像
+                  // (radius 22 = 44dp + 20dp 间距) 视觉对齐；保持与原 stock
+                  // Divider(indent: 64) 的对齐基线。
+                  separatorBuilder: (_, _) =>
+                      const NebulaDivider(padding: EdgeInsets.only(left: 64)),
                   itemBuilder: (context, index) {
                     final role = characters[index];
                     return ListTile(

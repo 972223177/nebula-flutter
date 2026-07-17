@@ -40,15 +40,24 @@ class AppTheme {
       useMaterial3: true,
       colorScheme: scheme,
       textTheme: textTheme,
-      scaffoldBackgroundColor: scheme.surface,
+      // 暗色极光主场：scaffold 背景与 AppColors.seedDeep 同源（与启动期
+      // 5 端底色 commit 3906751、Android SplashScreen commit 433c78b
+      // 保持视觉一致，避免 splash → home 颜色跳变）。
+      // light 模式保持 stock M3 `scheme.surface` 平涂。
+      scaffoldBackgroundColor: isDark ? AppColors.seedDeep : scheme.surface,
 
       // ── AppBar ──
       appBarTheme: AppBarTheme(
         centerTitle: true,
         elevation: 0,
-        scrolledUnderElevation: 1,
-        backgroundColor: scheme.surface,
+        scrolledUnderElevation: isDark ? 0 : 1,
+        // 暗色极光：AppBar 透明以让 Scaffold 底色（seedDeep + 极光渐变）
+        // 透出，与沉浸式 Scaffold（extendBodyBehindAppBar）协同形成玻璃感；
+        // light 模式保持 stock `scheme.surface`。
+        backgroundColor: isDark ? Colors.transparent : scheme.surface,
         foregroundColor: scheme.onSurface,
+        // 暗色下避免滚动时 surfaceTint 染色覆盖极光底。
+        surfaceTintColor: isDark ? Colors.transparent : null,
         titleSpacing: AppSpacing.lg,
         actionsPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.xs,
@@ -57,13 +66,21 @@ class AppTheme {
         toolbarHeight: 64,
       ),
 
-      // ── Card（暗色下主色柔光晕替代硬投影）──
+      // ── Card（暗色下 1px 描边替代硬投影）──
+      // 暗色极光主场：elevation 0 + shadowColor null + 1px outlineVariant
+      // 描边，让 Card 退化为「带细描边的容器」，避免 M3 stock 阴影在暗色
+      // 下与极光语言冲突；light 模式保留原 elevation 0.5 + 无描边。
       cardTheme: CardThemeData(
-        elevation: isDark ? 2 : 0.5,
-        shadowColor: isDark ? scheme.primary.withValues(alpha: 0.22) : null,
-        color: scheme.surfaceContainer,
+        elevation: isDark ? 0 : 0.5,
+        shadowColor: null,
+        color: isDark
+            ? scheme.surfaceContainer.withValues(alpha: 0.4)
+            : scheme.surfaceContainer,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+          side: isDark
+              ? BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.3))
+              : BorderSide.none,
         ),
         margin: AppSpacing.cardMargin,
       ),
@@ -163,14 +180,31 @@ class AppTheme {
       ),
 
       // ── BottomNav ──
+      // 暗色下 BottomNav 透明，与 AppBar 协同让 Scaffold 底色（seedDeep +
+      // 极光渐变）贯通上下两端；light 模式保持 stock。
+      // 注：BottomNavigationBarThemeData 不暴露 surfaceTintColor 字段，
+      // 滚动时的 tint 抑制走 Scaffold 端 extendBody / systemOverlayStyle 协同。
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         elevation: 0,
         type: BottomNavigationBarType.fixed,
-        backgroundColor: scheme.surface,
+        backgroundColor: isDark ? Colors.transparent : scheme.surface,
       ),
 
-      // ── Dialog / Sheet（统一 28dp 圆角）──
+      // ── Dialog / Sheet / Drawer（统一 28dp 圆角 + 暗色极光主场）──
+      // 暗色极光主场：
+      // - 弹窗/底部 sheet/drawer 底色走 seedDeep @ 95% alpha（与背景层同源
+      //   但保留微弱透出，让背景层极光渐变在面板边缘外圈可见）。
+      // - 弹窗遮罩（barrierColor）改为 Color(0x33000000)（20% 黑）让背景
+      //   层极光渐变不被完全遮黑；M3 默认 Colors.black54（32%）太厚，
+      //   视觉上"遮罩透明但看上去很黑"。
+      // - 靠 elevation + 主色 shadow 浮在背景层之上，视觉上是"面板融入
+      //   背景层、靠光晕浮起"。
+      // light 模式走 stock M3 surfaceContainerHigh（drawer 同理）。
       dialogTheme: DialogThemeData(
+        backgroundColor: isDark
+            ? AppColors.seedDeep.withValues(alpha: 0.95)
+            : null,
+        barrierColor: isDark ? const Color(0x33000000) : null,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         ),
@@ -178,6 +212,11 @@ class AppTheme {
         shadowColor: isDark ? scheme.primary.withValues(alpha: 0.18) : null,
       ),
       bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: isDark
+            ? AppColors.seedDeep.withValues(alpha: 0.95)
+            : null,
+        // 注：BottomSheetThemeData 没有 barrierColor 字段，
+        // showModalBottomSheet 的遮罩需调用方显式传 barrierColor。
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(AppSpacing.radiusXl),
@@ -185,6 +224,18 @@ class AppTheme {
         ),
         elevation: isDark ? 8 : 3,
         shadowColor: isDark ? scheme.primary.withValues(alpha: 0.18) : null,
+      ),
+      drawerTheme: DrawerThemeData(
+        backgroundColor: isDark
+            ? AppColors.seedDeep.withValues(alpha: 0.95)
+            : null,
+        elevation: isDark ? 8 : 16,
+        shadowColor: isDark ? scheme.primary.withValues(alpha: 0.18) : null,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.horizontal(
+            right: Radius.circular(AppSpacing.radiusXl),
+          ),
+        ),
       ),
 
       // ── SnackBar（极光青绿强调）──
@@ -237,12 +288,38 @@ class AppTheme {
       ),
     );
   }
+
+  /// AppBar 底部 1px 极光渐变下边线 — 暗色极光主场视觉锚点。
+  ///
+  /// 嵌入位置：作为 `AppBar.bottom`（`PreferredSizeWidget`）。
+  /// - **仅暗色下视觉有效**：渐变色（`AppColors.auroraGradient`）在 light
+  ///   surface 上对比度不足，故 light 模式由调用方在 dark 判断下注入；
+  /// - **1px 视觉权重**：与列表项分隔线（`AppSpacing.divider` 0.5dp）
+  ///   形成「极光 1dp 顶 → 内容 → 极光 1dp 底」的纵向骨架；
+  /// - **不影响 AppBar 高度统计**：PreferredSize 高度 1 + toolbarHeight
+  ///   64 = 65dp，加 `actionsPadding` 后整体仍接近原生 AppBar 视觉尺寸。
+  ///
+  /// **不接管任何返回 / 路由行为**：仅作为视觉装饰 widget，不拦截 hitTest、
+  /// 不挂 Navigator observer，与 7dbdf7f / 31c4099 / 871af10 / 3af0715
+  /// 已建立的返回链路完全解耦。
+  static PreferredSizeWidget appBarBottomHairline() {
+    return const PreferredSize(
+      preferredSize: Size.fromHeight(1),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: AppColors.auroraGradient),
+        ),
+        child: SizedBox(height: 1),
+      ),
+    );
+  }
 }
 
 /// 主题模式 Provider。默认 [ThemeMode.dark]（暗色极光为主场），
 /// 用户切换后写入 [SharedPreferences] 持久化，重启不再回退到暗色。
-final themeProvider =
-    NotifierProvider<ThemeNotifier, ThemeMode>(ThemeNotifier.new);
+final themeProvider = NotifierProvider<ThemeNotifier, ThemeMode>(
+  ThemeNotifier.new,
+);
 
 class ThemeNotifier extends Notifier<ThemeMode> {
   static const String _prefsKey = 'app_theme_mode';

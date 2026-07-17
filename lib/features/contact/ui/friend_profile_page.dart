@@ -6,6 +6,7 @@ import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/nebula_dialog.dart';
+import '../../../core/widgets/nebula_scaffold.dart';
 import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
 import '../../conversation/data/conversation_id_utils.dart'
     show ConversationIdUtils;
@@ -22,11 +23,7 @@ class FriendProfilePage extends ConsumerStatefulWidget {
   final int uid;
   final String? display;
 
-  const FriendProfilePage({
-    super.key,
-    required this.uid,
-    this.display,
-  });
+  const FriendProfilePage({super.key, required this.uid, this.display});
 
   @override
   ConsumerState<FriendProfilePage> createState() => _FriendProfilePageState();
@@ -58,7 +55,7 @@ class _FriendProfilePageState extends ConsumerState<FriendProfilePage> {
     final name = friend?.display ?? _cachedName ?? widget.display ?? 'Unknown';
     final username = friend?.username ?? _cachedUsername;
 
-    return Scaffold(
+    return NebulaScaffold(
       appBar: AppBar(title: const Text('好友资料')),
       body: ListView(
         children: [
@@ -95,16 +92,18 @@ class _FriendProfilePageState extends ConsumerState<FriendProfilePage> {
                 Text(
                   key: const Key('friend_name'),
                   name,
-                  style: theme.textTheme.titleLarge
-                      ?.copyWith(fontWeight: FontWeight.w600),
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 if (username != null && username.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
                     key: const Key('friend_username'),
                     '@$username',
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: scheme.onSurfaceVariant),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ],
@@ -124,10 +123,11 @@ class _FriendProfilePageState extends ConsumerState<FriendProfilePage> {
                   ),
                   const Divider(height: 1),
                   ListTile(
-                    leading: Icon(Icons.person_remove_outlined,
-                        color: scheme.error),
-                    title: Text('删除好友',
-                        style: TextStyle(color: scheme.error)),
+                    leading: Icon(
+                      Icons.person_remove_outlined,
+                      color: scheme.error,
+                    ),
+                    title: Text('删除好友', style: TextStyle(color: scheme.error)),
                     onTap: () => _confirmDelete(context),
                   ),
                 ],
@@ -142,7 +142,10 @@ class _FriendProfilePageState extends ConsumerState<FriendProfilePage> {
   void _openChat(BuildContext context, String name) {
     final myId = ref.read(tokenManagerProvider).getCurrentUserId();
     if (myId == null) return;
-    final convId = ConversationIdUtils.buildPrivateConversationId(myId, widget.uid);
+    final convId = ConversationIdUtils.buildPrivateConversationId(
+      myId,
+      widget.uid,
+    );
     context.push('${RoutePaths.conversations}/$convId');
   }
 
@@ -169,7 +172,9 @@ class _FriendProfilePageState extends ConsumerState<FriendProfilePage> {
       confirmStyle: NebulaDialogStyle.destructive,
       loadingMessage: '正在删除...',
       onConfirm: () async {
-        await ref.read(contactNotifierProvider.notifier).deleteFriend(widget.uid);
+        await ref
+            .read(contactNotifierProvider.notifier)
+            .deleteFriend(widget.uid);
         return true;
       },
     );

@@ -7,6 +7,7 @@ import '../../../../core/utils/nebula_logger.dart';
 import '../../../../core/widgets/app_refresh_indicator.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/nebula_dialog.dart';
+import '../../../../core/widgets/nebula_scaffold.dart';
 import '../../../../core/widgets/operation_spinner.dart';
 import '../../../../core/widgets/refresh_button.dart';
 import '../../../../core/widgets/shimmer_list.dart';
@@ -55,8 +56,7 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
     // 副作用：errorMessage 变化时弹 SnackBar + 消费（重复相同值不触发）
     ref.listen<GroupInfoPageState>(groupInfoViewModelProvider, (prev, next) {
       if (next is GroupInfoPageReady && next.errorMessage != null) {
-        final prevError =
-            prev is GroupInfoPageReady ? prev.errorMessage : null;
+        final prevError = prev is GroupInfoPageReady ? prev.errorMessage : null;
         if (next.errorMessage != prevError) {
           TopNotification.showErrorCtx(context, next.errorMessage!);
           vm.clearError();
@@ -107,7 +107,8 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
               ),
               onPressed: operatingMessage != null
                   ? null
-                  : () => _editGroupName(context, group.name, widget.groupId, vm),
+                  : () =>
+                        _editGroupName(context, group.name, widget.groupId, vm),
             ),
         ];
         body = GroupInfoContent(
@@ -120,14 +121,12 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
           vm: vm,
           theme: theme,
           onRefresh: onRefresh,
-          onInviteMembers: () =>
-              _inviteMembers(context, widget.groupId, vm),
+          onInviteMembers: () => _inviteMembers(context, widget.groupId, vm),
           onEditName: (name) =>
               _editGroupName(context, name, widget.groupId, vm),
           onKick: (uid, name) =>
               _confirmKick(context, uid, name, widget.groupId, vm),
-          onLeave: (name) =>
-              _confirmLeave(context, name, widget.groupId, vm),
+          onLeave: (name) => _confirmLeave(context, name, widget.groupId, vm),
           // 显式直达群会话（groupId 即会话 ID），与建群成功 pushReplacement 同一范式。
           // 不依赖「从群聊进入」的隐式 pop 假设，避免从群列表/搜索进入时退回错误页甚至退出 app。
           onEnterChat: () => context.pushReplacement(
@@ -140,11 +139,8 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
         body = const ShimmerGroupInfo();
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('群信息'),
-        actions: actions,
-      ),
+    return NebulaScaffold(
+      appBar: AppBar(title: const Text('群信息'), actions: actions),
       body: body,
     );
   }
