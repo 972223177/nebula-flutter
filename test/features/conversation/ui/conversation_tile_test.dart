@@ -13,7 +13,7 @@ ConversationModel _conv({String name = '测试会话'}) =>
 void main() {
   // 暗色极光主场必须包 NebulaBackground，否则 Scaffold 底色是 light surface，
   // 弹窗/底色断言不准。
-  Widget _wrap(Widget child) {
+  Widget wrap(Widget child) {
     return ProviderScope(
       child: MaterialApp(home: Scaffold(body: child)),
     );
@@ -21,7 +21,7 @@ void main() {
 
   testWidgets('onDelete 为 null 应 不含 Slidable（无侧滑）', (tester) async {
     await tester.pumpWidget(
-      _wrap(
+      wrap(
         ListView(
           children: [ConversationTile(conversation: _conv(), onTap: () {})],
         ),
@@ -34,7 +34,7 @@ void main() {
 
   testWidgets('onDelete 不为 null 应 含 Slidable（左滑露出删除按钮）', (tester) async {
     await tester.pumpWidget(
-      _wrap(
+      wrap(
         ListView(
           children: [
             ConversationTile(
@@ -57,7 +57,7 @@ void main() {
 
   testWidgets('暗色极光主场 应 使用 NebulaListTile 替代 Card 包壳', (tester) async {
     await tester.pumpWidget(
-      _wrap(
+      wrap(
         ListView(
           children: [ConversationTile(conversation: _conv(), onTap: () {})],
         ),
@@ -74,7 +74,7 @@ void main() {
     'Slidable 的 endActionPane 应 含 BehindMotion + delete SlidableAction',
     (tester) async {
       await tester.pumpWidget(
-        _wrap(
+        wrap(
           ListView(
             children: [
               ConversationTile(
@@ -106,7 +106,7 @@ void main() {
 
   testWidgets('点击 SlidableAction 应 触发 NebulaDialog 二次确认', (tester) async {
     await tester.pumpWidget(
-      _wrap(
+      wrap(
         ListView(
           children: [
             ConversationTile(
@@ -133,7 +133,7 @@ void main() {
 
   testWidgets('长按 应 程序化展开 Slidable（plan 后续功能）', (tester) async {
     await tester.pumpWidget(
-      _wrap(
+      wrap(
         ListView(
           children: [
             ConversationTile(
@@ -170,7 +170,7 @@ void main() {
 
   testWidgets('onDelete 为 null 时 长按 应 不展开 Slidable', (tester) async {
     await tester.pumpWidget(
-      _wrap(
+      wrap(
         ListView(
           children: [ConversationTile(conversation: _conv(), onTap: () {})],
         ),

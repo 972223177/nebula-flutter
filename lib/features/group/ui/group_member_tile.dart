@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
@@ -105,7 +106,7 @@ class GroupMemberTile extends StatelessWidget {
       trailing: onKick != null
           ? IconButton(
               icon: const Icon(Icons.person_remove_outlined, size: 20),
-              color: scheme.error,
+              color: AppColors.danger,
               tooltip: '踢出',
               onPressed: onKick,
             )

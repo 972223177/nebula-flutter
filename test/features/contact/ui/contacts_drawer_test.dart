@@ -11,9 +11,9 @@ import 'package:nebula_flutter/features/model_management/providers/model_provide
 /// 测试假数据：模拟 ContactListPageReady 状态。
 class _FakeContactListNotifier extends ContactListPageNotifier {
   @override
-  ContactListPageState build() => ContactListPageReady(
-    friends: const [],
-    groupedFriends: const {},
+  ContactListPageState build() => const ContactListPageReady(
+    friends: [],
+    groupedFriends: {},
     hasUnreadRequests: true,
   );
 }

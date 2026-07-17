@@ -93,7 +93,7 @@ class _SourceBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.xs,
-        vertical: AppSpacing.xs / 2,
+        vertical: AppSpacing.spacingHalf,
       ),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
@@ -120,7 +120,7 @@ class _RecommendedChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.xs,
-          vertical: AppSpacing.xs / 2,
+          vertical: AppSpacing.spacingHalf,
         ),
         decoration: BoxDecoration(
           color: scheme.secondaryContainer,

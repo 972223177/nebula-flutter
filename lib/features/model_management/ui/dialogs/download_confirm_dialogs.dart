@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 
 /// 蜂窝网络下载确认 Dialog。
@@ -21,11 +22,10 @@ class CellularConfirmDialog extends StatelessWidget {
 
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusXl)),
-      insetPadding:
-          const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-      actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
+      insetPadding: AppSpacing.alertDialogInset,
+      titlePadding: AppSpacing.alertDialogTitle,
+      contentPadding: AppSpacing.alertDialogContent,
+      actionsPadding: AppSpacing.alertDialogActions,
       title: Text('使用蜂窝网络下载？', style: textTheme.titleLarge),
       content: Text(
         '当前为蜂窝网络，下载可能消耗流量。是否继续下载 '
@@ -74,11 +74,10 @@ class DiskSpaceDialog extends StatelessWidget {
 
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusXl)),
-      insetPadding:
-          const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-      actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
+      insetPadding: AppSpacing.alertDialogInset,
+      titlePadding: AppSpacing.alertDialogTitle,
+      contentPadding: AppSpacing.alertDialogContent,
+      actionsPadding: AppSpacing.alertDialogActions,
       title: Text('存储空间不足', style: textTheme.titleLarge),
       content: Text(
         '下载模型需要 $neededGb GB，当前可用 $availableGb GB。'
@@ -119,11 +118,10 @@ class RamShortageDialog extends StatelessWidget {
 
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusXl)),
-      insetPadding:
-          const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-      actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
+      insetPadding: AppSpacing.alertDialogInset,
+      titlePadding: AppSpacing.alertDialogTitle,
+      contentPadding: AppSpacing.alertDialogContent,
+      actionsPadding: AppSpacing.alertDialogActions,
       title: Text('运行内存不足', style: textTheme.titleLarge),
       content: Text(
         '加载该模型需要约 $neededMb MB 可用内存，当前仅 $availableMb MB。'
@@ -155,11 +153,10 @@ class BackgroundPauseDialog extends StatelessWidget {
 
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusXl)),
-      insetPadding:
-          const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-      actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
+      insetPadding: AppSpacing.alertDialogInset,
+      titlePadding: AppSpacing.alertDialogTitle,
+      contentPadding: AppSpacing.alertDialogContent,
+      actionsPadding: AppSpacing.alertDialogActions,
       title: Text('下载已暂停', style: textTheme.titleLarge),
       content: const Text(
         'App 进入后台，下载已自动暂停。返回前台后将自动继续。',
@@ -185,15 +182,13 @@ class LargeFileRiskDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
 
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusXl)),
-      insetPadding:
-          const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-      actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
+      insetPadding: AppSpacing.alertDialogInset,
+      titlePadding: AppSpacing.alertDialogTitle,
+      contentPadding: AppSpacing.alertDialogContent,
+      actionsPadding: AppSpacing.alertDialogActions,
       title: Text('大文件内存风险提示', style: textTheme.titleLarge),
       content: const Text(
         '大于 2GB 的模型文件在加载时会占用大量内存，可能导致设备卡顿或'
@@ -209,7 +204,7 @@ class LargeFileRiskDialog extends StatelessWidget {
           child: const Text('我知道了'),
         ),
       ],
-      icon: Icon(Icons.warning_amber_rounded, color: scheme.error),
+      icon: const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
     );
   }
 }

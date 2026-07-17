@@ -34,7 +34,7 @@ void main() {
       _withPlatform(TargetPlatform.android, () async {
         await tester.pumpWidget(
           _wrap(
-            NebulaScaffold(body: Center(child: Text('内容'))),
+            const NebulaScaffold(body: Center(child: Text('内容'))),
             themeMode: ThemeMode.dark,
           ),
         );
@@ -51,7 +51,7 @@ void main() {
       _withPlatform(TargetPlatform.android, () async {
         await tester.pumpWidget(
           _wrap(
-            NebulaScaffold(body: Center(child: Text('内容'))),
+            const NebulaScaffold(body: Center(child: Text('内容'))),
             themeMode: ThemeMode.light,
           ),
         );
@@ -90,8 +90,8 @@ void main() {
         await tester.pumpWidget(
           _wrap(
             NebulaScaffold(
-              appBar: AppBar(title: Text('标题')),
-              body: Center(child: Text('内容')),
+              appBar: AppBar(title: const Text('标题')),
+              body: const Center(child: Text('内容')),
             ),
             themeMode: ThemeMode.dark,
           ),
@@ -125,7 +125,7 @@ void main() {
       _withPlatform(TargetPlatform.android, () async {
         await tester.pumpWidget(
           _wrap(
-            NebulaScaffold(body: Center(child: Text('内容'))),
+            const NebulaScaffold(body: Center(child: Text('内容'))),
             themeMode: ThemeMode.dark,
           ),
         );
@@ -146,7 +146,7 @@ void main() {
       _withPlatform(TargetPlatform.macOS, () async {
         await tester.pumpWidget(
           _wrap(
-            NebulaScaffold(body: Center(child: Text('内容'))),
+            const NebulaScaffold(body: Center(child: Text('内容'))),
             themeMode: ThemeMode.dark,
           ),
         );
@@ -166,8 +166,8 @@ void main() {
         await tester.pumpWidget(
           _wrap(
             NebulaScaffold(
-              appBar: AppBar(title: Text('标题')),
-              body: Center(child: Text('内容')),
+              appBar: AppBar(title: const Text('标题')),
+              body: const Center(child: Text('内容')),
             ),
             themeMode: ThemeMode.dark,
           ),
@@ -185,7 +185,7 @@ void main() {
       _withPlatform(TargetPlatform.windows, () async {
         await tester.pumpWidget(
           _wrap(
-            NebulaScaffold(body: Center(child: Text('内容'))),
+            const NebulaScaffold(body: Center(child: Text('内容'))),
             themeMode: ThemeMode.dark,
           ),
         );
@@ -199,7 +199,7 @@ void main() {
       _withPlatform(TargetPlatform.linux, () async {
         await tester.pumpWidget(
           _wrap(
-            NebulaScaffold(body: Center(child: Text('内容'))),
+            const NebulaScaffold(body: Center(child: Text('内容'))),
             themeMode: ThemeMode.dark,
           ),
         );

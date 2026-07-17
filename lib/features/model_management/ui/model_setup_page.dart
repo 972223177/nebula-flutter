@@ -545,7 +545,7 @@ class _BundledEmbeddingCard extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: AppSpacing.xs,
-                                vertical: AppSpacing.xs / 2,
+                                vertical: AppSpacing.spacingHalf,
                               ),
                               decoration: BoxDecoration(
                                 color: scheme.secondaryContainer,
@@ -563,7 +563,7 @@ class _BundledEmbeddingCard extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: AppSpacing.xs,
-                              vertical: AppSpacing.xs / 2,
+                              vertical: AppSpacing.spacingHalf,
                             ),
                             decoration: BoxDecoration(
                               color: scheme.surfaceContainerHighest,

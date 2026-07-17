@@ -240,12 +240,12 @@ class _NebulaAlertDialog extends StatelessWidget {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         ),
-        // M3: 容器内边距 24dp
-        insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-        titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-        contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        // M3: 容器内边距 24dp（来自 AppSpacing.alertDialog* token）
+        insetPadding: AppSpacing.alertDialogInset,
+        titlePadding: AppSpacing.alertDialogTitle,
+        contentPadding: AppSpacing.alertDialogContent,
         // M3: actions 与 content 间距 24dp, 按钮间 8dp
-        actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
+        actionsPadding: AppSpacing.alertDialogActions,
         buttonPadding: const EdgeInsets.symmetric(horizontal: 12),
         actionsOverflowDirection: VerticalDirection.up,
         actionsOverflowAlignment: OverflowBarAlignment.end,

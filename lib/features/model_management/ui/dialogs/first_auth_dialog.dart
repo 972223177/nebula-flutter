@@ -18,10 +18,10 @@ class FirstAuthDialog extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
       ),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-      actionsPadding: const EdgeInsets.fromLTRB(8, 0, 24, 24),
+      insetPadding: AppSpacing.alertDialogInset,
+      titlePadding: AppSpacing.alertDialogTitle,
+      contentPadding: AppSpacing.alertDialogContent,
+      actionsPadding: AppSpacing.alertDialogActions,
       title: Text('启用 AI 智能回复', style: textTheme.titleLarge),
       content: Text(
         'AI 在设备本地运行，不上传任何消息。AI 生成内容仅供参考，'

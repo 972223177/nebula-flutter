@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
@@ -57,51 +55,6 @@ class AppGlow extends StatelessWidget {
         ),
       ),
       child: child,
-    );
-  }
-}
-
-/// 轻玻璃表面 — 半透明 + 背景模糊，用于悬浮层（AppBar / BottomBar）。
-///
-/// 与纯 glassmorphism 不同，此处模糊度克制（默认 12），仅提供
-/// 极光风格所需的"磨砂"质感，性能开销可控。
-class GlassSurface extends StatelessWidget {
-  /// 子组件。
-  final Widget child;
-
-  /// 表面填充色（通常传 `colorScheme.surface` 的半透明变体）。
-  final Color color;
-
-  /// 背景模糊半径。
-  final double blur;
-
-  /// 圆角。
-  final BorderRadius borderRadius;
-
-  /// 内边距。
-  final EdgeInsets padding;
-
-  const GlassSurface({
-    super.key,
-    required this.child,
-    required this.color,
-    this.blur = 12,
-    this.borderRadius = BorderRadius.zero,
-    this.padding = EdgeInsets.zero,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: borderRadius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(color: color),
-          child: child,
-        ),
-      ),
     );
   }
 }

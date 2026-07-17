@@ -11,6 +11,7 @@ import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_colors.dart';
 import '../data/models/friend_model.dart';
 import '../providers/friend_request_view_model.dart';
 
@@ -201,7 +202,7 @@ class _RequestTile extends StatelessWidget {
                 children: [
                   _ActionButton(
                     icon: Icons.close,
-                    color: scheme.error,
+                    color: AppColors.danger,
                     tooltip: '拒绝',
                     onTap: onReject,
                   ),

@@ -135,18 +135,23 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         slideBegin: const Offset(0, 0.2),
                         delay: AppMotion.fast,
                         duration: AppMotion.slow,
-                        child: ShaderMask(
-                          shaderCallback: (bounds) => const LinearGradient(
-                            colors: AppColors.auroraGradient,
-                          ).createShader(bounds),
-                          child: Text(
-                            'Nebula Chat',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.headlineMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              // ShaderMask 以渐变覆盖白色文本，白色仅作 modulate 载体。
-                              color: Colors.white,
-                              letterSpacing: 0.5,
+                        // 外层 RepaintBoundary 隔离父级重建对 ShaderMask 重跑的牵连——
+                        // 未隔离时父级（Page）任何 rebuild 都会让 createShader 重新执行，
+                        // 1 帧多次创建 Shader 是 09-08 性能 profile 中观察到的次要开销点。
+                        child: RepaintBoundary(
+                          child: ShaderMask(
+                            shaderCallback: (bounds) => const LinearGradient(
+                              colors: AppColors.auroraGradient,
+                            ).createShader(bounds),
+                            child: Text(
+                              'Nebula Chat',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.headlineMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                // ShaderMask 以渐变覆盖白色文本，白色仅作 modulate 载体。
+                                color: Colors.white,
+                                letterSpacing: 0.5,
+                              ),
                             ),
                           ),
                         ),

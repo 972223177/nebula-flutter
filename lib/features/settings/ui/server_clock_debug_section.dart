@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../../../core/services/server_clock.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 
 /// ServerClock 调试面板（仅 debug 模式可见）。
@@ -143,13 +144,13 @@ class _DebugRow extends StatelessWidget {
 
     Color? valueColor;
     if (highlight) {
-      valueColor = scheme.error;
+      valueColor = AppColors.danger;
     } else if (warn) {
-      valueColor = scheme.tertiary;
+      valueColor = AppColors.warning;
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs - 1),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.spacingThird),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
