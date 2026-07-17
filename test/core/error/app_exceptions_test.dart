@@ -49,6 +49,19 @@ void main() {
     });
 
     test('所有异常类型可通过 switch 匹配', () {
+      // Dart 3 sealed class 约束：AppException 的全部子类必须在 switch
+      // 穷尽。新增子类（CancelledException）时必须同步此处 switch 分支，
+      // 否则编译失败（CancelledException() is not exhaustively matched）。
+      // 同步追加 6 种异常类型的 switch 命中测试，避免漏覆盖。
+      AppException pickByType(AppException e) => e;
+      expect(pickByType(const NetworkException('n')), isA<NetworkException>());
+      expect(pickByType(const UnauthorizedException('u')), isA<UnauthorizedException>());
+      expect(pickByType(const ServerException('s', code: 1)), isA<ServerException>());
+      expect(pickByType(const CacheException('c')), isA<CacheException>());
+      expect(pickByType(const RateLimitException('r')), isA<RateLimitException>());
+      expect(pickByType(const LlmRuntimeException('l')), isA<LlmRuntimeException>());
+      expect(pickByType(const CancelledException()), isA<CancelledException>());
+
       final AppException exception = const NetworkException('网络错误');
       final type = switch (exception) {
         NetworkException _ => 'network',
@@ -57,6 +70,7 @@ void main() {
         CacheException _ => 'cache',
         RateLimitException _ => 'rate_limit',
         LlmRuntimeException _ => 'llm_runtime',
+        CancelledException _ => 'cancelled',
       };
       expect(type, equals('network'));
     });
