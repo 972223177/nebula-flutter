@@ -28,7 +28,30 @@ import '../features/settings/ui/settings_page.dart';
 import 'auth_guard.dart';
 import 'route_observer.dart';
 
-/// GoRouter 配置。
+/// GoRouter 配置（路由单一事实源）。
+///
+/// # 启动流程
+/// AppInit.run()
+///   └─ Future.microtask: authNotifier.checkAuth()
+///        → state 变化 → AuthListenable 通知 GoRouter
+///          → redirect 重新评估 → 自动跳转到目标页
+/// SplashPage 是纯 StatelessWidget（仅 loading UI，无业务逻辑）。
+/// GoRouter 通过 refreshListenable: authListenableProvider 监听 auth 状态，
+/// 状态变更时自动重新执行 redirect 完成跳转。
+/// 禁止在页面 initState/build 中手动导航或修改 provider。
+///
+/// # 路由表
+/// | 路径 | 页面 | 守卫 |
+/// |------|------|------|
+/// | /splash | SplashPage（无 Token 直接跳登录） | 无 |
+/// | /auth/login | LoginPage | 已登录→/conversations |
+/// | /auth/register | RegisterPage | 已登录→/conversations |
+/// | /conversations | HomePage (StatefulShellRoute) | 未登录→/auth/login |
+/// | /conversations/:conversationId | ChatPage（顶层全屏） | 未登录→/auth/login |
+/// | 其余顶层全屏路由 | Settings / 群组 / 联系人 / AI 助手 / 法律文档 等 | 见各 GoRoute |
+///
+/// # AuthGuard 逻辑
+/// /splash 不拦截 → unknown 不拦截 → unauthenticated 重定向 → authenticated 在 auth 页重定向。
 ///
 /// Tab: 消息 | 我的。联系人抽屉由 [Scaffold.drawer]（[ContactsDrawerPage]）
 /// 承载，不在路由表中。ChatPage / SettingsPage 是顶层全屏路由，遮盖底部导航。

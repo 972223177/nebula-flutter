@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/services/local/database_provider.dart';
+import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_list_view.dart';
@@ -34,7 +35,7 @@ class GroupListPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final groupsAsync = ref.watch(userGroupsProvider);
     final scheme = Theme.of(context).colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
     return NebulaScaffold(
       appBar: AppBar(

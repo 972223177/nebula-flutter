@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_elevation.dart';
+import '../../../../core/theme/app_opacity.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../ai_assistant/data/models/character_role.dart';
 
@@ -29,7 +30,7 @@ class CharacterPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
     return DraggableScrollableSheet(
       expand: false,

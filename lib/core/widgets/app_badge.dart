@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_elevation.dart';
+import '../theme/app_shape.dart';
 import '../theme/app_spacing.dart';
 
 /// 暗色极光品牌徽标 — 数字胶囊（独立 widget）或红点（依附 child）。
@@ -87,7 +88,7 @@ class _CountBadge extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(AppSpacing.md),
+        borderRadius: BorderRadius.circular(AppShape.medium),
         boxShadow: AppElevation.glow(color, opacity: 0.45, blur: 14),
       ),
       child: Text(

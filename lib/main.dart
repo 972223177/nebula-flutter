@@ -166,8 +166,10 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
       // BackButtonDispatcher 做二次退出，真正退出走显式 SystemNavigator.pop），
       // 故恒置 true，确保框架始终处理返回。详见 docs/_meta/ 之外的返回改造说明。
       onNavigationNotification: forceFrameworkHandlesBack,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
+      // 由 (亮度, 调色板) 构建：themeMode 控制明暗，paletteProvider 控制品牌
+      // 色族；二者任一变化均触发重建，默认调色板下与既有 light/dark 像素等价。
+      theme: AppTheme.fromPalette(Brightness.light, ref.watch(paletteProvider)),
+      darkTheme: AppTheme.fromPalette(Brightness.dark, ref.watch(paletteProvider)),
       themeMode: ref.watch(themeProvider),
       // 主题切换 250ms crossfade（plan 微交互清单）：浅/暗切换时颜色
       // 与 surface 层级平滑过渡，避免硬切。曲线走 AppMotion.standard。
@@ -266,7 +268,10 @@ class _NebulaAppState extends ConsumerState<NebulaApp> {
                 setState(() => _error = null);
                 Future.microtask(_bootstrap);
               },
-              child: const Text('重试', style: TextStyle(color: AppColors.onDeepMuted)),
+              child: const Text(
+                '重试',
+                style: TextStyle(color: AppColors.onDeepMuted),
+              ),
             ),
           ],
         ),

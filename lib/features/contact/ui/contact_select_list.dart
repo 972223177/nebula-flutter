@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_elevation.dart';
+import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/letter_index_bar.dart';
 import '../data/models/friend_model.dart';
@@ -103,7 +104,7 @@ class _ContactSelectListState extends State<ContactSelectList> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
     final letters = widget.groupedFriends.keys.toList();
     final isSelectMode = widget.onToggle != null;
 

@@ -33,9 +33,9 @@ abstract final class AppElevation {
       );
 
   /// 极淡投影（保留 M3 0.5dp 语义，用于浅色模式兼容）。
-  static const List<BoxShadow> hairline = <BoxShadow>[
+  static final List<BoxShadow> hairline = <BoxShadow>[
     BoxShadow(
-      color: Color(0x0D000000),
+      color: Colors.black.withValues(alpha: 0.05),
       blurRadius: 1,
       spreadRadius: 0,
       offset: Offset(0, 0.5),

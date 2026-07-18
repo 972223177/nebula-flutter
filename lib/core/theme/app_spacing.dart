@@ -63,6 +63,9 @@ abstract final class AppSpacing {
   static const double radiusLg = 16;
   static const double radiusXl = 28;
 
+  /// 完全圆角（999dp，胶囊 / 头像 / 全圆角按钮）。
+  static const double radiusFull = 999;
+
   // ── 常用复合内边距 ──
 
   /// 列表项水平内边距（M3 ListTile 标准）

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_motion.dart';
+import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/entrance.dart';
@@ -31,7 +32,7 @@ class ConversationListPage extends ConsumerWidget {
 
     // 软分组底色：surfaceContainerLow @ 0.5 alpha，与 Scaffold 底色
     // (seedDeep) 区分开但足够低调，避免抢主品牌色风头。
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),

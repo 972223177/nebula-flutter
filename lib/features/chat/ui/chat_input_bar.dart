@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 
 /// 输入栏组件。
 class ChatInputBar extends StatefulWidget {
@@ -89,11 +90,11 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
     return Container(
       decoration: BoxDecoration(
-        // 暗色极光主场：与 Scaffold 背景同源（AppColors.seedDeep），
+        // 暗色极光主场：与 Scaffold 背景同源（AuroraColors.dark.seedDeep），
         // 让输入栏视觉融入背景层，靠 outlineVariant 上边线划分（plan PR1A 后续）。
         // light 模式保持 scheme.surface（stock M3）。
         color: Theme.of(context).brightness == Brightness.dark
-            ? AppColors.seedDeep
+            ? (Theme.of(context).extension<AuroraColors>() ?? AuroraColors.dark).seedDeep
             : scheme.surface,
         border: Border(top: BorderSide(color: scheme.outlineVariant)),
       ),

@@ -6,7 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_spacing.dart';
 import 'app_colors.dart';
+import 'app_palette.dart';
 import 'app_typography.dart';
+import 'aurora_colors.dart';
+import 'app_icon_size.dart';
 import '../utils/providers.dart';
 
 /// 应用主题定义。
@@ -15,23 +18,34 @@ import '../utils/providers.dart';
 /// [AppColors.seed]，并注入极光青绿 [AppColors.aurora] 作为 tertiary 互补色，
 /// 构成"暗色极光 / Glow"视觉体系。暗色为默认主题，光晕替代硬投影。
 class AppTheme {
-  /// 浅色主题。
+  /// 浅色主题（默认调色板）。
   static ThemeData get light => _build(Brightness.light);
 
-  /// 暗色主题（默认，极光视觉主场）。
+  /// 暗色主题（默认调色板，极光视觉主场）。
   static ThemeData get dark => _build(Brightness.dark);
 
-  static ThemeData _build(Brightness brightness) {
+  /// 由 (亮度, 调色板) 构建主题。默认 [AppPalette.aurora] 保证与既有
+  /// [light]/[dark] 像素等价；后续 phase 传入不同 [AppPalette] 即可换肤。
+  static ThemeData fromPalette(
+    Brightness brightness, [
+    AppPalette palette = AppPalette.aurora,
+  ]) =>
+      _build(brightness, palette);
+
+  static ThemeData _build(
+    Brightness brightness, [
+    AppPalette palette = AppPalette.aurora,
+  ]) {
     final base = ColorScheme.fromSeed(
-      seedColor: AppColors.seed,
+      seedColor: palette.seed,
       brightness: brightness,
     );
     // 注入极光青绿互补色，使 glow / tertiary 语义具备现成取色点。
     final scheme = base.copyWith(
-      tertiary: AppColors.aurora,
-      onTertiary: AppColors.onAurora,
-      tertiaryContainer: AppColors.aurora.withValues(alpha: 0.16),
-      onTertiaryContainer: AppColors.aurora,
+      tertiary: palette.accent,
+      onTertiary: palette.onAccent,
+      tertiaryContainer: palette.accent.withValues(alpha: 0.16),
+      onTertiaryContainer: palette.accent,
     );
     final bool isDark = brightness == Brightness.dark;
     final textTheme = AppTypography.build(scheme, brightness);
@@ -44,7 +58,7 @@ class AppTheme {
       // 5 端底色 commit 3906751、Android SplashScreen commit 433c78b
       // 保持视觉一致，避免 splash → home 颜色跳变）。
       // light 模式保持 stock M3 `scheme.surface` 平涂。
-      scaffoldBackgroundColor: isDark ? AppColors.seedDeep : scheme.surface,
+      scaffoldBackgroundColor: isDark ? palette.seedDeep : scheme.surface,
 
       // ── AppBar ──
       appBarTheme: AppBarTheme(
@@ -64,6 +78,9 @@ class AppTheme {
           vertical: AppSpacing.none,
         ),
         toolbarHeight: 64,
+        iconTheme: IconThemeData(color: scheme.onSurface, size: AppIconSize.lg),
+        actionsIconTheme:
+            IconThemeData(color: scheme.onSurface, size: AppIconSize.lg),
       ),
 
       // ── Card（暗色下 1px 描边替代硬投影）──
@@ -73,9 +90,7 @@ class AppTheme {
       cardTheme: CardThemeData(
         elevation: isDark ? 0 : 0.5,
         shadowColor: null,
-        color: isDark
-            ? scheme.surfaceContainer.withValues(alpha: 0.4)
-            : scheme.surfaceContainer,
+        color: scheme.surfaceContainer,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           side: isDark
@@ -95,6 +110,7 @@ class AppTheme {
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
         ),
         minVerticalPadding: AppSpacing.sm,
+        iconColor: scheme.onSurfaceVariant,
       ),
 
       // ── Input ──
@@ -170,6 +186,10 @@ class AppTheme {
         ),
         selectedColor: isDark ? scheme.primary.withValues(alpha: 0.15) : null,
         checkmarkColor: isDark ? scheme.primary : null,
+        iconTheme: IconThemeData(
+          color: scheme.onSurfaceVariant,
+          size: AppIconSize.sm,
+        ),
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.sm,
           vertical: 0,
@@ -177,6 +197,9 @@ class AppTheme {
       ),
 
       // ── FAB ──
+      // 注：本 Flutter 版本 FloatingActionButtonThemeData 无 shadowColor 参数，
+      // 主题层无法表达极光光晕；暗色光晕须在建 FAB 的组件处用 BoxShadow 实现，
+      // 故此处沿用 M3 stock elevation 2（零视觉变化）。
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         elevation: 2,
         shape: RoundedRectangleBorder(
@@ -200,6 +223,31 @@ class AppTheme {
         elevation: 0,
         type: BottomNavigationBarType.fixed,
         backgroundColor: isDark ? AppColors.transparent : scheme.surface,
+        selectedItemColor: AppColors.aurora,
+        unselectedItemColor: scheme.onSurfaceVariant,
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: isDark ? AppColors.transparent : scheme.surface,
+        indicatorColor:
+            isDark ? AppColors.transparent : scheme.surfaceContainerHighest,
+        iconTheme: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return IconThemeData(
+              color: isDark ? AppColors.aurora : scheme.onSurface,
+              size: AppIconSize.lg,
+            );
+          }
+          return IconThemeData(color: scheme.onSurfaceVariant, size: AppIconSize.lg);
+        }),
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final base = AppTypography.build(scheme, brightness).labelMedium;
+          if (states.contains(WidgetState.selected)) {
+            return base?.copyWith(
+              color: isDark ? AppColors.aurora : scheme.onSurface,
+            );
+          }
+          return base?.copyWith(color: scheme.onSurfaceVariant);
+        }),
       ),
 
       // ── Dialog / Sheet / Drawer（统一 28dp 圆角 + 暗色极光主场）──
@@ -267,9 +315,46 @@ class AppTheme {
         linearTrackColor: scheme.surfaceContainerHighest,
       ),
 
+      // ── ComponentTheme 补齐（THEME-10）──
+      tabBarTheme: TabBarThemeData(
+        labelColor: scheme.onSurface,
+        unselectedLabelColor: scheme.onSurfaceVariant,
+        indicatorColor: AppColors.aurora,
+        dividerColor: scheme.outlineVariant,
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: isDark ? scheme.surfaceContainerHighest : scheme.inverseSurface,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+        ),
+        textStyle: TextStyle(
+          color: isDark ? scheme.onSurface : scheme.onInverseSurface,
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: isDark ? scheme.surfaceContainerHighest : null,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+        ),
+        textStyle: TextStyle(color: scheme.onSurface),
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: AppColors.aurora,
+        selectionColor: AppColors.aurora.withValues(alpha: 0.3),
+        selectionHandleColor: AppColors.aurora,
+      ),
+      splashFactory: InkRipple.splashFactory,
+      highlightColor: AppColors.aurora.withValues(alpha: 0.12),
+
       // ── 图标 ──
-      iconTheme: IconThemeData(color: scheme.onSurface, size: 24),
-      primaryIconTheme: IconThemeData(color: scheme.onPrimary, size: 24),
+      iconTheme: IconThemeData(color: scheme.onSurface, size: AppIconSize.md),
+      primaryIconTheme: IconThemeData(color: scheme.onPrimary, size: AppIconSize.md),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          foregroundColor: scheme.onSurface,
+          iconSize: AppIconSize.lg,
+        ),
+      ),
 
       // ── 滚动条（极光细线）──
       scrollbarTheme: ScrollbarThemeData(
@@ -298,6 +383,13 @@ class AppTheme {
           TargetPlatform.linux: FadeThroughPageTransitionsBuilder(),
         },
       ),
+    ).copyWith(
+      // 暗色极光主场语义色扩展（THEME-01）：经
+      // `Theme.of(context).extension<AuroraColors>()` 取用深底 / 极光 / 渐变
+      // / 前景 / 遮罩，替代散落的 AppColors.seedDeep / Color(0x...) 硬编码。
+      extensions: <ThemeExtension<dynamic>>[
+        AuroraColors.fromPalette(palette, brightness),
+      ],
     );
   }
 
@@ -354,6 +446,36 @@ class ThemeNotifier extends Notifier<ThemeMode> {
     state = mode;
     final prefs = ref.read(sharedPreferencesProvider);
     unawaited(prefs.setString(_prefsKey, mode.name));
+  }
+}
+
+/// 当前品牌调色板 Provider。默认 [AppPalette.aurora]；后续 phase 可由设置页
+/// 切换并持久化（SharedPreferences），切换后主题随 [AppTheme.fromPalette] 重建。
+///
+/// 与 [themeProvider]（明暗）正交：二者组合决定最终视觉，消费方无需感知。
+final paletteProvider = NotifierProvider<PaletteNotifier, AppPalette>(
+  PaletteNotifier.new,
+);
+
+class PaletteNotifier extends Notifier<AppPalette> {
+  static const String _prefsKey = 'app_palette_id';
+
+  @override
+  AppPalette build() {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final saved = prefs.getString(_prefsKey);
+    if (saved == null) return AppPalette.aurora;
+    return AppPalette.values.firstWhere(
+      (p) => p.id == saved,
+      orElse: () => AppPalette.aurora,
+    );
+  }
+
+  /// 切换品牌调色板并持久化偏好。
+  void setPalette(AppPalette palette) {
+    state = palette;
+    final prefs = ref.read(sharedPreferencesProvider);
+    unawaited(prefs.setString(_prefsKey, palette.id));
   }
 }
 

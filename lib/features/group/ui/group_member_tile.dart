@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_elevation.dart';
+import '../../../core/theme/app_icon_size.dart';
+import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../data/models/group_model.dart';
@@ -94,7 +96,7 @@ class GroupMemberTile extends StatelessWidget {
                 vertical: AppSpacing.xs,
               ),
               decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: 0.12),
+                color: scheme.primary.withValues(alpha: AppOpacity.pressed),
                 borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
               ),
               child: Text(
@@ -110,7 +112,7 @@ class GroupMemberTile extends StatelessWidget {
       ),
       trailing: onKick != null
           ? IconButton(
-              icon: const Icon(Icons.person_remove_outlined, size: 20),
+              icon: const Icon(Icons.person_remove_outlined, size: AppIconSize.sm),
               color: AppColors.danger,
               tooltip: '踢出',
               onPressed: onKick,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/aurora_colors.dart';
 import 'app_glow.dart';
 
 /// 全屏暗色极光背景层 — 与应用图标（`nebula_icon.svg`）同源的深紫极光底。
@@ -27,20 +28,25 @@ class NebulaBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 极光色随调色板（AppPalette）变化：halo 取 AuroraColors 扩展的 seedDeep /
+    // aurora，默认调色板下与既有 AppColors.seedDeep / aurora 像素等价。
+    final auroraColors = Theme.of(context).extension<AuroraColors>();
+    final seedColor = auroraColors?.seedDeep ?? AppColors.seedDeep;
+    final auroraColor = auroraColors?.aurora ?? AppColors.aurora;
     return RepaintBoundary(
       child: Stack(
         children: [
           const Positioned.fill(child: AuroraGradient()),
-          const Positioned(
+          Positioned(
             top: -120,
             left: -80,
-            child: IgnorePointer(child: _AuroraHalo(AppColors.seed, 0.18, 280)),
+            child: IgnorePointer(child: _AuroraHalo(seedColor, 0.18, 280)),
           ),
-          const Positioned(
+          Positioned(
             bottom: -100,
             right: -60,
             child: IgnorePointer(
-              child: _AuroraHalo(AppColors.aurora, 0.12, 260),
+              child: _AuroraHalo(auroraColor, 0.12, 260),
             ),
           ),
           child,

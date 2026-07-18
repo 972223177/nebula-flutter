@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_shape.dart';
 import '../theme/app_spacing.dart';
 
 /// 通用底部弹窗组件 — 全局统一 M3 视觉与交互规范。
@@ -63,7 +64,7 @@ class NebulaSheet {
       isDismissible: isDismissible,
       // M3: 底部弹窗形状 topLeft/topRight 28dp 圆角，bottom 平直
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppShape.sheet)),
       ),
       // M3: 关闭拖拽手柄后默认与顶部 title 的距离 = 16dp
       showDragHandle: true,
@@ -114,7 +115,7 @@ class NebulaSheet {
       isDismissible: isDismissible,
       enableDrag: enableDrag,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppShape.sheet)),
       ),
       showDragHandle: false,
       builder: (ctx) => _SingleSelectAsyncSheet<T>(
@@ -142,7 +143,7 @@ class NebulaSheet {
       useRootNavigator: true,
       isDismissible: isDismissible,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppShape.sheet)),
       ),
       showDragHandle: true,
       builder: (ctx) => _SheetScaffold(
@@ -182,7 +183,7 @@ class NebulaSheet {
       useRootNavigator: true,
       isDismissible: isDismissible,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppShape.sheet)),
       ),
       showDragHandle: true,
       builder: (ctx) => _SheetScaffold(

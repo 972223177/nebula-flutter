@@ -105,6 +105,7 @@ dev_dependencies:
   build_runner: ^2.15.0            # 代码生成
   riverpod_generator: ^4.0.4
   drift_dev: ^2.34.0              # Drift 代码生成,与 drift 同步版本
+  golden_toolkit: ^0.15.0
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -123,6 +124,10 @@ flutter:
   # 09-04：embedding 模型 all-MiniLM-L6-v2-Q8_0 随包内置（免下载）
   assets:
     - assets/models/all-MiniLM-L6-v2-Q8_0.gguf
+    # VISREG-01 golden 测试字体 stub（测试沙箱无网络）：以 Roboto glyph 作为
+    # Space Grotesk / Manrope 的确定性替代，锁定暗色主题令牌而非具体字体字形。
+    - test/fonts/SpaceGrotesk-Regular.ttf
+    - test/fonts/Manrope-Regular.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

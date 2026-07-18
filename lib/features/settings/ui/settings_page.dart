@@ -8,6 +8,7 @@ import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_elevation.dart';
+import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/providers.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
@@ -118,7 +119,7 @@ class _AppearanceSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeProvider);
     final scheme = Theme.of(context).colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -181,7 +182,7 @@ class _PrivacySection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final approvalMode = ref.watch(privacyNotifierProvider);
     final scheme = Theme.of(context).colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -279,7 +280,7 @@ class _AiSection extends ConsumerWidget {
     final disableCtx = ref.watch(aiContextPrefProvider);
 
     final scheme = Theme.of(context).colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
     // 三态文案：检测中不误报「不支持」，避免检测尚未落定时的错误灰化提示。
     final aiSubtitle = aiSupported
         ? '在设备本地运行，不上传消息'

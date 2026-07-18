@@ -11,8 +11,8 @@ import 'app_spacing.dart';
 ///    页面单独再写一份 `inputDecoration`。
 ///
 /// 2. **暗色极光主场差异化**：dark mode 下不同场景的视觉语言不一样：
-///    - **auth**（登录 / 注册）：`filled:false` + 下划线 + focus 浮起 2dp
-///      primary underline（呼应「主品牌色贯穿」），让 Logo / 极光背景透出，
+///    - **auth**（登录 / 注册）：`filled:false` + 下划线 + focus 加粗主色
+///      下划线至 2dp（呼应「主品牌色贯穿」），让 Logo / 极光背景透出，
 ///      强化「沉浸输入」语义；
 ///    - 其他场景（chat / settings / search）：保留全局 filled 模式，
 ///      不强行差异化，避免视觉噪音。
@@ -40,8 +40,8 @@ abstract final class AppInputVariant {
   /// 视觉语言：
   /// - `filled: false`：留出 Logo / 极光背景透出，强化「沉浸输入」；
   /// - `border: UnderlineInputBorder`：未 focus 时单线 1dp 极淡 outline；
-  /// - `focusedBorder: UnderlineInputBorder(width: 2, color: primary)`：
-  ///   focus 时浮起 primary 2dp，呼应「主品牌色贯穿」语汇；
+/// - `focusedBorder: UnderlineInputBorder(width: 2, color: primary)`：
+///   focus 时加粗主色下划线至 2dp，呼应「主品牌色贯穿」语汇；
   /// - `labelStyle`：onSurface @ 70%；`floatingLabelStyle`：primary，
   ///   focus 时切换到 primary，与 underline 同源。
   /// - `contentPadding: horizontal:0, vertical: 16`：下划线场景下不需要左右

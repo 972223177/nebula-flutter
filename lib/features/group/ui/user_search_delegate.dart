@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../contact/data/repositories/friend_repository_provider.dart';
 import '../../../core/theme/app_elevation.dart';
+import '../../../core/theme/app_opacity.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../../generated/nebula/user/user.pb.dart';
 
@@ -61,7 +62,7 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
   Widget _buildSearchResults(BuildContext context) {
     if (query.trim().isEmpty) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
     return FutureBuilder<SearchUserResp>(
       future: _cachedSearch(context),

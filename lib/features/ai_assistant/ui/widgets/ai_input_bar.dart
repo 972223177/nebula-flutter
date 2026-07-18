@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_elevation.dart';
+import '../../../../core/theme/app_icon_size.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/aurora_colors.dart';
 
 /// 输入栏组件（禁用门控 + 发送/停止按钮）。
 class AiInputBar extends StatefulWidget {
@@ -57,11 +59,11 @@ class _AiInputBarState extends State<AiInputBar> {
     // MediaQuery.padding.bottom，避免与 SafeArea 重复计算导致底部过高留白。
     return Container(
       decoration: BoxDecoration(
-        // 暗色极光主场：与 Scaffold 背景同源（AppColors.seedDeep），
+        // 暗色极光主场：与 Scaffold 背景同源（AuroraColors.dark.seedDeep），
         // 让输入栏视觉融入背景层，靠 outlineVariant 上边线划分（plan PR1A 后续）。
         // light 模式保持 scheme.surface（stock M3）。
         color: Theme.of(context).brightness == Brightness.dark
-            ? AppColors.seedDeep
+            ? (Theme.of(context).extension<AuroraColors>() ?? AuroraColors.dark).seedDeep
             : scheme.surface,
         border: Border(
           top: BorderSide(color: scheme.outlineVariant, width: 0.5),
@@ -169,7 +171,7 @@ class _AiInputBarState extends State<AiInputBar> {
             AppSpacing.gapSm,
             TextButton.icon(
               onPressed: widget.onStop,
-              icon: Icon(Icons.stop, size: 16, color: scheme.error),
+              icon: Icon(Icons.stop, size: AppIconSize.xs, color: scheme.error),
               label: Text(
                 '停止生成',
                 style: Theme.of(

@@ -18,8 +18,5 @@
     "quantitative-trading@codebuddy-plugins-official": false,
     "startup-business-analyst@codebuddy-plugins-official": false,
     "systems-programming@codebuddy-plugins-official": false
-  },
-  "env": {
-    "CODEBUDDY_PLUGIN_DIRS": "${CODEBUDDY_PROJECT_DIR}/nebula-flutter-workflow"
   }
 }

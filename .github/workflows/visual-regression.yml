@@ -1,0 +1,21 @@
+name: Visual Regression
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  visual-regression:
+    name: Golden VISREG-01 (dark-only)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      # 像素 diff gate：任一幅 golden 与基线（docs/_ui_baseline/before-v2/）
+      # 出现非预期差异即退出非零，阻断合并。
+      - run: flutter test test/visual_regression/

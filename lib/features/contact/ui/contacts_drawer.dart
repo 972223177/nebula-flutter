@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_elevation.dart';
+import '../../../core/theme/app_icon_size.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
@@ -180,10 +181,10 @@ class _GroupEntry extends StatelessWidget {
             blur: 12,
           ),
         ),
-        child: Icon(Icons.group_outlined, size: 20, color: scheme.tertiary),
+        child: Icon(Icons.group_outlined, size: AppIconSize.sm, color: scheme.tertiary),
       ),
       title: const Text('我的群组', style: TextStyle(fontWeight: FontWeight.w500)),
-      trailing: const Icon(Icons.chevron_right, size: 20),
+      trailing: const Icon(Icons.chevron_right, size: AppIconSize.sm),
       onTap: () => _navigate(context, RoutePaths.groupList),
     );
   }
@@ -212,7 +213,7 @@ class _RequestEntry extends StatelessWidget {
           // 好友申请入口：品牌主色光晕，未读时更突出（呼应会话未读胶囊）。
           boxShadow: AppElevation.glow(scheme.primary, opacity: 0.3, blur: 12),
         ),
-        child: Icon(Icons.person_add_outlined, size: 20, color: scheme.primary),
+        child: Icon(Icons.person_add_outlined, size: AppIconSize.sm, color: scheme.primary),
       ),
       title: Row(
         children: [
@@ -230,7 +231,7 @@ class _RequestEntry extends StatelessWidget {
           ],
         ],
       ),
-      trailing: const Icon(Icons.chevron_right, size: 20),
+      trailing: const Icon(Icons.chevron_right, size: AppIconSize.sm),
       onTap: onTap,
     );
   }
@@ -255,7 +256,7 @@ class _RequestEntryShimmer extends StatelessWidget {
       title: Container(width: 80, height: 12, color: c),
       trailing: Icon(
         Icons.chevron_right,
-        size: 20,
+        size: AppIconSize.sm,
         color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
     );
