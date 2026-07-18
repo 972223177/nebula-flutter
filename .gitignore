@@ -87,10 +87,12 @@ lib/features/ai_assistant/data/tool_handlers/api_keys.dart
 # Development knowledge notes (not project code, authored during development)
 /notes/
 
-# Test artifacts: golden 基线 / 失败 diff 等 png 不入库
-# 注：已提交的 test/docs/_ui_baseline/before-v2/*.png 为 golden 测试基线，
-# gitignore 不回溯取消跟踪，它们仍保留以支持 CI 可视化回归（.github/workflows/visual-regression.yml）。
+# Test artifacts：golden 失败 diff 等 png 不入库
 test/**/*.png
+# 例外：golden 测试基线必须入库以支持 CI 可视化回归
+# （.github/workflows/visual-regression.yml 跑 flutter test test/visual_regression/）。
+# 注意：下条否定模式仅重新纳入具体 png 文件，不影响其它 test 下 png 仍被忽略。
+!test/docs/_ui_baseline/before-v2/*.png
 
 # All Markdown docs are local personal resources — never tracked or committed
 *.md
