@@ -10,7 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/providers.dart';
-import '../../../core/widgets/nebula_divider.dart';
+import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../features/ai/providers/model_setup_notifier.dart';
@@ -27,6 +27,11 @@ import 'server_clock_debug_section.dart';
 /// 各分组（外观/隐私/AI/调试）已抽取为相互独立的 Widget，各自只 [ref.watch]
 /// 自身依赖的 Provider，因此仅当对应状态变化时才会触发该分组的 build，
 /// 避免全局或无关状态刷新影响其他分组（详见各 `*Section` 组件）。
+///
+/// 软分组（plan 极光主题 C）：每个 section 内部所有 ListTile 共享
+/// [groupColor] + 圆角归属形成 M3 软分组容器，**section 之间**用
+/// [AppSpacing.sm] 隔开，**section 内部** 不再画硬分割线
+/// （[NebulaDivider] 全部移除）。
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
@@ -50,10 +55,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     return NebulaScaffold(
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
+        // 软分组（plan 极光主题 C）：ListView padding 控制整页上下间距，
+        // section 之间用 [AppSpacing.gapLg] 隔开（更显著的视觉区隔），让
+        // 每个 section 自带的 groupColor 形成 M3 软分组容器。
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
         children: const [
           _AppearanceSection(),
+          AppSpacing.gapLg,
           _PrivacySection(),
+          AppSpacing.gapLg,
           _AiSection(),
+          AppSpacing.gapLg,
           _DebugSection(),
         ],
       ),
@@ -95,6 +107,10 @@ String _approvalLabel(FriendApprovalMode mode) => switch (mode) {
 };
 
 /// 外观分组：仅依赖 [themeProvider]。主题变化时只有本分组重建。
+///
+/// 软分组（plan 极光主题 C）：section 内只有 1 个 ListTile，作为"独立项"
+/// 四周圆角（`isFirstInGroup` + `isLastInGroup` 同时为 true），共享
+/// [groupColor] 形成分组容器。
 class _AppearanceSection extends ConsumerWidget {
   const _AppearanceSection();
 
@@ -102,11 +118,15 @@ class _AppearanceSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeProvider);
     final scheme = Theme.of(context).colorScheme;
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle(context, '外观'),
-        ListTile(
+        NebulaListTile(
+          isFirstInGroup: true,
+          isLastInGroup: true,
+          groupColor: groupColor,
           leading: Container(
             // 主题模式是本分支暗色极光的落点：图标外裹品牌主色微光。
             decoration: BoxDecoration(
@@ -126,7 +146,6 @@ class _AppearanceSection extends ConsumerWidget {
           subtitle: Text(_themeLabel(themeMode)),
           onTap: () => _showThemePicker(context, ref, themeMode),
         ),
-        const NebulaDivider(padding: EdgeInsets.zero),
       ],
     );
   }
@@ -153,23 +172,29 @@ class _AppearanceSection extends ConsumerWidget {
 }
 
 /// 隐私分组：仅依赖 [privacyNotifierProvider]。好友申请模式变化时只有本分组重建。
+///
+/// 软分组（plan 极光主题 C）：section 内只有 1 个 ListTile，独立项四周圆角。
 class _PrivacySection extends ConsumerWidget {
   const _PrivacySection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final approvalMode = ref.watch(privacyNotifierProvider);
+    final scheme = Theme.of(context).colorScheme;
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle(context, '隐私'),
-        ListTile(
+        NebulaListTile(
+          isFirstInGroup: true,
+          isLastInGroup: true,
+          groupColor: groupColor,
           leading: const Icon(Icons.person_add_alt),
           title: const Text('好友申请模式'),
           subtitle: Text(_approvalLabel(approvalMode)),
           onTap: () => _showApprovalPicker(context, ref, approvalMode),
         ),
-        const NebulaDivider(padding: EdgeInsets.zero),
       ],
     );
   }
@@ -254,6 +279,7 @@ class _AiSection extends ConsumerWidget {
     final disableCtx = ref.watch(aiContextPrefProvider);
 
     final scheme = Theme.of(context).colorScheme;
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
     // 三态文案：检测中不误报「不支持」，避免检测尚未落定时的错误灰化提示。
     final aiSubtitle = aiSupported
         ? '在设备本地运行，不上传消息'
@@ -262,9 +288,14 @@ class _AiSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle(context, 'AI'),
-        SwitchListTile(
-          key: const Key('aiEnabledSwitch'),
-          secondary: Container(
+        // 软分组（plan 极光主题 C）：4 个 tile 共享 [groupColor] + 圆角归属
+        // 形成 M3 软分组容器，替代原 [NebulaDivider] 硬分割线。
+        // 原 [SwitchListTile] 改用 [NebulaListTile] + trailing=Switch 自管
+        // （SwitchListTile 不可控圆角/底色，与 plan 极光主题 C 软分组不兼容）。
+        NebulaListTile(
+          isFirstInGroup: true,
+          groupColor: groupColor,
+          leading: Container(
             // AI 智能回复：auto_awesome 图标外裹品牌主色微光，呼应聊天 AI 按钮。
             decoration: BoxDecoration(
               shape: BoxShape.circle,
@@ -281,41 +312,54 @@ class _AiSection extends ConsumerWidget {
           ),
           title: const Text('AI 智能回复'),
           subtitle: Text(aiSubtitle),
-          activeThumbColor: scheme.primary,
-          value: aiEnabled,
-          onChanged: aiSupported ? (v) => _onAiToggle(context, ref, v) : null,
+          // key 放在 Switch 而非 NebulaListTile 上：测试期望整体"AI 开关"
+          // 可被 .tap 触发，与 plan 极光主题 C 用 NebulaListTile+Switch 改造
+          // 前的 SwitchListTile 行为等价。
+          trailing: Switch(
+            key: const Key('aiEnabledSwitch'),
+            value: aiEnabled,
+            activeThumbColor: scheme.primary,
+            onChanged: aiSupported ? (v) => _onAiToggle(context, ref, v) : null,
+          ),
         ),
-        const NebulaDivider(padding: EdgeInsets.zero),
-        SwitchListTile(
-          secondary: Icon(
+        NebulaListTile(
+          groupColor: groupColor,
+          leading: Icon(
             Icons.chat_bubble_outline,
             color: scheme.onSurfaceVariant,
           ),
           title: const Text('禁用聊天记录上下文'),
           subtitle: const Text('开启后「建议」不可用，润色也不读取聊天记录'),
-          activeThumbColor: scheme.primary,
-          value: disableCtx,
-          onChanged: aiEnabled
-              ? (v) => _onContextToggle(context, ref, v)
+          // 整行可点击 toggle（与 [SwitchListTile] 行为等价），保持测试
+          // 通过 `find.text('禁用聊天记录上下文')` tap 触发的兼容性。
+          onTap: aiEnabled
+              ? () => _onContextToggle(context, ref, !disableCtx)
               : null,
+          trailing: Switch(
+            value: disableCtx,
+            activeThumbColor: scheme.primary,
+            onChanged: aiEnabled
+                ? (v) => _onContextToggle(context, ref, v)
+                : null,
+          ),
         ),
-        const NebulaDivider(padding: EdgeInsets.zero),
-        ListTile(
+        NebulaListTile(
+          groupColor: groupColor,
           leading: Icon(Icons.memory, color: scheme.onSurfaceVariant),
           title: const Text('模型信息'),
           subtitle: Text(
             _modelInfoText(ref.watch(modelManagerProvider), aiState),
           ),
         ),
-        const NebulaDivider(padding: EdgeInsets.zero),
-        ListTile(
+        NebulaListTile(
+          isLastInGroup: true,
+          groupColor: groupColor,
           leading: Icon(Icons.tune, color: scheme.onSurfaceVariant),
           title: const Text('模型管理'),
           subtitle: const Text('下载与管理 AI 模型'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => context.push(RoutePaths.modelSetup),
         ),
-        const NebulaDivider(padding: EdgeInsets.zero),
       ],
     );
   }

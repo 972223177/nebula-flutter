@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/operation_spinner.dart';
 import '../../../core/widgets/empty_state.dart';
-import '../../../core/widgets/nebula_divider.dart';
+import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../../core/theme/app_elevation.dart';
@@ -106,14 +106,16 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                   onRefresh: vm.refresh,
                   isEmpty: users.isEmpty,
                   emptyBuilder: (_) => const Text('未找到用户'),
-                  child: ListView.separated(
+                  // 软分组（plan 极光主题 C）：ListView.builder + 所有 tile 共享
+                  // [groupColor] + 圆角归属，去除 [NebulaDivider] 硬分割线。
+                  child: ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
                     itemCount: users.length,
-                    separatorBuilder: (_, _) => const NebulaDivider(),
                     itemBuilder: (context, index) {
                       final user = users[index];
                       final uid = user.uid.toInt();
                       final status = statuses[uid];
+                      final isLast = index == users.length - 1;
                       return _UserTile(
                         user: user,
                         uid: uid,
@@ -121,6 +123,10 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                         requestId: requestIds[uid],
                         addingUid: addingUid,
                         theme: theme,
+                        isFirstInGroup: index == 0,
+                        isLastInGroup: isLast,
+                        groupColor: theme.colorScheme.surfaceContainerLow
+                            .withValues(alpha: 0.5),
                         vm: vm,
                       );
                     },
@@ -143,6 +149,15 @@ class _UserTile extends StatelessWidget {
   final ThemeData theme;
   final AddFriendNotifier vm;
 
+  /// 分组首项（顶部带圆角）。
+  final bool isFirstInGroup;
+
+  /// 分组末项（底部带圆角）。
+  final bool isLastInGroup;
+
+  /// 软分组底色（plan 极光主题 C）。
+  final Color? groupColor;
+
   const _UserTile({
     required this.user,
     required this.uid,
@@ -151,6 +166,9 @@ class _UserTile extends StatelessWidget {
     required this.addingUid,
     required this.theme,
     required this.vm,
+    this.isFirstInGroup = false,
+    this.isLastInGroup = false,
+    this.groupColor,
   });
 
   @override
@@ -160,7 +178,10 @@ class _UserTile extends StatelessWidget {
             as String;
     final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
 
-    return ListTile(
+    return NebulaListTile(
+      isFirstInGroup: isFirstInGroup,
+      isLastInGroup: isLastInGroup,
+      groupColor: groupColor,
       leading: Container(
         // 暗色极光：添加好友搜索结果头像外裹品牌主色微光，与好友头像统一。
         decoration: BoxDecoration(

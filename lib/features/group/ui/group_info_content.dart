@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/refreshable_list_view.dart';
-import '../../../../core/widgets/nebula_divider.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../data/models/group_model.dart';
@@ -115,29 +114,27 @@ class GroupInfoContent extends StatelessWidget {
               ),
             ),
           ),
-          // 成员列表：SliverList.builder（等价于 ListView.builder 的懒构建，
-          // 与外层 CustomScrollView 共享同一滚动上下文，无需 NeverScrollableScrollPhysics）。
-          // 成员 tile 之间用 NebulaDivider 视觉同源；SliverList 没有
-          // .separated 变体，在 itemBuilder 内 Column 包裹即可（不影响虚拟化，
-          // SliverList 按 Column 总高度累加 itemExtent）。section divider
-          // （line 102/132 的 SliverToBoxAdapter(Divider())）保持 stock，
-          // 因为它们是区块分隔而非 tile 分隔。
+          // 成员列表：SliverList.builder（plan 极光主题 C 软分组）。原
+          // [NebulaDivider] 硬分割线改为 [GroupMemberTile.groupColor] +
+          // 圆角归属，所有成员 tile 共享同一底色形成 M3 软分组容器，视觉
+          // 上更像"群成员卡"而非"硬分割线串联"。SliverList 没有
+          // .separated 变体，直接在 itemBuilder 内返回 [GroupMemberTile] 即可
+          // （不影响虚拟化，SliverList 按 tile 高度累加 itemExtent）。
           SliverList.builder(
             itemCount: members.length,
             itemBuilder: (context, index) {
               final m = members[index];
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (index > 0) const NebulaDivider(),
-                  GroupMemberTile(
-                    member: m,
-                    isCurrentUser: m.uid == currentUserId,
-                    onKick: isOwner && m.uid != currentUserId && !isOperating
-                        ? () => onKick(m.uid, m.display)
-                        : null,
-                  ),
-                ],
+              final isLast = index == members.length - 1;
+              return GroupMemberTile(
+                member: m,
+                isCurrentUser: m.uid == currentUserId,
+                isFirstInGroup: index == 0,
+                isLastInGroup: isLast,
+                groupColor: theme.colorScheme.surfaceContainerLow
+                    .withValues(alpha: 0.5),
+                onKick: isOwner && m.uid != currentUserId && !isOperating
+                    ? () => onKick(m.uid, m.display)
+                    : null,
               );
             },
           ),

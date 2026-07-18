@@ -36,6 +36,9 @@ class ConversationTile extends ConsumerStatefulWidget {
   /// 分组末项（底部带圆角）。
   final bool isLastInGroup;
 
+  /// 软分组底色（plan 极光主题 C）。与 [NebulaListTile.groupColor] 同源。
+  final Color? groupColor;
+
   const ConversationTile({
     super.key,
     required this.conversation,
@@ -43,6 +46,7 @@ class ConversationTile extends ConsumerStatefulWidget {
     this.onDelete,
     this.isFirstInGroup = false,
     this.isLastInGroup = false,
+    this.groupColor,
   });
 
   @override
@@ -84,80 +88,75 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
     final hasUnread = widget.conversation.unreadCount > 0;
     final canDelete = widget.onDelete != null;
 
-    final tile = Padding(
-      // 保留原 Card 的 horizontal/vertical 间距（与列表其他元素一致），
-      // 内层用 NebulaListTile 替代 Card 容器，避免极光主场下 M3 stock
-      // 卡片化的视觉割裂。
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.xs,
+    // 软分组（plan 极光主题 C）：用 [groupColor] 替代原外层 Padding 横向间距，
+    // 让 groupColor 横贯到屏幕边缘（独立 tile 用 [isFirstInGroup]/[isLastInGroup]
+    // 共同决定四周圆角）。去除外层 Padding 避免"组内 tile 两侧有缝"的视觉割裂。
+    final tile = NebulaListTile(
+      isFirstInGroup: widget.isFirstInGroup,
+      isLastInGroup: widget.isLastInGroup,
+      groupColor: widget.groupColor,
+      leading: Container(
+        // 暗色极光：头像外裹品牌主色光晕，强化列表中"焦点头像"的视觉权重。
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: AppElevation.glow(
+            scheme.primary,
+            opacity: 0.28,
+            blur: 16,
+          ),
+        ),
+        child: CircleAvatar(
+          radius: 26,
+          backgroundColor: scheme.primaryContainer,
+          child: Text(
+            (widget.conversation.displayName.isNotEmpty
+                    ? widget.conversation.displayName[0]
+                    : '?')
+                .toUpperCase(),
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: scheme.onPrimaryContainer,
+            ),
+          ),
+        ),
       ),
-      child: NebulaListTile(
-        isFirstInGroup: widget.isFirstInGroup,
-        isLastInGroup: widget.isLastInGroup,
-        leading: Container(
-          // 暗色极光：头像外裹品牌主色光晕，强化列表中"焦点头像"的视觉权重。
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            boxShadow: AppElevation.glow(
-              scheme.primary,
-              opacity: 0.28,
-              blur: 16,
+      title: Text(
+        widget.conversation.displayName,
+        style: TextStyle(
+          fontWeight: hasUnread ? FontWeight.w600 : FontWeight.w500,
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        widget.conversation.lastMessagePreview ?? '',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: scheme.onSurfaceVariant),
+      ),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            _formatTime(widget.conversation.lastMessageTs),
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
             ),
           ),
-          child: CircleAvatar(
-            radius: 26,
-            backgroundColor: scheme.primaryContainer,
-            child: Text(
-              (widget.conversation.displayName.isNotEmpty
-                      ? widget.conversation.displayName[0]
-                      : '?')
-                  .toUpperCase(),
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: scheme.onPrimaryContainer,
-              ),
-            ),
-          ),
-        ),
-        title: Text(
-          widget.conversation.displayName,
-          style: TextStyle(
-            fontWeight: hasUnread ? FontWeight.w600 : FontWeight.w500,
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          widget.conversation.lastMessagePreview ?? '',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: scheme.onSurfaceVariant),
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              _formatTime(widget.conversation.lastMessageTs),
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            if (hasUnread) ...[
-              AppSpacing.gapXs,
-              // plan PR2 ①：未读胶囊抽到 [AppBadge.count] 组件统一视觉，
-              // 与 home_page 菜单红点共构「主品牌色贯穿」未读语汇。
-              AppBadge.count(widget.conversation.unreadCount),
-            ],
+          if (hasUnread) ...[
+            AppSpacing.gapXs,
+            // plan PR2 ①：未读胶囊抽到 [AppBadge.count] 组件统一视觉，
+            // 与 home_page 菜单红点共构「主品牌色贯穿」未读语汇。
+            AppBadge.count(widget.conversation.unreadCount),
           ],
-        ),
-        // 单击：进入会话（flutter_slidable 内置：已展开时再次点击先收起）
-        onTap: widget.onTap,
-        // 长按：触发触觉反馈 + 程序化展开 Slidable。
-        // 注意：Slidable 拦截水平拖拽，NebulaListTile InkWell 不与 Slidable
-        // 冲突（flutter_slidable 用 GestureDetector 拦截后不向下传递）。
-        onLongPress: canDelete ? _onLongPress : null,
+        ],
       ),
+      // 单击：进入会话（flutter_slidable 内置：已展开时再次点击先收起）
+      onTap: widget.onTap,
+      // 长按：触发触觉反馈 + 程序化展开 Slidable。
+      // 注意：Slidable 拦截水平拖拽，NebulaListTile InkWell 不与 Slidable
+      // 冲突（flutter_slidable 用 GestureDetector 拦截后不向下传递）。
+      onLongPress: canDelete ? _onLongPress : null,
     );
 
     if (!canDelete) return tile;

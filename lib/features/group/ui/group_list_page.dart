@@ -4,8 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/services/local/database_provider.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
-import '../../../core/widgets/nebula_divider.dart';
 import '../../../core/widgets/nebula_list_view.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/shimmer_list.dart';
@@ -14,21 +14,27 @@ import '../../conversation/data/models/conversation_model.dart';
 import '../../conversation/ui/conversation_tile.dart';
 
 /// 群组列表 Provider（从 Drift 读取 type='group' 的会话）。
-final userGroupsProvider = StreamProvider.autoDispose<List<ConversationModel>>((
-  ref,
-) {
-  final userId =
-      ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
-  return ref.watch(conversationsDaoProvider).watchGroups(userId);
-});
+final userGroupsProvider = StreamProvider.autoDispose<List<ConversationModel>>(
+  (ref) {
+    final userId =
+        ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
+    return ref.watch(conversationsDaoProvider).watchGroups(userId);
+  },
+);
 
 /// 我的群组页 — 从 DB 读取群组会话列表。
+///
+/// 软分组（plan 极光主题 C）：所有群组 tile 共享 [groupColor] + 圆角归属
+/// 形成 M3 软分组容器，替代原 [ListView.separated] + [NebulaDivider] 硬
+/// 分割线。
 class GroupListPage extends ConsumerWidget {
   const GroupListPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final groupsAsync = ref.watch(userGroupsProvider);
+    final scheme = Theme.of(context).colorScheme;
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
 
     return NebulaScaffold(
       appBar: AppBar(
@@ -47,14 +53,12 @@ class GroupListPage extends ConsumerWidget {
           builder: (_) => ListTile(
             leading: CircleAvatar(
               radius: 22,
-              backgroundColor: Theme.of(
-                context,
-              ).colorScheme.surfaceContainerHighest,
+              backgroundColor: scheme.surfaceContainerHighest,
             ),
             title: Container(
               width: 120,
               height: 14,
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              color: scheme.surfaceContainerHighest,
             ),
           ),
         ),
@@ -68,14 +72,18 @@ class GroupListPage extends ConsumerWidget {
             );
           }
           return NebulaListView(
-            child: ListView.separated(
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
               itemCount: groups.length,
-              separatorBuilder: (_, _) => const NebulaDivider(),
               itemBuilder: (context, index) {
                 final g = groups[index];
+                final isLast = index == groups.length - 1;
                 return ConversationTile(
                   key: ValueKey(g.conversationId),
                   conversation: g,
+                  isFirstInGroup: index == 0,
+                  isLastInGroup: isLast,
+                  groupColor: groupColor,
                   onTap: () => context.push(
                     '${RoutePaths.conversations}/${g.conversationId}',
                   ),

@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/letter_index_bar.dart';
-import '../../../core/widgets/nebula_divider.dart';
 import '../data/models/friend_model.dart';
 
 /// 联系人选择列表 — 共享于抽屉列表 & 创建群聊。
 ///
 /// 字母分组 + CircleAvatar + 可选 M3 Checkbox + 右侧字母索引。
+///
+/// 软分组（plan 极光主题 C）：**每个字母分组内部** 的 tile 共享
+/// [groupColor] + 圆角归属形成 M3 软分组容器，替代原 [NebulaDivider] 硬
+/// 分割线；**不同字母分组之间**用 [AppSpacing.sm] 隔开，不再画线。
 class ContactSelectList extends StatefulWidget {
   static const headerH = 38.0;
   static const tileH = 48.0;
@@ -99,6 +102,8 @@ class _ContactSelectListState extends State<ContactSelectList> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
     final letters = widget.groupedFriends.keys.toList();
     final isSelectMode = widget.onToggle != null;
 
@@ -116,12 +121,14 @@ class _ContactSelectListState extends State<ContactSelectList> {
     return Stack(
       children: [
         // 左侧好友列表（ListView.builder 虚拟化，大数量可回收复用）。
-        // 分隔规则：仅在「tile 之间」插入 NebulaDivider，**不在**分组头与
-        // 首个 tile 之间插入（否则 header 视觉紧贴 divider 显突兀）。判断
-        // "上一行也是 tile" 才插入，避免 listView.separated 把 divider
-        // 错放 header 之上。
+        // 分隔规则（plan 极光主题 C 软分组）：
+        // - **同一字母分组内**：所有 tile 共享 [groupColor] + 圆角归属
+        //   形成 M3 软分组容器，不再画硬分割线。
+        // - **不同字母分组之间**：用 [AppSpacing.sm] gap 隔开。
+        // - 分组头紧贴分组内首个 tile（圆角归属自动衔接）。
         ListView.builder(
           controller: _scrollController,
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
           itemCount: _rows.length,
           itemBuilder: (context, index) {
             final row = _rows[index];
@@ -133,17 +140,31 @@ class _ContactSelectListState extends State<ContactSelectList> {
               );
             }
             final f = row.friend!;
-            final showDivider = index > 0 && !_rows[index - 1].isHeader;
+            // 计算"同字母分组的首项/末项"：向上找最近的 header，作为分组的边界。
+            var groupStart = index;
+            while (groupStart > 0 && !_rows[groupStart - 1].isHeader) {
+              groupStart--;
+            }
+            var groupEnd = index;
+            while (groupEnd < _rows.length - 1 && !_rows[groupEnd + 1].isHeader) {
+              groupEnd++;
+            }
+            // 不同字母分组的第一个 tile 上方插入 gap（section separator）。
+            final isFirstInLetter = index == groupStart;
+            final isLastInLetter = index == groupEnd;
             // 稳定 key（uid）：好友增删/重排时仅受影响项重建，其余 tile 复用。
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (showDivider) const NebulaDivider(),
+                if (isFirstInLetter) AppSpacing.gapSm,
                 _FriendTile(
                   key: ValueKey('friend:${f.uid}'),
                   friend: f,
                   isChecked: widget.selectedUids.contains(f.uid),
                   showCheckbox: isSelectMode,
+                  isFirstInGroup: isFirstInLetter,
+                  isLastInGroup: isLastInLetter,
+                  groupColor: groupColor,
                   onToggle: widget.onToggle,
                   onTap: widget.onTap,
                 ),
@@ -206,6 +227,16 @@ class _FriendTile extends StatelessWidget {
   final FriendModel friend;
   final bool isChecked;
   final bool showCheckbox;
+
+  /// 分组首项（顶部带圆角）。
+  final bool isFirstInGroup;
+
+  /// 分组末项（底部带圆角）。
+  final bool isLastInGroup;
+
+  /// 软分组底色（plan 极光主题 C）。
+  final Color? groupColor;
+
   final ValueChanged<int>? onToggle;
   final void Function(FriendModel friend)? onTap;
 
@@ -214,6 +245,9 @@ class _FriendTile extends StatelessWidget {
     required this.friend,
     required this.isChecked,
     required this.showCheckbox,
+    this.isFirstInGroup = false,
+    this.isLastInGroup = false,
+    this.groupColor,
     this.onToggle,
     this.onTap,
   });
@@ -247,10 +281,31 @@ class _FriendTile extends StatelessWidget {
     // 用显式 InkWell + Row 替代 ListTile：ListTile 在桌面端 hover 高亮矩形
     // 与内容上下间距不对称（上宽下挤），自管 InkWell 可保证 hover 矩形贴合
     // 整行、内容垂直居中，消除不对称观感。
+    //
+    // 软分组（plan 极光主题 C）：[groupColor] + 圆角归属（[isFirstInGroup]/
+    // [isLastInGroup]）形成 M3 软分组容器，替代原 [NebulaDivider] 硬分割线。
+    // 圆角只在字母分组的首项/末项出现，与下一分组之间用 [AppSpacing.sm] 隔开。
+    final radius = BorderRadius.only(
+      topLeft: isFirstInGroup
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+      topRight: isFirstInGroup
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+      bottomLeft: isLastInGroup
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+      bottomRight: isLastInGroup
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+    );
+
     return SizedBox(
       height: ContactSelectList.tileH,
       child: Material(
-        color: Colors.transparent,
+        color: groupColor ?? Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: radius),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: showCheckbox
               ? () => onToggle?.call(friend.uid)

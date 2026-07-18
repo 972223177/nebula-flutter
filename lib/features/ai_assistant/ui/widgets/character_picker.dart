@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/widgets/nebula_divider.dart';
 import '../../../ai_assistant/data/models/character_role.dart';
 
 /// 角色选择底部弹窗。
+///
+/// 软分组（plan 极光主题 C）：所有角色 tile 共享 [groupColor] + 圆角归属
+/// 形成 M3 软分组容器，替代原 [NebulaDivider.indent(64)] 硬分割线。
 class CharacterPicker extends StatelessWidget {
   final List<CharacterRole> characters;
   final String currentId;
@@ -27,6 +29,7 @@ class CharacterPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
 
     return DraggableScrollableSheet(
       expand: false,
@@ -65,57 +68,25 @@ class CharacterPicker extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: ListView.separated(
+                child: ListView.builder(
                   controller: scrollController,
                   itemCount: characters.length,
-                  // 极光渐变 hairline divider，padding.left=64 与 leading 头像
-                  // (radius 22 = 44dp + 20dp 间距) 视觉对齐；保持与原 stock
-                  // Divider(indent: 64) 的对齐基线。
-                  separatorBuilder: (_, _) =>
-                      const NebulaDivider(padding: EdgeInsets.only(left: 64)),
                   itemBuilder: (context, index) {
                     final role = characters[index];
-                    return ListTile(
-                      leading: Container(
-                        // 暗色极光：角色头像外裹品牌主色微光，与交流页头像统一。
-                        // 小头像(44dp)用 spread:0 让光晕外扩，避免默认 -6 收缩在暗色下不可见。
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          boxShadow: AppElevation.glow(
-                            scheme.primary,
-                            opacity: 0.4,
-                            blur: 16,
-                            spread: 0,
-                          ),
-                        ),
-                        child: CircleAvatar(
-                          radius: 22,
-                          backgroundColor: scheme.primaryContainer,
-                          child: Text(
-                            role.icon,
-                            style: const TextStyle(fontSize: 20),
-                          ),
-                        ),
-                      ),
-                      title: Text(role.name),
-                      subtitle: Text(
-                        role.description,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                      trailing: role.id == currentId
-                          ? Icon(Icons.check, color: scheme.primary)
-                          : null,
-                      onTap: () {
+                    final isLast = index == characters.length - 1;
+                    return _CharacterTile(
+                      role: role,
+                      isCurrent: role.id == currentId,
+                      isFirstInGroup: index == 0,
+                      isLastInGroup: isLast,
+                      groupColor: groupColor,
+                      onSelect: () {
                         onSelect(role);
                         Navigator.of(context).pop();
                       },
                       onLongPress: role.isBuiltin
                           ? null
-                          : () {
-                              _showRoleActions(context, role);
-                            },
+                          : () => _showRoleActions(context, role),
                     );
                   },
                 ),
@@ -177,6 +148,99 @@ class CharacterPicker extends StatelessWidget {
               },
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 角色列表项（plan 极光主题 C 软分组）。
+///
+/// 与 [NebulaListTile] 不同：本组件需要 ListTile 的 `onLongPress` /
+/// 紧凑间距等语义，所以自管 InkWell + Material + 自定义圆角归属。
+/// 软分组底色（[groupColor]）+ 圆角归属（[isFirstInGroup] /
+/// [isLastInGroup]）由调用方传入。
+class _CharacterTile extends StatelessWidget {
+  final CharacterRole role;
+  final bool isCurrent;
+  final bool isFirstInGroup;
+  final bool isLastInGroup;
+  final Color? groupColor;
+  final VoidCallback onSelect;
+  final VoidCallback? onLongPress;
+
+  const _CharacterTile({
+    required this.role,
+    required this.isCurrent,
+    required this.isFirstInGroup,
+    required this.isLastInGroup,
+    required this.groupColor,
+    required this.onSelect,
+    this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    // 软分组（plan 极光主题 C）：圆角归属由 [isFirstInGroup] / [isLastInGroup]
+    // 决定；与 [groupColor] 配合形成 M3 软分组容器，替代 [NebulaDivider.indent]
+    // 硬分割线。
+    final radius = BorderRadius.only(
+      topLeft: isFirstInGroup
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+      topRight: isFirstInGroup
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+      bottomLeft: isLastInGroup
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+      bottomRight: isLastInGroup
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+    );
+
+    return Material(
+      color: groupColor ?? Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: radius),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onSelect,
+        onLongPress: onLongPress,
+        child: ListTile(
+          leading: Container(
+            // 暗色极光：角色头像外裹品牌主色微光，与交流页头像统一。
+            // 小头像(44dp)用 spread:0 让光晕外扩，避免默认 -6 收缩在暗色下不可见。
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: AppElevation.glow(
+                scheme.primary,
+                opacity: 0.4,
+                blur: 16,
+                spread: 0,
+              ),
+            ),
+            child: CircleAvatar(
+              radius: 22,
+              backgroundColor: scheme.primaryContainer,
+              child: Text(
+                role.icon,
+                style: const TextStyle(fontSize: 20),
+              ),
+            ),
+          ),
+          title: Text(role.name),
+          subtitle: Text(
+            role.description,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          trailing: isCurrent
+              ? Icon(Icons.check, color: scheme.primary)
+              : null,
         ),
       ),
     );

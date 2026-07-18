@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/nebula_logger.dart';
-import '../../../core/widgets/nebula_divider.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
 
@@ -166,7 +165,10 @@ class _LogViewerPageState extends State<LogViewerPage> {
                 ),
               ),
             ),
-          if (tags.isNotEmpty) const NebulaDivider(padding: EdgeInsets.zero),
+          // 软分组（plan 极光主题 C）：tag 栏与日志列表之间用 [AppSpacing.gapSm]
+          // 替代原 [NebulaDivider.fullWidth] 硬分割线，避免 list separator
+          // 风格在非列表场景误用。
+          if (tags.isNotEmpty) AppSpacing.gapSm,
 
           // ── Seq 过滤指示器 ──
           if (_seqFilter != null)

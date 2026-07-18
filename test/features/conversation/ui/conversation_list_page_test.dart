@@ -68,11 +68,12 @@ void main() {
     expect(find.byType(SlidableAutoCloseBehavior), findsOneWidget);
   });
 
-  testWidgets('tile 之间应 被 NebulaDivider 视觉分隔（aurora 极光渐变 hairline）', (
+  testWidgets('plan 极光主题 C 软分组：tile 之间不再用 NebulaDivider 硬分割线', (
     tester,
   ) async {
-    // 列表项 4 个（AI 助手虚拟条目 + 3 个会话），相邻项之间应有 3 个
-    // NebulaDivider（ListView.separated 的标准行为）。
+    // 4 个列表项（AI 助手虚拟条目 + 3 个会话）共享 groupColor + 圆角归属
+    // 形成 M3 软分组容器，**不**再使用 [NebulaDivider] 硬分割线（避免
+    // 极光渐变在深色下"满屏分割线"视觉割裂）。
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -84,10 +85,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // 软分组：不应再出现任何 [NebulaDivider]。
     expect(
       find.byType(NebulaDivider),
-      findsNWidgets(3),
-      reason: '4 个列表项之间应 渲染 3 个 NebulaDivider 极光渐变 hairline',
+      findsNothing,
+      reason: 'plan 极光主题 C：列表 tile 之间用 groupColor 软分组替代 NebulaDivider',
     );
   });
 }

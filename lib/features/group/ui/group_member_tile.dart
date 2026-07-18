@@ -18,6 +18,9 @@ class GroupMemberTile extends StatelessWidget {
   /// 分组末项（底部带圆角）。
   final bool isLastInGroup;
 
+  /// 软分组底色（plan 极光主题 C）。与 [NebulaListTile.groupColor] 同源。
+  final Color? groupColor;
+
   const GroupMemberTile({
     super.key,
     required this.member,
@@ -25,6 +28,7 @@ class GroupMemberTile extends StatelessWidget {
     this.onKick,
     this.isFirstInGroup = false,
     this.isLastInGroup = false,
+    this.groupColor,
   });
 
   @override
@@ -37,6 +41,7 @@ class GroupMemberTile extends StatelessWidget {
     return NebulaListTile(
       isFirstInGroup: isFirstInGroup,
       isLastInGroup: isLastInGroup,
+      groupColor: groupColor,
       leading: Container(
         // 暗色极光：群成员头像外裹品牌主色微光，与好友/会话头像统一。
         decoration: BoxDecoration(

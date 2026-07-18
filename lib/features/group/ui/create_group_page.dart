@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/empty_state.dart';
-import '../../../../core/widgets/nebula_divider.dart';
 import '../../../../core/widgets/nebula_scaffold.dart';
 import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
@@ -131,7 +130,9 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
               ),
             ),
           AppSpacing.gapXs,
-          const NebulaDivider(padding: EdgeInsets.zero),
+          // 软分组（plan 极光主题 C）："已选择 X" 提示与好友列表之间用
+          // [AppSpacing.gapSm] 替代原 [NebulaDivider.fullWidth] 硬分割线。
+          AppSpacing.gapSm,
           // 好友列表
           Expanded(
             child: switch (contactState) {

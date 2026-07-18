@@ -211,7 +211,7 @@ void main() {
   testWidgets('设备能力检测中时 应 显示"正在检测设备能力…"且开关置灰', (tester) async {
     await tester.pumpWidget(await _scope(setupState: const ModelSetupChecking()));
     expect(find.text('正在检测设备能力…'), findsOneWidget);
-    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
+    final tile = tester.widget<Switch>(find.byKey(const Key('aiEnabledSwitch')));
     expect(tile.onChanged, isNull);
   });
 
@@ -224,9 +224,9 @@ void main() {
     expect(find.textContaining('已下载 · 待加载'), findsOneWidget);
   });
 
-  testWidgets('设备不支持时 AI 开关置灰（SwitchListTile.onChanged 为 null）', (tester) async {
+  testWidgets('设备不支持时 AI 开关置灰（Switch.onChanged 为 null）', (tester) async {
     await tester.pumpWidget(await _scope(supported: false));
-    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
+    final tile = tester.widget<Switch>(find.byKey(const Key('aiEnabledSwitch')));
     expect(tile.onChanged, isNull);
   });
 
@@ -257,7 +257,7 @@ void main() {
     final state = container.read(modelProviderProvider);
     expect(state, isA<ModelProviderReady>());
     expect((state as ModelProviderReady).aiEnabled, isTrue);
-    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
+    final tile = tester.widget<Switch>(find.byKey(const Key('aiEnabledSwitch')));
     expect(tile.value, isTrue);
   });
 
@@ -278,7 +278,7 @@ void main() {
     final state = container.read(modelProviderProvider);
     expect(state, isA<ModelProviderReady>());
     expect((state as ModelProviderReady).aiEnabled, isFalse);
-    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
+    final tile = tester.widget<Switch>(find.byKey(const Key('aiEnabledSwitch')));
     expect(tile.value, isFalse);
     // 记录拒绝，避免下次进入重复弹窗（与原弹窗内 disableAi 行为一致）
     final prefs = await SharedPreferences.getInstance();
@@ -308,7 +308,10 @@ void main() {
     expect(find.text('已开启 AI 智能回复'), findsOneWidget);
 
     // 开启「禁用聊天记录上下文」（此时 AI 已开，开关可用）→ 反馈
-    await tester.tap(find.widgetWithText(SwitchListTile, '禁用聊天记录上下文'));
+    // plan 极光主题 C：原 SwitchListTile 改为 NebulaListTile+Switch，
+    // NebulaListTile.onTap 同步转发到 _onContextToggle，整行可点击
+    // 触发与原 SwitchListTile 等价的行为。
+    await tester.tap(find.text('禁用聊天记录上下文'));
     await tester.pumpAndSettle();
     expect(find.text('已禁用聊天记录上下文'), findsOneWidget);
 
