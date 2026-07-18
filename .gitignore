@@ -86,3 +86,4 @@ lib/features/ai_assistant/data/tool_handlers/api_keys.dart
 
 # Development knowledge notes (not project code, authored during development)
 /notes/
+docs/aurora-ui-redesign-plan.md
