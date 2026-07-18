@@ -86,4 +86,8 @@ lib/features/ai_assistant/data/tool_handlers/api_keys.dart
 
 # Development knowledge notes (not project code, authored during development)
 /notes/
-docs/aurora-ui-redesign-plan.md
+
+# Test artifacts: golden 基线 / 失败 diff 等 png 不入库
+# 注：已提交的 test/docs/_ui_baseline/before-v2/*.png 为 golden 测试基线，
+# gitignore 不回溯取消跟踪，它们仍保留以支持 CI 可视化回归（.github/workflows/visual-regression.yml）。
+test/**/*.png
