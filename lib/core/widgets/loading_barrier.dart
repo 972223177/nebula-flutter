@@ -55,8 +55,13 @@ class LoadingBarrier extends StatelessWidget {
     return Stack(
       children: [
         child,
-        Container(
-          color: scheme.surface.withValues(alpha: 0.85),
+        // GestureDetector + HitTestBehavior.opaque 吸收遮罩区内所有触摸，
+        // 防止穿透到下方 child；子节点（TextButton）仍可正常接收点击事件。
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {},
+          child: Container(
+            color: scheme.surface.withValues(alpha: 0.85),
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -82,6 +87,7 @@ class LoadingBarrier extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       ],
     );
