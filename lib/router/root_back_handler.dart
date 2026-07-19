@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/utils/exit_double_back_guard.dart';
 import '../core/widgets/operation_loading.dart';
 import '../core/widgets/top_notification.dart';
-import '../core/utils/nebula_logger.dart';
 
 /// 根路由系统返回的统一处理：loading 遮罩关闭 / 二次返回才退出。
 ///
@@ -46,13 +45,13 @@ Future<bool> handleRootBack(ProviderContainer container) async {
 /// [SystemNavigator.pop]），故恒置 true 始终成立。返回 true 截断冒泡，避免后续
 /// 通知把值改回 false。
 /// 返回链路统一埋点 tag。
-const _backLog = NebulaLogger('SystemBack');
+// const _backLog = NebulaLogger('SystemBack');
 
 bool forceFrameworkHandlesBack(NavigationNotification notification) {
-  _backLog.info(
-    'onNavigationNotification canHandlePop=${notification.canHandlePop}'
-    ' → setFrameworkHandlesBack(true)',
-  );
+  // _backLog.info(
+  //   'onNavigationNotification canHandlePop=${notification.canHandlePop}'
+  //   ' → setFrameworkHandlesBack(true)',
+  // );
   SystemNavigator.setFrameworkHandlesBack(true);
   return true;
 }

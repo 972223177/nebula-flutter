@@ -13,7 +13,6 @@ import '../../../core/widgets/network_banner.dart';
 import '../../../router/root_back_handler.dart';
 import '../../contact/providers/contact_notifier.dart';
 import '../../contact/ui/contacts_drawer.dart';
-import '../../../core/utils/nebula_logger.dart';
 
 /// 首页。
 /// 使用 StatefulShellRoute.indexedStack 保持底部 Tab 状态。
@@ -98,7 +97,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
   /// 返回链路统一埋点 tag。
-  static const _backLog = NebulaLogger('SystemBack');
+  // static const _backLog = NebulaLogger('SystemBack');
 
   /// 系统返回（Android 返回键 / 侧滑手势）在根路由被 [PopScope] 接管后的回调。
   ///
@@ -107,10 +106,10 @@ class _HomePageState extends ConsumerState<HomePage> {
   /// 框架先行关闭。仅当上述均无可关闭、真正回到根路由时 [didPop] 为 false 并触发
   /// 本回调，委托 [handleRootBack] 执行 loading 关闭 / 二次返回退出守卫。
   void _onSystemBack(bool didPop, Object? result) {
-    _backLog.info(
-      'onSystemBack didPop=$didPop'
-      ' canPop=${Navigator.of(context).canPop()}',
-    );
+    // _backLog.info(
+    //   'onSystemBack didPop=$didPop'
+    //   ' canPop=${Navigator.of(context).canPop()}',
+    // );
     if (didPop) return;
     final container = ProviderScope.containerOf(context, listen: false);
     handleRootBack(container);
