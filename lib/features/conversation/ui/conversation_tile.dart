@@ -124,7 +124,7 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Text(
-            _formatTime(widget.conversation.lastMessageTs),
+            formatConversationTime(widget.conversation.lastMessageTs),
             style: theme.textTheme.labelSmall?.copyWith(
               color: scheme.onSurfaceVariant,
             ),
@@ -194,20 +194,29 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
       },
     );
   }
+}
 
-  String _formatTime(int? ts) {
-    if (ts == null || ts <= 0) return '';
-    final dt = DateTime.fromMillisecondsSinceEpoch(ts);
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final msgDate = DateTime(dt.year, dt.month, dt.day);
+/// 会话时间格式化（边界逻辑，纯函数便于单测）。
+///
+/// 规则（与本地化约定一致）：
+/// - [ts] 为空/非法 → 空串；
+/// - 今天 → `HH:mm`；
+/// - 昨天 → "昨天"；
+/// - 7 天内（不含今/昨）→ 星期几（`EEEE`）；
+/// - 更早 → `MM/dd`。
+///
+/// [now] 可注入固定时钟以便测试；默认取 [DateTime.now]。
+String formatConversationTime(int? ts, [DateTime? now]) {
+  if (ts == null || ts <= 0) return '';
+  final dt = DateTime.fromMillisecondsSinceEpoch(ts);
+  final n = now ?? DateTime.now();
+  final today = DateTime(n.year, n.month, n.day);
+  final msgDate = DateTime(dt.year, dt.month, dt.day);
 
-    if (msgDate == today) return DateFormat('HH:mm').format(dt);
-    if (today.difference(msgDate).inDays == 1) return '昨天';
-    if (now.weekday - dt.weekday < 7 &&
-        msgDate.isAfter(now.subtract(const Duration(days: 7)))) {
-      return DateFormat('EEEE').format(dt);
-    }
-    return DateFormat('MM/dd').format(dt);
+  if (msgDate == today) return DateFormat('HH:mm').format(dt);
+  if (today.difference(msgDate).inDays == 1) return '昨天';
+  if (msgDate.isAfter(n.subtract(const Duration(days: 7)))) {
+    return DateFormat('EEEE').format(dt);
   }
+  return DateFormat('MM/dd').format(dt);
 }

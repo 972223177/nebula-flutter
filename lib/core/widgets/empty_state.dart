@@ -4,6 +4,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_elevation.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_spacing.dart';
+import '../theme/aurora_colors.dart';
 import 'entrance.dart';
 import 'nebula_icon.dart';
 
@@ -52,9 +53,12 @@ class EmptyState extends StatelessWidget {
                 height: 96,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: AppColors.auroraGradient,
-                  ),
+                  // 渐变取 AuroraColors 扩展（随调色板切换）；未注入时回落
+                  // 品牌常量渐变（AppColors.auroraGradient，phase12 认可形式）。
+                  gradient: Theme.of(context)
+                          .extension<AuroraColors>()
+                          ?.auroraGradient ??
+                      LinearGradient(colors: AppColors.auroraGradient),
                   boxShadow:
                       isDark ? AppElevation.auroraGlow(opacity: 0.4) : null,
                 ),

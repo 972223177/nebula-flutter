@@ -47,7 +47,8 @@ class NebulaAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// 底部扩展 widget（如 TabBar）。注意：**不**用于 hairline（D-13-01）。
   final PreferredSizeWidget? bottom;
 
-  /// 是否强制不透明背景（light 模式默认用 surface，本组件保持透明取 Scaffold 底）。
+  /// 是否强制透明背景（默认 true：顶栏透明，让 [NebulaScaffold] 极光渐变底
+  /// 贯通；为 false 时 background 回落 AppBar 主题默认）。
   final bool forceTransparent;
 
   const NebulaAppBar({

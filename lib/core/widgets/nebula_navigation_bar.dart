@@ -62,14 +62,17 @@ class NebulaTabPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    // 渐变取 AuroraColors 扩展；未注入时回落到主色实色渐变（phase12 令牌，
+    // 不写死 hex），避免空渐变导致 pill 不可见。
     final aurora =
-        Theme.of(context).extension<AuroraColors>()?.auroraGradient;
+        Theme.of(context).extension<AuroraColors>()?.auroraGradient ??
+            LinearGradient(colors: <Color>[scheme.primary, scheme.primary]);
     return Container(
       width: 64,
       height: 32,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        // 渐变取 AuroraColors 扩展；未注入时回退到透明（避免崩溃）。
         gradient: aurora,
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         // 选中态光晕：与发送按钮同款 aurora glow（窄 pill 适配，blur 略小）。
