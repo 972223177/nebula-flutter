@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_colors.dart';
 import '../theme/app_elevation.dart';
 import '../theme/app_shape.dart';
 import '../theme/app_spacing.dart';
@@ -142,9 +141,4 @@ class _DotBadge extends StatelessWidget {
   }
 }
 
-/// 备用：未读提示的 `colorOverride` 工厂（保留但未启用，预留未来改色需求）。
-/// 例如：AI 助手未读用 tertiary（青绿），普通消息未读用 primary（默认）。
-class AppBadgeColors {
-  AppBadgeColors._();
-  static const Color aurora = AppColors.aurora;
-}
+
