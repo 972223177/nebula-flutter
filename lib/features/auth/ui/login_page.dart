@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/aurora_colors.dart';
-import '../../../core/theme/app_input_variant.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/agreement_checkbox.dart';
@@ -60,16 +59,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       }
     });
 
-    // PR2 ③：暗色下 auth 场景切换为「filled:false + 下划线 + focus primary 2dp」
-    // 视觉（[AppInputVariant.authDark]），让 Logo / 极光背景透出，呼应
-    // 「沉浸输入」语义。light 模式下变体返回 null → 不注入、沿用基线。
-    final authVariant = AppInputVariant.forBrightness(theme);
-    final body = _buildLoginForm(context, theme, scheme, isLoading);
-    if (authVariant == null) return body;
-    return Theme(
-      data: theme.copyWith(inputDecorationTheme: authVariant),
-      child: body,
-    );
+    return _buildLoginForm(context, theme, scheme, isLoading);
   }
 
   Widget _buildLoginForm(

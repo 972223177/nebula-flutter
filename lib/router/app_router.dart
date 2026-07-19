@@ -1,10 +1,10 @@
-import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/constants/route_paths.dart';
 import '../core/services/auth/auth_listenable.dart';
+import '../core/theme/app_input_variant.dart';
 import '../core/widgets/top_notification.dart';
 import '../features/auth/ui/login_page.dart';
 import '../features/auth/ui/register_page.dart';
@@ -27,6 +27,46 @@ import '../features/settings/ui/log_viewer_page.dart';
 import '../features/settings/ui/settings_page.dart';
 import 'auth_guard.dart';
 import 'route_observer.dart';
+import 'route_transitions.dart';
+
+/// 为 auth 页面包装 Theme（authDark input 变体）+ 默认 FadeTransition 过渡。
+///
+/// 不引入 ShellRoute/StatefulShellRoute（避免嵌套 Navigator 预测返回问题）。
+/// 此 helper 仅用于 login/register 两个 auth 路由。
+CustomTransitionPage<void> _authPage(Widget child) {
+  return CustomTransitionPage<void>(
+    key: ValueKey(child.runtimeType),
+    child: _AuthThemePage(child: child),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      return FadeTransition(
+        opacity: animation,
+        child: child,
+      );
+    },
+  );
+}
+
+/// 在路由层注入 authDark inputDecorationTheme。
+///
+/// 读取 [AppInputVariant.forBrightness] 决定暗色下注入 authDark 变体
+/// （filled:false + 下划线 + focus primary 2dp），light 下返回 null → 不注入。
+/// 移除页内 `Theme(data:..., child:)` 双重包装。
+class _AuthThemePage extends ConsumerWidget {
+  const _AuthThemePage({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final variant = AppInputVariant.forBrightness(theme);
+    if (variant == null) return child;
+    return Theme(
+      data: theme.copyWith(inputDecorationTheme: variant),
+      child: child,
+    );
+  }
+}
 
 /// GoRouter 配置（路由单一事实源）。
 ///
@@ -67,12 +107,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.login,
         name: 'login',
-        builder: (context, state) => const LoginPage(),
+        pageBuilder: (context, state) => _authPage(const LoginPage()),
       ),
       GoRoute(
         path: RoutePaths.register,
         name: 'register',
-        builder: (context, state) => const RegisterPage(),
+        pageBuilder: (context, state) => _authPage(const RegisterPage()),
       ),
       // Shell: 底部 Tab
       StatefulShellRoute.indexedStack(
@@ -105,22 +145,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         // 页面级水平侧滑 + 气泡级 [Entrance] 垂直 slideY(0,1)→0，方向正交，
         // 避免动画互相掩盖（z 轴缩放会让气泡级入场被「吃掉」）。
         // FadeThrough 是淡入 + 微缩放，单层节奏不足以拉开气泡级入场动画的存在感。
-        pageBuilder: (context, state) => CustomTransitionPage<void>(
+        pageBuilder: (context, state) => AppRouteTransitions.sharedAxisChat(
           key: state.pageKey,
           child: ChatPage(
             conversationId: state.pathParameters['conversationId']!,
           ),
-          transitionDuration: const Duration(milliseconds: 400),
-          reverseTransitionDuration: const Duration(milliseconds: 320),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            return SharedAxisTransition(
-              animation: animation,
-              secondaryAnimation: secondaryAnimation,
-              transitionType: SharedAxisTransitionType.horizontal,
-              fillColor: Theme.of(context).colorScheme.surface,
-              child: child,
-            );
-          },
         ),
       ),
       GoRoute(

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:animations/animations.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,6 +12,7 @@ import 'app_typography.dart';
 import 'aurora_colors.dart';
 import 'app_icon_size.dart';
 import '../utils/providers.dart';
+import 'package:nebula_flutter/router/route_transitions.dart';
 
 /// 应用主题定义。
 ///
@@ -402,9 +404,9 @@ class AppTheme {
       // 本质仍是位移类过渡，已满足可逆，无需改动。
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: <TargetPlatform, PageTransitionsBuilder>{
-          TargetPlatform.android: _PredictiveSlidePageTransitionsBuilder(),
-          TargetPlatform.iOS: FadeThroughPageTransitionsBuilder(),
-          TargetPlatform.macOS: FadeThroughPageTransitionsBuilder(),
+          TargetPlatform.android: PredictiveSlidePageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
           TargetPlatform.windows: FadeThroughPageTransitionsBuilder(),
           TargetPlatform.linux: FadeThroughPageTransitionsBuilder(),
         },
@@ -505,36 +507,4 @@ class PaletteNotifier extends Notifier<AppPalette> {
   }
 }
 
-/// Android 专用页面过渡：**纯左右滑动**，保证系统「预测返回」（Predictive Back）
-/// 手势下能看到上一页的滑动预览。
-///
-/// 内置的 [FadeThroughPageTransitionsBuilder]（淡入+微缩放）与 Android 默认的
-/// Zoom 过渡都属于**不可逆位移**的过渡，会让边缘侧滑返回时看不到上一页预览而
-/// 失效；[SharedAxisTransition] 虽为位移但仅用于 Chat 单路由。本实现用
-/// [SlideTransition] 让进入/退出均沿 X 轴位移，完全可逆、可跟手预览。
-class _PredictiveSlidePageTransitionsBuilder extends PageTransitionsBuilder {
-  const _PredictiveSlidePageTransitionsBuilder();
 
-  @override
-  Widget buildTransitions<T>(
-    PageRoute<T> route,
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    return SlideTransition(
-      position: Tween<Offset>(
-        begin: const Offset(1, 0),
-        end: Offset.zero,
-      ).animate(animation),
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: Offset.zero,
-          end: const Offset(-1 / 3, 0),
-        ).animate(secondaryAnimation),
-        child: child,
-      ),
-    );
-  }
-}
