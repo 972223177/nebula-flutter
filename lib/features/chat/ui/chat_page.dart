@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
-import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/nebula_app_bar.dart';
@@ -41,7 +40,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
   final ScrollController _scrollController = ScrollController();
   String? _previousError;
   bool _hasInitialScrolled = false;
-  bool _dismissedOom = false;
 
   /// 缓存 SmartReply notifier 引用，供 dispose 安全调用。
   ///
@@ -245,25 +243,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
         ),
         body: Column(
           children: [
-            // OOM 横幅：页级消费 oomMonitorProvider，传入 dumb 组件
-            Consumer(
-              builder: (context, ref, _) {
-                final status = ref.watch(oomMonitorProvider).status;
-                final s = status.value;
-                if (s is OomStatusSafe || _dismissedOom) return const SizedBox.shrink();
-                final isCritical = s is OomStatusCritical;
-                return NebulaChatBanner.banner(
-                  type: ChatBannerType.oom,
-                  message: isCritical
-                      ? '内存严重不足：AI 回复已暂停，请释放内存后继续'
-                      : '内存紧张：AI 推理可能变慢，建议关闭其他应用',
-                  onDismiss: () => setState(() => _dismissedOom = true),
-                  onRecover: isCritical
-                      ? () => ref.read(modelManagerProvider).forceUnload()
-                      : null,
-                );
-              },
-            ),
+            // OOM 横幅：独立 Widget 自有 _dismissed 状态，
+            // 关闭时仅重建自身子树，不触发 _ChatPageState 全页 setState。
+            const _OomBannerSection(),
             if (chat.syncError != null)
               NebulaChatBanner.banner(
                 type: ChatBannerType.syncError,
@@ -297,7 +279,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                               .loadMore(),
                         );
                       }
-                      return NebulaChatBanner.banner(
+                      return const NebulaChatBanner.banner(
                         type: ChatBannerType.loading,
                         message: '',
                       );
@@ -349,6 +331,38 @@ class _ChatPageState extends ConsumerState<ChatPage>
     return NebulaScaffold(
       appBar: NebulaAppBar(titleText: _safeTitle(state)),
       body: const SizedBox.shrink(),
+    );
+  }
+}
+
+/// OOM 横幅自身管理关闭状态，setState 仅重建本组件子树，
+/// 避免 _ChatPageState 直接 setState 触发全页重建。
+class _OomBannerSection extends ConsumerStatefulWidget {
+  const _OomBannerSection();
+
+  @override
+  ConsumerState<_OomBannerSection> createState() => _OomBannerSectionState();
+}
+
+class _OomBannerSectionState extends ConsumerState<_OomBannerSection> {
+  bool _dismissed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_dismissed) return const SizedBox.shrink();
+    final status = ref.watch(oomMonitorProvider).status;
+    final s = status.value;
+    if (s is OomStatusSafe) return const SizedBox.shrink();
+    final isCritical = s is OomStatusCritical;
+    return NebulaChatBanner.banner(
+      type: ChatBannerType.oom,
+      message: isCritical
+          ? '内存严重不足：AI 回复已暂停，请释放内存后继续'
+          : '内存紧张：AI 推理可能变慢，建议关闭其他应用',
+      onDismiss: () => setState(() => _dismissed = true),
+      onRecover: isCritical
+          ? () => ref.read(modelManagerProvider).forceUnload()
+          : null,
     );
   }
 }

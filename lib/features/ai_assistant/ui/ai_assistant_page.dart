@@ -37,32 +37,15 @@ class AiAssistantPage extends ConsumerStatefulWidget {
 
 class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   final _scrollController = ScrollController();
-  bool _showScrollButton = false;
 
   /// 流式跟随阈值：用户距底部 ≤ 此值（reverse 列表 offset 0 = 底部）即视为
   /// 「在底部」，生成内容增长时保持跟随；超出则不抢占用户上滑查看历史的滚动位置。
   static const double _followThreshold = 50.0;
 
   @override
-  void initState() {
-    super.initState();
-    _scrollController.addListener(_onScroll);
-  }
-
-  @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
-  }
-
-  void _onScroll() {
-    if (!_scrollController.hasClients) return;
-    final show =
-        _scrollController.offset <
-        _scrollController.position.maxScrollExtent - 50;
-    if (show != _showScrollButton) {
-      setState(() => _showScrollButton = show);
-    }
   }
 
   void _scrollToBottom() {
@@ -182,9 +165,10 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
                   : _buildMessageList(state),
           },
 
-          // 倒到底部按钮
+          // 倒到底部按钮。ScrollToBottomButton 自有 state 管理显隐，
+          // setState 不触发 _AiAssistantPageState 重建。
           ScrollToBottomButton(
-            visible: _showScrollButton,
+            controller: _scrollController,
             onTap: _scrollToBottom,
           ),
         ],
