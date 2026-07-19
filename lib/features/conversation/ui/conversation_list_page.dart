@@ -46,10 +46,12 @@ class ConversationListPage extends ConsumerWidget {
         ConvListLoaded(:final conversations) => NebulaRefreshable(
           key: const ValueKey('ready'),
           onRefresh: vm.refresh,
-          emptyBuilder: (_) => const EmptyState(
-            icon: Icons.chat_bubble_outline,
-            message: '暂无会话',
-          ),
+          emptyBuilder: conversations.isEmpty
+              ? (_) => const EmptyState(
+                    icon: Icons.chat_bubble_outline,
+                    message: '暂无会话',
+                  )
+              : null,
           // plan PR1B 后续修复：用 flutter_slidable 替换自实现 SwipeLayer。
           // SlidableAutoCloseBehavior 内置：
           // - 列表滚动自动收起已展开 Slidable

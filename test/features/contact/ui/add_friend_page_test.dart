@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
+import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/features/contact/ui/add_friend_page.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
@@ -38,7 +39,10 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [contactNotifierProvider.overrideWith(() => fake)],
-        child: const MaterialApp(home: AddFriendPage()),
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const AddFriendPage(),
+        ),
       ),
     );
   }

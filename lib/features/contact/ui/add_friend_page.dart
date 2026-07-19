@@ -105,8 +105,9 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
               Expanded(
                 child: NebulaRefreshable(
                   onRefresh: vm.refresh,
-
-                  emptyBuilder: (_) => const Text('未找到用户'),
+                  emptyBuilder: users.isEmpty
+                      ? (_) => const Text('未找到用户')
+                      : null,
                   // 软分组（plan 极光主题 C）：ListView + 所有 tile 共享圆角归属，
                   // 去除 [NebulaDivider] 硬分割线，[NebulaGroup.builder] 恢复虚拟化。
                   child: NebulaGroup.builder(

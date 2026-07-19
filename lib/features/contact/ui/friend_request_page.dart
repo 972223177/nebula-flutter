@@ -79,8 +79,10 @@ class _RequestsList extends StatelessWidget {
     return NebulaRefreshable(
       showDesktopButton: false,
       onRefresh: vm.refresh,
-      emptyBuilder: (_) =>
-          const EmptyState(icon: Icons.person_add_outlined, message: '暂无好友申请'),
+      emptyBuilder: state.requests.isEmpty
+          ? (_) =>
+              const EmptyState(icon: Icons.person_add_outlined, message: '暂无好友申请')
+          : null,
       child: NebulaGroup.builder(
         itemCount: state.requests.length,
         itemBuilder: (context, index) {

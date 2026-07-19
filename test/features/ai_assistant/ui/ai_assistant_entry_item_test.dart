@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/core/constants/route_paths.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_entry_item.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
@@ -62,7 +63,10 @@ void main() {
             () => _FakeModelProvider(['qwen3']),
           ),
         ],
-        child: MaterialApp.router(routerConfig: _router()),
+        child: MaterialApp.router(
+          theme: AppTheme.dark,
+          routerConfig: _router(),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -87,7 +91,10 @@ void main() {
             () => _FakeModelProvider(const []),
           ),
         ],
-        child: MaterialApp.router(routerConfig: _router()),
+        child: MaterialApp.router(
+          theme: AppTheme.dark,
+          routerConfig: _router(),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -112,7 +119,10 @@ void main() {
             () => _FakeModelProvider(['qwen3']),
           ),
         ],
-        child: MaterialApp.router(routerConfig: _router()),
+        child: MaterialApp.router(
+          theme: AppTheme.dark,
+          routerConfig: _router(),
+        ),
       ),
     );
     await tester.pumpAndSettle();

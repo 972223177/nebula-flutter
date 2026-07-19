@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/core/widgets/nebula_divider.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
@@ -24,6 +26,10 @@ class _FakeListNotifier extends ConversationListNotifier {
 }
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   test('ConversationListPage 应可导入', () {
     expect(const ConversationListPage(), isA<ConversationListPage>());
   });
@@ -37,10 +43,22 @@ void main() {
           // 依赖（其底层用 SharedPreferences，需要 AppInit 初始化）。
           aiChatAvailableProvider.overrideWithValue(false),
         ],
-        child: const MaterialApp(home: ConversationListPage()),
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const SizedBox(
+            height: 600,
+            child: ConversationListPage(),
+          ),
+        ),
       ),
     );
-    await tester.pumpAndSettle();
+    // 用 pump(700ms) + extra pump 替代 pumpAndSettle：
+    // 1. NebulaRefreshable(EasyRefresh) 有无限 loading 动画
+    // 2. AnimatedSwitcher 200ms 过渡期内给 sub-tree 0 高度约束
+    //    → 先 pumpWidget 构建 → pump(过渡完成) → pump(布局 re-resolve)
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
 
     // conversation_tile 因 onDelete 非 null（vm.deleteConversation）应被
     // Slidable 包裹。SlidableAutoCloseBehavior 在外层负责列表滚动收起。
@@ -58,32 +76,43 @@ void main() {
           conversationListProvider.overrideWith(() => _FakeListNotifier()),
           aiChatAvailableProvider.overrideWithValue(false),
         ],
-        child: const MaterialApp(home: ConversationListPage()),
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const SizedBox(
+            height: 600,
+            child: ConversationListPage(),
+          ),
+        ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
 
-    // SlidableAutoCloseBehavior 嵌入 ListView 外层，确保列表滚动时
-    // 已展开的 Slidable 自动收起（替代自实现 SwipeActionRegistry.closeAll）。
     expect(find.byType(SlidableAutoCloseBehavior), findsOneWidget);
   });
 
   testWidgets('plan 极光主题 C 软分组：tile 之间不再用 NebulaDivider 硬分割线', (
     tester,
   ) async {
-    // 4 个列表项（AI 助手虚拟条目 + 3 个会话）共享 groupColor + 圆角归属
-    // 形成 M3 软分组容器，**不**再使用 [NebulaDivider] 硬分割线（避免
-    // 极光渐变在深色下"满屏分割线"视觉割裂）。
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           conversationListProvider.overrideWith(() => _FakeListNotifier()),
           aiChatAvailableProvider.overrideWithValue(false),
         ],
-        child: const MaterialApp(home: ConversationListPage()),
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const SizedBox(
+            height: 600,
+            child: ConversationListPage(),
+          ),
+        ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
 
     // 软分组：不应再出现任何 [NebulaDivider]。
     expect(

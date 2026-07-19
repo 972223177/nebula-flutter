@@ -14,6 +14,7 @@ import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 import 'package:nebula_flutter/features/settings/providers/privacy_notifier.dart';
+import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/features/settings/ui/settings_page.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 
@@ -144,7 +145,10 @@ Future<ProviderScope> _scope({
       privacyNotifierProvider.overrideWith(() => FakePrivacyNotifier()),
       modelManagerProvider.overrideWithValue(modelManager ?? FakeModelManager()),
     ],
-    child: const MaterialApp(home: SettingsPage()),
+    child: MaterialApp(
+      theme: AppTheme.dark,
+      home: const SettingsPage(),
+    ),
   );
 }
 
