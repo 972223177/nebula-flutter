@@ -34,8 +34,8 @@ void main() {
       await tester.pumpWidget(
         _wrap(
           const NebulaSpringEffect(
-            child: SizedBox(width: 40, height: 40),
             onTap: _noop,
+            child: SizedBox(width: 40, height: 40),
           ),
           themeMode: ThemeMode.dark,
         ),
@@ -52,8 +52,8 @@ void main() {
       await tester.pumpWidget(
         _wrap(
           const NebulaSpringEffect(
-            child: SizedBox(width: 40, height: 40),
             onTap: _noop,
+            child: SizedBox(width: 40, height: 40),
           ),
           themeMode: ThemeMode.light,
         ),
@@ -108,8 +108,8 @@ void main() {
       await tester.pumpWidget(
         _wrap(
           const NebulaSpringEffect(
-            child: SizedBox(width: 40, height: 40),
             onTap: _noop,
+            child: SizedBox(width: 40, height: 40),
           ),
           themeMode: ThemeMode.dark,
         ),
@@ -126,8 +126,8 @@ void main() {
       await tester.pumpWidget(
         _wrap(
           const NebulaSpringEffect(
-            child: SizedBox(width: 40, height: 40),
             onTap: _noop,
+            child: SizedBox(width: 40, height: 40),
           ),
           themeMode: ThemeMode.dark,
         ),

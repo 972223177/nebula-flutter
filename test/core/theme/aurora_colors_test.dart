@@ -56,9 +56,9 @@ void main() {
     });
 
     test('lerp t=0 返回自身、t=1 返回 other', () {
-      final lerp0 = AuroraColors.dark.lerp(AuroraColors.light, 0)!;
+      final lerp0 = AuroraColors.dark.lerp(AuroraColors.light, 0);
       expect(lerp0.onDeep, AuroraColors.dark.onDeep);
-      final lerp1 = AuroraColors.dark.lerp(AuroraColors.light, 1)!;
+      final lerp1 = AuroraColors.dark.lerp(AuroraColors.light, 1);
       expect(lerp1.onDeep, AuroraColors.light.onDeep);
     });
 
@@ -110,11 +110,11 @@ void main() {
     });
 
     test('lerp t=0 返回自身、t=1 返回 other（含新增字段）', () {
-      final lerp0 = AuroraColors.dark.lerp(AuroraColors.light, 0)!;
+      final lerp0 = AuroraColors.dark.lerp(AuroraColors.light, 0);
       expect(lerp0.seed, AuroraColors.dark.seed);
       expect(lerp0.onAurora, AuroraColors.dark.onAurora);
       expect(lerp0.danger, AuroraColors.dark.danger);
-      final lerp1 = AuroraColors.dark.lerp(AuroraColors.light, 1)!;
+      final lerp1 = AuroraColors.dark.lerp(AuroraColors.light, 1);
       expect(lerp1.seed, AuroraColors.light.seed);
       expect(lerp1.danger, AuroraColors.light.danger);
     });

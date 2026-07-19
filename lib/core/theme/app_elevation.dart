@@ -38,7 +38,7 @@ abstract final class AppElevation {
       color: Colors.black.withValues(alpha: 0.05),
       blurRadius: 1,
       spreadRadius: 0,
-      offset: Offset(0, 0.5),
+      offset: const Offset(0, 0.5),
     ),
   ];
 }

@@ -37,7 +37,7 @@ class AiAssistantEntryTile extends StatelessWidget {
           gradient: auroraColors!.auroraGradient,
           shape: BoxShape.circle,
           boxShadow: AppElevation.glow(
-            auroraColors!.aurora,
+            auroraColors.aurora,
             opacity: 0.4,
             blur: 16,
           ),

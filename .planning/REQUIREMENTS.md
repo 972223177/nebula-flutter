@@ -92,9 +92,9 @@
 
 ### 路由级注入与过渡（ROUTE — 计划 Phase 7）
 
-- [ ] **ROUTE-01**: `AppInputVariant.authDark` 路由级注入（上提 login/register，消除页内双重 Theme）
-- [ ] **ROUTE-02**: 抽 `AppRouteTransitions.sharedAxis()` + 把 `_PredictiveSlidePageTransitionsBuilder` 抽到独立文件
-- [ ] **ROUTE-03**: chat 路由 `CustomTransitionPage` 内联改工厂调用；iOS/macOS 改 `CupertinoPageTransitionsBuilder`（修 macOS 触控板侧滑）
+- [x] **ROUTE-01**: `AppInputVariant.authDark` 路由级注入（上提 login/register，消除页内双重 Theme）
+- [x] **ROUTE-02**: 抽 `AppRouteTransitions.sharedAxis()` + 把 `_PredictiveSlidePageTransitionsBuilder` 抽到独立文件
+- [x] **ROUTE-03**: chat 路由 `CustomTransitionPage` 内联改工厂调用；iOS/macOS 改 `CupertinoPageTransitionsBuilder`（修 macOS 触控板侧滑）
 
 ### 收尾与文档（WRAPUP — 计划 Phase 8）
 

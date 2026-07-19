@@ -11,8 +11,8 @@ void main() {
       // it returns SizedBox.shrink() instead of NebulaChatBanner.
       // This test verifies that the banner is only rendered when
       // the oom type is explicitly passed.
-      await tester.pumpWidget(MaterialApp(
-        home: const SizedBox.shrink(),
+      await tester.pumpWidget(const MaterialApp(
+        home: SizedBox.shrink(),
       ));
       expect(find.byType(NebulaChatBanner), findsNothing);
     });

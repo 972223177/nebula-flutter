@@ -197,17 +197,17 @@ void main() {
           MaterialApp(
             theme: AppTheme.dark,
             debugShowCheckedModeBanner: false,
-            home: Scaffold(
+            home: const Scaffold(
               appBar: NebulaAppBar(
                 titleText: '标题',
                 actions: [
                   IconButton(
-                    icon: const Icon(Icons.settings),
+                    icon: Icon(Icons.settings),
                     onPressed: _noop,
                   ),
                 ],
               ),
-              body: const Center(child: Text('content')),
+              body: Center(child: Text('content')),
             ),
           ),
           surfaceSize: _phone,
@@ -224,17 +224,17 @@ void main() {
           MaterialApp(
             theme: AppTheme.light,
             debugShowCheckedModeBanner: false,
-            home: Scaffold(
+            home: const Scaffold(
               appBar: NebulaAppBar(
                 titleText: '标题',
                 actions: [
                   IconButton(
-                    icon: const Icon(Icons.settings),
+                    icon: Icon(Icons.settings),
                     onPressed: _noop,
                   ),
                 ],
               ),
-              body: const Center(child: Text('content')),
+              body: Center(child: Text('content')),
             ),
           ),
           surfaceSize: _phone,
@@ -286,7 +286,7 @@ void main() {
       });
     },
     config: GoldenToolkitConfiguration(
-      defaultDevices: [Device.phone],
+      defaultDevices: const [Device.phone],
     ),
   );
 }

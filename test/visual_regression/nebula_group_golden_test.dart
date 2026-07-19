@@ -87,7 +87,7 @@ void main() {
       });
     },
     config: GoldenToolkitConfiguration(
-      defaultDevices: [Device.phone],
+      defaultDevices: const [Device.phone],
     ),
   );
 }

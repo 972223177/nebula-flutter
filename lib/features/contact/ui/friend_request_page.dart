@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/app_refresh_indicator.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_group.dart';
 import '../../../core/widgets/nebula_list_tile.dart';

@@ -84,7 +84,7 @@ class MessageBubble extends StatelessWidget {
                             bottomRight: Radius.circular(AppSpacing.xs),
                           ),
                           boxShadow: AppElevation.glow(
-                            auroraColors!.aurora,
+                            auroraColors.aurora,
                             opacity: 0.35,
                             blur: 16,
                           ),

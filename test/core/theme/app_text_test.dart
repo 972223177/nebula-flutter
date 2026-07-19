@@ -12,7 +12,7 @@ void main() {
   // 下 HTTP 400 抛错；testWidgets 下 google_fonts 已 catch 异常并降级为系统字体。
   group('AppText（THEME-03）', () {
     testWidgets('实例 getter 返回 TextStyle', (tester) async {
-      final AppText text = AppText(scheme, brightness);
+      final AppText text = const AppText(scheme, brightness);
       expect(text.body, isA<TextStyle>());
       expect(text.label, isA<TextStyle>());
       expect(text.title, isA<TextStyle>());

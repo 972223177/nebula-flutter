@@ -194,7 +194,7 @@ class NebulaAppState extends ConsumerState<NebulaApp> {
     //   · 避开 FlutterActivity 第一帧前 `MediaQuery.platformBrightnessOf`
     //     未稳定导致的亮色 surface 渗漏（曾表现为 splash 显示白底）。
     // 文字与加载指示固定取 onDeep（白色）与极光青绿强调，与底色高对比。
-    return Directionality(
+    return const Directionality(
       textDirection: TextDirection.ltr,
       child: Material(
         color: AppColors.seedDeep,
@@ -203,13 +203,13 @@ class NebulaAppState extends ConsumerState<NebulaApp> {
             mainAxisSize: MainAxisSize.min,
             children: [
               // 双极光轨品牌 glyph — 与 AppIcon / Adaptive Icon 同源。
-              const AuroraOrbitGlyph(
+              AuroraOrbitGlyph(
                 size: 72,
                 indigo: AppColors.seed,
                 aurora: AppColors.aurora,
               ),
-              const SizedBox(height: 24),
-              const Text(
+              SizedBox(height: 24),
+              Text(
                 'Nebula',
                 style: TextStyle(
                   color: AppColors.onDeep,
@@ -217,7 +217,7 @@ class NebulaAppState extends ConsumerState<NebulaApp> {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(height: 32),
+              SizedBox(height: 32),
               SizedBox(
                 width: 24,
                 height: 24,

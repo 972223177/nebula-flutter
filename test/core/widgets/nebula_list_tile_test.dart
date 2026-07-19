@@ -7,7 +7,7 @@ import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
 void main() {
   // Scaffold 内部会自动包一个 Material widget，所以测试中找 NebulaListTile
   // 内部的 Material 必须用 descendant 限定，否则会匹配到 Scaffold 的 Material。
-  Material _findInnerMaterial(WidgetTester tester) {
+  Material findInnerMaterial(WidgetTester tester) {
     final finder = find.descendant(
       of: find.byType(NebulaListTile),
       matching: find.byType(Material),
@@ -15,8 +15,8 @@ void main() {
     return tester.widget<Material>(finder);
   }
 
-  BorderRadius _innerRadius(WidgetTester tester) {
-    final shape = _findInnerMaterial(tester).shape as RoundedRectangleBorder;
+  BorderRadius innerRadius(WidgetTester tester) {
+    final shape = findInnerMaterial(tester).shape as RoundedRectangleBorder;
     return shape.borderRadius as BorderRadius;
   }
 
@@ -36,7 +36,7 @@ void main() {
         ),
       );
 
-      final r = _innerRadius(tester);
+      final r = innerRadius(tester);
       expect(r.topLeft, const Radius.circular(AppSpacing.radiusMd));
       expect(r.topRight, const Radius.circular(AppSpacing.radiusMd));
       expect(r.bottomLeft, const Radius.circular(AppSpacing.radiusMd));
@@ -54,7 +54,7 @@ void main() {
         ),
       );
 
-      final r = _innerRadius(tester);
+      final r = innerRadius(tester);
       expect(r.topLeft, const Radius.circular(AppSpacing.radiusMd));
       expect(r.bottomLeft, Radius.zero);
       expect(r.bottomRight, Radius.zero);
@@ -71,7 +71,7 @@ void main() {
         ),
       );
 
-      final r = _innerRadius(tester);
+      final r = innerRadius(tester);
       expect(r.topLeft, Radius.zero);
       expect(r.bottomLeft, const Radius.circular(AppSpacing.radiusMd));
       expect(r.bottomRight, const Radius.circular(AppSpacing.radiusMd));
@@ -84,7 +84,7 @@ void main() {
         host(child: const NebulaListTile(title: Text('组中间项'))),
       );
 
-      final r = _innerRadius(tester);
+      final r = innerRadius(tester);
       expect(r.topLeft, Radius.zero);
       expect(r.topRight, Radius.zero);
       expect(r.bottomLeft, Radius.zero);
@@ -118,17 +118,17 @@ void main() {
       // NebulaListTile.enableInkWell=false 时不再额外添加，对比 onTap=baseline
       // 不增加 InkWell 数量。
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: Scaffold(
-            body: NebulaListTile(enableInkWell: false, title: const Text('静态')),
+            body: NebulaListTile(enableInkWell: false, title: Text('静态')),
           ),
         ),
       );
       final staticCount = find.byType(InkWell).evaluate().length;
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: NebulaListTile(title: const Text('静态'))),
+        const MaterialApp(
+          home: Scaffold(body: NebulaListTile(title: Text('静态'))),
         ),
       );
       final baselineCount = find.byType(InkWell).evaluate().length;
@@ -147,7 +147,7 @@ void main() {
         ),
       );
 
-      final shape = _findInnerMaterial(tester).shape as RoundedRectangleBorder;
+      final shape = findInnerMaterial(tester).shape as RoundedRectangleBorder;
       expect(shape.side.color, color);
       expect(shape.side.width, 1);
     });

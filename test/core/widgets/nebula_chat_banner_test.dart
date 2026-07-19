@@ -23,7 +23,7 @@ void main() {
 
     testWidgets('loading type renders CircularProgressIndicator',
         (tester) async {
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(const MaterialApp(
         home: NebulaChatBanner.banner(
           type: ChatBannerType.loading,
           message: '',

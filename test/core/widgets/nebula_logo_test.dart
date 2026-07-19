@@ -65,9 +65,9 @@ for (final brightness in [Brightness.light, Brightness.dark]) {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.dark,
-          home: MediaQuery(
-            data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
-            child: const Scaffold(
+          home: const MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(1.5)),
+            child: Scaffold(
               body: Center(child: NebulaLogo()),
             ),
           ),

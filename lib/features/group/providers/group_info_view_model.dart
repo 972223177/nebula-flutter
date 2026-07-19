@@ -82,8 +82,9 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
     if (_currentGroupId == null) {
       // 首次 build:等待 loadGroup(groupId) 触发
-      if (groupState is GroupError)
+      if (groupState is GroupError) {
         return GroupInfoPageError(groupState.message);
+      }
       return const GroupInfoPageLoading();
     }
 

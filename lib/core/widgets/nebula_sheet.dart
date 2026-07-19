@@ -284,9 +284,9 @@ class NebulaSheet {
       barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
       builder: (ctx) => _DraggableHalfPanel<T>(
         title: title,
-        child: child,
         bottom: bottom,
         actions: actions,
+        child: child,
       ),
     );
   }

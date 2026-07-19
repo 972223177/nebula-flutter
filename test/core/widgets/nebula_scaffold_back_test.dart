@@ -150,10 +150,10 @@ void main() {
         _withPlatform(TargetPlatform.android, () async {
           await tester.pumpWidget(
             _wrap(
-              NebulaScaffold(
+              const NebulaScaffold(
                 syncFrameworkBackOnDrawer: true,
-                drawer: const Drawer(child: Text('抽屉')),
-                body: const Center(child: Text('内容')),
+                drawer: Drawer(child: Text('抽屉')),
+                body: Center(child: Text('内容')),
               ),
               themeMode: ThemeMode.dark,
             ),

@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Aurora UI 重构
 status: executing
-last_updated: "2026-07-19T10:00:00.000Z"
-last_activity: 2026-07-19 — Phase 17 PROGRESS 执行完成（NebulaRefreshable + NebulaChatBanner + LoadingBarrier，3/3 plans，17 tests green，flutter analyze 零错误）
+last_updated: "2026-07-19T11:23:09.931Z"
+last_activity: 2026-07-19 — Phase 19 ROUTE 执行完成（3/3 plans）：19-01 authDark 路由级注入（_authPage + _AuthThemePage） + 19-02 AppRouteTransitions.sharedAxisChat 工厂 + PredictiveSlide 公开化 + 19-03 iOS/macOS CupertinoPageTransitionsBuilder。flutter analyze 零错误。
 progress:
   total_phases: 9
-  completed_phases: 2
-  total_plans: 18
-  completed_plans: 12
-  percent: 33
+  completed_phases: 4
+  total_plans: 23
+  completed_plans: 17
+  percent: 51
 ---
 
 # 项目状态
@@ -33,6 +33,7 @@ progress:
 | 13 CORE 核心导航组件 | 7 | ✅ 7/7 | Completed (committed 3d9634d) |
 | 15 CTA 与回弹 | 3 | ✅ 3/3 | Executed (22 tests green, analyze clean) |
 | 17 PROGRESS 进度与横幅 | 3 | ✅ 3/3 | Executed (17 tests green, analyze clean) |
+| 19 ROUTE 路由级注入与过渡 | 3 | ✅ 3/3 | Executed (analyze clean) |
 
 ## 执行进度
 
@@ -56,13 +57,14 @@ progress:
 
 ## Current Position
 
-Phase: 14 GROUP (next; Phase 12/13 closed & committed, Phase 15/17 executed)
+Phase: 19 ROUTE (completed; Phase 12/13 closed & committed, Phase 15/17/18/19 executed)
 Plan: —
-Status: v1.2 in progress — Phase 12 ✅ committed (da676dc); Phase 13 ✅ committed (3d9634d); Phase 15 ✅ executed; Phase 17 ✅ executed (3/3 plans: NebulaRefreshable + NebulaChatBanner + LoadingBarrier, 17 tests green, flutter analyze 0 error)
-Last activity: 2026-07-19 — Phase 17 PROGRESS 执行完成（NebulaRefreshable rename + emptyBuilder merge + NebulaChatBanner 4-type enum + LoadingBarrier + RefreshButton migration, 17 测试全绿，flutter analyze 零错误）
+Status: v1.2 in progress — Phase 12 ✅ committed (da676dc); Phase 13 ✅ committed (3d9634d); Phase 15 ✅ executed; Phase 17 ✅ executed; Phase 18 ✅ executed (18-01 AuroraColors 扩充 6 字段 + 18-02 迁移 9 文件 + 3 comment-only 清理, 11 测试全绿, flutter analyze 0 error); Phase 19 ✅ executed (3/3 plans: authDark 路由注入 + AppRouteTransitions + Cupertino 过渡, flutter analyze 0 error)
+Last activity: 2026-07-19 — Phase 19 ROUTE 执行完成（3/3 plans）：19-01 authDark 路由级注入（_authPage + _AuthThemePage，login/register 移除页内 Theme wrapper）+ 19-02 AppRouteTransitions.sharedAxisChat 工厂 + PredictiveSlide 公开化（route_transitions.dart）+ 19-03 iOS/macOS CupertinoPageTransitionsBuilder。flutter analyze 零错误。
 
 ## 关键变更记录
 
+- 2026-07-19: Phase 18 INJECT 执行完成（2/2 plans）：Wave 1 (18-01) AuroraColors 扩充 6 字段（seed, onAurora, success, warning, info, danger）+ fromPalette/copyWith/lerp 同步更新 + 5 新测试；Wave 2 (18-02) 5 features + 4 core widgets 迁移至 auroraColors! 扩展，3 comment-only 确认无 import。dart analyze 零 ERROR，11 测试全绿。AppColors 全量字段现可经 ThemeExtension 消费。
 - 2026-07-19: Phase 17 PROGRESS 执行完成（3/3 plans）：Wave 1 (17-01+17-02) NebulaRefreshable 合并 + NebulaChatBanner 4 类型枚举驱动；Wave 2 (17-03) LoadingBarrier + RefreshButton 收敛。git mv nebula_list_view→nebula_refreshable，RefreshableListView 删除，AppRefreshIndicator @Deprecated。chat_page 4 私有 banner 替换为 NebulaChatBanner。OomBanner/ModelLoadingOverlay 删除。Banner 入场动画 SlideTransition(150ms)+FadeTransition(250ms)+AnimatedSize，尊重 reduced-motion。17 测试全绿，flutter analyze 零错误。
 
 - 2026-07-19: Phase 15 CTA 与回弹执行完成（3/3 plans）：NebulaSpringEffect（SpringSimulation 物理弹簧）+ AppMotion.defaultSpring + NebulaPrimaryCta（36×36 auroraGradient）+ NebulaIconCta（active/disabled/sending 三态）+ home_page/chat_input_bar/ai_input_bar 三处迁移 + AppMotion 单测 + CTA golden 基线。22 测试全绿，flutter analyze 零错误。AppColors.auroraGradient 硬编码从两输入栏消除。

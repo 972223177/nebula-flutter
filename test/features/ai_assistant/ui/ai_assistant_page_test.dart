@@ -45,7 +45,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(theme: AppTheme.dark, home: AiAssistantPage()),
+        child: MaterialApp(theme: AppTheme.dark, home: const AiAssistantPage()),
       ),
     );
     await tester.pump();
@@ -75,7 +75,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(theme: AppTheme.dark, home: AiAssistantPage()),
+        child: MaterialApp(theme: AppTheme.dark, home: const AiAssistantPage()),
       ),
     );
     await tester.pump();

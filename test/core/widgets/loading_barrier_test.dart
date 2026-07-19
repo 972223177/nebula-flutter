@@ -6,11 +6,11 @@ import 'package:nebula_flutter/core/widgets/loading_barrier.dart';
 void main() {
   group('LoadingBarrier', () {
     testWidgets('renders child when not loading or error', (tester) async {
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(const MaterialApp(
         home: LoadingBarrier(
           isLoading: false,
           isError: false,
-          child: const Text('child content'),
+          child: Text('child content'),
         ),
       ));
 
@@ -20,12 +20,12 @@ void main() {
     });
 
     testWidgets('shows loading overlay when isLoading is true', (tester) async {
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(const MaterialApp(
         home: LoadingBarrier(
           isLoading: true,
           isError: false,
           message: '加载中...',
-          child: const Text('child content'),
+          child: Text('child content'),
         ),
       ));
 
@@ -74,12 +74,12 @@ void main() {
     });
 
     testWidgets('no retry button when onRetry is null', (tester) async {
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(const MaterialApp(
         home: LoadingBarrier(
           isLoading: false,
           isError: true,
           message: '错误',
-          child: const Text('child content'),
+          child: Text('child content'),
         ),
       ));
 

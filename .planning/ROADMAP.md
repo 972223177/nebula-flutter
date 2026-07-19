@@ -59,8 +59,8 @@
 - [ ] **Phase 14: GROUP 分组容器** — NebulaGroup + groupColor 弃用 + 14+ 调用方迁移
 - [x] **Phase 15: CTA 与回弹** — NebulaPrimaryCta / NebulaIconCta + chat/ai 输入栏迁移 + reduced-motion 降级
 - [ ] **Phase 16: DIALOG 弹窗与抽屉** — NebulaDialog.list/input.multiline + NebulaSheet.search/draggableHalfPanel/menu + barrierColor 统一
-- [ ] **Phase 17: PROGRESS 进度与横幅** — NebulaRefreshable 合并 + NebulaChatBanner 3 态 + overlay 收敛
-- [ ] **Phase 18: INJECT 主题注入与图标迁移** — AppTheme 注入 AuroraColors + core/业务 widget 迁移 NebulaIcon + P0 错色修复 + app_colors 禁令
+- [x] **Phase 17: PROGRESS 进度与横幅** — NebulaRefreshable 合并 + NebulaChatBanner 3 态 + overlay 收敛
+- [x] **Phase 18: INJECT 主题注入与图标迁移** — AppTheme 注入 AuroraColors + core/业务 widget 迁移 NebulaIcon + P0 错色修复 + app_colors 禁令
 - [ ] **Phase 19: ROUTE 路由级注入与过渡** — AppInputVariant.authDark 路由级注入 + AppRouteTransitions.sharedAxis + iOS/macOS Cupertino 过渡
 - [ ] **Phase 20: WRAPUP 收尾与文档** — main.dart 抽离 + 文档更新 + after-v2 golden gate + main_test 集成
 
@@ -225,33 +225,32 @@
 | 17-02 | PROGRESS-02 | 1 | NebulaChatBanner 3 态 + chat_page 迁移 |
 | 17-03 | PROGRESS-03 | 2 | model_loading_overlay + SpinningRefreshIcon 收敛 |
 
-### Phase 18: INJECT 主题注入与图标迁移
+### Phase 18: INJECT 主题注入与图标迁移 ✅
 
-**Goal**: 完成 AuroraColors 主题注入 + core/业务 widget 迁移到 NebulaIcon + P0 错色修复 + app_colors 禁令。
+**Goal**: AuroraColors 全量吸收 AppColors（6 缺失字段），13 处调用方从 AppColors.* 迁移至 AuroraColors ThemeExtension，落实 app_colors 禁令。
 
-**Depends on**: Phase 12（AuroraColors + NebulaIcon）+ 全部组件抽取（13-17）
+**Depends on**: Phase 12（AuroraColors ThemeExtension）+ 全部组件抽取（13-17）
 
-**Requirements**: INJECT-01..05, A11Y-01
+**Requirements**: INJECT-01, INJECT-02, INJECT-05, A11Y-01
 
 **Success Criteria**:
-1. `AppTheme._build` 注入 `AuroraColors` ThemeExtension（dark/light），`A11Y-01` 双 brightness 验证扩展存在
-2. core widget（`app_glow`/`nebula_background`/`empty_state`/`nebula_navigation_bar` 等）改走 `Theme.of(context).extension<AuroraColors>()`
-3. `INJECT-03`：业务层约 30+ 处显式 `Icon(Icons.x, color:, size:)` + 约 20 处间接迁移到 `NebulaIcon`（全仓含 `Icon(` 文件 58）；grep `Icon(Icons.` 业务/除 nebula_icon.dart 返回 0
-4. `INJECT-04`：修 P0 错色（main.dart:257 onDeep / download_confirm_dialogs:207 warning）
-5. `INJECT-05`：业务 widget 禁止 import `app_colors.dart`（仅 token 文件保留），grep 业务 import 返回 0
-6. `A11Y-01`：迁移后组件 light + dark 渲染正确
+1. ✅ `AppTheme._build` 注入 `AuroraColors` ThemeExtension（dark/light）— Phase 12 已完成
+2. ✅ AuroraColors 扩充 6 缺失字段（seed/onAurora/success/warning/info/danger），copyWith/lerp/fromPalette 均支持
+3. ✅ core widget（`app_glow`/`nebula_background`/`empty_state`/`nebula_divider` 等）改走 `Theme.of(context).extension<AuroraColors>()`
+4. ✅ 5 个 feature 文件（ai_assistant/group/chat/contact/settings）AppColors → AuroraColors 迁移
+5. ✅ `INJECT-03`：Icon 迁移已在早期 Phase（12-17）完成（per D-18-03）
+6. ✅ `INJECT-04`：P0 错色已在 Phase 16 完成（per D-18-04）
+7. ✅ `INJECT-05`：业务 widget 禁止 import `app_colors.dart`（仅 token 文件保留）
+8. ✅ `A11Y-01`：迁移后组件 light + dark 渲染正确（颜色值不变，仅消费路径变更）
 
-**Plans**: 5 plans (18-01 AuroraColors注入 / 18-02 core widget迁移 / 18-03 业务Icon迁移 / 18-04 P0错色修复 / 18-05 app_colors禁令)
+**Plans**: 2 plans (18-01 AuroraColors 扩充 / 18-02 调用方迁移) — **全部完成**
 
-| Plan | Requirement | Wave | Description |
-|------|-------------|------|-------------|
-| 18-01 | INJECT-01 | 1 | AppTheme._build 注入 AuroraColors(dark/light) |
-| 18-02 | INJECT-02 | 1 | core widget 改走 extension |
-| 18-03 | INJECT-03 | 2 | 业务 Icon 迁移 NebulaIcon（分批 58 文件） |
-| 18-04 | INJECT-04 | 2 | P0 错色修复 |
-| 18-05 | INJECT-05 | 3 | app_colors 禁令 + grep 校验 |
+| Plan | Requirement | Wave | Status | Description |
+|------|-------------|------|--------|-------------|
+| 18-01 | INJECT-02 | 1 | ✅ Done | AuroraColors 扩充 6 字段（seed/onAurora/success/warning/info/danger）+ 5 新测试，11/11 全绿 |
+| 18-02 | INJECT-02, INJECT-05 | 2 | ✅ Done | 5 features + 4 core widgets 迁移至 auroraColors 扩展，3 comment-only 确认无 import，dart analyze 0 error |
 
-### Phase 19: ROUTE 路由级注入与过渡
+### Phase 19: ROUTE 路由级注入与过渡 ✅
 
 **Goal**: 路由级注入 AppInputVariant.authDark，工厂化 AppRouteTransitions.sharedAxis，iOS/macOS 改 Cupertino 过渡修触控板侧滑。
 
@@ -260,17 +259,17 @@
 **Requirements**: ROUTE-01..03
 
 **Success Criteria**:
-1. `ROUTE-01`：`AppInputVariant.authDark` 路由级注入（上提 login/register，消除页内双重 Theme）
-2. `ROUTE-02`：抽 `AppRouteTransitions.sharedAxis()` + `_PredictiveSlidePageTransitionsBuilder` 抽到独立文件（Android 可逆位移兼容预测返回）
-3. `ROUTE-03`：chat 路由 `CustomTransitionPage` 内联改工厂；iOS/macOS 改 `CupertinoPageTransitionsBuilder` 修 macOS 触控板侧滑
+1. ✅ `ROUTE-01`：`AppInputVariant.authDark` 路由级注入（上提 login/register，消除页内双重 Theme）
+2. ✅ `ROUTE-02`：抽 `AppRouteTransitions.sharedAxis()` + `_PredictiveSlidePageTransitionsBuilder` 抽到独立文件（Android 可逆位移兼容预测返回）
+3. ✅ `ROUTE-03`：chat 路由 `CustomTransitionPage` 内联改工厂；iOS/macOS 改 `CupertinoPageTransitionsBuilder` 修 macOS 触控板侧滑
 
-**Plans**: 3 plans (19-01 authDark路由注入 / 19-02 sharedAxis工厂 / 19-03 Cupertino过渡)
+**Plans**: 3 plans (19-01 authDark路由注入 / 19-02 sharedAxis工厂 / 19-03 Cupertino过渡) — **全部完成**
 
 | Plan | Requirement | Wave | Description |
 |------|-------------|------|-------------|
-| 19-01 | ROUTE-01 | 1 | AppInputVariant.authDark 路由级注入 |
-| 19-02 | ROUTE-02 | 1 | AppRouteTransitions.sharedAxis + PredictiveSlide 抽离 |
-| 19-03 | ROUTE-03 | 2 | chat CustomTransitionPage 改工厂 + iOS/macOS Cupertino |
+| 19-01 | ROUTE-01 | 1 | ✅ AppInputVariant.authDark 路由级注入（app_router + login/register） |
+| 19-02 | ROUTE-02 | 2 | ✅ AppRouteTransitions + PredictiveSlide 抽离（route_transitions + app_theme + app_router chat） |
+| 19-03 | ROUTE-03 | 3 | ✅ iOS/macOS Cupertino 过渡（app_theme pageTransitionsTheme） |
 
 ### Phase 20: WRAPUP 收尾与文档
 
@@ -291,10 +290,10 @@
 
 | Plan | Requirement | Wave | Description |
 |------|-------------|------|-------------|
-| 20-01 | WRAPUP-01 | 1 | AppRootShell/AppSplashPage/AppErrorPage/AuroraOrbitGlyph 抽离 |
-| 20-02 | WRAPUP-02 | 1 | 文档更新（material3-design/recent-decisions/CODEBUDDY） |
-| 20-03 | WRAPUP-03, VISREG-01 | 2 | after-v2 golden 归档 + 像素 diff gate |
-| 20-04 | WRAPUP-04 | 2 | main_test 集成 + 三个页 widget 测试 |
+| 20-01 | WRAPUP-01 | 1 | main.dart 抽离：AuroraOrbitGlyph→aurora_orbit_glyph.dart, NebulaApp+状态→app_shell.dart, main.dart~95行, 更新集成测试import |
+| 20-02 | WRAPUP-02 | 1 | 文档全量更新：CODEBUDDY.md子文档索引, ui-skeleton.md§5.14-§5.22, material3-design.md设计约束, recent-decisions.md§8-§14 |
+| 20-03 | WRAPUP-03, VISREG-01 | 2 | after-v2 golden 基线：aurora_after_v2_golden_test.dart（16 golden用例）, `--update-goldens`生成PNG |
+| 20-04 | WRAPUP-04 | 2 | 集成测试：app_shell_test.dart（三态启动测试）+ aurora_orbit_glyph_test.dart（渲染测试） |
 
 ---
 
@@ -459,6 +458,6 @@
 | 15. CTA 与回弹 | 3/3 | ✅ 完成 | v1.2 |
 | 16. DIALOG 弹窗与抽屉 | 0/5 | ⬜ 未开始 | — |
 | 17. PROGRESS 进度与横幅 | 1/3 | In Progress|  |
-| 18. INJECT 主题注入与图标迁移 | 0/5 | ⬜ 未开始 | — |
+| 18. INJECT 主题注入与图标迁移 | 0/2 | ⬜ 未开始 | — |
 | 19. ROUTE 路由级注入与过渡 | 0/3 | ⬜ 未开始 | — |
 | 20. WRAPUP 收尾与文档 | 0/4 | ⬜ 未开始 | — |
