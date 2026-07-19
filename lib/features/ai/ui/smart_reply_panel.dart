@@ -118,8 +118,12 @@ class _SmartReplyPanelContentState
                   ),
                   AppSpacing.gapSm,
                   RefreshButton(onRefresh: () async {
-                    ref.read(smartReplyProvider(widget.conversationId).notifier).refresh();
-                    return true;
+                    try {
+                      ref.read(smartReplyProvider(widget.conversationId).notifier).refresh();
+                      return true;
+                    } catch (_) {
+                      return false;
+                    }
                   }),
                 ],
               ),

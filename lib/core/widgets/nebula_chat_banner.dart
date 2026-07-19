@@ -198,7 +198,7 @@ class _BannerEntranceState extends State<_BannerEntrance>
       end: Offset.zero,
     ).animate(CurvedAnimation(
       parent: _controller,
-      curve: Curves.fastOutSlowIn,
+      curve: const Interval(0.0, 0.6, curve: Curves.fastOutSlowIn),
     ));
     _fade = Tween<double>(begin: 0, end: 1).animate(CurvedAnimation(
       parent: _controller,
@@ -215,7 +215,7 @@ class _BannerEntranceState extends State<_BannerEntrance>
       if (disableAnimations) {
         _controller.value = 1; // 跳到结束态
       } else {
-        _controller.duration = AppMotion.fast; // 150ms
+        _controller.duration = AppMotion.medium; // 250ms — slide(150ms via Interval 0.6) + fade(250ms)
         _controller.forward();
       }
     }

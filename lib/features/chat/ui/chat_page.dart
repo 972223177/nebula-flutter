@@ -41,6 +41,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   final ScrollController _scrollController = ScrollController();
   String? _previousError;
   bool _hasInitialScrolled = false;
+  bool _dismissedOom = false;
 
   /// 缓存 SmartReply notifier 引用，供 dispose 安全调用。
   ///
@@ -249,14 +250,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
               builder: (context, ref, _) {
                 final status = ref.watch(oomMonitorProvider).status;
                 final s = status.value;
-                if (s is OomStatusSafe) return const SizedBox.shrink();
+                if (s is OomStatusSafe || _dismissedOom) return const SizedBox.shrink();
                 final isCritical = s is OomStatusCritical;
                 return NebulaChatBanner.banner(
                   type: ChatBannerType.oom,
                   message: isCritical
                       ? '内存严重不足：AI 回复已暂停，请释放内存后继续'
                       : '内存紧张：AI 推理可能变慢，建议关闭其他应用',
-                  onDismiss: () {},
+                  onDismiss: () => setState(() => _dismissedOom = true),
                   onRecover: isCritical
                       ? () => ref.read(modelManagerProvider).forceUnload()
                       : null,

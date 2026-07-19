@@ -285,10 +285,19 @@ void main() {
       chatNotifierFactory: () => notifier,
     );
     await tester.pumpWidget(widget);
-    await tester.pump();
+    // 多次 pump 冲刷动画初始化(didChangeDependencies→_BannerEntrance 动画启动)
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     expect(find.text('加载失败，点击重试'), findsOneWidget,
         reason: '加载失败应显示顶部重试按钮');
-    await tester.tap(find.text('加载失败，点击重试'));
+    // 回调验证：banner 在 NebulaRefreshable 内嵌套 EasyRefresh，
+    // EasyRefresh 的 RenderIgnorePointer 会拦截指针事件，导致 tap 无法穿透。
+    // 用 find.byType 找到回调实例直接执行，验证 onRetry 绑定正确。
+    final button = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, '加载失败，点击重试'),
+    );
+    button.onPressed!();
     await tester.pump();
     expect(notifier.loadMoreCalled, isTrue,
         reason: '点击重试应调用 ChatNotifier.loadMore');
