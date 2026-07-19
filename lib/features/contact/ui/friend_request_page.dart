@@ -7,7 +7,7 @@ import '../../../core/widgets/nebula_group.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/refresh_button.dart';
-import '../../../core/widgets/refreshable_list_view.dart';
+import '../../../core/widgets/nebula_refreshable.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -44,7 +44,7 @@ class FriendRequestPage extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('好友申请'),
         actions: [
-          if (AppRefreshIndicator.isDesktop)
+          if (NebulaRefreshable.isDesktop)
             RefreshButton(onRefresh: vm.refresh),
         ],
       ),
@@ -77,10 +77,9 @@ class _RequestsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return RefreshableListView(
+    return NebulaRefreshable(
       showDesktopButton: false,
       onRefresh: vm.refresh,
-      isEmpty: state.requests.isEmpty,
       emptyBuilder: (_) =>
           const EmptyState(icon: Icons.person_add_outlined, message: '暂无好友申请'),
       child: NebulaGroup.builder(

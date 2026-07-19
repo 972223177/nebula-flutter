@@ -7,6 +7,7 @@ import '../../../../core/utils/nebula_logger.dart';
 import '../../../../core/widgets/app_refresh_indicator.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/nebula_dialog.dart';
+import '../../../../core/widgets/nebula_refreshable.dart';
 import '../../../../core/widgets/nebula_scaffold.dart';
 import '../../../../core/widgets/operation_spinner.dart';
 import '../../../../core/widgets/refresh_button.dart';
@@ -97,7 +98,7 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
         :final operatingMessage,
       ):
         actions = [
-          if (AppRefreshIndicator.isDesktop)
+          if (NebulaRefreshable.isDesktop)
             RefreshButton(onRefresh: onRefresh),
           if (isOwner)
             IconButton(

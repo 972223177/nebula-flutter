@@ -22,8 +22,8 @@ import '../theme/app_opacity.dart';
 /// - [NebulaGroup.builder]（`itemCount` + `itemBuilder` + 可选 `controller` /
 ///   `padding` / `physics`）：内部为惰性 **`ListView.builder`**（虚拟化），
 ///   保留软分组外观的同时恢复 ListView 虚拟化。用于会话 / 群 / 好友请求 /
-///   搜索结果 / 联系人等动态长列表，通常作为 [RefreshableListView] /
-///   [NebulaListView]（`EasyRefresh`）的 `child`。
+///   搜索结果 / 联系人等动态长列表，通常作为 [NebulaRefreshable] /
+///   [NebulaRefreshable]（`EasyRefresh`）的 `child`。
 ///
 /// 组间 gap（[AppSpacing.md]）由调用方在列表 item 之间插入，本组件自身不添加。
 class NebulaGroup extends StatelessWidget {

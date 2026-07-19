@@ -7,7 +7,7 @@ import '../../../core/services/local/database_provider.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_group.dart';
-import '../../../core/widgets/nebula_list_view.dart';
+import '../../../core/widgets/nebula_refreshable.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
@@ -71,7 +71,7 @@ class GroupListPage extends ConsumerWidget {
               message: '暂无群组',
             );
           }
-          return NebulaListView(
+          return NebulaRefreshable(
             child: NebulaGroup.builder(
               itemCount: groups.length,
               itemBuilder: (context, index) {

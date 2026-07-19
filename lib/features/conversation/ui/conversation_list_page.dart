@@ -9,7 +9,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/nebula_group.dart';
-import '../../../core/widgets/refreshable_list_view.dart';
+import '../../../core/widgets/nebula_refreshable.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../providers/conversation_list_provider.dart';
 import '../../ai_assistant/ui/widgets/ai_assistant_entry_item.dart';
@@ -43,10 +43,9 @@ class ConversationListPage extends ConsumerWidget {
           message: '加载失败: $message',
           onRetry: vm.refresh,
         ),
-        ConvListLoaded(:final conversations) => RefreshableListView(
+        ConvListLoaded(:final conversations) => NebulaRefreshable(
           key: const ValueKey('ready'),
           onRefresh: vm.refresh,
-          isEmpty: conversations.isEmpty,
           emptyBuilder: (_) => const EmptyState(
             icon: Icons.chat_bubble_outline,
             message: '暂无会话',

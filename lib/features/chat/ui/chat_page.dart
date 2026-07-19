@@ -7,7 +7,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/nebula_app_bar.dart';
-import '../../../core/widgets/nebula_list_view.dart';
+import '../../../core/widgets/nebula_refreshable.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
@@ -249,7 +249,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     ref.read(chatNotifierProvider(convId).notifier).retrySync(),
               ),
             Expanded(
-              child: NebulaListView(
+              child: NebulaRefreshable(
                 // 反向列表(reverse:true)：历史加载位于顶部(更旧消息一侧)，
                 // 由下方手动滚动监听 [_onScroll] 触发 [ChatNotifier.loadMore]；
                 // 不启用 onLoad——footer 在反向列表会落于顶部，且短列表会误触发循环加载。

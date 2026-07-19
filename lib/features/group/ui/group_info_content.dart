@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/nebula_avatar.dart';
-import '../../../../core/widgets/refreshable_list_view.dart';
+import '../../../../core/widgets/nebula_refreshable.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../data/models/group_model.dart';
@@ -49,10 +49,10 @@ class GroupInfoContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // 仅返回内容 body，Scaffold/AppBar 由父级 GroupInfoPage 统一管理，避免嵌套 Scaffold 双重 AppBar。
-    return RefreshableListView(
+    return NebulaRefreshable(
       showDesktopButton: false, // AppBar 已有刷新按钮
       onRefresh: onRefresh,
-      isEmpty: false,
+
       // 统一滚动容器：外层 CustomScrollView + 内层 SliverList 承载成员列表，
       // 取代原先「外层 ListView + 内层 ListView(shrinkWrap)」的双滚动容器，
       // 避免内层 shrinkWrap 强制测量全部子项造成的布局抖动（U4）。

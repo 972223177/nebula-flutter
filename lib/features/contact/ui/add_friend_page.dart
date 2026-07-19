@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/refreshable_list_view.dart';
+import '../../../core/widgets/nebula_refreshable.dart';
 import '../../../core/widgets/operation_spinner.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_avatar.dart';
@@ -103,9 +103,9 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
               :final addingUid,
             ) =>
               Expanded(
-                child: RefreshableListView(
+                child: NebulaRefreshable(
                   onRefresh: vm.refresh,
-                  isEmpty: users.isEmpty,
+
                   emptyBuilder: (_) => const Text('未找到用户'),
                   // 软分组（plan 极光主题 C）：ListView + 所有 tile 共享圆角归属，
                   // 去除 [NebulaDivider] 硬分割线，[NebulaGroup.builder] 恢复虚拟化。
