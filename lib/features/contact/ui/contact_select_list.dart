@@ -119,13 +119,12 @@ class _ContactSelectListState extends State<ContactSelectList> {
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                AppSpacing.gapSm,
-                _SectionHeader(
-                  key: ValueKey('header:$letter'),
-                  letter: letter,
-                ),
                 NebulaGroup(
                   children: [
+                    _SectionHeader(
+                      key: ValueKey('header:$letter'),
+                      letter: letter,
+                    ),
                     for (final f in friends)
                       _FriendTile(
                         key: ValueKey('friend:${f.uid}'),
@@ -137,6 +136,7 @@ class _ContactSelectListState extends State<ContactSelectList> {
                       ),
                   ],
                 ),
+                AppSpacing.gapSm,
               ],
             );
           },
@@ -167,24 +167,21 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return SizedBox(
-      height: ContactSelectList.headerH,
-      child: Padding(
-        // M3: 列表分区头 20dp 左对齐 / 12dp 上 / 16dp 右 / 4dp 下
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl - AppSpacing.xs, // 20
-          AppSpacing.md, // 12
-          AppSpacing.lg, // 16
-          AppSpacing.xs, // 4
-        ),
-        child: Semantics(
-          header: true,
-          child: Text(
-            letter,
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
+    return Padding(
+      // M3: 列表分区头与 tile 水平对齐（16dp），顶部 12dp / 底部 4dp
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg, // 16，与 tile 水平对齐
+        AppSpacing.md, // 12
+        AppSpacing.lg, // 16
+        AppSpacing.xs, // 4
+      ),
+      child: Semantics(
+        header: true,
+        child: Text(
+          letter,
+          style: theme.textTheme.titleSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),
