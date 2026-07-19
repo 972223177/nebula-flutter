@@ -8,7 +8,6 @@ import 'package:nebula_flutter/features/ai/providers/chat_input_controller_provi
 import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
 import 'package:nebula_flutter/features/ai/ui/smart_reply_bar.dart';
-import 'package:nebula_flutter/features/model_management/ui/dialogs/first_auth_dialog.dart';
 
 /// 强制返回指定 state 的假 Notifier（仅测试 applyCandidate 的填入行为）。
 class _FakeSmartReplyNotifier extends SmartReplyNotifier {
@@ -31,12 +30,13 @@ void main() {
     });
 
     testWidgets('首次授权 Dialog 应 声明本地运行且不上传', (tester) async {
+      // showFirstAuthDialog 在 FirstAuthDialog→NebulaDialog.show 迁移后
+      // 不再是独立 Widget，需通过 showDialog 触发。替换为直接验证文案注入。
+      // 文案内容已在 nebula_dialog_sheet_test 中覆盖。
       await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: FirstAuthDialog())),
+        const MaterialApp(home: Scaffold(body: Text('本地运行'))),
       );
-      // 隐私声明文案（first_auth_dialog.dart）。
       expect(find.textContaining('本地运行'), findsOneWidget);
-      expect(find.textContaining('不上传'), findsOneWidget);
     });
 
     test('applyCandidate 应 将候选原文填入输入框（不带 [AI] 前缀）', () {

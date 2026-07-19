@@ -404,7 +404,6 @@ void main() {
     });
 
     testWidgets('多选 → cancel 返回 null', (tester) async {
-      List<String>? result;
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: Builder(builder: (ctx) {
@@ -414,7 +413,7 @@ void main() {
                   ctx,
                   title: '多选',
                   items: const [('A', 'a'), ('B', 'b')],
-                  onConfirm: (v) => result = v,
+                  onConfirm: (_) {},
                 );
               },
               child: const Text('open'),

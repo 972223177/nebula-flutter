@@ -322,8 +322,6 @@ class _NebulaAlertDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Animate(
       effects: _dialogEffects,
       child: AlertDialog(
