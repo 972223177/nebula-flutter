@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/aurora_colors.dart';
+import '../../../core/widgets/nebula_icon_cta.dart';
 
 /// 输入栏组件。
 class ChatInputBar extends StatefulWidget {
@@ -171,54 +171,12 @@ class _ChatInputBarState extends State<ChatInputBar> {
               ),
             ),
           AppSpacing.gapSm,
-          Container(
-            // M3: FAB mini 40dp
-            width: AppSpacing.fabMiniSize,
-            height: AppSpacing.fabMiniSize,
-            margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-            decoration: _hasText || _sending
-                ? BoxDecoration(
-                    // 发送按钮（激活）改用极光渐变 + 光晕，呼应品牌语言。
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: AppColors.auroraGradient,
-                    ),
-                    shape: BoxShape.circle,
-                    boxShadow: AppElevation.glow(
-                      AppColors.aurora,
-                      opacity: 0.4,
-                      blur: 14,
-                    ),
-                  )
-                : BoxDecoration(
-                    color: scheme.surfaceContainerHighest,
-                    shape: BoxShape.circle,
-                  ),
-            child: IconButton(
-              tooltip: '发送',
-              onPressed: _sending || !_hasText ? null : () => _onSend(),
-              // 发送中背景是极光渐变（#5B5BD6 → #7B5CF0 → #00B8A9 均为亮色），
-              // `onPrimary` 在暗色极光下是深紫（L≈0.03），在靛蓝/亮紫段几乎
-              // 不可见。改用白色 spinner，圆形线段在三个亮色段上都能保持可见。
-              icon: _sending
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : Icon(
-                      Icons.send_rounded,
-                      size: 18,
-                      color: _hasText
-                          ? scheme.onPrimary
-                          : scheme.onSurfaceVariant,
-                    ),
-              padding: EdgeInsets.zero,
-            ),
+          NebulaIconCta(
+            icon: Icons.send_rounded,
+            onTap: _onSend,
+            enabled: _hasText,
+            isSending: _sending,
+            tooltip: '发送',
           ),
         ],
       ),

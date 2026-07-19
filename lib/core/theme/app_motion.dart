@@ -17,6 +17,14 @@ abstract final class AppMotion {
   static const Curve accelerate = Curves.easeInCubic;
   static const Curve spring = Curves.elasticOut;
 
+  /// 物理弹簧参数 — CTA 按压回弹（D-15-01）。
+  /// mass:1, stiffness:400, damping:28 → 阻尼比 ~0.7，轻微 overshoot。
+  static const SpringDescription defaultSpring = SpringDescription(
+    mass: 1,
+    stiffness: 400,
+    damping: 28,
+  );
+
   /// 列表项 stagger 间隔。
   static const Duration staggerStep = Duration(milliseconds: 30);
 

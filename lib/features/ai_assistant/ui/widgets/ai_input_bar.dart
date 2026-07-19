@@ -3,11 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_icon_size.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/aurora_colors.dart';
+import '../../../../core/widgets/nebula_icon_cta.dart';
 
 /// 输入栏组件（禁用门控 + 发送/停止按钮）。
 class AiInputBar extends StatefulWidget {
@@ -115,55 +114,13 @@ class _AiInputBarState extends State<AiInputBar> {
                 ),
               ),
               AppSpacing.gapSm,
-              // 发送/停止按钮
-              Container(
-                width: AppSpacing.fabMiniSize,
-                height: AppSpacing.fabMiniSize,
-                margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-                decoration: _hasText && !widget.disabled
-                    ? BoxDecoration(
-                        // 发送按钮（激活）改用极光渐变 + 光晕，呼应聊天发送按钮。
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: AppColors.auroraGradient,
-                        ),
-                        shape: BoxShape.circle,
-                        boxShadow: AppElevation.glow(
-                          AppColors.aurora,
-                          opacity: 0.4,
-                          blur: 14,
-                        ),
-                      )
-                    : BoxDecoration(
-                        color: scheme.surfaceContainerHighest,
-                        shape: BoxShape.circle,
-                      ),
-                child: IconButton(
-                  onPressed: _hasText && !widget.disabled && !_sending
-                      ? () => _onSend()
-                      : null,
-                  // 发送中背景是极光渐变（亮色三段），`onPrimary` 是暗色深紫，
-                  // 在靛蓝/亮紫段对比度低。改用白色 spinner，圆形线段在三个
-                  // 亮色段上都能保持可见（详见 chat_input_bar 同款注释）。
-                  icon: _sending
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Icon(
-                          Icons.send_rounded,
-                          size: 18,
-                          color: _hasText
-                              ? scheme.onPrimary
-                              : scheme.onSurfaceVariant,
-                        ),
-                  padding: EdgeInsets.zero,
-                ),
+              // 发送按钮
+              NebulaIconCta(
+                icon: Icons.send_rounded,
+                onTap: _onSend,
+                enabled: _hasText && !widget.disabled,
+                isSending: _sending,
+                tooltip: '发送',
               ),
             ],
           ),

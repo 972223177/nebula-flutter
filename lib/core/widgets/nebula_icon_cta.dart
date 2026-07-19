@@ -1,0 +1,108 @@
+import 'package:flutter/material.dart';
+
+import '../theme/app_elevation.dart';
+import '../theme/app_icon_size.dart';
+import '../theme/app_spacing.dart';
+import '../theme/aurora_colors.dart';
+import 'nebula_spring_effect.dart';
+
+/// 通用图标 CTA 按钮（CTA-02）：配置化图标按钮 + 弹簧回弹 + 多状态。
+///
+/// **设计意图**：
+/// - 替换 `chat_input_bar` / `ai_input_bar` 的内联发送按钮，统一图标 CTA 渲染；
+/// - 支持三态：active（auroraGradient + glow）、disabled（surfaceContainerHighest +
+///   onSurfaceVariant）、sending（auroraGradient + CircularProgressIndicator）；
+/// - 包裹 [NebulaSpringEffect] 实现物理弹簧按压缩放（0.95 ↔ 1.0）；
+/// - **dumb 约束（D-13-03）**：不耦合 GoRouter / Riverpod，不管理 `_hasText`
+///   等输入状态，由调用方通过 `enabled` / `isSending` 参数控制。
+///
+/// **使用场景**：聊天输入栏发送按钮、AI 输入栏发送按钮、或其他需要图标
+/// 圆形/圆角矩形按钮的场合。
+///
+/// **注意**：
+/// - 不 import `app_colors.dart`（D-01, INJECT-05）：颜色全经 AuroraColors 扩展取用；
+/// - 发送中状态不响应 `onTap`（由 `effectiveEnabled` 门控）。
+class NebulaIconCta extends StatelessWidget {
+  /// 图标（发送中时被 [CircularProgressIndicator] 替代）。
+  final IconData icon;
+
+  /// 点击回调（`enabled == true && isSending == false` 时触发）。
+  final VoidCallback onTap;
+
+  /// 按钮尺寸（宽高一致，默认 `AppSpacing.fabMiniSize` = 40dp）。
+  final double size;
+
+  /// 是否启用（由调用方控制，通常映射 `_hasText`）。
+  final bool enabled;
+
+  /// 是否正在发送（显示 spinner 替代 icon，且不响应点击）。
+  final bool isSending;
+
+  /// 工具提示文本。
+  final String? tooltip;
+
+  /// 按钮形状（`BoxShape.circle` 或 `BoxShape.rectangle`）。
+  final BoxShape shape;
+
+  const NebulaIconCta({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.size = AppSpacing.fabMiniSize,
+    this.enabled = true,
+    this.isSending = false,
+    this.tooltip,
+    this.shape = BoxShape.circle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final aurora = Theme.of(context).extension<AuroraColors>()!;
+    final effectiveEnabled = enabled && !isSending;
+    final isActive = effectiveEnabled;
+
+    return NebulaSpringEffect(
+      onTap: effectiveEnabled ? onTap : () {},
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: shape,
+          borderRadius: shape == BoxShape.rectangle
+              ? BorderRadius.circular(AppSpacing.radiusSm)
+              : null,
+          gradient: isActive ? aurora.auroraGradient : null,
+          color: isActive ? null : scheme.surfaceContainerHighest,
+          boxShadow: isActive
+              ? AppElevation.glow(
+                  aurora.aurora,
+                  opacity: 0.4,
+                  blur: 14,
+                )
+              : null,
+        ),
+        alignment: Alignment.center,
+        child: Tooltip(
+          message: tooltip ?? '',
+          child: isSending
+              ? SizedBox(
+                  width: size * 0.45,
+                  height: size * 0.45,
+                  child: const CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : Icon(
+                  icon,
+                  size: AppIconSize.sm,
+                  color: isActive
+                      ? scheme.onPrimary
+                      : scheme.onSurfaceVariant,
+                ),
+        ),
+      ),
+    );
+  }
+}
