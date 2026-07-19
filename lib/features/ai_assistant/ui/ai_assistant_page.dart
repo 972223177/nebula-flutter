@@ -9,6 +9,7 @@ import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/nebula_app_bar.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
+import '../../../core/widgets/nebula_sheet.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../data/models/ai_chat_state.dart';
 import '../data/models/ai_message.dart';
@@ -352,19 +353,20 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     final notifier = ref.read(aiAssistantNotifierProvider.notifier);
     final repo = ref.read(characterRoleRepoProvider);
 
-    showModalBottomSheet(
+    NebulaSheet.show<void>(
       context: context,
-      // ★ 必须 useRootNavigator: true(同 NebulaSheet,见 nebula_sheet.dart 注释)
-      useRootNavigator: true,
-      isScrollControlled: true,
+      title: '选择角色',
       isDismissible: true,
-      builder: (_) => CharacterPicker(
+      builder: (ctx, close) => CharacterPicker(
         characters: characters,
         currentId: currentId,
-        onSelect: (role) => notifier.selectCharacter(role),
+        onSelect: (role) {
+          notifier.selectCharacter(role);
+          close();
+        },
         // 创建：关闭面板 → 跳创建页 → 成功后切到新角色。
         onCreateTap: () async {
-          Navigator.of(context).pop();
+          close();
           final created = await Navigator.of(context).push<CharacterRole>(
             MaterialPageRoute(builder: (_) => const CharacterCreatePage()),
           );
@@ -376,7 +378,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
         },
         // 编辑：关闭面板 → 跳编辑页 → 若编辑的是当前角色则重新选中以应用新 prompt。
         onEditTap: (role) async {
-          Navigator.of(context).pop();
+          close();
           final updated = await Navigator.of(context).push<CharacterRole>(
             MaterialPageRoute(
               builder: (_) => CharacterCreatePage(editRole: role),
@@ -392,7 +394,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
         },
         // 删除：关闭面板 → 确认 → 删除；若删的是当前角色则回退默认（getCurrent 找不到 id 会回退 builtins.first）。
         onDeleteTap: (role) async {
-          Navigator.of(context).pop();
+          close();
           final confirmed = await _confirmDelete(role.name);
           if (confirmed != true || !mounted) return;
           final ok = await repo.delete(role.id);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../theme/app_spacing.dart';
+import '../theme/aurora_colors.dart';
 
 /// 通用弹窗组件 — 全局统一 M3 视觉与交互规范。
 ///
@@ -56,15 +57,25 @@ class NebulaDialog {
     String confirmText = '确定',
     String cancelText = '取消',
     bool barrierDismissible = true,
+    Color? barrierColor,
+    bool hideCancel = false,
+    NebulaDialogStyle confirmStyle = NebulaDialogStyle.primary,
+    Widget Function(BuildContext)? contentSlot,
+    Widget Function(BuildContext, VoidCallback onConfirm)? actionSlot,
   }) async {
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: barrierDismissible,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
       builder: (_) => _NebulaAlertDialog(
         title: title,
         message: message,
         confirmText: confirmText,
         cancelText: cancelText,
+        confirmStyle: confirmStyle,
+        contentSlot: contentSlot,
+        actionSlot: actionSlot,
+        hideCancel: hideCancel,
       ),
     );
     return result ?? false;
@@ -81,25 +92,35 @@ class NebulaDialog {
     String confirmText = '确定',
     String cancelText = '取消',
     bool barrierDismissible = true,
+    Color? barrierColor,
+    bool hideCancel = false,
+    Widget Function(BuildContext)? contentSlot,
+    Widget Function(BuildContext, VoidCallback onConfirm)? actionSlot,
   }) async {
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: barrierDismissible,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
       builder: (_) => _NebulaAlertDialog(
         title: title,
         message: message,
         confirmText: confirmText,
         cancelText: cancelText,
         confirmStyle: NebulaDialogStyle.destructive,
+        contentSlot: contentSlot,
+        actionSlot: actionSlot,
+        hideCancel: hideCancel,
       ),
     );
     return result ?? false;
   }
 
-  /// 单行输入弹窗。返回用户输入文本，取消返回 `null`。
+  /// 单行/多行输入弹窗。返回用户输入文本，取消返回 `null`。
   ///
   /// 默认点击遮罩或系统返回键可关闭。如需强制保持，传
   /// [barrierDismissible] = false。
+  ///
+  /// [maxLines] 为 `null` 时等同单行（兼容现有行为）；>1 为多行输入。
   static Future<String?> input(
     BuildContext context, {
     required String title,
@@ -109,11 +130,14 @@ class NebulaDialog {
     String cancelText = '取消',
     String? labelText,
     bool barrierDismissible = true,
+    Color? barrierColor,
+    int? maxLines,
   }) {
     final controller = TextEditingController(text: initial);
     return showDialog<String>(
       context: context,
       barrierDismissible: barrierDismissible,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
       builder: (ctx) => _NebulaInputDialog(
         title: title,
         controller: controller,
@@ -121,6 +145,7 @@ class NebulaDialog {
         confirmText: confirmText,
         cancelText: cancelText,
         labelText: labelText,
+        maxLines: maxLines,
       ),
     );
   }
@@ -146,10 +171,12 @@ class NebulaDialog {
     String cancelText = '取消',
     NebulaDialogStyle confirmStyle = NebulaDialogStyle.primary,
     bool barrierDismissible = true,
+    Color? barrierColor,
   }) async {
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: barrierDismissible,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
       builder: (_) => _ConfirmAsyncDialog(
         title: title,
         message: message,
@@ -181,10 +208,13 @@ class NebulaDialog {
     Widget Function(BuildContext)? contentSlot,
     Widget Function(BuildContext, VoidCallback onConfirm)? actionSlot,
     bool barrierDismissible = true,
+    Color? barrierColor,
+    bool hideCancel = false,
   }) async {
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: barrierDismissible,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
       builder: (_) => _NebulaAlertDialog(
         title: title,
         message: message,
@@ -193,9 +223,68 @@ class NebulaDialog {
         confirmStyle: confirmStyle,
         contentSlot: contentSlot,
         actionSlot: actionSlot,
+        hideCancel: hideCancel,
       ),
     );
     return result ?? false;
+  }
+
+  // ── 选择列表 ──
+
+  /// 单选列表弹窗。点击选项即选中并关闭，返回选中值，取消返回 `null`。
+  ///
+  /// 使用 [RadioListTile] 布局，适合需要强注意力的选择场景（居中 Dialog）。
+  static Future<T?> list<T>(
+    BuildContext context, {
+    required String title,
+    required List<(String label, T value)> items,
+    T? initial,
+    required void Function(T selected) onSelected,
+    bool barrierDismissible = true,
+    Color? barrierColor,
+  }) {
+    return showDialog<T>(
+      context: context,
+      barrierDismissible: barrierDismissible,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
+      builder: (_) => _ListDialog<T>(
+        title: title,
+        items: items,
+        initial: initial,
+        onSelected: onSelected,
+      ),
+    );
+  }
+
+  /// 多选列表弹窗。勾选后点击确认按钮返回选中列表，取消返回 `null`。
+  ///
+  /// 使用 [CheckboxListTile] 布局，确认按钮才关闭。
+  static Future<List<T>?> listMulti<T>(
+    BuildContext context, {
+    required String title,
+    required List<(String label, T value)> items,
+    List<T>? initial,
+    required void Function(List<T> selected) onConfirm,
+    String confirmText = '确定',
+    String cancelText = '取消',
+    bool barrierDismissible = true,
+    Color? barrierColor,
+    NebulaDialogStyle confirmStyle = NebulaDialogStyle.primary,
+  }) {
+    return showDialog<List<T>>(
+      context: context,
+      barrierDismissible: barrierDismissible,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
+      builder: (_) => _ListMultiDialog<T>(
+        title: title,
+        items: items,
+        initial: initial ?? [],
+        onConfirm: onConfirm,
+        confirmText: confirmText,
+        cancelText: cancelText,
+        confirmStyle: confirmStyle,
+      ),
+    );
   }
 }
 
@@ -218,6 +307,7 @@ class _NebulaAlertDialog extends StatelessWidget {
   final NebulaDialogStyle confirmStyle;
   final Widget Function(BuildContext)? contentSlot;
   final Widget Function(BuildContext, VoidCallback onConfirm)? actionSlot;
+  final bool hideCancel;
 
   const _NebulaAlertDialog({
     required this.title,
@@ -227,6 +317,7 @@ class _NebulaAlertDialog extends StatelessWidget {
     this.confirmStyle = NebulaDialogStyle.primary,
     this.contentSlot,
     this.actionSlot,
+    this.hideCancel = false,
   });
 
   @override
@@ -256,33 +347,17 @@ class _NebulaAlertDialog extends StatelessWidget {
         actions: actionSlot != null
             ? [actionSlot!(context, () => Navigator.pop(context, true))]
             : [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  style: TextButton.styleFrom(
-                    // M3: 按钮高度 40dp, 形状为 full-round (text button 默认)
-                    minimumSize: const Size(64, 40),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                if (!hideCancel)
+                  _DialogActions.cancel(
+                    context,
+                    text: cancelText,
+                    onPressed: () => Navigator.pop(context, false),
                   ),
-                  child: Text(cancelText),
-                ),
-                FilledButton(
+                _DialogActions.confirm(
+                  context,
+                  text: confirmText,
                   onPressed: () => Navigator.pop(context, true),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(64, 40),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    // M3: 破坏性操作使用 error 色
-                    backgroundColor:
-                        confirmStyle == NebulaDialogStyle.destructive
-                            ? theme.colorScheme.error
-                            : null,
-                    foregroundColor:
-                        confirmStyle == NebulaDialogStyle.destructive
-                            ? theme.colorScheme.onError
-                            : null,
-                  ),
-                  child: Text(confirmText),
+                  style: confirmStyle,
                 ),
               ],
       ),
@@ -374,6 +449,7 @@ class _ConfirmAsyncDialogState extends State<_ConfirmAsyncDialog> {
   }
 
   Widget _buildContent(ThemeData theme) {
+    // theme 用于 loading 态 spinner 颜色
     switch (_stage) {
       case _AsyncStage.init:
         return Text(widget.message);
@@ -474,6 +550,7 @@ class _NebulaInputDialog extends StatelessWidget {
   final String confirmText;
   final String cancelText;
   final String? labelText;
+  final int? maxLines;
 
   const _NebulaInputDialog({
     required this.title,
@@ -482,6 +559,7 @@ class _NebulaInputDialog extends StatelessWidget {
     required this.confirmText,
     required this.cancelText,
     this.labelText,
+    this.maxLines,
   });
 
   @override
@@ -504,6 +582,7 @@ class _NebulaInputDialog extends StatelessWidget {
         content: TextField(
           controller: controller,
           autofocus: true,
+          maxLines: maxLines,
           decoration: InputDecoration(
             labelText: labelText ?? hint,
             hintText: hint.isNotEmpty ? hint : null,
@@ -511,26 +590,228 @@ class _NebulaInputDialog extends StatelessWidget {
           ),
         ),
         actions: [
-          TextButton(
+          _DialogActions.cancel(
+            context,
+            text: cancelText,
             onPressed: () => Navigator.pop(context),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(64, 40),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: Text(cancelText),
           ),
-          FilledButton(
+          _DialogActions.confirm(
+            context,
+            text: confirmText,
             onPressed: () => Navigator.pop(context, controller.text.trim()),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(64, 40),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: Text(confirmText),
           ),
         ],
       ),
+    );
+  }
+}
+
+// ─── 选择列表弹窗 ───
+
+class _ListDialog<T> extends StatefulWidget {
+  final String title;
+  final List<(String label, T value)> items;
+  final T? initial;
+  final void Function(T selected) onSelected;
+
+  const _ListDialog({
+    required this.title,
+    required this.items,
+    this.initial,
+    required this.onSelected,
+  });
+
+  @override
+  State<_ListDialog<T>> createState() => _ListDialogState<T>();
+}
+
+class _ListDialogState<T> extends State<_ListDialog<T>> {
+  late T? _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.initial;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Animate(
+      effects: _dialogEffects,
+      child: AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+        ),
+        insetPadding: AppSpacing.alertDialogInset,
+        titlePadding: AppSpacing.alertDialogTitle,
+        contentPadding: AppSpacing.alertDialogContent,
+        actionsPadding: AppSpacing.alertDialogActions,
+        title: Text(widget.title),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 400),
+          child: Scrollbar(
+            child: SingleChildScrollView(
+              child: RadioGroup<T>(
+                groupValue: _selected,
+                onChanged: (value) {
+                  if (value == null) return;
+                  setState(() => _selected = value);
+                  widget.onSelected(value);
+                  Navigator.pop(context, value);
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: widget.items.map((item) {
+                    return RadioListTile<T>(
+                      value: item.$2,
+                      title: Text(item.$1),
+                      selected: _selected == item.$2,
+                      toggleable: true,
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ListMultiDialog<T> extends StatefulWidget {
+  final String title;
+  final List<(String label, T value)> items;
+  final List<T> initial;
+  final void Function(List<T> selected) onConfirm;
+  final String confirmText;
+  final String cancelText;
+  final NebulaDialogStyle confirmStyle;
+
+  const _ListMultiDialog({
+    required this.title,
+    required this.items,
+    required this.initial,
+    required this.onConfirm,
+    required this.confirmText,
+    required this.cancelText,
+    required this.confirmStyle,
+  });
+
+  @override
+  State<_ListMultiDialog<T>> createState() => _ListMultiDialogState<T>();
+}
+
+class _ListMultiDialogState<T> extends State<_ListMultiDialog<T>> {
+  late List<T> _selectedValues;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedValues = List<T>.from(widget.initial);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Animate(
+      effects: _dialogEffects,
+      child: AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+        ),
+        insetPadding: AppSpacing.alertDialogInset,
+        titlePadding: AppSpacing.alertDialogTitle,
+        contentPadding: AppSpacing.alertDialogContent,
+        actionsPadding: AppSpacing.alertDialogActions,
+        title: Text(widget.title),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 400),
+          child: Scrollbar(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: widget.items.map((item) {
+                  final isSelected = _selectedValues.contains(item.$2);
+                  return CheckboxListTile(
+                    value: isSelected,
+                    title: Text(item.$1),
+                    selected: isSelected,
+                    onChanged: (_) {
+                      setState(() {
+                        if (isSelected) {
+                          _selectedValues.remove(item.$2);
+                        } else {
+                          _selectedValues.add(item.$2);
+                        }
+                      });
+                    },
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          _DialogActions.cancel(
+            context,
+            text: widget.cancelText,
+            onPressed: () => Navigator.pop<List<T>>(context),
+          ),
+          _DialogActions.confirm(
+            context,
+            text: widget.confirmText,
+            onPressed: () {
+              widget.onConfirm(List<T>.from(_selectedValues));
+              Navigator.pop(context, List<T>.from(_selectedValues));
+            },
+            style: widget.confirmStyle,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── 公共按钮样式 helper ───
+
+/// 弹窗动作按钮统一样式（消除 [TextButton] / [FilledButton] 样式重复）。
+class _DialogActions {
+  static Widget cancel(
+    BuildContext context, {
+    required String text,
+    required VoidCallback onPressed,
+  }) =>
+      TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          minimumSize: AppSpacing.dialogButtonMinSize,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Text(text),
+      );
+
+  static Widget confirm(
+    BuildContext context, {
+    required String text,
+    required VoidCallback onPressed,
+    NebulaDialogStyle style = NebulaDialogStyle.primary,
+  }) {
+    final theme = Theme.of(context);
+    return FilledButton(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        minimumSize: AppSpacing.dialogButtonMinSize,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: style == NebulaDialogStyle.destructive
+            ? theme.colorScheme.error
+            : null,
+        foregroundColor: style == NebulaDialogStyle.destructive
+            ? theme.colorScheme.onError
+            : null,
+      ),
+      child: Text(text),
     );
   }
 }

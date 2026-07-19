@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_opacity.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/nebula_avatar.dart';
+import '../../../../core/widgets/nebula_sheet.dart';
 import '../../../ai_assistant/data/models/character_role.dart';
 
 /// 角色选择底部弹窗。
@@ -117,12 +118,10 @@ class CharacterPicker extends StatelessWidget {
   }
 
   void _showRoleActions(BuildContext context, CharacterRole role) {
-    showModalBottomSheet(
+    final scheme = Theme.of(context).colorScheme;
+    NebulaSheet.show<void>(
       context: context,
-      // ★ 必须 useRootNavigator: true(同 NebulaSheet,见 nebula_sheet.dart 注释)
-      useRootNavigator: true,
-      isDismissible: true,
-      builder: (_) => SafeArea(
+      builder: (ctx, close) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -130,21 +129,15 @@ class CharacterPicker extends StatelessWidget {
               leading: const Icon(Icons.edit),
               title: const Text('编辑'),
               onTap: () {
-                Navigator.of(context).pop();
+                close();
                 onEditTap?.call(role);
               },
             ),
             ListTile(
-              leading: Icon(
-                Icons.delete,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              title: Text(
-                '删除',
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
+              leading: Icon(Icons.delete, color: scheme.error),
+              title: Text('删除', style: TextStyle(color: scheme.error)),
               onTap: () {
-                Navigator.of(context).pop();
+                close();
                 onDeleteTap?.call(role);
               },
             ),

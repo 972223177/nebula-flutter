@@ -369,11 +369,7 @@ class _AiSection extends ConsumerWidget {
     final prefs = ref.read(sharedPreferencesProvider);
     if (enabled && prefs.getBool('ai_enabled_pref') == null) {
       if (!context.mounted) return;
-      final agreed = await showDialog<bool>(
-        context: context,
-        barrierDismissible: true,
-        builder: (_) => const FirstAuthDialog(),
-      );
+      final agreed = await showFirstAuthDialog(context);
       // 与原弹窗内副作用等价：同意→enableAi；暂不使用→disableAi（记录拒绝）；
       // 取消（null）不写，下次开启仍弹窗。副作用均由本函数显式执行。
       if (agreed == true) {

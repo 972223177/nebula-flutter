@@ -12,15 +12,33 @@ void main() {
       expect(AuroraColors.dark.onDeep, AppColors.onDeep);
       expect(AuroraColors.dark.onDeepMuted, AppColors.onDeepMuted);
       // onDeep == #FFFFFF
-      expect(AuroraColors.dark.onDeep.alpha, 255);
-      expect(AuroraColors.dark.onDeep.red, 255);
-      expect(AuroraColors.dark.onDeep.green, 255);
-      expect(AuroraColors.dark.onDeep.blue, 255);
+      expect(
+        (AuroraColors.dark.onDeep.a * 255.0).round().clamp(0, 255),
+        255,
+      );
+      expect(
+        (AuroraColors.dark.onDeep.r * 255.0).round().clamp(0, 255),
+        255,
+      );
+      expect(
+        (AuroraColors.dark.onDeep.g * 255.0).round().clamp(0, 255),
+        255,
+      );
+      expect(
+        (AuroraColors.dark.onDeep.b * 255.0).round().clamp(0, 255),
+        255,
+      );
     });
 
     test('barrier 为带 alpha 的遮罩色（源自 Colors.black.withValues）', () {
-      expect(AuroraColors.dark.barrier.alpha, greaterThan(0));
-      expect(AuroraColors.dark.barrier.alpha, lessThan(255));
+      expect(
+        (AuroraColors.dark.barrier.a * 255.0).round().clamp(0, 255),
+        greaterThan(0),
+      );
+      expect(
+        (AuroraColors.dark.barrier.a * 255.0).round().clamp(0, 255),
+        lessThan(255),
+      );
     });
 
     test('auroraGradient 为 aurora → seedDeep 线性渐变', () {

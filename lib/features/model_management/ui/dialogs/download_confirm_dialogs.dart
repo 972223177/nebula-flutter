@@ -1,210 +1,77 @@
 import 'package:flutter/material.dart';
+import '../../../../core/widgets/nebula_dialog.dart';
 
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_spacing.dart';
-
-/// 蜂窝网络下载确认 Dialog。
-class CellularConfirmDialog extends StatelessWidget {
-  const CellularConfirmDialog({
-    super.key,
-    required this.modelName,
-    required this.size,
-    this.onConfirm,
-  });
-
-  final String modelName;
-  final String size;
-  final VoidCallback? onConfirm;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusXl)),
-      insetPadding: AppSpacing.alertDialogInset,
-      titlePadding: AppSpacing.alertDialogTitle,
-      contentPadding: AppSpacing.alertDialogContent,
-      actionsPadding: AppSpacing.alertDialogActions,
-      title: Text('使用蜂窝网络下载？', style: textTheme.titleLarge),
-      content: Text(
-        '当前为蜂窝网络，下载可能消耗流量。是否继续下载 '
-        '$modelName（$size）？',
-        style: textTheme.bodyMedium,
-      ),
-      actions: [
-        FilledButton(
-          style: FilledButton.styleFrom(
-            minimumSize: AppSpacing.dialogButtonMinSize,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          onPressed: () {
-            onConfirm?.call();
-            Navigator.pop(context, true);
-          },
-          child: const Text('继续下载'),
-        ),
-        TextButton(
-          style: TextButton.styleFrom(
-            minimumSize: AppSpacing.dialogButtonMinSize,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('取消'),
-        ),
-      ],
-    );
-  }
+/// 蜂窝网络下载确认弹窗。
+Future<bool> showCellularConfirmDialog(BuildContext context, {
+  required String modelName,
+  required String size,
+  VoidCallback? onConfirm,
+}) async {
+  final ok = await NebulaDialog.confirm(
+    context,
+    title: '使用蜂窝网络下载？',
+    message: '当前为蜂窝网络，下载可能消耗流量。是否继续下载 $modelName（$size）？',
+    confirmText: '继续下载',
+    cancelText: '取消',
+  );
+  if (ok) onConfirm?.call();
+  return ok;
 }
 
-/// 磁盘空间不足 Dialog（MODEL-01）。
-class DiskSpaceDialog extends StatelessWidget {
-  const DiskSpaceDialog({
-    super.key,
-    required this.neededGb,
-    required this.availableGb,
-  });
-
-  final String neededGb;
-  final String availableGb;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusXl)),
-      insetPadding: AppSpacing.alertDialogInset,
-      titlePadding: AppSpacing.alertDialogTitle,
-      contentPadding: AppSpacing.alertDialogContent,
-      actionsPadding: AppSpacing.alertDialogActions,
-      title: Text('存储空间不足', style: textTheme.titleLarge),
-      content: Text(
-        '下载模型需要 $neededGb GB，当前可用 $availableGb GB。'
+/// 磁盘空间不足弹窗。
+Future<void> showDiskSpaceDialog(BuildContext context, {
+  required String neededGb,
+  required String availableGb,
+}) async {
+  await NebulaDialog.confirm(
+    context,
+    title: '存储空间不足',
+    message: '下载模型需要 $neededGb GB，当前可用 $availableGb GB。'
         '请清理空间后重试。',
-        style: textTheme.bodyMedium,
-      ),
-      actions: [
-        FilledButton(
-          style: FilledButton.styleFrom(
-            minimumSize: AppSpacing.dialogButtonMinSize,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          onPressed: () => Navigator.pop(context),
-          child: const Text('我知道了'),
-        ),
-      ],
-    );
-  }
+    confirmText: '我知道了',
+    hideCancel: true,
+  );
 }
 
-/// 运行内存不足 Dialog（P0-4）。
-///
-/// 下载前 RAM 预检失败时弹出，告知用户当前可用内存不足以加载该模型，
-/// 已阻止本次下载。携带精确 MB 数值（对齐 DiskSpaceDialog 的 GB 展示风格）。
-class RamShortageDialog extends StatelessWidget {
-  const RamShortageDialog({
-    super.key,
-    required this.neededMb,
-    required this.availableMb,
-  });
-
-  final String neededMb;
-  final String availableMb;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusXl)),
-      insetPadding: AppSpacing.alertDialogInset,
-      titlePadding: AppSpacing.alertDialogTitle,
-      contentPadding: AppSpacing.alertDialogContent,
-      actionsPadding: AppSpacing.alertDialogActions,
-      title: Text('运行内存不足', style: textTheme.titleLarge),
-      content: Text(
-        '加载该模型需要约 $neededMb MB 可用内存，当前仅 $availableMb MB。'
+/// 运行内存不足弹窗。
+Future<void> showRamShortageDialog(BuildContext context, {
+  required String neededMb,
+  required String availableMb,
+}) async {
+  await NebulaDialog.confirm(
+    context,
+    title: '运行内存不足',
+    message: '加载该模型需要约 $neededMb MB 可用内存，当前仅 $availableMb MB。'
         '内存不足将导致下载后无法加载运行，已阻止本次下载。'
         '建议选择更小体积的模型，或释放内存后重试。',
-        style: textTheme.bodyMedium,
-      ),
-      actions: [
-        FilledButton(
-          style: FilledButton.styleFrom(
-            minimumSize: AppSpacing.dialogButtonMinSize,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          onPressed: () => Navigator.pop(context),
-          child: const Text('我知道了'),
-        ),
-      ],
-    );
-  }
+    confirmText: '我知道了',
+    hideCancel: true,
+  );
 }
 
-/// 后台暂停提示 Dialog（iOS）。
-class BackgroundPauseDialog extends StatelessWidget {
-  const BackgroundPauseDialog({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusXl)),
-      insetPadding: AppSpacing.alertDialogInset,
-      titlePadding: AppSpacing.alertDialogTitle,
-      contentPadding: AppSpacing.alertDialogContent,
-      actionsPadding: AppSpacing.alertDialogActions,
-      title: Text('下载已暂停', style: textTheme.titleLarge),
-      content: const Text(
-        'App 进入后台，下载已自动暂停。返回前台后将自动继续。',
-      ),
-      actions: [
-        FilledButton(
-          style: FilledButton.styleFrom(
-            minimumSize: AppSpacing.dialogButtonMinSize,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          onPressed: () => Navigator.pop(context),
-          child: const Text('好的'),
-        ),
-      ],
-    );
-  }
+/// 后台暂停提示弹窗。
+Future<void> showBackgroundPauseDialog(BuildContext context) async {
+  await NebulaDialog.confirm(
+    context,
+    title: '下载已暂停',
+    message: 'App 进入后台，下载已自动暂停。返回前台后将自动继续。',
+    confirmText: '好的',
+    hideCancel: true,
+  );
 }
 
-/// 大文件内存风险 Dialog（手动导入区 >2GB 提示）。
-class LargeFileRiskDialog extends StatelessWidget {
-  const LargeFileRiskDialog({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusXl)),
-      insetPadding: AppSpacing.alertDialogInset,
-      titlePadding: AppSpacing.alertDialogTitle,
-      contentPadding: AppSpacing.alertDialogContent,
-      actionsPadding: AppSpacing.alertDialogActions,
-      title: Text('大文件内存风险提示', style: textTheme.titleLarge),
-      content: const Text(
-        '大于 2GB 的模型文件在加载时会占用大量内存，可能导致设备卡顿或'
+/// 大文件内存风险提示弹窗。
+Future<void> showLargeFileRiskDialog(BuildContext context) async {
+  await NebulaDialog.confirm(
+    context,
+    title: '大文件内存风险提示',
+    message: '大于 2GB 的模型文件在加载时会占用大量内存，可能导致设备卡顿或'
         '应用崩溃。建议优先使用本页提供的轻量模型（≤700MB）。',
-      ),
-      actions: [
-        FilledButton(
-          style: FilledButton.styleFrom(
-            minimumSize: AppSpacing.dialogButtonMinSize,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          onPressed: () => Navigator.pop(context),
-          child: const Text('我知道了'),
-        ),
-      ],
-      icon: const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
-    );
-  }
+    confirmText: '我知道了',
+    hideCancel: true,
+    contentSlot: (_) => const Padding(
+      padding: EdgeInsets.only(bottom: 16),
+      child: Icon(Icons.warning_amber_rounded),
+    ),
+  );
 }

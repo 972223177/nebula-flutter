@@ -330,4 +330,221 @@ void main() {
       hang.complete();
     });
   });
+
+  // ── 新增工厂测试 ──
+
+  group('NebulaDialog.list', () {
+    testWidgets('单选 → tap 即选中并关闭', (tester) async {
+      String? result;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(builder: (ctx) {
+            return ElevatedButton(
+              onPressed: () {
+                NebulaDialog.list<String>(
+                  ctx,
+                  title: '选择',
+                  items: const [('A', 'a'), ('B', 'b')],
+                  onSelected: (v) => result = v,
+                );
+              },
+              child: const Text('open'),
+            );
+          }),
+        ),
+      ));
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('选择'), findsOneWidget);
+
+      await tester.tap(find.text('A'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('选择'), findsNothing);
+      expect(result, 'a');
+    });
+
+    testWidgets('多选 → confirm 返回选中列表', (tester) async {
+      List<String>? result;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(builder: (ctx) {
+            return ElevatedButton(
+              onPressed: () {
+                NebulaDialog.listMulti<String>(
+                  ctx,
+                  title: '多选',
+                  items: const [('A', 'a'), ('B', 'b'), ('C', 'c')],
+                  onConfirm: (v) => result = v,
+                );
+              },
+              child: const Text('open'),
+            );
+          }),
+        ),
+      ));
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('多选'), findsOneWidget);
+
+      // 勾选 A 和 C
+      await tester.tap(find.text('A'));
+      await tester.pump();
+      await tester.tap(find.text('C'));
+      await tester.pump();
+
+      // 点击确定
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('多选'), findsNothing);
+      expect(result, containsAll(['a', 'c']));
+    });
+
+    testWidgets('多选 → cancel 返回 null', (tester) async {
+      List<String>? result;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(builder: (ctx) {
+            return ElevatedButton(
+              onPressed: () {
+                NebulaDialog.listMulti<String>(
+                  ctx,
+                  title: '多选',
+                  items: const [('A', 'a'), ('B', 'b')],
+                  onConfirm: (v) => result = v,
+                );
+              },
+              child: const Text('open'),
+            );
+          }),
+        ),
+      ));
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('多选'), findsOneWidget);
+
+      // 点击取消
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('多选'), findsNothing);
+    });
+  });
+
+  group('NebulaDialog.input.multiline', () {
+    testWidgets('maxLines=3 → TextField 多行', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(builder: (ctx) {
+            return ElevatedButton(
+              onPressed: () => NebulaDialog.input(
+                ctx,
+                title: '输入',
+                hint: '请输入',
+                maxLines: 3,
+              ),
+              child: const Text('open'),
+            );
+          }),
+        ),
+      ));
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('输入'), findsOneWidget);
+
+      // 找到 TextField 并输入多行文本
+      final textField = tester.widget<TextField>(find.byType(TextField));
+      expect(textField.maxLines, 3);
+
+      await tester.enterText(find.byType(TextField), '第一行\n第二行\n第三行');
+      await tester.pumpAndSettle();
+
+      // 点击确定
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(find.text('输入'), findsNothing);
+    });
+  });
+
+  group('NebulaSheet.search', () {
+    testWidgets('搜索框输入 → 回调收到文本', (tester) async {
+      String? enteredText;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(builder: (ctx) {
+            return ElevatedButton(
+              onPressed: () {
+                NebulaSheet.search<String>(
+                  context: ctx,
+                  searchBuilder: (context, controller) {
+                    return TextField(
+                      controller: controller,
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search),
+                        hintText: '搜索',
+                      ),
+                      onChanged: (v) => enteredText = v,
+                    );
+                  },
+                  child: const Text('结果区域'),
+                );
+              },
+              child: const Text('open'),
+            );
+          }),
+        ),
+      ));
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      // 搜索框应可见
+      expect(find.byIcon(Icons.search), findsOneWidget);
+
+      // 输入文本
+      await tester.enterText(find.byType(TextField), '测试搜索');
+      await tester.pumpAndSettle();
+
+      expect(enteredText, '测试搜索');
+      // 结果区域应可见
+      expect(find.text('结果区域'), findsOneWidget);
+    });
+  });
+
+  group('NebulaDialog.hideCancel', () {
+    testWidgets('confirm hideCancel=true → 只显示确认按钮', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(builder: (ctx) {
+            return ElevatedButton(
+              onPressed: () => NebulaDialog.confirm(
+                ctx,
+                title: '提示',
+                message: '单按钮弹窗',
+                hideCancel: true,
+                confirmText: '我知道了',
+              ),
+              child: const Text('open'),
+            );
+          }),
+        ),
+      ));
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('提示'), findsOneWidget);
+      expect(find.text('我知道了'), findsOneWidget);
+      expect(find.text('取消'), findsNothing);
+
+      await tester.tap(find.text('我知道了'));
+      await tester.pumpAndSettle();
+      expect(find.text('提示'), findsNothing);
+    });
+  });
 }

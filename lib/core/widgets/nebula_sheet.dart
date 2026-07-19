@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/app_shape.dart';
 import '../theme/app_spacing.dart';
+import '../theme/aurora_colors.dart';
 import 'nebula_icon.dart';
 
 /// 通用底部弹窗组件 — 全局统一 M3 视觉与交互规范。
@@ -54,6 +56,7 @@ class NebulaSheet {
     required List<(String label, T value)> values,
     T? initial,
     bool isDismissible = true,
+    Color? barrierColor,
   }) {
     return showModalBottomSheet<T>(
       context: context,
@@ -63,6 +66,7 @@ class NebulaSheet {
       // (Android 16 上表现:直接退到桌面)。详见 docs/dialog-dismiss-policy.md。
       useRootNavigator: true,
       isDismissible: isDismissible,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
       // M3: 底部弹窗形状 topLeft/topRight 28dp 圆角，bottom 平直
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppShape.sheet)),
@@ -108,6 +112,7 @@ class NebulaSheet {
     String loadingMessage = '正在保存...',
     bool isDismissible = true,
     bool enableDrag = true,
+    Color? barrierColor,
   }) {
     return showModalBottomSheet<T>(
       context: context,
@@ -115,6 +120,7 @@ class NebulaSheet {
       useRootNavigator: true,
       isDismissible: isDismissible,
       enableDrag: enableDrag,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppShape.sheet)),
       ),
@@ -137,12 +143,14 @@ class NebulaSheet {
     String? title,
     required List<NebulaMenuItem> items,
     bool isDismissible = true,
+    Color? barrierColor,
   }) {
     return showModalBottomSheet(
       context: context,
       // ★ 必须 useRootNavigator: true(同上)
       useRootNavigator: true,
       isDismissible: isDismissible,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppShape.sheet)),
       ),
@@ -177,12 +185,14 @@ class NebulaSheet {
     String? title,
     required Widget Function(BuildContext context, VoidCallback close) builder,
     bool isDismissible = true,
+    Color? barrierColor,
   }) {
     return showModalBottomSheet<T>(
       context: context,
       // ★ 必须 useRootNavigator: true(同上)
       useRootNavigator: true,
       isDismissible: isDismissible,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppShape.sheet)),
       ),
@@ -190,6 +200,93 @@ class NebulaSheet {
       builder: (ctx) => _SheetScaffold(
         title: title,
         child: builder(ctx, () => Navigator.pop(ctx)),
+      ),
+    );
+  }
+
+  // ── 新增工厂 ──
+
+  /// 搜索面板。顶部固定搜索框 + 底部可定制结果区。
+  ///
+  /// [searchBuilder] 接收 [TextEditingController]，由调用方构建搜索输入框。
+  /// [child] 为结果区 widget，包裹在 [Expanded] 中自动填充剩余高度。
+  ///
+  /// 纯回调驱动（D-16-03），不绑定搜索 Provider。
+  static Future<T?> search<T>({
+    required BuildContext context,
+    String? title,
+    required Widget Function(BuildContext, TextEditingController) searchBuilder,
+    required Widget child,
+    bool isDismissible = true,
+    Color? barrierColor,
+  }) {
+    final controller = TextEditingController();
+    return showModalBottomSheet<T>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      isDismissible: isDismissible,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppShape.sheet)),
+      ),
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          children: [
+            if (title != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+                child: Text(
+                  title,
+                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                    color: Theme.of(ctx).colorScheme.onSurface,
+                  ),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: searchBuilder(ctx, controller),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Expanded(child: child),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 可拖拽半屏面板。覆盖全部拖拽面板场景（D-16-01）。
+  ///
+  /// 完整保留 _SmartReplySheet 交互三件套：
+  /// - GestureDetector 拖拽手柄/标题区 → fling-to-close（64px / 320px/s）
+  /// - DraggableScrollableSheet snap（0.5/0.9）+ haptic feedback
+  /// - ScrollNotification → header elevation
+  ///
+  /// [child] 为面板内容区，[bottom] 为底部固定区域（如 AIGC 合规标签），
+  /// [actions] 为标题栏右侧操作按钮（如刷新按钮）。
+  static Future<T?> draggableHalfPanel<T>({
+    required BuildContext context,
+    String? title,
+    required Widget child,
+    bool isDismissible = true,
+    Color? barrierColor,
+    Widget? bottom,
+    List<Widget>? actions,
+  }) {
+    return showModalBottomSheet<T>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      isDismissible: isDismissible,
+      backgroundColor: Colors.transparent,
+      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
+      builder: (ctx) => _DraggableHalfPanel<T>(
+        title: title,
+        child: child,
+        bottom: bottom,
+        actions: actions,
       ),
     );
   }
@@ -413,6 +510,209 @@ class _SheetScaffold extends StatelessWidget {
           child,
           const SizedBox(height: 8),
         ],
+      ),
+    );
+  }
+}
+
+// ─── 可拖拽半屏面板 ───
+
+class _DraggableHalfPanel<T> extends StatefulWidget {
+  final String? title;
+  final Widget child;
+  final Widget? bottom;
+  final List<Widget>? actions;
+
+  const _DraggableHalfPanel({
+    this.title,
+    required this.child,
+    this.bottom,
+    this.actions,
+  });
+
+  @override
+  State<_DraggableHalfPanel<T>> createState() => _DraggableHalfPanelState<T>();
+}
+
+class _DraggableHalfPanelState<T> extends State<_DraggableHalfPanel<T>> {
+  /// 记录上一帧吸附比例，用于跨档位触觉反馈（去抖）。
+  double _lastExtent = 0.5;
+
+  /// 内容已滚动：标题栏浮现细分隔线。
+  bool _headerElevated = false;
+
+  /// 手柄/标题区向下拖动累计位移（用于甩动关闭判定）。
+  double _dragDelta = 0;
+
+  void _onScrollableNotify(DraggableScrollableNotification n) {
+    if ((_lastExtent - n.extent).abs() > 0.18) {
+      HapticFeedback.selectionClick();
+      _lastExtent = n.extent;
+    }
+  }
+
+  bool _onContentScroll(ScrollNotification n) {
+    final elevate = n.metrics.pixels > 4;
+    if (elevate != _headerElevated) {
+      setState(() => _headerElevated = elevate);
+    }
+    return false;
+  }
+
+  void _onHandleDragStart(DragStartDetails _) => _dragDelta = 0;
+
+  void _onHandleDragUpdate(DragUpdateDetails d) => _dragDelta += d.delta.dy;
+
+  void _onHandleDragEnd(BuildContext ctx, DragEndDetails d) {
+    if (_dragDelta > 64 || d.velocity.pixelsPerSecond.dy > 320) {
+      HapticFeedback.mediumImpact();
+      Navigator.of(ctx).maybePop();
+    }
+    _dragDelta = 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final disableAnimations = MediaQuery.of(context).disableAnimations;
+    final snapDuration = disableAnimations
+        ? Duration.zero
+        : const Duration(milliseconds: 300);
+
+    return NotificationListener<DraggableScrollableNotification>(
+      onNotification: (n) {
+        _onScrollableNotify(n);
+        return false;
+      },
+      child: DraggableScrollableSheet(
+        initialChildSize: 0.5,
+        minChildSize: 0.35,
+        maxChildSize: 0.92,
+        snap: true,
+        snapSizes: const [0.5, 0.9],
+        snapAnimationDuration: snapDuration,
+        expand: false,
+        builder: (ctx, _) => Container(
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHigh,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(AppShape.sheet),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: scheme.shadow.withValues(alpha: 0.25),
+                blurRadius: 24,
+                offset: const Offset(0, -8),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 拖拽手柄 + 标题栏合并为可向下甩动关闭的抓取区（chrome 区不滚动）
+                GestureDetector(
+                  key: const Key('sheet_handle'),
+                  behavior: HitTestBehavior.translucent,
+                  onVerticalDragStart: _onHandleDragStart,
+                  onVerticalDragUpdate: _onHandleDragUpdate,
+                  onVerticalDragEnd: (d) => _onHandleDragEnd(ctx, d),
+                  child: Semantics(
+                    label: '拖拽调整面板大小',
+                    child: Column(
+                      children: [
+                        // 顶部拖拽手柄（胶囊 bar）
+                        Center(
+                          child: Container(
+                            margin: const EdgeInsets.only(
+                              top: AppSpacing.sm,
+                              bottom: AppSpacing.xs,
+                            ),
+                            width: 36,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: scheme.onSurfaceVariant
+                                  .withValues(alpha: 0.35),
+                              borderRadius:
+                                  BorderRadius.circular(AppSpacing.radiusXs),
+                            ),
+                          ),
+                        ),
+                        // 标题栏：标题 + 右侧操作按钮；滚动后浮现分隔线
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          decoration: BoxDecoration(
+                            border: _headerElevated
+                                ? Border(
+                                    bottom: BorderSide(
+                                      color: scheme.outlineVariant
+                                          .withValues(alpha: 0.6),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md,
+                            vertical: AppSpacing.xs,
+                          ),
+                          child: Row(
+                            children: [
+                              if (widget.title != null)
+                                Expanded(
+                                  child: Text(
+                                    widget.title!,
+                                    style: textTheme.titleMedium?.copyWith(
+                                      color: scheme.onSurface,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              if (widget.actions != null)
+                                ...widget.actions!,
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                // 内容区 — child 应使用 scrollController 管理滚动，
+                // 或使用自身的 Expanded 布局（DraggableScrollableSheet 提供有界高度）
+                Expanded(
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _onContentScroll,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 560),
+                        child: widget.child,
+                      ),
+                    ),
+                  ),
+                ),
+                // 底部固定区域
+                if (widget.bottom != null) ...[
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    decoration: BoxDecoration(
+                      border: _headerElevated
+                          ? Border(
+                              top: BorderSide(
+                                color: scheme.outlineVariant
+                                    .withValues(alpha: 0.6),
+                              ),
+                            )
+                          : null,
+                    ),
+                    child: widget.bottom,
+                  ),
+                ],
+                SizedBox(height: MediaQuery.of(context).padding.bottom),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

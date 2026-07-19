@@ -101,13 +101,7 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
       }
     }
     if (paused && mounted) {
-      unawaited(
-        showDialog(
-          context: context,
-          barrierDismissible: true,
-          builder: (_) => const BackgroundPauseDialog(),
-        ),
-      );
+      unawaited(showBackgroundPauseDialog(context));
     }
   }
 
@@ -126,13 +120,10 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
   void _onDownloadStateChange(_, DownloadStatus next) {
     if (next is DownloadStatusError && next.neededGb != null && mounted) {
       unawaited(
-        showDialog(
-          context: context,
-          barrierDismissible: true,
-          builder: (_) => DiskSpaceDialog(
-            neededGb: (next.neededGb ?? 0).toStringAsFixed(1),
-            availableGb: (next.availableGb ?? 0).toStringAsFixed(1),
-          ),
+        showDiskSpaceDialog(
+          context,
+          neededGb: (next.neededGb ?? 0).toStringAsFixed(1),
+          availableGb: (next.availableGb ?? 0).toStringAsFixed(1),
         ),
       );
     }
@@ -147,11 +138,7 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
     _firstAuthShown = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      final agreed = await showDialog<bool>(
-        context: context,
-        barrierDismissible: true,
-        builder: (_) => const FirstAuthDialog(),
-      );
+      final agreed = await showFirstAuthDialog(context);
       if (!mounted) return;
       final notifier = ref.read(modelProviderProvider.notifier);
       // 与原弹窗内副作用等价：同意→enableAi；暂不使用→disableAi（记录拒绝，
