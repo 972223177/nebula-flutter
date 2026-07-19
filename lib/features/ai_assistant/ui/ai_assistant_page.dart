@@ -21,7 +21,7 @@ import 'character_create_page.dart';
 import 'widgets/ai_input_bar.dart';
 import 'widgets/ai_message_bubble.dart';
 import 'widgets/character_picker.dart';
-import 'widgets/model_loading_overlay.dart';
+import '../../../core/widgets/loading_barrier.dart';
 import 'widgets/scroll_to_bottom_button.dart';
 import 'widgets/streaming_message_bubble.dart';
 import 'widgets/user_message_bubble.dart';
@@ -154,36 +154,43 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   /// 提取为私有方法而非新建 Widget 类：本页随 [aiAssistantNotifierProvider]
   /// 变化整体重跑 build，方法提取不改变重建范围，零性能回归；H2 的
   /// partialText 隔离（ListView 不随流式 chunk 重建）保持不变。
-  Widget _buildBody(AiChatState state) => Stack(
-    children: [
-      // 消息内容：恢复态独立渲染，其余五态按是否为欢迎态分流。
-      // 合并为同一 || 链，保留 sealed 穷尽检查（避免用 _ 默认分支绕过）。
-      switch (state) {
-        AiRestoring() => const Center(child: CircularProgressIndicator()),
-        AiModelLoading() ||
-        AiWelcome() ||
-        AiReady() ||
-        AiGenerating() ||
-        AiError() =>
-          state is AiWelcome
-              ? _buildWelcomeView(state)
-              : _buildMessageList(state),
-      },
+  Widget _buildBody(AiChatState state) {
+    final isLoading = state is AiModelLoading;
+    final isError = state is AiError;
+    return LoadingBarrier(
+      isLoading: isLoading,
+      isError: isError,
+      message: isLoading
+          ? state.message
+          : (isError ? state.errorMessage : ''),
+      onRetry: isError
+          ? () => ref.invalidate(aiAssistantNotifierProvider)
+          : null,
+      child: Stack(
+        children: [
+          // 消息内容：恢复态独立渲染，其余五态按是否为欢迎态分流。
+          // 合并为同一 || 链，保留 sealed 穷尽检查（避免用 _ 默认分支绕过）。
+          switch (state) {
+            AiRestoring() => const Center(child: CircularProgressIndicator()),
+            AiModelLoading() ||
+            AiWelcome() ||
+            AiReady() ||
+            AiGenerating() ||
+            AiError() =>
+              state is AiWelcome
+                  ? _buildWelcomeView(state)
+                  : _buildMessageList(state),
+          },
 
-      // 倒到底部按钮
-      ScrollToBottomButton(visible: _showScrollButton, onTap: _scrollToBottom),
-
-      // 模型加载遮罩
-      if (state is AiModelLoading)
-        ModelLoadingOverlay(message: state.message, isError: false),
-      if (state is AiError)
-        ModelLoadingOverlay(
-          message: state.errorMessage,
-          isError: true,
-          onRetry: () => ref.invalidate(aiAssistantNotifierProvider),
-        ),
-    ],
-  );
+          // 倒到底部按钮
+          ScrollToBottomButton(
+            visible: _showScrollButton,
+            onTap: _scrollToBottom,
+          ),
+        ],
+      ),
+    );
+  }
 
   /// 底部输入栏：模型加载/错误态返回 null（错误遮罩的「重试」是唯一出口），
   /// 避免错误态下渲染可发送输入栏误导用户。

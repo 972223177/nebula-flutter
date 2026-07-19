@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/nebula_sheet.dart';
+import '../../../core/widgets/refresh_button.dart';
 import '../data/smart_reply_service.dart';
 import '../providers/smart_reply_provider.dart';
 import '../providers/smart_reply_state.dart';
@@ -67,7 +68,7 @@ class _SmartReplyPanelContentState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // — 标题区 —
-            // AI 徽标 + "AI 建议" + "智能回复 · 一键填入" + _RefreshButton
+            // AI 徽标 + "AI 建议" + "智能回复 · 一键填入" + RefreshButton
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               child: Row(
@@ -116,7 +117,10 @@ class _SmartReplyPanelContentState
                     ),
                   ),
                   AppSpacing.gapSm,
-                  _RefreshButton(conversationId: widget.conversationId),
+                  RefreshButton(onRefresh: () async {
+                    ref.read(smartReplyProvider(widget.conversationId).notifier).refresh();
+                    return true;
+                  }),
                 ],
               ),
             ),
@@ -171,68 +175,4 @@ class _SmartReplyPanelContentState
       ),
     );
   }
-}
-
-/// 刷新按钮：Loading 期间旋转 360° 且禁用，否则触发 [SmartReplyNotifier.refresh]。
-class _RefreshButton extends ConsumerWidget {
-  final String conversationId;
-
-  const _RefreshButton({required this.conversationId});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
-    final state = ref.watch(smartReplyProvider(conversationId));
-    final isLoading = state is SmartReplyLoading;
-    final notifier = ref.read(smartReplyProvider(conversationId).notifier);
-    return IconButton(
-      tooltip: '刷新',
-      style: IconButton.styleFrom(
-        foregroundColor: scheme.onSurfaceVariant,
-      ),
-      onPressed: isLoading
-          ? null
-          : () {
-              HapticFeedback.lightImpact();
-              notifier.refresh();
-            },
-      icon: isLoading
-          ? const _SpinningRefreshIcon()
-          : const Icon(Icons.refresh),
-    );
-  }
-}
-
-/// Loading 期间持续旋转的刷新图标（200ms 级缓动，视觉轻反馈）。
-class _SpinningRefreshIcon extends StatefulWidget {
-  const _SpinningRefreshIcon();
-
-  @override
-  State<_SpinningRefreshIcon> createState() => _SpinningRefreshIconState();
-}
-
-class _SpinningRefreshIconState extends State<_SpinningRefreshIcon>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 1),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => RotationTransition(
-        turns: _controller,
-        child: const Icon(Icons.refresh),
-      );
 }
