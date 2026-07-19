@@ -183,8 +183,28 @@ void main() {
         ),
       );
 
-      // 发送中显示 spinner，点 spinner 位置
-      await tester.tap(find.byType(CircularProgressIndicator));
+      // 发送中显示 spinner，点按钮容器位置
+      await tester.tap(find.byType(NebulaIconCta));
+      await tester.pump();
+      expect(tapped, isFalse);
+    });
+
+    // ── onTap does NOT fire when disabled ──
+    testWidgets('onTap 不触发（enabled=false）', (tester) async {
+      var tapped = false;
+      await tester.pumpWidget(
+        _wrap(
+          NebulaIconCta(
+            icon: Icons.send_rounded,
+            onTap: () => tapped = true,
+            enabled: false,
+          ),
+          themeMode: ThemeMode.dark,
+        ),
+      );
+
+      await tester.tap(find.byType(NebulaIconCta));
+      await tester.pump();
       expect(tapped, isFalse);
     });
   });

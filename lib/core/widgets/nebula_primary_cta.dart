@@ -49,12 +49,7 @@ class NebulaPrimaryCta extends StatelessWidget {
           child: Semantics(
             button: true,
             label: '新建',
-            child: IconButton(
-              icon: Icon(Icons.add, color: scheme.onPrimary, size: AppIconSize.sm),
-              tooltip: '新建',
-              onPressed: onTap,
-              padding: EdgeInsets.zero,
-            ),
+            child: Icon(Icons.add, color: scheme.onPrimary, size: AppIconSize.sm),
           ),
         ),
       ),

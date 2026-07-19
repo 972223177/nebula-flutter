@@ -62,17 +62,33 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('tap 触发 onTap 回调', (tester) async {
-      var tapped = false;
+    testWidgets('tap 触发 onTap 一次且仅一次', (tester) async {
+      var tapCount = 0;
       await tester.pumpWidget(
         _wrap(
-          NebulaPrimaryCta(onTap: () => tapped = true),
+          NebulaPrimaryCta(onTap: () => tapCount++),
           themeMode: ThemeMode.dark,
         ),
       );
 
       await tester.tap(find.byType(NebulaPrimaryCta));
-      expect(tapped, isTrue);
+      expect(tapCount, equals(1));
+    });
+
+    testWidgets('reduced-motion 下 tap 触发一次', (tester) async {
+      var tapCount = 0;
+      await tester.pumpWidget(
+        _wrap(
+          NebulaPrimaryCta(onTap: () => tapCount++),
+          themeMode: ThemeMode.dark,
+          mediaQueryData: const MediaQueryData(
+            disableAnimations: true,
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(NebulaPrimaryCta));
+      expect(tapCount, equals(1));
     });
 
     testWidgets('包含 Semantics(button:true, label:新建)', (tester) async {

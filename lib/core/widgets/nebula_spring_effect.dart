@@ -66,7 +66,7 @@ class _NebulaSpringEffectState extends State<NebulaSpringEffect>
     // A11Y-02: reduced-motion → skip animation, render child directly
     if (MediaQuery.disableAnimationsOf(context)) {
       return GestureDetector(
-        onTap: widget.onTap,
+        onTapUp: (_) => widget.onTap(),
         behavior: HitTestBehavior.translucent,
         child: widget.child,
       );
