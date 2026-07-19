@@ -7,13 +7,16 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/nebula_app_bar.dart';
+import '../../../core/services/llm/llm_providers.dart';
+import '../../../core/widgets/nebula_chat_banner.dart';
 import '../../../core/widgets/nebula_refreshable.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
+import '../../ai/data/oom_monitor.dart';
 import '../../ai/providers/chat_input_controller_provider.dart';
+import '../../ai/providers/oom_monitor_provider.dart';
 import '../../ai/providers/smart_reply_provider.dart';
-import '../../ai/ui/oom_banner.dart';
 import '../../ai/ui/smart_reply_panel.dart';
 import '../../contact/providers/contact_notifier.dart';
 import '../../model_management/providers/model_provider.dart';
@@ -241,9 +244,28 @@ class _ChatPageState extends ConsumerState<ChatPage>
         ),
         body: Column(
           children: [
-            const OomBanner(),
+            // OOM 横幅：页级消费 oomMonitorProvider，传入 dumb 组件
+            Consumer(
+              builder: (context, ref, _) {
+                final status = ref.watch(oomMonitorProvider).status;
+                final s = status.value;
+                if (s is OomStatusSafe) return const SizedBox.shrink();
+                final isCritical = s is OomStatusCritical;
+                return NebulaChatBanner.banner(
+                  type: ChatBannerType.oom,
+                  message: isCritical
+                      ? '内存严重不足：AI 回复已暂停，请释放内存后继续'
+                      : '内存紧张：AI 推理可能变慢，建议关闭其他应用',
+                  onDismiss: () {},
+                  onRecover: isCritical
+                      ? () => ref.read(modelManagerProvider).forceUnload()
+                      : null,
+                );
+              },
+            ),
             if (chat.syncError != null)
-              _ChatSyncErrorBanner(
+              NebulaChatBanner.banner(
+                type: ChatBannerType.syncError,
                 message: chat.syncError!,
                 onRetry: () =>
                     ref.read(chatNotifierProvider(convId).notifier).retrySync(),
@@ -266,13 +288,18 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     // 顶部占位：加载失败优先显示重试，否则显示加载指示。
                     if (index == chat.messages.length) {
                       if (chat.loadMoreError != null) {
-                        return _ChatHistoryLoadError(
+                        return NebulaChatBanner.banner(
+                          type: ChatBannerType.error,
+                          message: '',
                           onRetry: () => ref
                               .read(chatNotifierProvider(convId).notifier)
                               .loadMore(),
                         );
                       }
-                      return const _ChatHistoryLoadIndicator();
+                      return NebulaChatBanner.banner(
+                        type: ChatBannerType.loading,
+                        message: '',
+                      );
                     }
                     final msg = chat.messages[index];
                     return MessageBubble(
@@ -321,95 +348,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     return NebulaScaffold(
       appBar: NebulaAppBar(titleText: _safeTitle(state)),
       body: const SizedBox.shrink(),
-    );
-  }
-}
-
-/// 聊天页顶部（更旧消息一侧）历史加载指示。
-///
-/// 列表 `reverse: true`，该占位渲染在列表最顶端，用户向上翻历史时可见。
-class _ChatHistoryLoadIndicator extends StatelessWidget {
-  const _ChatHistoryLoadIndicator();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-      child: Center(child: CircularProgressIndicator()),
-    );
-  }
-}
-
-/// 首屏服务端同步失败的内联重试横幅（非破坏性）。
-///
-/// 本地消息已通过 Drift 加载展示，仅因服务端同步超时/失败而无法刷新最新消息，
-/// 故不整页降级为错误，而是顶部提示并允许重试（local-first）。
-class _ChatSyncErrorBanner extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-
-  const _ChatSyncErrorBanner({required this.message, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      color: scheme.errorContainer,
-      child: Row(
-        children: [
-          Icon(
-            Icons.cloud_off_outlined,
-            size: 18,
-            color: scheme.onErrorContainer,
-          ),
-          AppSpacing.gapSm,
-          Expanded(
-            child: Text(
-              message,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: scheme.onErrorContainer),
-            ),
-          ),
-          TextButton.icon(
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh, size: 18),
-            label: const Text('重试'),
-            style: TextButton.styleFrom(
-              foregroundColor: scheme.onErrorContainer,
-              visualDensity: VisualDensity.compact,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 聊天页顶部历史加载失败，提供重试入口。
-class _ChatHistoryLoadError extends StatelessWidget {
-  final VoidCallback onRetry;
-
-  const _ChatHistoryLoadError({required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
-      child: Center(
-        child: TextButton.icon(
-          onPressed: onRetry,
-          icon: const Icon(Icons.refresh),
-          label: const Text('加载失败，点击重试'),
-          style: TextButton.styleFrom(foregroundColor: scheme.error),
-        ),
-      ),
     );
   }
 }
