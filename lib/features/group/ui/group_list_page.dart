@@ -4,10 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/services/local/database_provider.dart';
-import '../../../core/theme/app_opacity.dart';
-import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_avatar.dart';
+import '../../../core/widgets/nebula_group.dart';
 import '../../../core/widgets/nebula_list_view.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/shimmer_list.dart';
@@ -26,9 +25,8 @@ final userGroupsProvider = StreamProvider.autoDispose<List<ConversationModel>>(
 
 /// 我的群组页 — 从 DB 读取群组会话列表。
 ///
-/// 软分组（plan 极光主题 C）：所有群组 tile 共享 [groupColor] + 圆角归属
-/// 形成 M3 软分组容器，替代原 [ListView.separated] + [NebulaDivider] 硬
-/// 分割线。
+/// 分组视觉（容器底色 + 圆角归属）现已由 [NebulaGroup] 统一管理，
+/// 替代原每行 [NebulaDivider] 硬分割线。
 class GroupListPage extends ConsumerWidget {
   const GroupListPage({super.key});
 
@@ -36,7 +34,6 @@ class GroupListPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final groupsAsync = ref.watch(userGroupsProvider);
     final scheme = Theme.of(context).colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
     return NebulaScaffold(
       appBar: AppBar(
@@ -75,18 +72,13 @@ class GroupListPage extends ConsumerWidget {
             );
           }
           return NebulaListView(
-            child: ListView.builder(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: NebulaGroup.builder(
               itemCount: groups.length,
               itemBuilder: (context, index) {
                 final g = groups[index];
-                final isLast = index == groups.length - 1;
                 return ConversationTile(
                   key: ValueKey(g.conversationId),
                   conversation: g,
-                  isFirstInGroup: index == 0,
-                  isLastInGroup: isLast,
-                  groupColor: groupColor,
                   onTap: () => context.push(
                     '${RoutePaths.conversations}/${g.conversationId}',
                   ),

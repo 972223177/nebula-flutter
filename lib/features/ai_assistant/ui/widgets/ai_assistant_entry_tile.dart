@@ -12,22 +12,10 @@ class AiAssistantEntryTile extends StatelessWidget {
   /// 是否处于准备/加载态：为 true 时禁用点击并展示进度指示，提示用户正在准备。
   final bool loading;
 
-  /// 分组首项（顶部带圆角）。
-  final bool isFirstInGroup;
-
-  /// 分组末项（底部带圆角）。
-  final bool isLastInGroup;
-
-  /// 软分组底色（plan 极光主题 C）。与 [NebulaListTile.groupColor] 同源。
-  final Color? groupColor;
-
   const AiAssistantEntryTile({
     super.key,
     required this.onTap,
     this.loading = false,
-    this.isFirstInGroup = false,
-    this.isLastInGroup = false,
-    this.groupColor,
   });
 
   @override
@@ -35,14 +23,10 @@ class AiAssistantEntryTile extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    // 软分组（plan 极光主题 C）：与同组其他 tile 共享 groupColor + 圆角
-    // 归属形成分组容器，替代 [NebulaDivider] 硬分割线。当 [groupColor] 为
-    // null 时退化为独立 tile（四周圆角由 [isFirstInGroup]/[isLastInGroup]
-    // 共同决定）。
+    // 分组视觉（容器底色 + 圆角归属）现已由调用方的 [NebulaGroup] 统一管理，
+    // 本 tile 不再承载 [groupColor] / [isFirstInGroup] / [isLastInGroup]，
+    // 仅渲染自身内容。
     return NebulaListTile(
-      isFirstInGroup: isFirstInGroup,
-      isLastInGroup: isLastInGroup,
-      groupColor: groupColor,
       leading: Container(
         // 极光渐变发光头像，与登录页品牌徽章呼应，强化暗色极光语言。
         width: 52,

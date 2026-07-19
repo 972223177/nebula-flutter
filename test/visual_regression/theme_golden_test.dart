@@ -44,19 +44,15 @@ Widget _frame(Widget child, {ThemeData? theme}) => MaterialApp(
       ),
     );
 
-/// 一组软分组 NebulaListTile（首/中/末圆角 + 分组底色），覆盖圆角令牌。
-Widget _listTiles(Brightness brightness) {
-  final scheme = (brightness == Brightness.dark ? AppTheme.dark : AppTheme.light)
-      .colorScheme;
-  final groupColor = scheme.surfaceContainerLow.withValues(alpha: 0.5);
+/// 一组 NebulaListTile（软分组底色/圆角归属已上移到调用方 NebulaGroup，
+/// 见 nebula_group_golden_test.dart）。此处仅渲染 tile 组件自身，验证
+/// NebulaListTile 单独渲染（透明底、无分组圆角）仍 OK，覆盖圆角令牌。
+Widget _listTiles() {
   return Column(
     mainAxisSize: MainAxisSize.min,
     children: [
       for (var i = 0; i < 3; i++)
         NebulaListTile(
-          isFirstInGroup: i == 0,
-          isLastInGroup: i == 2,
-          groupColor: groupColor,
           leading: const Icon(Icons.person_outline),
           title: Text('联系人 $i'),
           subtitle: Text('最后消息预览 $i'),
@@ -190,7 +186,7 @@ void main() {
       testGoldens('nebula_list_tile dark', (tester) async {
         await loadAppFonts();
         await tester.pumpWidgetBuilder(
-          _frame(_listTiles(Brightness.dark), theme: AppTheme.dark),
+          _frame(_listTiles(), theme: AppTheme.dark),
           surfaceSize: _phone,
         );
         await screenMatchesGolden(
@@ -202,7 +198,7 @@ void main() {
       testGoldens('nebula_list_tile light', (tester) async {
         await loadAppFonts();
         await tester.pumpWidgetBuilder(
-          _frame(_listTiles(Brightness.light), theme: AppTheme.light),
+          _frame(_listTiles(), theme: AppTheme.light),
           surfaceSize: _phone,
         );
         await screenMatchesGolden(

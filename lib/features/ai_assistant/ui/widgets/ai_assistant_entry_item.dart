@@ -14,25 +14,10 @@ import 'ai_assistant_entry_tile.dart';
 /// 始终渲染 [AiAssistantEntryTile]（commit `060bf6c` 改为「始终显示入口」，
 /// 无模型时点击引导去下载）。
 ///
-/// 软分组（plan 极光主题 C）：透传 [isFirstInGroup] / [isLastInGroup] /
-/// [groupColor] 到 [AiAssistantEntryTile]，让调用方控制"分组容器"语义，
-/// 替代原每行硬分割线（[NebulaDivider]）。
+/// 分组视觉现已由 [NebulaGroup] 容器在调用方统一管理，本组件不再透传
+/// [isFirstInGroup] / [isLastInGroup] / [groupColor]。
 class AiAssistantEntryItem extends ConsumerWidget {
-  /// 分组首项（顶部带圆角）。
-  final bool isFirstInGroup;
-
-  /// 分组末项（底部带圆角）。
-  final bool isLastInGroup;
-
-  /// 软分组底色（plan 极光主题 C）。与 [NebulaListTile.groupColor] 同源。
-  final Color? groupColor;
-
-  const AiAssistantEntryItem({
-    super.key,
-    this.isFirstInGroup = false,
-    this.isLastInGroup = false,
-    this.groupColor,
-  });
+  const AiAssistantEntryItem({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -47,9 +32,6 @@ class AiAssistantEntryItem extends ConsumerWidget {
     return AiAssistantEntryTile(
       onTap: () => ref.read(aiAssistantEntryProvider.notifier).open(),
       loading: loading,
-      isFirstInGroup: isFirstInGroup,
-      isLastInGroup: isLastInGroup,
-      groupColor: groupColor,
     );
   }
 }

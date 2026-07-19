@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/letter_index_bar.dart';
 import '../../../core/widgets/nebula_avatar.dart';
+import '../../../core/widgets/nebula_group.dart';
 import '../data/models/friend_model.dart';
 
 /// 联系人选择列表 — 共享于抽屉列表 & 创建群聊。
@@ -34,21 +34,10 @@ class ContactSelectList extends StatefulWidget {
   State<ContactSelectList> createState() => _ContactSelectListState();
 }
 
-/// 扁平化行描述：分组头或好友行。
-/// 用于把「字母分组 Map」映射为单一 `ListView.builder` 的可回收序列。
-class _Row {
-  final String? letter;
-  final FriendModel? friend;
-  final bool isHeader;
-  _Row.header(this.letter) : friend = null, isHeader = true;
-  _Row.tile(this.friend) : letter = null, isHeader = false;
-}
-
 class _ContactSelectListState extends State<ContactSelectList> {
   final _scrollController = ScrollController();
   final _sectionOffsets = <String, double>{};
   String? _currentLetter;
-  List<_Row> _rows = const [];
 
   @override
   void initState() {
@@ -65,21 +54,15 @@ class _ContactSelectListState extends State<ContactSelectList> {
     }
   }
 
-  /// 把分组 Map 展平为单一序列，并同步计算每个字母分组的 scroll 偏移量。
+  /// 同步计算每个字母分组的 scroll 偏移量（供右侧字母索引跳转使用）。
   void _rebuild() {
     _sectionOffsets.clear(); // 清掉已消失分组的残留偏移，避免字母跳转错位
-    final rows = <_Row>[];
     double offset = 0;
     for (final entry in widget.groupedFriends.entries) {
       _sectionOffsets[entry.key] = offset;
-      rows.add(_Row.header(entry.key));
       offset += ContactSelectList.headerH;
-      for (final f in entry.value) {
-        rows.add(_Row.tile(f));
-        offset += ContactSelectList.tileH;
-      }
+      offset += entry.value.length * ContactSelectList.tileH;
     }
-    _rows = rows;
   }
 
   @override
@@ -103,8 +86,6 @@ class _ContactSelectListState extends State<ContactSelectList> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
     final letters = widget.groupedFriends.keys.toList();
     final isSelectMode = widget.onToggle != null;
 
@@ -123,51 +104,38 @@ class _ContactSelectListState extends State<ContactSelectList> {
       children: [
         // 左侧好友列表（ListView.builder 虚拟化，大数量可回收复用）。
         // 分隔规则（plan 极光主题 C 软分组）：
-        // - **同一字母分组内**：所有 tile 共享 [groupColor] + 圆角归属
-        //   形成 M3 软分组容器，不再画硬分割线。
-        // - **不同字母分组之间**：用 [AppSpacing.sm] gap 隔开。
+        // - **同一字母分组内**：所有 tile 通过 [NebulaGroup] 共享软分组底色 +
+        //   圆角归属形成 M3 软分组容器，不再画硬分割线。
+        // - **不同字母分组之间**：用 [AppSpacing.gapSm] gap 隔开。
         // - 分组头紧贴分组内首个 tile（圆角归属自动衔接）。
         ListView.builder(
           controller: _scrollController,
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-          itemCount: _rows.length,
+          itemCount: widget.groupedFriends.length,
           itemBuilder: (context, index) {
-            final row = _rows[index];
-            if (row.isHeader) {
-              // 稳定 key：_rows 重建时 Flutter 按 key 复用元素，未变分组头不重绘。
-              return _SectionHeader(
-                key: ValueKey('header:${row.letter}'),
-                letter: row.letter!,
-              );
-            }
-            final f = row.friend!;
-            // 计算"同字母分组的首项/末项"：向上找最近的 header，作为分组的边界。
-            var groupStart = index;
-            while (groupStart > 0 && !_rows[groupStart - 1].isHeader) {
-              groupStart--;
-            }
-            var groupEnd = index;
-            while (groupEnd < _rows.length - 1 && !_rows[groupEnd + 1].isHeader) {
-              groupEnd++;
-            }
-            // 不同字母分组的第一个 tile 上方插入 gap（section separator）。
-            final isFirstInLetter = index == groupStart;
-            final isLastInLetter = index == groupEnd;
-            // 稳定 key（uid）：好友增删/重排时仅受影响项重建，其余 tile 复用。
+            final entry = widget.groupedFriends.entries.elementAt(index);
+            final letter = entry.key;
+            final friends = entry.value;
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (isFirstInLetter) AppSpacing.gapSm,
-                _FriendTile(
-                  key: ValueKey('friend:${f.uid}'),
-                  friend: f,
-                  isChecked: widget.selectedUids.contains(f.uid),
-                  showCheckbox: isSelectMode,
-                  isFirstInGroup: isFirstInLetter,
-                  isLastInGroup: isLastInLetter,
-                  groupColor: groupColor,
-                  onToggle: widget.onToggle,
-                  onTap: widget.onTap,
+                AppSpacing.gapSm,
+                _SectionHeader(
+                  key: ValueKey('header:$letter'),
+                  letter: letter,
+                ),
+                NebulaGroup(
+                  children: [
+                    for (final f in friends)
+                      _FriendTile(
+                        key: ValueKey('friend:${f.uid}'),
+                        friend: f,
+                        isChecked: widget.selectedUids.contains(f.uid),
+                        showCheckbox: isSelectMode,
+                        onToggle: widget.onToggle,
+                        onTap: widget.onTap,
+                      ),
+                  ],
                 ),
               ],
             );
@@ -229,15 +197,6 @@ class _FriendTile extends StatelessWidget {
   final bool isChecked;
   final bool showCheckbox;
 
-  /// 分组首项（顶部带圆角）。
-  final bool isFirstInGroup;
-
-  /// 分组末项（底部带圆角）。
-  final bool isLastInGroup;
-
-  /// 软分组底色（plan 极光主题 C）。
-  final Color? groupColor;
-
   final ValueChanged<int>? onToggle;
   final void Function(FriendModel friend)? onTap;
 
@@ -246,9 +205,6 @@ class _FriendTile extends StatelessWidget {
     required this.friend,
     required this.isChecked,
     required this.showCheckbox,
-    this.isFirstInGroup = false,
-    this.isLastInGroup = false,
-    this.groupColor,
     this.onToggle,
     this.onTap,
   });
@@ -276,60 +232,38 @@ class _FriendTile extends StatelessWidget {
     // 与内容上下间距不对称（上宽下挤），自管 InkWell 可保证 hover 矩形贴合
     // 整行、内容垂直居中，消除不对称观感。
     //
-    // 软分组（plan 极光主题 C）：[groupColor] + 圆角归属（[isFirstInGroup]/
-    // [isLastInGroup]）形成 M3 软分组容器，替代原 [NebulaDivider] 硬分割线。
-    // 圆角只在字母分组的首项/末项出现，与下一分组之间用 [AppSpacing.sm] 隔开。
-    final radius = BorderRadius.only(
-      topLeft: isFirstInGroup
-          ? const Radius.circular(AppSpacing.radiusMd)
-          : Radius.zero,
-      topRight: isFirstInGroup
-          ? const Radius.circular(AppSpacing.radiusMd)
-          : Radius.zero,
-      bottomLeft: isLastInGroup
-          ? const Radius.circular(AppSpacing.radiusMd)
-          : Radius.zero,
-      bottomRight: isLastInGroup
-          ? const Radius.circular(AppSpacing.radiusMd)
-          : Radius.zero,
-    );
-
+    // 软分组底色 + 圆角归属交由外层 [NebulaGroup] 统一提供（plan 极光主题 C）。
     return SizedBox(
       height: ContactSelectList.tileH,
-      child: Material(
-        color: groupColor ?? Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: radius),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: showCheckbox
-              ? () => onToggle?.call(friend.uid)
-              : () => onTap?.call(friend),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (showCheckbox)
-                  AbsorbPointer(
-                    child: Checkbox(
-                      value: isChecked,
-                      onChanged: (_) {},
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ),
-                if (showCheckbox) const SizedBox(width: AppSpacing.sm),
-                avatar,
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Text(
-                    friend.display,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w500,
-                    ),
+      child: InkWell(
+        onTap: showCheckbox
+            ? () => onToggle?.call(friend.uid)
+            : () => onTap?.call(friend),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (showCheckbox)
+                AbsorbPointer(
+                  child: Checkbox(
+                    value: isChecked,
+                    onChanged: (_) {},
+                    visualDensity: VisualDensity.compact,
                   ),
                 ),
-              ],
-            ),
+              if (showCheckbox) const SizedBox(width: AppSpacing.sm),
+              avatar,
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(
+                  friend.display,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

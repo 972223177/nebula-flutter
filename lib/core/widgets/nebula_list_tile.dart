@@ -82,6 +82,10 @@ class NebulaListTile extends StatelessWidget {
   /// （[NebulaDivider]）。推荐用法：暗色下用
   /// `colorScheme.surfaceContainerLow.withValues(alpha: 0.5)` 弱化色。
   ///
+  /// **已弃用（Phase 14）**：分组底色 + 圆角归属 + 水平 margin 已抽取为
+  /// [NebulaGroup] 容器组件。新代码请改用 `NebulaGroup` 包裹 tile 列表，
+  /// 不再逐 tile 传 `groupColor`。字段暂时保留以保证迁移期编译通过。
+  ///
   /// 例：
   /// ```dart
   /// // 5 个 tile 组成一组
@@ -94,6 +98,7 @@ class NebulaListTile extends StatelessWidget {
   ///   );
   /// }
   /// ```
+  @Deprecated('Use NebulaGroup container instead. Migration target: Phase 14.')
   final Color? groupColor;
 
   /// 1px 极光描边色（默认 null，即无描边）。

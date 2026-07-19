@@ -31,23 +31,11 @@ class ConversationTile extends ConsumerStatefulWidget {
   final VoidCallback onTap;
   final VoidCallback? onDelete;
 
-  /// 分组首项（顶部带圆角）。
-  final bool isFirstInGroup;
-
-  /// 分组末项（底部带圆角）。
-  final bool isLastInGroup;
-
-  /// 软分组底色（plan 极光主题 C）。与 [NebulaListTile.groupColor] 同源。
-  final Color? groupColor;
-
   const ConversationTile({
     super.key,
     required this.conversation,
     required this.onTap,
     this.onDelete,
-    this.isFirstInGroup = false,
-    this.isLastInGroup = false,
-    this.groupColor,
   });
 
   @override
@@ -89,13 +77,9 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
     final hasUnread = widget.conversation.unreadCount > 0;
     final canDelete = widget.onDelete != null;
 
-    // 软分组（plan 极光主题 C）：用 [groupColor] 替代原外层 Padding 横向间距，
-    // 让 groupColor 横贯到屏幕边缘（独立 tile 用 [isFirstInGroup]/[isLastInGroup]
-    // 共同决定四周圆角）。去除外层 Padding 避免"组内 tile 两侧有缝"的视觉割裂。
+    // 软分组（plan 极光主题 C）：分组底色与圆角归属现已上移到调用方
+    // [NebulaGroup] 容器，本 tile 不再持有 groupColor / 圆角归属参数。
     final tile = NebulaListTile(
-      isFirstInGroup: widget.isFirstInGroup,
-      isLastInGroup: widget.isLastInGroup,
-      groupColor: widget.groupColor,
       leading: NebulaAvatar(
         radius: 26,
         glowOpacity: 0.28,

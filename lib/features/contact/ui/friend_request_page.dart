@@ -3,13 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/app_refresh_indicator.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/nebula_group.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/refresh_button.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
-import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/nebula_avatar.dart';
@@ -76,8 +76,6 @@ class _RequestsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
     return RefreshableListView(
       showDesktopButton: false,
@@ -85,18 +83,13 @@ class _RequestsList extends StatelessWidget {
       isEmpty: state.requests.isEmpty,
       emptyBuilder: (_) =>
           const EmptyState(icon: Icons.person_add_outlined, message: '暂无好友申请'),
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
+      child: NebulaGroup.builder(
         itemCount: state.requests.length,
         itemBuilder: (context, index) {
           final req = state.requests[index];
-          final isLast = index == state.requests.length - 1;
           return _RequestTile(
             req: req,
             theme: theme,
-            isFirstInGroup: index == 0,
-            isLastInGroup: isLast,
-            groupColor: groupColor,
             isAccepting: state.isAccepting(req.requestId),
             isRejecting: state.isRejecting(req.requestId),
             isOperating: state.isOperating(req.requestId),
@@ -120,15 +113,6 @@ class _RequestTile extends StatelessWidget {
   final VoidCallback onAccept;
   final VoidCallback onReject;
 
-  /// 分组首项（顶部带圆角）。
-  final bool isFirstInGroup;
-
-  /// 分组末项（底部带圆角）。
-  final bool isLastInGroup;
-
-  /// 软分组底色（plan 极光主题 C）。
-  final Color? groupColor;
-
   const _RequestTile({
     required this.req,
     required this.theme,
@@ -137,9 +121,6 @@ class _RequestTile extends StatelessWidget {
     required this.isOperating,
     required this.onAccept,
     required this.onReject,
-    this.isFirstInGroup = false,
-    this.isLastInGroup = false,
-    this.groupColor,
   });
 
   @override
@@ -149,9 +130,6 @@ class _RequestTile extends StatelessWidget {
     final hasMsg = msg != null && msg.isNotEmpty;
 
     return NebulaListTile(
-      isFirstInGroup: isFirstInGroup,
-      isLastInGroup: isLastInGroup,
-      groupColor: groupColor,
       // 头像：暗色极光外裹品牌主色微光，与好友/会话头像统一。
       leading: NebulaAvatar(
         radius: 24,

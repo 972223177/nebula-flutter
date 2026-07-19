@@ -102,24 +102,17 @@ class GroupInfoContent extends StatelessWidget {
               ),
             ),
           ),
-          // 成员列表：SliverList.builder（plan 极光主题 C 软分组）。原
-          // [NebulaDivider] 硬分割线改为 [GroupMemberTile.groupColor] +
-          // 圆角归属，所有成员 tile 共享同一底色形成 M3 软分组容器，视觉
-          // 上更像"群成员卡"而非"硬分割线串联"。SliverList 没有
-          // .separated 变体，直接在 itemBuilder 内返回 [GroupMemberTile] 即可
-          // （不影响虚拟化，SliverList 按 tile 高度累加 itemExtent）。
+          // 成员列表：SliverList.builder（虚拟化按 tile 高度累加 itemExtent）。
+          // R2 例外：Sliver 无法容纳 Column 型容器，故此处不套 [NebulaGroup]
+          // 容器；原本靠 [GroupMemberTile.groupColor] 形成的软分组底色已按
+          // Phase 14 迁移要求移除，成员列表直接以裸 tile 呈现（属已批准例外）。
           SliverList.builder(
             itemCount: members.length,
             itemBuilder: (context, index) {
               final m = members[index];
-              final isLast = index == members.length - 1;
               return GroupMemberTile(
                 member: m,
                 isCurrentUser: m.uid == currentUserId,
-                isFirstInGroup: index == 0,
-                isLastInGroup: isLast,
-                groupColor: theme.colorScheme.surfaceContainerLow
-                    .withValues(alpha: 0.5),
                 onKick: isOwner && m.uid != currentUserId && !isOperating
                     ? () => onKick(m.uid, m.display)
                     : null,

@@ -8,9 +8,9 @@ import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_elevation.dart';
-import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/providers.dart';
+import '../../../core/widgets/nebula_group.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/nebula_sheet.dart';
@@ -119,15 +119,13 @@ class _AppearanceSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeProvider);
     final scheme = Theme.of(context).colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle(context, '外观'),
-        NebulaListTile(
-          isFirstInGroup: true,
-          isLastInGroup: true,
-          groupColor: groupColor,
+        NebulaGroup(
+          children: [
+            NebulaListTile(
           leading: Container(
             // 主题模式是本分支暗色极光的落点：图标外裹品牌主色微光。
             decoration: BoxDecoration(
@@ -146,6 +144,8 @@ class _AppearanceSection extends ConsumerWidget {
           title: const Text('主题模式'),
           subtitle: Text(_themeLabel(themeMode)),
           onTap: () => _showThemePicker(context, ref, themeMode),
+            ),
+          ],
         ),
       ],
     );
@@ -181,20 +181,19 @@ class _PrivacySection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final approvalMode = ref.watch(privacyNotifierProvider);
-    final scheme = Theme.of(context).colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle(context, '隐私'),
-        NebulaListTile(
-          isFirstInGroup: true,
-          isLastInGroup: true,
-          groupColor: groupColor,
+        NebulaGroup(
+          children: [
+            NebulaListTile(
           leading: const Icon(Icons.person_add_alt),
           title: const Text('好友申请模式'),
           subtitle: Text(_approvalLabel(approvalMode)),
           onTap: () => _showApprovalPicker(context, ref, approvalMode),
+            ),
+          ],
         ),
       ],
     );
@@ -280,7 +279,6 @@ class _AiSection extends ConsumerWidget {
     final disableCtx = ref.watch(aiContextPrefProvider);
 
     final scheme = Theme.of(context).colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
     // 三态文案：检测中不误报「不支持」，避免检测尚未落定时的错误灰化提示。
     final aiSubtitle = aiSupported
         ? '在设备本地运行，不上传消息'
@@ -289,13 +287,9 @@ class _AiSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle(context, 'AI'),
-        // 软分组（plan 极光主题 C）：4 个 tile 共享 [groupColor] + 圆角归属
-        // 形成 M3 软分组容器，替代原 [NebulaDivider] 硬分割线。
-        // 原 [SwitchListTile] 改用 [NebulaListTile] + trailing=Switch 自管
-        // （SwitchListTile 不可控圆角/底色，与 plan 极光主题 C 软分组不兼容）。
-        NebulaListTile(
-          isFirstInGroup: true,
-          groupColor: groupColor,
+        NebulaGroup(
+          children: [
+            NebulaListTile(
           leading: Container(
             // AI 智能回复：auto_awesome 图标外裹品牌主色微光，呼应聊天 AI 按钮。
             decoration: BoxDecoration(
@@ -324,7 +318,6 @@ class _AiSection extends ConsumerWidget {
           ),
         ),
         NebulaListTile(
-          groupColor: groupColor,
           leading: Icon(
             Icons.chat_bubble_outline,
             color: scheme.onSurfaceVariant,
@@ -345,7 +338,6 @@ class _AiSection extends ConsumerWidget {
           ),
         ),
         NebulaListTile(
-          groupColor: groupColor,
           leading: Icon(Icons.memory, color: scheme.onSurfaceVariant),
           title: const Text('模型信息'),
           subtitle: Text(
@@ -353,13 +345,13 @@ class _AiSection extends ConsumerWidget {
           ),
         ),
         NebulaListTile(
-          isLastInGroup: true,
-          groupColor: groupColor,
           leading: Icon(Icons.tune, color: scheme.onSurfaceVariant),
           title: const Text('模型管理'),
           subtitle: const Text('下载与管理 AI 模型'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => context.push(RoutePaths.modelSetup),
+            ),
+          ],
         ),
       ],
     );

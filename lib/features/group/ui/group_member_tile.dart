@@ -14,23 +14,11 @@ class GroupMemberTile extends StatelessWidget {
   final bool isCurrentUser;
   final VoidCallback? onKick;
 
-  /// 分组首项（顶部带圆角）。
-  final bool isFirstInGroup;
-
-  /// 分组末项（底部带圆角）。
-  final bool isLastInGroup;
-
-  /// 软分组底色（plan 极光主题 C）。与 [NebulaListTile.groupColor] 同源。
-  final Color? groupColor;
-
   const GroupMemberTile({
     super.key,
     required this.member,
     this.isCurrentUser = false,
     this.onKick,
-    this.isFirstInGroup = false,
-    this.isLastInGroup = false,
-    this.groupColor,
   });
 
   @override
@@ -41,9 +29,6 @@ class GroupMemberTile extends StatelessWidget {
     final roleLabel = member.isOwner ? '群主' : null;
 
     return NebulaListTile(
-      isFirstInGroup: isFirstInGroup,
-      isLastInGroup: isLastInGroup,
-      groupColor: groupColor,
       leading: NebulaAvatar(
         radius: 22,
         glowOpacity: 0.3,
