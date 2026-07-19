@@ -37,9 +37,11 @@ Opacity? _findOpacityByValue(WidgetTester tester, double value) {
 
 void main() {
   group('NebulaScaffold 暗色透传（默认走移动端）', () {
-    testWidgets('dark mode 应启用 extendBodyBehindAppBar + extendBody', (
+    testWidgets('dark mode 默认不扩展 body 到 AppBar/BottomNav', (
       tester,
     ) async {
+      // v1.2 修复：body 侵入 AppBar/BottomNav 视觉区有损，默认关闭。
+      // 保持 NebulaBackground 仅贯通 body 区，AppBar/BottomNav 各自背景。
       _withPlatform(TargetPlatform.android, () async {
         await tester.pumpWidget(
           _wrap(
@@ -49,8 +51,8 @@ void main() {
         );
 
         final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-        expect(scaffold.extendBody, isTrue);
-        expect(scaffold.extendBodyBehindAppBar, isTrue);
+        expect(scaffold.extendBody, isFalse);
+        expect(scaffold.extendBodyBehindAppBar, isFalse);
       });
     });
 

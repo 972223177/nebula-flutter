@@ -4,14 +4,17 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemNavigator;
 
-/// 沉浸式 Scaffold — 暗色极光主场的 Scaffold 透明封装。
+/// 沉浸式 Scaffold — 暗色极光主场的 Scaffold 封装。
 ///
-/// **设计意图**（plan PR1C）：
-/// - 暗色下 [Scaffold] 透明让 [NebulaBackground]（极光渐变底）贯通整个
-///   页面，避免 M3 stock 默认 scaffoldBackgroundColor（`scheme.surface`）
-///   把极光底"截断"在 AppBar / BottomNav 两侧；
-/// - `extendBodyBehindAppBar` + `extendBody` 让 body 内容延伸到 AppBar /
-///   BottomNav 下方，AppBar / BottomNav 透明后视觉上"浮在内容之上"；
+/// **设计意图**（plan PR1C，v1.2-后修正）：
+/// - 暗色下 [Scaffold] 透明让 [NebulaBackground]（极光渐变底）贯通 body 区，
+///   避免 M3 stock 默认 scaffoldBackgroundColor（`scheme.surface`）把极光底
+///   截断在 body 边界；
+/// - `extendBodyBehindAppBar` / `extendBody` 默认 **false**：body 区严格限制在
+///   AppBar 与 BottomNav 之间，AppBar/BottomNav 自身背景色覆盖 body 区域，
+///   避免 body 颜色"侵入"它们的视觉边界；
+/// - AppBar hairline 1px 极光下边线保留（仅 dark + 非桌面端），形成可滚动
+///   body 与 AppBar 之间的清晰分隔；
 /// - 仅 dark mode + 非桌面端启用；light 模式保持 stock，桌面端关闭
 ///   BackdropFilter 路径避免大窗口合成层开销。
 ///
@@ -172,8 +175,8 @@ class NebulaScaffold extends StatefulWidget {
     this.backgroundColor,
     this.resizeToAvoidBottomInset,
     this.primary = true,
-    this.extendBodyBehindAppBar = true,
-    this.extendBody = true,
+    this.extendBodyBehindAppBar = false,
+    this.extendBody = false,
     this.restorationId,
   });
 
