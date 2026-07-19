@@ -4,10 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/operation_spinner.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
-import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../providers/add_friend_view_model.dart';
@@ -182,21 +182,12 @@ class _UserTile extends StatelessWidget {
       isFirstInGroup: isFirstInGroup,
       isLastInGroup: isLastInGroup,
       groupColor: groupColor,
-      leading: Container(
-        // 暗色极光：添加好友搜索结果头像外裹品牌主色微光，与好友头像统一。
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: AppElevation.glow(
-            theme.colorScheme.primary,
-            opacity: 0.28,
-            blur: 14,
-            spread: 0,
-          ),
-        ),
-        child: CircleAvatar(
-          backgroundColor: theme.colorScheme.primaryContainer,
-          child: Text(initial),
-        ),
+      leading: NebulaAvatar(
+        radius: 20,
+        glowOpacity: 0.28,
+        glowBlur: 14,
+        glowSpread: 0,
+        initials: initial,
       ),
       title: Text(name),
       subtitle: _buildSubtitle(),

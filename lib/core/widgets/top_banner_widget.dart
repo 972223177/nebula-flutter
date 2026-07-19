@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../theme/app_spacing.dart';
+import '../theme/app_icon_size.dart';
+import 'nebula_icon.dart';
 
 /// 通知横幅类型。
 enum BannerType { error, success, info }
@@ -185,7 +187,7 @@ class _TopBannerState extends State<TopBanner>
                       color: accent.withValues(alpha: 0.16),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(widget.icon, color: accent, size: 20),
+                    child: NebulaIcon.semantic(widget.icon, AppIconSemanticSize.small, color: accent),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -199,7 +201,7 @@ class _TopBannerState extends State<TopBanner>
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    icon: const Icon(Icons.close, size: 18),
+                    icon: const NebulaIcon(Icons.close, size: 18),
                     color: fg,
                     onPressed: _dismiss,
                     tooltip: '关闭',

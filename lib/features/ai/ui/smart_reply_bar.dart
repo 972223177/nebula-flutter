@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/nebula_segmented.dart';
 import '../../../core/widgets/notice_box.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../chat/providers/chat_notifier.dart';
@@ -150,10 +151,21 @@ class _ModeSwitch extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _ModeSegmented(
-          state: state,
-          contextReplyEnabled: contextReplyEnabled,
-          onSelect: (m) => notifier.setMode(m),
+        NebulaSegmented<ReplyMode>(
+          tabs: [
+            (
+              value: ReplyMode.contextReply,
+              label: '建议',
+              enabled: contextReplyEnabled,
+            ),
+            (
+              value: ReplyMode.inputPolish,
+              label: '润色',
+              enabled: true,
+            ),
+          ],
+          selected: state.mode,
+          onChanged: (m) => notifier.setMode(m),
         ),
         if (!contextReplyEnabled) ...[
           AppSpacing.gapXs,
@@ -196,125 +208,6 @@ class _ModeSwitch extends ConsumerWidget {
         PolishStyle.concise => '更简洁',
         PolishStyle.friendly => '更友好',
       };
-}
-
-/// 模式分段控件：两个 tab（建议 / 润色）整行等分、弱边框（[ColorScheme.outlineVariant]）、
-/// 直角无圆角，替换默认 [SegmentedButton]（内容宽度 + 明显边框 + 圆角，缩在左侧不美观）。
-class _ModeSegmented extends StatelessWidget {
-  /// 当前状态（派生选中态与可用性）。
-  final SmartReplyState state;
-
-  /// 建议（上下文回复）段是否可用。
-  final bool contextReplyEnabled;
-
-  /// 选中回调。
-  final void Function(ReplyMode) onSelect;
-
-  const _ModeSegmented({
-    required this.state,
-    required this.contextReplyEnabled,
-    required this.onSelect,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final tabs = [
-      _TabDef(
-        value: ReplyMode.contextReply,
-        label: '建议',
-        enabled: contextReplyEnabled,
-      ),
-      const _TabDef(
-        value: ReplyMode.inputPolish,
-        label: '润色',
-        enabled: true,
-      ),
-    ];
-    return Container(
-      height: 40,
-      decoration: BoxDecoration(
-        border: Border.all(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.zero,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (int i = 0; i < tabs.length; i++) ...[
-            if (i > 0)
-              VerticalDivider(
-                width: 1,
-                thickness: 1,
-                color: scheme.outlineVariant,
-              ),
-            Expanded(
-              child: _ModeTab(
-                label: tabs[i].label,
-                selected: state.mode == tabs[i].value,
-                enabled: tabs[i].enabled,
-                onTap: () => onSelect(tabs[i].value),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// 单个模式 tab（[Expanded] 等分，选中浅填充 + 中间细分隔）。
-class _ModeTab extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  const _ModeTab({
-    required this.label,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final fg = enabled
-        ? (selected
-            ? scheme.onSecondaryContainer
-            : scheme.onSurfaceVariant)
-        : scheme.onSurfaceVariant.withValues(alpha: 0.38);
-    return Material(
-      color: selected ? scheme.secondaryContainer : Colors.transparent,
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        child: Container(
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: textTheme.labelLarge?.copyWith(
-              color: fg,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 模式 tab 描述（值 / 文案 / 可用性）。
-class _TabDef {
-  final ReplyMode value;
-  final String label;
-  final bool enabled;
-
-  const _TabDef({
-    required this.value,
-    required this.label,
-    required this.enabled,
-  });
 }
 
 /// 候选纵向卡片列表（点击填入输入框，b5 冻结重算）。

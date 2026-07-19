@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
+import 'nebula_avatar.dart';
 import 'nebula_list_tile.dart';
 
 /// Shimmer 骨架屏列表组件。
@@ -54,8 +55,9 @@ class ShimmerConversationTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return NebulaListTile(
-      leading: CircleAvatar(
+      leading: NebulaAvatar(
         radius: 24,
+        glowOpacity: 0,
         backgroundColor: scheme.primary.withValues(alpha: 0.08),
       ),
       title: Container(
@@ -116,8 +118,9 @@ class ShimmerFriendRequestTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return NebulaListTile(
-      leading: CircleAvatar(
+      leading: NebulaAvatar(
         radius: 24,
+        glowOpacity: 0,
         backgroundColor: scheme.primary.withValues(alpha: 0.08),
       ),
       title: Container(
@@ -134,13 +137,15 @@ class ShimmerFriendRequestTile extends StatelessWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CircleAvatar(
+          NebulaAvatar(
             radius: 14,
+            glowOpacity: 0,
             backgroundColor: scheme.primary.withValues(alpha: 0.08),
           ),
           const SizedBox(width: 8),
-          CircleAvatar(
+          NebulaAvatar(
             radius: 14,
+            glowOpacity: 0,
             backgroundColor: scheme.primary.withValues(alpha: 0.08),
           ),
         ],
@@ -157,8 +162,9 @@ class ShimmerGroupMemberTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return NebulaListTile(
-      leading: CircleAvatar(
+      leading: NebulaAvatar(
         radius: 24,
+        glowOpacity: 0,
         backgroundColor: scheme.primary.withValues(alpha: 0.08),
       ),
       title: Container(
@@ -196,8 +202,9 @@ class ShimmerGroupInfo extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             child: Column(
               children: [
-                CircleAvatar(
+                NebulaAvatar(
                   radius: 40,
+                  glowOpacity: 0,
                   backgroundColor: scheme.primary.withValues(alpha: 0.08),
                 ),
                 const SizedBox(height: 12),

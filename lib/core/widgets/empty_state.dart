@@ -5,6 +5,7 @@ import '../theme/app_elevation.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_spacing.dart';
 import 'entrance.dart';
+import 'nebula_icon.dart';
 
 /// 统一空状态/错误组件 — 暗色极光风格（渐变描边图标 + 光晕 + spring 进入）。
 ///
@@ -64,7 +65,7 @@ class EmptyState extends StatelessWidget {
                       shape: BoxShape.circle,
                       color: scheme.surface,
                     ),
-                    child: Icon(icon, size: 44, color: scheme.primary),
+                    child: NebulaIcon(icon, size: 44, color: scheme.primary),
                   ),
                 ),
               ),
@@ -85,7 +86,7 @@ class EmptyState extends StatelessWidget {
                 delay: AppMotion.fast,
                 child: FilledButton.tonalIcon(
                   onPressed: onRetry,
-                  icon: const Icon(Icons.refresh, size: 18),
+                  icon: const NebulaIcon(Icons.refresh, size: 18),
                   label: Text(retryLabel ?? '重试'),
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(120, AppSpacing.textButtonHeight),

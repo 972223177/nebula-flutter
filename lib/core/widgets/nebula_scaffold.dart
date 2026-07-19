@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform, ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemNavigator;
 
 /// 沉浸式 Scaffold — 暗色极光主场的 Scaffold 透明封装。
 ///
@@ -73,8 +74,30 @@ class NebulaScaffold extends StatefulWidget {
   /// 左侧抽屉（保留 `d8d9f8a` Scaffold.drawer 承载方式）。
   final Widget? drawer;
 
-  /// 抽屉打开状态回调。
+    /// 抽屉打开状态回调。
   final DrawerCallback? onDrawerChanged;
+
+  /// **opt-in** —— 抽屉开合时联动系统返回手势接管标志（Android 13+ predictive
+  /// back 抽屉返回修复，参考 `docs/dev-environment.md` §3 / 记忆 69724329）。
+  ///
+  /// 默认 `false`：**不改变任何既有行为**（NebulaScaffold 仍是 Scaffold 透明封装，
+  /// 不接管返回 / 路由）。调用方按页开启（`syncFrameworkBackOnDrawer: true`）。
+  ///
+  /// 开启时，本组件在内部把 [onDrawerChanged] 包一层：
+  /// 1. **先**调用用户传入的 `onDrawerChanged?`（既有的本地状态同步逻辑不受影响）；
+  /// 2. **再**执行框架级 sync：
+  ///    - 打开 → `SystemNavigator.setFrameworkHandlesBack(true)`（让框架接管返回，
+  ///      使系统返回手势优先关闭抽屉而非直接 `finish Activity`）；
+  ///    - 关闭 → `SystemNavigator.setFrameworkHandlesBack(Navigator.of(context).canPop())`
+  ///      （恢复为框架按当前 Navigator 栈的默认接管判断）。
+  ///
+  /// **真实设备 / 模拟器验证要求（必读）**：本参数**仅**修正 `setFrameworkHandlesBack`
+  /// 标志，属框架级行为。GoRouter `StatefulShellRoute` 嵌套 Navigator 可能使根
+  /// `maybePop` 不下钻子 Navigator 的抽屉 `LocalHistoryEntry`，导致根返回仍直接 finish
+  /// Activity（见 13-CONTEXT.md D-13-02 / 记忆 69724329）。因此开启后**必须**真机 /
+  /// 模拟器验证抽屉返回是否确实由框架接管；单测只能验证「sync 接线是否接对」（false
+  /// confidence），不能作为完成判据。
+  final bool syncFrameworkBackOnDrawer;
 
   /// 右侧抽屉。
   final Widget? endDrawer;
@@ -136,6 +159,7 @@ class NebulaScaffold extends StatefulWidget {
     this.bottomNavigationBar,
     this.drawer,
     this.onDrawerChanged,
+    this.syncFrameworkBackOnDrawer = false,
     this.endDrawer,
     this.onEndDrawerChanged,
     this.drawerDragStartBehavior = DragStartBehavior.start,
@@ -219,6 +243,27 @@ class _NebulaScaffoldState extends State<NebulaScaffold> {
             child: body,
           );
 
+    // 抽屉开合回调：默认透传用户回调（保持「不接管返回」纯净原则，行为不变）。
+    // 仅当 [syncFrameworkBackOnDrawer] 开启时，包一层框架级 sync：
+    // 先调用户回调（既有本地状态同步不受影响），再按开合状态联动
+    // `SystemNavigator.setFrameworkHandlesBack`（参考 D-13-02 / 记忆 69724329）。
+    final userOnDrawerChanged = widget.onDrawerChanged;
+    final DrawerCallback? effectiveOnDrawerChanged;
+    if (!widget.syncFrameworkBackOnDrawer) {
+      effectiveOnDrawerChanged = userOnDrawerChanged;
+    } else {
+      effectiveOnDrawerChanged = (bool open) {
+        // 1) 先调用户回调（本地状态同步等既有权限逻辑不受影响）。
+        userOnDrawerChanged?.call(open);
+        // 2) 再执行框架级 sync：打开→恒接管；关闭→恢复为 Navigator.canPop()。
+        if (open) {
+          SystemNavigator.setFrameworkHandlesBack(true);
+        } else {
+          SystemNavigator.setFrameworkHandlesBack(Navigator.of(context).canPop());
+        }
+      };
+    }
+
     return Scaffold(
       key: widget.scaffoldKey,
       appBar: effectiveAppBar,
@@ -230,7 +275,7 @@ class _NebulaScaffoldState extends State<NebulaScaffold> {
       persistentFooterAlignment: widget.persistentFooterAlignment,
       persistentFooterDecoration: widget.persistentFooterDecoration,
       drawer: widget.drawer,
-      onDrawerChanged: widget.onDrawerChanged,
+      onDrawerChanged: effectiveOnDrawerChanged,
       endDrawer: widget.endDrawer,
       onEndDrawerChanged: widget.onEndDrawerChanged,
       drawerDragStartBehavior: widget.drawerDragStartBehavior,

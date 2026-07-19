@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/entrance.dart';
+import '../../../core/widgets/nebula_app_bar.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
@@ -116,7 +117,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     return NebulaScaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: scheme.surface,
-      appBar: _buildAppBar(state, notifier, scheme),
+      appBar: _buildAppBar(state, notifier),
       body: Column(
         children: [
           Expanded(child: _buildBody(state)),
@@ -130,12 +131,8 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   PreferredSizeWidget _buildAppBar(
     AiChatState state,
     AiAssistantNotifier notifier,
-    ColorScheme scheme,
-  ) => AppBar(
-    title: const Text('Nebula 助手'),
-    backgroundColor: scheme.surface,
-    scrolledUnderElevation: 0,
-    shape: Border(bottom: BorderSide(color: scheme.outlineVariant, width: 0.5)),
+  ) => NebulaAppBar(
+    titleText: 'Nebula 助手',
     actions: [
       if (state is AiReady && state.messages.isNotEmpty)
         IconButton(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_elevation.dart';
+import '../../../../core/theme/app_text.dart';
 import '../../../../core/widgets/nebula_list_tile.dart';
 
 /// 会话列表中的 AI 助手虚拟条目（固定第 1 条，M3 tonal 风格）。
@@ -70,7 +71,7 @@ class AiAssistantEntryTile extends StatelessWidget {
       ),
       subtitle: Text(
         '你的 AI 聊天伙伴',
-        style: TextStyle(color: scheme.onSurfaceVariant),
+        style: AppText.muted(scheme),
       ),
       trailing: loading
           ? const SizedBox(

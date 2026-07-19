@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/widgets/app_badge.dart';
+import '../../../core/theme/aurora_colors.dart';
+import '../../../core/widgets/nebula_app_bar.dart';
+import '../../../core/widgets/nebula_navigation_bar.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../core/widgets/network_banner.dart';
@@ -62,31 +64,34 @@ class _HomePageState extends ConsumerState<HomePage> {
         child: child!,
       ),
       child: NebulaScaffold(
+        // 13-03 修复落地：开启抽屉返回联动系统接管（抽屉打开后系统返回优先关抽屉）。
+        // onDrawerChanged 仍先透传本地 [_drawerOpen] 同步（Scaffold 包装内先调用户回调）。
+        syncFrameworkBackOnDrawer: true,
         // 联系人抽屉：由 Scaffold.drawer 管理滑入/遮罩/返回，上一页保留在背后。
         // 抽屉开合联动 [_drawerOpen]，使返回优先关闭抽屉而非触发退出守卫。
         onDrawerChanged: (open) => _drawerOpen.value = open,
         drawer: const ContactsDrawerPage(),
-        appBar: AppBar(
+        appBar: NebulaAppBar(
           // 菜单按钮 + 未读红点独立 ConsumerWidget，红点变化只重建按钮本身。
           leading: const _DrawerMenuButton(),
           actions: [_HomeCreateCta(onTap: _showCreateSheet)],
         ),
         body: NetworkBanner(child: widget.navigationShell),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: widget.navigationShell.currentIndex,
+        bottomNavigationBar: NebulaNavigationBar(
+          currentIndex: widget.navigationShell.currentIndex,
           onDestinationSelected: _onTabChanged,
           destinations: const [
             // 暗色极光主场：tab 选中态用 aurora gradient pill + 主色 glow，
-            // 与 chat_input_bar 发送按钮、_HomeCreateCta 视觉同源。
+            // 与 chat_input_bar 发送按钮、_HomeCreateCta 视觉同源（NebulaTabPill）。
             // 64×32 圆角 16dp pill 包裹 20dp 白色 Icon，未选中态用 outline Icon。
             NavigationDestination(
               icon: Icon(Icons.chat_bubble_outline),
-              selectedIcon: _AuroraTabPill(icon: Icons.chat_bubble),
+              selectedIcon: NebulaTabPill(icon: Icons.chat_bubble),
               label: '消息',
             ),
             NavigationDestination(
               icon: Icon(Icons.person_outline),
-              selectedIcon: _AuroraTabPill(icon: Icons.person),
+              selectedIcon: NebulaTabPill(icon: Icons.person),
               label: '我的',
             ),
           ],
@@ -197,14 +202,10 @@ class _HomeCreateCtaState extends State<_HomeCreateCta> {
           alignment: Alignment.center,
           margin: const EdgeInsets.only(right: AppSpacing.sm),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: AppColors.auroraGradient,
-            ),
+            gradient: Theme.of(context).extension<AuroraColors>()!.auroraGradient,
             shape: BoxShape.circle,
             boxShadow: AppElevation.glow(
-              AppColors.aurora,
+              Theme.of(context).extension<AuroraColors>()!.aurora,
               opacity: 0.4,
               blur: 14,
             ),
@@ -217,40 +218,6 @@ class _HomeCreateCtaState extends State<_HomeCreateCta> {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// 暗色极光主场 tab 选中态 pill — aurora gradient + 主色 glow。
-///
-/// 64×32 圆角 16dp pill 包裹 20dp 白色 Icon，与 `_HomeCreateCta`
-/// 和 `chat_input_bar` 发送按钮视觉同源，强化暗色极光视觉语汇。
-///
-/// 私有于 home_page，避免无谓外露。
-class _AuroraTabPill extends StatelessWidget {
-  final IconData icon;
-
-  const _AuroraTabPill({required this.icon});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 64,
-      height: 32,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: AppColors.auroraGradient,
-        ),
-        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        // 选中态光晕：与发送按钮同款 aurora glow，但 blur 略小（窄 pill 适配）。
-        boxShadow: AppElevation.glow(AppColors.aurora, opacity: 0.4, blur: 12),
-      ),
-      // 白色 Icon 在 aurora 渐变（亮色三段）上对比度稳定（不像 onPrimary
-      // 在暗色极光主题下是深紫）。
-      child: Icon(icon, size: 20, color: Colors.white),
     );
   }
 }

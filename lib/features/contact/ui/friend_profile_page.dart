@@ -3,8 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
-import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_text.dart';
+import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
@@ -63,29 +64,16 @@ class _FriendProfilePageState extends ConsumerState<FriendProfilePage> {
           Center(
             child: Column(
               children: [
-                Container(
-                  // 暗色极光：好友资料页 hero 头像外裹品牌主色光晕，
-                  // 与欢迎页/个人中心/群资料 hero 头像语言统一。
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: AppElevation.glow(
-                      scheme.primary,
-                      opacity: 0.35,
-                      blur: 22,
-                      spread: 0,
-                    ),
-                  ),
-                  child: CircleAvatar(
-                    key: const Key('friend_avatar'),
-                    radius: 44,
-                    backgroundColor: scheme.primaryContainer,
-                    child: Text(
-                      _avatarLetter(name),
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        color: scheme.onPrimaryContainer,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                NebulaAvatar(
+                  key: const Key('friend_avatar'),
+                  radius: 44,
+                  glowOpacity: 0.35,
+                  glowBlur: 22,
+                  glowSpread: 0,
+                  initials: _avatarLetter(name),
+                  textStyle: theme.textTheme.headlineMedium?.copyWith(
+                    color: scheme.onPrimaryContainer,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -127,7 +115,7 @@ class _FriendProfilePageState extends ConsumerState<FriendProfilePage> {
                       Icons.person_remove_outlined,
                       color: scheme.error,
                     ),
-                    title: Text('删除好友', style: TextStyle(color: scheme.error)),
+                    title: Text('删除好友', style: AppText.error(scheme)),
                     onTap: () => _confirmDelete(context),
                   ),
                 ],

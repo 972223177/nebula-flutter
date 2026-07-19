@@ -9,10 +9,10 @@ import '../../../core/widgets/refresh_button.dart';
 import '../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
-import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/nebula_avatar.dart';
 import '../data/models/friend_model.dart';
 import '../providers/friend_request_view_model.dart';
 
@@ -153,27 +153,16 @@ class _RequestTile extends StatelessWidget {
       isLastInGroup: isLastInGroup,
       groupColor: groupColor,
       // 头像：暗色极光外裹品牌主色微光，与好友/会话头像统一。
-      leading: Container(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: AppElevation.glow(
-            scheme.primary,
-            opacity: 0.3,
-            blur: 16,
-            spread: 0,
-          ),
-        ),
-        child: CircleAvatar(
-          radius: 24,
-          backgroundColor: scheme.primaryContainer,
-          child: Text(
-            req.displayName.isNotEmpty && req.displayName != 'Unknown'
-                ? req.displayName[0].toUpperCase()
-                : '?',
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: scheme.onPrimaryContainer,
-            ),
-          ),
+      leading: NebulaAvatar(
+        radius: 24,
+        glowOpacity: 0.3,
+        glowBlur: 16,
+        glowSpread: 0,
+        initials: req.displayName.isNotEmpty && req.displayName != 'Unknown'
+            ? req.displayName[0].toUpperCase()
+            : '?',
+        textStyle: theme.textTheme.titleMedium?.copyWith(
+          color: scheme.onPrimaryContainer,
         ),
       ),
       // 文字区：displayName + 可选 message

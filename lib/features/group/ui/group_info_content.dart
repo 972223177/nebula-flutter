@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/nebula_avatar.dart';
 import '../../../../core/widgets/refreshable_list_view.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -63,28 +64,15 @@ class GroupInfoContent extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Column(
                 children: [
-                  Container(
-                    // 暗色极光：群 hero 头像（资料页顶部）外裹品牌主色光晕，
-                    // 与欢迎页/个人中心 hero 头像语言统一。
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      boxShadow: AppElevation.glow(
-                        theme.colorScheme.primary,
-                        opacity: 0.35,
-                        blur: 22,
-                        spread: 0,
-                      ),
-                    ),
-                    child: CircleAvatar(
-                      radius: 40,
-                      backgroundColor: theme.colorScheme.primaryContainer,
-                      child: Text(
-                        group.name.isNotEmpty
-                            ? group.name[0].toUpperCase()
-                            : '?',
-                        style: theme.textTheme.headlineMedium,
-                      ),
-                    ),
+                  NebulaAvatar(
+                    radius: 40,
+                    glowOpacity: 0.35,
+                    glowBlur: 22,
+                    glowSpread: 0,
+                    initials: group.name.isNotEmpty
+                        ? group.name[0].toUpperCase()
+                        : '?',
+                    textStyle: theme.textTheme.headlineMedium,
                   ),
                   const SizedBox(height: 12),
                   Text(group.name, style: theme.textTheme.titleLarge),

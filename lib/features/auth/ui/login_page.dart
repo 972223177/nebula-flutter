@@ -3,13 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_elevation.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/theme/app_input_variant.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/agreement_checkbox.dart';
 import '../../../core/widgets/entrance.dart';
+import '../../../core/widgets/nebula_logo.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../providers/login_view_model.dart';
@@ -97,37 +97,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Center(
+                      const Center(
                         child: Entrance(
                           scaleBegin: 0.8,
                           duration: AppMotion.slow,
-                          child: Container(
-                            width: 100,
-                            height: 100,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: AppColors.auroraGradient,
-                              ),
-                              borderRadius: BorderRadius.circular(
-                                AppSpacing.radiusXl,
-                              ),
-                              boxShadow: AppElevation.glow(
-                                AppColors.aurora,
-                                opacity: 0.5,
-                                blur: 36,
-                                spread: -4,
-                                offset: const Offset(0, 10),
-                              ),
-                            ),
-                            child: const Icon(
-                              Icons.chat_bubble_outline,
-                              size: 52,
-                              color: Colors.white,
-                            ),
-                          ),
+                          child: NebulaLogo(),
                         ),
                       ),
                       AppSpacing.gapLg,
@@ -140,9 +114,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         // 1 帧多次创建 Shader 是 09-08 性能 profile 中观察到的次要开销点。
                         child: RepaintBoundary(
                           child: ShaderMask(
-                            shaderCallback: (bounds) => const LinearGradient(
-                              colors: AppColors.auroraGradient,
-                            ).createShader(bounds),
+                            shaderCallback: (bounds) => Theme.of(context)
+                                .extension<AuroraColors>()!
+                                .auroraGradient
+                                .createShader(bounds),
                             child: Text(
                               'Nebula Chat',
                               textAlign: TextAlign.center,

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/letter_index_bar.dart';
+import '../../../core/widgets/nebula_avatar.dart';
 import '../data/models/friend_model.dart';
 
 /// 联系人选择列表 — 共享于抽屉列表 & 创建群聊。
@@ -259,22 +259,15 @@ class _FriendTile extends StatelessWidget {
     final scheme = theme.colorScheme;
 
     // 头像（两模式共用，外裹品牌主色微光），暗色极光品牌语言统一。
-    final avatar = Container(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        boxShadow: AppElevation.glow(scheme.primary, opacity: 0.25, blur: 12),
-      ),
-      child: CircleAvatar(
-        radius: 18,
-        backgroundColor: scheme.primaryContainer,
-        child: Text(
-          friend.display.isNotEmpty ? friend.display[0].toUpperCase() : '?',
-          style: TextStyle(
-            color: scheme.onPrimaryContainer,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+    final avatar = NebulaAvatar(
+      radius: 18,
+      glowOpacity: 0.25,
+      glowBlur: 12,
+      initials: friend.display.isNotEmpty ? friend.display[0].toUpperCase() : '?',
+      textStyle: TextStyle(
+        color: scheme.onPrimaryContainer,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
       ),
     );
 

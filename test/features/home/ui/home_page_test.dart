@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:nebula_flutter/core/theme/app_theme.dart';
+
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/features/home/ui/home_page.dart';
 
@@ -52,7 +54,7 @@ void main() {
         overrides: [
           contactNotifierProvider.overrideWith(() => _FakeContactNotifier()),
         ],
-        child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
       ),
     );
     await tester.pumpAndSettle();
@@ -96,7 +98,7 @@ void main() {
         overrides: [
           contactNotifierProvider.overrideWith(() => _FakeContactNotifier()),
         ],
-        child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
       ),
     );
     await tester.pumpAndSettle();
@@ -135,7 +137,7 @@ void main() {
         overrides: [
           contactNotifierProvider.overrideWith(() => _FakeContactNotifier()),
         ],
-        child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
       ),
     );
     await tester.pumpAndSettle();

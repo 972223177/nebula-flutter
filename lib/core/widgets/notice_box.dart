@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_elevation.dart';
 import '../theme/app_spacing.dart';
+import '../theme/app_icon_size.dart';
+import 'nebula_icon.dart';
 
 /// 语义通知块：统一的「语义色容器 + 图标 + 文案 + 可选动作」展示组件。
 ///
@@ -67,7 +69,7 @@ class NoticeBox extends StatelessWidget {
 
     final children = <Widget>[];
     if (icon != null) {
-      children.add(Icon(icon, size: 20, color: fg));
+      children.add(NebulaIcon.semantic(icon, AppIconSemanticSize.small, color: fg));
       children.add(AppSpacing.gapSm);
     }
     children.add(

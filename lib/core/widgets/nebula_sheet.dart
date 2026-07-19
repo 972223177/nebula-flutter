@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_shape.dart';
 import '../theme/app_spacing.dart';
+import 'nebula_icon.dart';
 
 /// 通用底部弹窗组件 — 全局统一 M3 视觉与交互规范。
 ///
@@ -153,7 +154,7 @@ class NebulaSheet {
           children: items.map((item) {
             return ListTile(
               leading: item.icon != null
-                  ? Icon(item.icon, color: Theme.of(context).colorScheme.primary)
+                  ? NebulaIcon(item.icon, color: Theme.of(context).colorScheme.primary)
                   : null,
               title: Text(item.title),
               subtitle: item.subtitle != null ? Text(item.subtitle!) : null,

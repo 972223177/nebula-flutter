@@ -250,6 +250,32 @@ class AppTheme {
         }),
       ),
 
+      // ── SegmentedButton（令牌位，D-13-04 组件抽取自带增补）──
+      // [NebulaSegmented] 内部自管直角样式（不依赖此 theme 渲染），但此处
+      // 注册同源自 colorScheme 的 SegmentedButtonThemeData 作令牌位，供未来
+      // 直接用 M3 SegmentedButton 的组件取用：直角无圆角、outlineVariant 边框、
+      // 选中 secondaryContainer 浅填充（克制取向，非 aurora 渐变 pill）。
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          shape: WidgetStateProperty.all(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.zero,
+              side: BorderSide(color: scheme.outlineVariant),
+            ),
+          ),
+          // 选中态：secondaryContainer 浅填充；未选中透明（克制取向，
+          // 与 NebulaSegmented 视觉同源，非 aurora 渐变 pill）。
+          backgroundColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.selected)
+                  ? scheme.secondaryContainer
+                  : Colors.transparent),
+          foregroundColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.selected)
+                  ? scheme.onSecondaryContainer
+                  : scheme.onSurfaceVariant),
+        ),
+      ),
+
       // ── Dialog / Sheet / Drawer（统一 28dp 圆角 + 暗色极光主场）──
       // 暗色极光主场：
       // - 弹窗/底部 sheet/drawer 底色走 seedDeep @ 95% alpha（与背景层同源

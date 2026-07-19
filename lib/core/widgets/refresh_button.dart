@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'app_glow.dart';
 import 'stroke_icon.dart';
+import 'nebula_icon.dart';
 
 /// 刷新按钮。
 ///
@@ -136,7 +137,7 @@ class _RefreshButtonState extends State<RefreshButton>
         animation: _strokeAnim,
       );
     }
-    return Icon(Icons.refresh,
+    return NebulaIcon(Icons.refresh,
         key: const ValueKey('idle'),
         size: widget.size,
         color: widget.color ?? theme.colorScheme.onSurfaceVariant);

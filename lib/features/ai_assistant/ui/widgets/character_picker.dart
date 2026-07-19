@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_opacity.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/nebula_avatar.dart';
 import '../../../ai_assistant/data/models/character_role.dart';
 
 /// 角色选择底部弹窗。
@@ -211,26 +211,13 @@ class _CharacterTile extends StatelessWidget {
         onTap: onSelect,
         onLongPress: onLongPress,
         child: ListTile(
-          leading: Container(
-            // 暗色极光：角色头像外裹品牌主色微光，与交流页头像统一。
-            // 小头像(44dp)用 spread:0 让光晕外扩，避免默认 -6 收缩在暗色下不可见。
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              boxShadow: AppElevation.glow(
-                scheme.primary,
-                opacity: 0.4,
-                blur: 16,
-                spread: 0,
-              ),
-            ),
-            child: CircleAvatar(
-              radius: 22,
-              backgroundColor: scheme.primaryContainer,
-              child: Text(
-                role.icon,
-                style: const TextStyle(fontSize: 20),
-              ),
-            ),
+          leading: NebulaAvatar(
+            radius: 22,
+            glowOpacity: 0.4,
+            glowBlur: 16,
+            glowSpread: 0,
+            initials: role.icon,
+            textStyle: const TextStyle(fontSize: 20),
           ),
           title: Text(role.name),
           subtitle: Text(

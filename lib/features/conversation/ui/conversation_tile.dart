@@ -4,9 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:intl/intl.dart';
 
-import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_text.dart';
 import '../../../core/widgets/app_badge.dart';
+import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../providers/conversation_list_provider.dart';
@@ -95,29 +96,14 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
       isFirstInGroup: widget.isFirstInGroup,
       isLastInGroup: widget.isLastInGroup,
       groupColor: widget.groupColor,
-      leading: Container(
-        // 暗色极光：头像外裹品牌主色光晕，强化列表中"焦点头像"的视觉权重。
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: AppElevation.glow(
-            scheme.primary,
-            opacity: 0.28,
-            blur: 16,
-          ),
-        ),
-        child: CircleAvatar(
-          radius: 26,
-          backgroundColor: scheme.primaryContainer,
-          child: Text(
-            (widget.conversation.displayName.isNotEmpty
-                    ? widget.conversation.displayName[0]
-                    : '?')
-                .toUpperCase(),
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: scheme.onPrimaryContainer,
-            ),
-          ),
-        ),
+      leading: NebulaAvatar(
+        radius: 26,
+        glowOpacity: 0.28,
+        glowBlur: 16,
+        initials: (widget.conversation.displayName.isNotEmpty
+                ? widget.conversation.displayName[0]
+                : '?')
+            .toUpperCase(),
       ),
       title: Text(
         widget.conversation.displayName,
@@ -131,7 +117,7 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
         widget.conversation.lastMessagePreview ?? '',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: scheme.onSurfaceVariant),
+        style: AppText.muted(scheme),
       ),
       trailing: Column(
         mainAxisAlignment: MainAxisAlignment.center,

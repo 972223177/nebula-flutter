@@ -31,7 +31,7 @@ void main() {
           overrides: [
             loginViewModelProvider.overrideWith(() => _FakeLoginNotifier()),
           ],
-          child: const MaterialApp(home: LoginPage()),
+          child: MaterialApp(theme: AppTheme.dark, home: const LoginPage()),
         ),
       );
       await tester.pumpAndSettle();
@@ -53,7 +53,7 @@ void main() {
           overrides: [
             loginViewModelProvider.overrideWith(() => _FakeLoginNotifier()),
           ],
-          child: const MaterialApp(home: LoginPage()),
+          child: MaterialApp(theme: AppTheme.dark, home: const LoginPage()),
         ),
       );
       await tester.pumpAndSettle();

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_icon_size.dart';
 import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../data/models/group_model.dart';
 
@@ -44,29 +44,17 @@ class GroupMemberTile extends StatelessWidget {
       isFirstInGroup: isFirstInGroup,
       isLastInGroup: isLastInGroup,
       groupColor: groupColor,
-      leading: Container(
-        // 暗色极光：群成员头像外裹品牌主色微光，与好友/会话头像统一。
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: AppElevation.glow(
-            scheme.primary,
-            opacity: 0.3,
-            blur: 16,
-            spread: 0,
-          ),
-        ),
-        child: CircleAvatar(
-          radius: 22,
-          backgroundColor: scheme.primaryContainer,
-          child: Text(
-            member.display.isNotEmpty && member.display != 'Unknown'
-                ? member.display[0].toUpperCase()
-                : '?',
-            style: TextStyle(
-              color: scheme.onPrimaryContainer,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+      leading: NebulaAvatar(
+        radius: 22,
+        glowOpacity: 0.3,
+        glowBlur: 16,
+        glowSpread: 0,
+        initials: member.display.isNotEmpty && member.display != 'Unknown'
+            ? member.display[0].toUpperCase()
+            : '?',
+        textStyle: TextStyle(
+          color: scheme.onPrimaryContainer,
+          fontWeight: FontWeight.w600,
         ),
       ),
       title: Row(

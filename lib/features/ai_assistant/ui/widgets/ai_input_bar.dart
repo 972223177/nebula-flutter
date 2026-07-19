@@ -59,11 +59,11 @@ class _AiInputBarState extends State<AiInputBar> {
     // MediaQuery.padding.bottom，避免与 SafeArea 重复计算导致底部过高留白。
     return Container(
       decoration: BoxDecoration(
-        // 暗色极光主场：与 Scaffold 背景同源（AuroraColors.dark.seedDeep），
+        // 暗色极光主场：与 Scaffold 背景同源（extension<AuroraColors>().seedDeep，随当前调色板），
         // 让输入栏视觉融入背景层，靠 outlineVariant 上边线划分（plan PR1A 后续）。
         // light 模式保持 scheme.surface（stock M3）。
         color: Theme.of(context).brightness == Brightness.dark
-            ? (Theme.of(context).extension<AuroraColors>() ?? AuroraColors.dark).seedDeep
+            ? Theme.of(context).extension<AuroraColors>()!.seedDeep
             : scheme.surface,
         border: Border(
           top: BorderSide(color: scheme.outlineVariant, width: 0.5),

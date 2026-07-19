@@ -6,6 +6,7 @@ import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_dialog.dart';
+import '../../../core/widgets/nebula_app_bar.dart';
 import '../../../core/widgets/nebula_list_view.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/shimmer_list.dart';
@@ -184,7 +185,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
     if (state is ChatLoading) {
       return NebulaScaffold(
-        appBar: AppBar(title: Text(_safeTitle(state))),
+        appBar: NebulaAppBar(titleText: _safeTitle(state)),
         body: ShimmerList(
           itemCount: 6,
           builder: (index) => ShimmerMessageBubble(isMe: index.isEven),
@@ -194,7 +195,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
     if (state is ChatError) {
       return NebulaScaffold(
-        appBar: AppBar(title: Text(_safeTitle(state))),
+        appBar: NebulaAppBar(titleText: _safeTitle(state)),
         body: EmptyState(
           icon: Icons.error_outline,
           message: '加载失败: ${state.message}',
@@ -216,8 +217,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
       return NebulaScaffold(
         // UI-03：键盘弹起时推挤内容上移，避免输入栏被遮挡。
         resizeToAvoidBottomInset: true,
-        appBar: AppBar(
-          title: Text(_title(state)),
+        appBar: NebulaAppBar(
+          titleText: _title(state),
           actions: [
             PopupMenuButton<String>(
               itemBuilder: (_) => [
@@ -318,7 +319,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
 
     return NebulaScaffold(
-      appBar: AppBar(title: Text(_safeTitle(state))),
+      appBar: NebulaAppBar(titleText: _safeTitle(state)),
       body: const SizedBox.shrink(),
     );
   }

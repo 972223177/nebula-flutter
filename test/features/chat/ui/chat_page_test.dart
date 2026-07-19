@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:nebula_flutter/core/theme/app_theme.dart';
+
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
@@ -159,8 +161,9 @@ List<MessageModel> _fakeMessages(int n) => List.generate(
   ]);
   final widget = UncontrolledProviderScope(
     container: container,
-    child: const MaterialApp(
-      home: ChatPage(conversationId: _kConvId),
+    child: MaterialApp(
+      theme: AppTheme.dark,
+      home: const ChatPage(conversationId: _kConvId),
     ),
   );
   return (container, widget);

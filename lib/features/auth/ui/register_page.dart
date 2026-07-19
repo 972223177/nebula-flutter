@@ -7,6 +7,7 @@ import '../../../core/theme/app_input_variant.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/agreement_checkbox.dart';
 import '../../../core/widgets/entrance.dart';
+import '../../../core/widgets/nebula_app_bar.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../providers/register_view_model.dart';
@@ -85,7 +86,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     bool isLoading,
   ) {
     return NebulaScaffold(
-      appBar: AppBar(title: const Text('注册')),
+      appBar: const NebulaAppBar(titleText: '注册'),
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/nebula_avatar.dart';
 import '../../../../core/widgets/nebula_scaffold.dart';
 import '../../../../core/widgets/shimmer_list.dart';
 import '../../../../core/widgets/top_notification.dart';
@@ -140,8 +141,9 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
                 itemCount: 8,
                 builder: (_) => ListTile(
                   dense: true,
-                  leading: CircleAvatar(
+                  leading: NebulaAvatar(
                     radius: 18,
+                    glowOpacity: 0,
                     backgroundColor: Theme.of(
                       context,
                     ).colorScheme.surfaceContainerHighest,

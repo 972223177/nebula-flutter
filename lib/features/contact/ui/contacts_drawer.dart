@@ -7,6 +7,7 @@ import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_icon_size.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/refresh_button.dart';
 import '../../../core/widgets/shimmer_list.dart';
@@ -271,7 +272,7 @@ class _DrawerFriendShimmer extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme.surfaceContainerHighest;
     return NebulaListTile(
-      leading: CircleAvatar(radius: 18, backgroundColor: c),
+      leading: NebulaAvatar(radius: 18, glowOpacity: 0, backgroundColor: c),
       title: Container(width: 100, height: 12, color: c),
     );
   }

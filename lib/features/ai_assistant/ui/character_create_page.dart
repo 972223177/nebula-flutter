@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/nebula_app_bar.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../data/models/character_role.dart';
 import '../providers/character_role_provider.dart';
@@ -151,9 +152,8 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
 
     return NebulaScaffold(
       backgroundColor: scheme.surface,
-      appBar: AppBar(
-        title: Text(isEdit ? '编辑角色' : '创建角色'),
-        backgroundColor: scheme.surface,
+      appBar: NebulaAppBar(
+        titleText: isEdit ? '编辑角色' : '创建角色',
         actions: [
           TextButton(onPressed: _valid ? _save : null, child: const Text('保存')),
         ],

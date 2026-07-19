@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../contact/data/repositories/friend_repository_provider.dart';
-import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_opacity.dart';
+import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../../generated/nebula/user/user.pb.dart';
 
@@ -87,25 +87,13 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
               isFirstInGroup: index == 0,
               isLastInGroup: isLast,
               groupColor: groupColor,
-              leading: Container(
-                // 暗色极光：用户搜索结果头像外裹品牌主色微光，
-                // 与 add_friend_page 搜索结果头像品牌语言统一。
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: AppElevation.glow(
-                    scheme.primary,
-                    opacity: 0.25,
-                    blur: 12,
-                  ),
-                ),
-                child: CircleAvatar(
-                  backgroundColor: scheme.primaryContainer,
-                  foregroundColor: scheme.onPrimaryContainer,
-                  child: Text(
-                    (user.username.isNotEmpty ? user.username[0] : '?')
-                        .toUpperCase(),
-                  ),
-                ),
+              leading: NebulaAvatar(
+                radius: 20,
+                glowOpacity: 0.25,
+                glowBlur: 12,
+                initials: (user.username.isNotEmpty ? user.username[0] : '?')
+                    .toUpperCase(),
+                foregroundColor: scheme.onPrimaryContainer,
               ),
               title: Text(
                 user.displayName.isNotEmpty ? user.displayName : user.username,

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_message.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/character_role.dart';
@@ -43,7 +45,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(home: AiAssistantPage()),
+        child: MaterialApp(theme: AppTheme.dark, home: AiAssistantPage()),
       ),
     );
     await tester.pump();
@@ -73,7 +75,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(home: AiAssistantPage()),
+        child: MaterialApp(theme: AppTheme.dark, home: AiAssistantPage()),
       ),
     );
     await tester.pump();

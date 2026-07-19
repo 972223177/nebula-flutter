@@ -7,9 +7,12 @@ import '../theme/app_icon_size.dart';
 /// 消除业务层 `Icon(Icons.x, color:, size:)` 散落：未显式传入 size/color 时
 /// 默认走 [IconTheme.of]，与当前上下文的 IconTheme 家族（appBar / iconButton /
 /// chip / listTile / bottomNav）保持一致；为 Phase 18 INJECT 图标迁移铺路。
+///
+/// `icon` 允许为 `null`（与 [Icon.icon] 一致），便于在 `icon != null` 守卫后
+/// 直接透传，无需非空断言。
 class NebulaIcon extends StatelessWidget {
-  /// 目标 [IconData]（通常来自 [NebulaIconSet]）。
-  final IconData icon;
+  /// 目标 [IconData]（通常来自 [NebulaIconSet]），可为 `null`。
+  final IconData? icon;
 
   /// 可选尺寸；缺省回落 [IconTheme.of] 的 size。
   final double? size;

@@ -7,6 +7,7 @@ import '../../../core/services/local/database_provider.dart';
 import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_list_view.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/shimmer_list.dart';
@@ -52,8 +53,9 @@ class GroupListPage extends ConsumerWidget {
         loading: () => ShimmerList(
           itemCount: 6,
           builder: (_) => ListTile(
-            leading: CircleAvatar(
+            leading: NebulaAvatar(
               radius: 22,
+              glowOpacity: 0,
               backgroundColor: scheme.surfaceContainerHighest,
             ),
             title: Container(

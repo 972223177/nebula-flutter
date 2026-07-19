@@ -3,9 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
-import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/string_utils.dart';
+import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
@@ -112,26 +112,14 @@ class _ProfileContent extends StatelessWidget {
         Center(
           child: Column(
             children: [
-              Container(
-                // 暗色极光：用户 hero 头像外裹品牌主色光晕（更强），作为「我的」页焦点。
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: AppElevation.glow(
-                    scheme.primary,
-                    opacity: 0.35,
-                    blur: 22,
-                  ),
-                ),
-                child: CircleAvatar(
-                  radius: 44,
-                  backgroundColor: scheme.primaryContainer,
-                  child: Text(
-                    _avatarLetter(info),
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      color: scheme.onPrimaryContainer,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+              NebulaAvatar(
+                radius: 44,
+                glowOpacity: 0.35,
+                glowBlur: 22,
+                initials: _avatarLetter(info),
+                textStyle: theme.textTheme.headlineMedium?.copyWith(
+                  color: scheme.onPrimaryContainer,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
               AppSpacing.gapMd,

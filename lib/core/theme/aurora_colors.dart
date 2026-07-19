@@ -32,6 +32,12 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
   /// 模态遮罩色（深底场景下的 scrim）。
   final Color barrier;
 
+  /// 在线状态点色（CORE-08）：统一散落的「在线绿点」语义色，杜绝硬编码。
+  ///
+  /// 业务组件（如 [NebulaAvatar] 的 presence 在线点）取此色而非 `AppColors.success`
+  /// 字面量，保证在线点颜色随主题亮度切换由 token 集中控制。
+  final Color presence;
+
   const AuroraColors({
     required this.seedDeep,
     required this.aurora,
@@ -39,6 +45,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
     required this.onDeep,
     required this.onDeepMuted,
     required this.barrier,
+    required this.presence,
   });
 
   /// 由调色板 + 亮度构建极光语义色。
@@ -66,6 +73,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
       barrier: isDark
           ? Colors.black.withValues(alpha: 0.4)
           : palette.barrierDark,
+      presence: palette.success,
     );
   }
 
@@ -90,6 +98,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
     Color? onDeep,
     Color? onDeepMuted,
     Color? barrier,
+    Color? presence,
   }) =>
       AuroraColors(
         seedDeep: seedDeep ?? this.seedDeep,
@@ -98,6 +107,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
         onDeep: onDeep ?? this.onDeep,
         onDeepMuted: onDeepMuted ?? this.onDeepMuted,
         barrier: barrier ?? this.barrier,
+        presence: presence ?? this.presence,
       );
 
   @override
@@ -111,6 +121,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
       onDeep: Color.lerp(onDeep, other.onDeep, t)!,
       onDeepMuted: Color.lerp(onDeepMuted, other.onDeepMuted, t)!,
       barrier: Color.lerp(barrier, other.barrier, t)!,
+      presence: Color.lerp(presence, other.presence, t)!,
     );
   }
 }
