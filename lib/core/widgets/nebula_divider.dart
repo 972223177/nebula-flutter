@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
+import '../theme/aurora_colors.dart';
 
 /// 暗色极光主场统一分隔线 — 极光渐变 1px hairline。
 ///
@@ -82,12 +83,20 @@ class NebulaDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 当 colors 使用默认值时，从 AuroraColors 扩展取色以支持主题切换；
+    // 保留 const 默认参数为 AppColors.auroraGradient（const 表达式合法）。
+    final effectiveColors = identical(colors, AppColors.auroraGradient)
+        ? (Theme.of(context).extension<AuroraColors>()?.auroraGradient
+                as List<Color>?) ??
+            AppColors.auroraGradient
+        : colors;
     return Padding(
       padding: padding,
       child: SizedBox(
         height: height,
         child: DecoratedBox(
-          decoration: BoxDecoration(gradient: LinearGradient(colors: colors)),
+          decoration:
+              BoxDecoration(gradient: LinearGradient(colors: effectiveColors)),
         ),
       ),
     );

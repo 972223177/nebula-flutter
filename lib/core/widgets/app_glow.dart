@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_elevation.dart';
+import '../theme/aurora_colors.dart';
 
 /// 极光柔光容器 — 暗色极光风格的层次表达。
 ///
@@ -79,13 +80,15 @@ class AuroraGradient extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final auroraColors = Theme.of(context).extension<AuroraColors>();
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: begin,
-          end: end,
-          colors: AppColors.auroraGradient,
-        ),
+        gradient: auroraColors?.auroraGradient ??
+            LinearGradient(
+              begin: begin,
+              end: end,
+              colors: AppColors.auroraGradient,
+            ),
       ),
       child: child,
     );

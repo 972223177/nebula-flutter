@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_elevation.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/entrance.dart';
@@ -28,6 +28,7 @@ class MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final auroraColors = Theme.of(context).extension<AuroraColors>();
     final alignment = isMine
         ? CrossAxisAlignment.end
         : CrossAxisAlignment.start;
@@ -75,11 +76,7 @@ class MessageBubble extends StatelessWidget {
                   decoration: isMine
                       ? BoxDecoration(
                           // 自己发出的气泡：极光渐变 + 光晕，呼应品牌语言。
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: AppColors.auroraGradient,
-                          ),
+                          gradient: auroraColors!.auroraGradient,
                           borderRadius: const BorderRadius.only(
                             topLeft: Radius.circular(AppSpacing.radiusLg),
                             topRight: Radius.circular(AppSpacing.radiusLg),
@@ -87,7 +84,7 @@ class MessageBubble extends StatelessWidget {
                             bottomRight: Radius.circular(AppSpacing.xs),
                           ),
                           boxShadow: AppElevation.glow(
-                            AppColors.aurora,
+                            auroraColors!.aurora,
                             opacity: 0.35,
                             blur: 16,
                           ),
@@ -104,7 +101,7 @@ class MessageBubble extends StatelessWidget {
                           // 中庸版：对方气泡保持中性填充，仅补极弱极光光晕呼应主题，
                           // 不抢我方渐变、不破坏「我 vs 对方」层级。
                           boxShadow: AppElevation.glow(
-                            AppColors.aurora,
+                            auroraColors!.aurora,
                             opacity: 0.1,
                             blur: 14,
                             spread: 0,

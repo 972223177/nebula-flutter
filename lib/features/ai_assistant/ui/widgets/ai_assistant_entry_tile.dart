@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_text.dart';
+import '../../../../core/theme/aurora_colors.dart';
 import '../../../../core/widgets/nebula_list_tile.dart';
 
 /// 会话列表中的 AI 助手虚拟条目（固定第 1 条，M3 tonal 风格）。
@@ -22,6 +22,7 @@ class AiAssistantEntryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final auroraColors = Theme.of(context).extension<AuroraColors>();
 
     // 分组视觉（容器底色 + 圆角归属）现已由调用方的 [NebulaGroup] 统一管理，
     // 本 tile 不再承载 [groupColor] / [isFirstInGroup] / [isLastInGroup]，
@@ -33,14 +34,10 @@ class AiAssistantEntryTile extends StatelessWidget {
         height: 52,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: AppColors.auroraGradient,
-          ),
+          gradient: auroraColors!.auroraGradient,
           shape: BoxShape.circle,
           boxShadow: AppElevation.glow(
-            AppColors.aurora,
+            auroraColors!.aurora,
             opacity: 0.4,
             blur: 16,
           ),

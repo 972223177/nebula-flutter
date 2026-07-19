@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_icon_size.dart';
 import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../data/models/group_model.dart';
@@ -25,6 +25,7 @@ class GroupMemberTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final auroraColors = Theme.of(context).extension<AuroraColors>();
 
     final roleLabel = member.isOwner ? '群主' : null;
 
@@ -86,7 +87,7 @@ class GroupMemberTile extends StatelessWidget {
       trailing: onKick != null
           ? IconButton(
               icon: const Icon(Icons.person_remove_outlined, size: AppIconSize.sm),
-              color: AppColors.danger,
+              color: auroraColors!.danger,
               tooltip: '踢出',
               onPressed: onKick,
             )

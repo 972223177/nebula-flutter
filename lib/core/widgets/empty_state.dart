@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_colors.dart';
 import '../theme/app_elevation.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_spacing.dart';
@@ -53,12 +52,10 @@ class EmptyState extends StatelessWidget {
                 height: 96,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  // 渐变取 AuroraColors 扩展（随调色板切换）；未注入时回落
-                  // 品牌常量渐变（AppColors.auroraGradient，phase12 认可形式）。
+                  // 渐变取 AuroraColors 扩展（随调色板切换）；未注入时不设渐变。
                   gradient: Theme.of(context)
-                          .extension<AuroraColors>()
-                          ?.auroraGradient ??
-                      LinearGradient(colors: AppColors.auroraGradient),
+                      .extension<AuroraColors>()
+                      ?.auroraGradient,
                   boxShadow:
                       isDark ? AppElevation.auroraGlow(opacity: 0.4) : null,
                 ),

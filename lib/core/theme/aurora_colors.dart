@@ -38,6 +38,24 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
   /// 字面量，保证在线点颜色随主题亮度切换由 token 集中控制。
   final Color presence;
 
+  /// 主品牌色（M3 seed），电光靛蓝紫。
+  final Color seed;
+
+  /// [aurora] 上的对比前景色（极光主色上的文字与图标）。
+  final Color onAurora;
+
+  /// 成功语义色（绿色 badge / 状态点）。
+  final Color success;
+
+  /// 警告语义色（黄色 badge / 状态点）。
+  final Color warning;
+
+  /// 信息语义色（蓝色 badge / 状态点）。
+  final Color info;
+
+  /// 危险语义色（红色 badge / 状态点）。
+  final Color danger;
+
   const AuroraColors({
     required this.seedDeep,
     required this.aurora,
@@ -46,6 +64,12 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
     required this.onDeepMuted,
     required this.barrier,
     required this.presence,
+    required this.seed,
+    required this.onAurora,
+    required this.success,
+    required this.warning,
+    required this.info,
+    required this.danger,
   });
 
   /// 由调色板 + 亮度构建极光语义色。
@@ -74,6 +98,12 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
           ? Colors.black.withValues(alpha: 0.4)
           : palette.barrierDark,
       presence: palette.success,
+      seed: palette.seed,
+      onAurora: palette.onAccent,
+      success: palette.success,
+      warning: palette.warning,
+      info: palette.info,
+      danger: palette.danger,
     );
   }
 
@@ -99,6 +129,12 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
     Color? onDeepMuted,
     Color? barrier,
     Color? presence,
+    Color? seed,
+    Color? onAurora,
+    Color? success,
+    Color? warning,
+    Color? info,
+    Color? danger,
   }) =>
       AuroraColors(
         seedDeep: seedDeep ?? this.seedDeep,
@@ -108,6 +144,12 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
         onDeepMuted: onDeepMuted ?? this.onDeepMuted,
         barrier: barrier ?? this.barrier,
         presence: presence ?? this.presence,
+        seed: seed ?? this.seed,
+        onAurora: onAurora ?? this.onAurora,
+        success: success ?? this.success,
+        warning: warning ?? this.warning,
+        info: info ?? this.info,
+        danger: danger ?? this.danger,
       );
 
   @override
@@ -122,6 +164,12 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
       onDeepMuted: Color.lerp(onDeepMuted, other.onDeepMuted, t)!,
       barrier: Color.lerp(barrier, other.barrier, t)!,
       presence: Color.lerp(presence, other.presence, t)!,
+      seed: Color.lerp(seed, other.seed, t)!,
+      onAurora: Color.lerp(onAurora, other.onAurora, t)!,
+      success: Color.lerp(success, other.success, t)!,
+      warning: Color.lerp(warning, other.warning, t)!,
+      info: Color.lerp(info, other.info, t)!,
+      danger: Color.lerp(danger, other.danger, t)!,
     );
   }
 }

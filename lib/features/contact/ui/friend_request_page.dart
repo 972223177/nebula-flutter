@@ -11,7 +11,7 @@ import '../../../core/widgets/nebula_refreshable.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/nebula_avatar.dart';
 import '../data/models/friend_model.dart';
 import '../providers/friend_request_view_model.dart';
@@ -125,6 +125,7 @@ class _RequestTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = theme.colorScheme;
+    final auroraColors = Theme.of(context).extension<AuroraColors>();
     final msg = req.message;
     final hasMsg = msg != null && msg.isNotEmpty;
 
@@ -175,7 +176,7 @@ class _RequestTile extends StatelessWidget {
                   children: [
                     _ActionButton(
                       icon: Icons.close,
-                      color: AppColors.danger,
+                      color: auroraColors!.danger,
                       tooltip: '拒绝',
                       onTap: onReject,
                     ),

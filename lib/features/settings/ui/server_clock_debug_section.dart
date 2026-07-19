@@ -4,8 +4,8 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../../../core/services/server_clock.dart';
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 
 /// ServerClock 调试面板（仅 debug 模式可见）。
 ///
@@ -141,12 +141,13 @@ class _DebugRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final auroraColors = Theme.of(context).extension<AuroraColors>();
 
     Color? valueColor;
     if (highlight) {
-      valueColor = AppColors.danger;
+      valueColor = auroraColors!.danger;
     } else if (warn) {
-      valueColor = AppColors.warning;
+      valueColor = auroraColors!.warning;
     }
 
     return Padding(
