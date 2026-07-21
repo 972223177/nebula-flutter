@@ -21,8 +21,16 @@ class DetectedModelCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    // Card 容器全栈级派生：暗色下走 onDeep@0.08（与 CardTheme 全局派生同源），
+    // light 保持 M3 stock surfaceContainer。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final cardColor = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.08)
+        : scheme.surfaceContainer;
     final manager = ref.watch(modelManagerProvider);
     final providerState = ref.watch(modelProviderProvider);
 
@@ -35,7 +43,7 @@ class DetectedModelCard extends ConsumerWidget {
 
     return Card(
       margin: AppSpacing.cardMargin,
-      color: scheme.surfaceContainer,
+      color: cardColor,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusMd)),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),

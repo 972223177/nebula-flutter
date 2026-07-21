@@ -96,7 +96,12 @@ class AppTheme {
       cardTheme: CardThemeData(
         elevation: isDark ? 0 : 0.5,
         shadowColor: null,
-        color: scheme.surfaceContainer,
+        // 全栈级派生: 暗色下 Card 容器底色走 auroraColors.onDeep@0.08
+        // （与 sectionBg 派生同源但略亮，作为「浮起卡片」层次感），
+        // light 保持 M3 stock surfaceContainer。
+        color: isDark
+            ? auroraColors.onDeep.withValues(alpha: 0.08)
+            : scheme.surfaceContainer,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           side: isDark

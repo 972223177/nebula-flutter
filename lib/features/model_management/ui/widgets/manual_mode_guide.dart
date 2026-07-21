@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/aurora_colors.dart';
 import '../../data/repositories/model_scanner.dart';
 import '../dialogs/download_confirm_dialogs.dart';
 
@@ -36,13 +37,21 @@ class _ManualModeGuideState extends ConsumerState<ManualModeGuide> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    // Card 容器全栈级派生：暗色下走 onDeep@0.08（与 CardTheme 全局派生同源），
+    // light 保持 M3 stock surfaceContainer。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final cardColor = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.08)
+        : scheme.surfaceContainer;
     final scan = ref.watch(modelScanNotifierProvider);
 
     return Card(
       margin: AppSpacing.cardMargin,
-      color: scheme.surfaceContainer,
+      color: cardColor,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusMd)),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),

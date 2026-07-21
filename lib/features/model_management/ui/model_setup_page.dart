@@ -202,8 +202,11 @@ class _SupportedBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
 
     final mini = ref.watch(modelDownloadNotifierProvider('minicpm5'));
     final qwen = ref.watch(modelDownloadNotifierProvider('qwen3'));
@@ -260,7 +263,12 @@ class _SupportedBody extends ConsumerWidget {
                 horizontal: AppSpacing.md,
                 vertical: AppSpacing.sm,
               ),
-              color: scheme.surfaceContainer,
+              // 横幅容器全栈级派生：暗色下走 onDeep@0.08（与 CardTheme 全局
+              // Card 容器派生同源 — 都是「浮起于 page 背景」的容器），
+              // light 保持 M3 stock surfaceContainer。
+              color: isDark && auroraColors != null
+                  ? auroraColors.onDeep.withValues(alpha: 0.08)
+                  : scheme.surfaceContainer,
               child: Text(
                 '请保持 App 前台，下载将在进入后台时自动暂停。',
                 style: textTheme.bodySmall?.copyWith(
@@ -528,7 +536,11 @@ class _BundledEmbeddingCard extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     return Card(
       margin: AppSpacing.cardMargin,
-      color: scheme.surfaceContainer,
+      // Card 容器全栈级派生：暗色下走 onDeep@0.08（与 CardTheme 全局派生同源），
+      // light 保持 M3 stock surfaceContainer。
+      color: isDark && auroraColors != null
+          ? auroraColors.onDeep.withValues(alpha: 0.08)
+          : scheme.surfaceContainer,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
       ),

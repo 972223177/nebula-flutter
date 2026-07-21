@@ -31,11 +31,18 @@ class ServerClockDebugSection extends StatelessWidget {
 
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    // debug 面板 Card 全栈级派生：暗色下走 onDeep@0.06（与 surfaceContainerLow
+    // 对应，debug 风格略浅），light 保持 M3 stock surfaceContainerLow。
+    final cardColor = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.06)
+        : scheme.surfaceContainerLow;
     final clock = serverClock;
 
     return Card(
       margin: AppSpacing.page,
-      color: scheme.surfaceContainerLow,
+      color: cardColor,
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: Column(
