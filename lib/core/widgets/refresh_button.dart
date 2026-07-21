@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../theme/aurora_colors.dart';
 import 'app_glow.dart';
 import 'stroke_icon.dart';
 import 'nebula_icon.dart';
@@ -40,8 +41,8 @@ class _RefreshButtonState extends State<RefreshButton>
   late final AnimationController _strokeCtrl;
   late final Animation<double> _strokeAnim;
 
-  // M3 语义色: 直接使用 colorScheme,不再硬编码 hex
-  Color _successColor(ThemeData t) => t.colorScheme.primary;
+  // P3 全改: _successColor 已废弃，success 走 build 内的 loadingColor 派生。
+  // M3 语义色 error 仍用 scheme.error（破坏性语义合理）。
   Color _errorColor(ThemeData t) => t.colorScheme.error;
 
   static const _successDelay = Duration(milliseconds: 1500);
@@ -87,6 +88,13 @@ class _RefreshButtonState extends State<RefreshButton>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // P3 全改: 暗色下用 auroraColors.aurora 与极光场协调；light 保持 scheme.primary。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final loadingColor = (isDark && auroraColors != null)
+        ? auroraColors.aurora
+        : scheme.primary;
     final button = IconButton(
       style: widget.showBackground
           ? IconButton.styleFrom(
@@ -97,7 +105,7 @@ class _RefreshButtonState extends State<RefreshButton>
           : null,
       icon: AnimatedSwitcher(
         duration: const Duration(milliseconds: 250),
-        child: _buildIcon(theme),
+        child: _buildIcon(theme, loadingColor),
       ),
       tooltip: _loading ? '刷新中…' : widget.tooltip,
       onPressed: _loading ? null : _onTap,
@@ -105,7 +113,7 @@ class _RefreshButtonState extends State<RefreshButton>
     // 桌面端悬浮刷新按钮：裹一层品牌主色光晕，暗色极光风格下强化悬浮层次。
     if (widget.showBackground) {
       return AppGlow(
-        glowColor: theme.colorScheme.primary,
+        glowColor: loadingColor,
         opacity: 0.3,
         blur: 20,
         borderRadius: BorderRadius.circular(999),
@@ -115,7 +123,7 @@ class _RefreshButtonState extends State<RefreshButton>
     return button;
   }
 
-  Widget _buildIcon(ThemeData theme) {
+  Widget _buildIcon(ThemeData theme, Color loadingColor) {
     if (_loading) {
       return SizedBox(
         key: const ValueKey('loading'),
@@ -123,7 +131,7 @@ class _RefreshButtonState extends State<RefreshButton>
         height: widget.size - 2,
         child: CircularProgressIndicator(
           strokeWidth: 2.5,
-          color: widget.color ?? theme.colorScheme.primary,
+          color: widget.color ?? loadingColor,
         ),
       );
     }
@@ -132,7 +140,9 @@ class _RefreshButtonState extends State<RefreshButton>
       return StrokeIcon(
         key: ValueKey('result-${_result!.name}'),
         size: widget.size,
-        color: isOk ? _successColor(theme) : _errorColor(theme),
+        // P3 全改: success 状态也走 loadingColor 派生（与 loading/success 视觉一致），
+        // error 仍用 scheme.error（破坏性语义色）。
+        color: isOk ? loadingColor : _errorColor(theme),
         type: isOk ? StrokeType.check : StrokeType.cross,
         animation: _strokeAnim,
       );

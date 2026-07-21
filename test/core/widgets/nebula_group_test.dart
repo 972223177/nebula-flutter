@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
-import 'package:nebula_flutter/core/theme/section_bg.dart';
 import 'package:nebula_flutter/core/widgets/nebula_group.dart';
 import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
 

@@ -36,6 +36,11 @@ class EmptyState extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
+    // P3 全改: 暗色下用 auroraColors.aurora 替代 scheme.primary，与极光场协调。
+    final auroraColors = theme.extension<AuroraColors>();
+    final iconColor = isDark && auroraColors != null
+        ? auroraColors.aurora
+        : scheme.primary;
 
     return Center(
       child: Padding(
@@ -53,9 +58,7 @@ class EmptyState extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   // 渐变取 AuroraColors 扩展（随调色板切换）；未注入时不设渐变。
-                  gradient: Theme.of(context)
-                      .extension<AuroraColors>()
-                      ?.auroraGradient,
+                  gradient: auroraColors?.auroraGradient,
                   boxShadow:
                       isDark ? AppElevation.auroraGlow(opacity: 0.4) : null,
                 ),
@@ -66,7 +69,7 @@ class EmptyState extends StatelessWidget {
                       shape: BoxShape.circle,
                       color: scheme.surface,
                     ),
-                    child: NebulaIcon(icon, size: 44, color: scheme.primary),
+                    child: NebulaIcon(icon, size: 44, color: iconColor),
                   ),
                 ),
               ),

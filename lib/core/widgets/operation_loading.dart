@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../theme/app_spacing.dart';
+import '../theme/aurora_colors.dart';
 import 'app_glow.dart';
 
 /// 全局异步操作状态。
@@ -53,6 +54,12 @@ class LoadingBarrier extends ConsumerWidget {
     final op = ref.watch(operationNotifierProvider);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // P3 全改: 暗色下用 auroraColors.aurora 与极光场协调；light 保持 scheme.primary。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final loadingColor = (isDark && auroraColors != null)
+        ? auroraColors.aurora
+        : scheme.primary;
 
     // 非激活时直接丢弃子树（替换为空），使 CircularProgressIndicator 的动画
     // ticker 从渲染树移除并停止，避免 opacity=0 时仍常驻树持续消耗资源。
@@ -77,7 +84,7 @@ class LoadingBarrier extends ConsumerWidget {
                 behavior: HitTestBehavior.opaque,
                 onTap: () {},
                 child: AppGlow(
-                  glowColor: scheme.primary,
+                  glowColor: loadingColor,
                   opacity: 0.15,
                   blur: 28,
                   borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
@@ -103,7 +110,7 @@ class LoadingBarrier extends ConsumerWidget {
                           height: 32,
                           child: CircularProgressIndicator(
                             strokeWidth: 3,
-                            color: scheme.primary,
+                            color: loadingColor,
                           ),
                         ),
                         if (op.message != null) ...[

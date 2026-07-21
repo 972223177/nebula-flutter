@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../theme/aurora_colors.dart';
+
 /// 按钮级异步操作 spinner。
 ///
 /// [isLoading] = false 时透传 [child]；
 /// [isLoading] = true 时替换为 [SizedBox] + [CircularProgressIndicator]。
 ///
 /// [color] 不传时默认取 `Theme.of(context).colorScheme.primary`。
+/// 暗色下默认走 auroraColors.aurora（与极光场协调），light 保持 scheme.primary。
 class OperationSpinner extends StatelessWidget {
   const OperationSpinner({
     super.key,
@@ -26,8 +29,15 @@ class OperationSpinner extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!isLoading) return child;
 
-    final effectiveColor =
-        color ?? Theme.of(context).colorScheme.primary;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // P3 全改: 暗色下用 auroraColors.aurora 与极光场协调；light 保持 scheme.primary。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final defaultColor = (isDark && auroraColors != null)
+        ? auroraColors.aurora
+        : scheme.primary;
+    final effectiveColor = color ?? defaultColor;
 
     return SizedBox(
       width: size,
