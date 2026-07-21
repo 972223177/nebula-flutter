@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../contact/data/repositories/friend_repository_provider.dart';
 import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../../generated/nebula/user/user.pb.dart';
@@ -62,7 +63,12 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
 
   Widget _buildSearchResults(BuildContext context) {
     if (query.trim().isEmpty) return const SizedBox.shrink();
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // 软分组底色：暗色下用 onDeep@0.06 派生（与极光场 seedDeep 协调），
+    // light 保持 surfaceContainerLow @ surfaceScrim。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
 
     return FutureBuilder<SearchUserResp>(
       future: _cachedSearch(context),
@@ -78,7 +84,9 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
           return const Center(child: Text('未找到相关用户'));
         }
 
-        final bg = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
+        final bg = isDark && auroraColors != null
+            ? auroraColors.onDeep.withValues(alpha: 0.06)
+            : scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
         return ListView.builder(
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
           itemCount: users.length,

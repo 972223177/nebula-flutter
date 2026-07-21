@@ -10,6 +10,7 @@ import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../providers/add_friend_view_model.dart';
 
@@ -174,7 +175,13 @@ class _UserTile extends StatelessWidget {
             as String;
     final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
     final scheme = theme.colorScheme;
-    final bg = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
+    // 软分组底色：暗色下用 onDeep@0.06 派生（与极光场 seedDeep 协调），
+    // light 保持 surfaceContainerLow @ surfaceScrim。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final bg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.06)
+        : scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
     return NebulaListTile(
       backgroundColor: bg,

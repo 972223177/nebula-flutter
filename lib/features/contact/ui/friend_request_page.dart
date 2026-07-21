@@ -148,7 +148,12 @@ class _RequestTile extends StatelessWidget {
     final auroraColors = Theme.of(context).extension<AuroraColors>();
     final msg = req.message;
     final hasMsg = msg != null && msg.isNotEmpty;
-    final bg = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
+    // 软分组底色：暗色下用 onDeep@0.06 派生（与极光场 seedDeep 协调），
+    // light 保持 surfaceContainerLow @ surfaceScrim。
+    final isDark = theme.brightness == Brightness.dark;
+    final bg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.06)
+        : scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
     return NebulaListTile(
       // 头像：暗色极光外裹品牌主色微光，与好友/会话头像统一。
