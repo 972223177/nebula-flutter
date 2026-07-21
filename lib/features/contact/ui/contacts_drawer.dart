@@ -6,6 +6,7 @@ import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_icon_size.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
@@ -160,7 +161,7 @@ class _ContactsHeader extends StatelessWidget {
 
 /// 我的群组入口（plan 后续：NebulaListTile 化）。
 ///
-/// 群组入口：tertiary 品牌色微光（与好友申请入口呼应）。
+/// 群组入口：暗色极光下 onDeep 派生底 + aurora 极光微光（与好友申请入口呼应）。
 class _GroupEntry extends StatelessWidget {
   const _GroupEntry();
 
@@ -168,21 +169,39 @@ class _GroupEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    // 暗色极光下用 auroraColors（onDeep 底 + aurora 光晕/图标）；
+    // light 保持 tertiary 品牌色。auroraColors 强解仅在 isDark 守卫后，
+    // 与记忆 89072722 铁律一致（AppTheme 始终注册 AuroraColors 扩展）。
+    final auroraColors = theme.extension<AuroraColors>();
+    final useAurora = isDark && auroraColors != null;
     return NebulaListTile(
       leading: Container(
         width: 36,
         height: 36,
         decoration: BoxDecoration(
-          color: scheme.tertiaryContainer,
+          color: useAurora
+              ? auroraColors.onDeep.withValues(alpha: 0.12)
+              : scheme.tertiaryContainer,
           borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-          // 群组入口：tertiary 品牌色微光，与好友申请入口呼应。
-          boxShadow: AppElevation.glow(
-            scheme.tertiary,
-            opacity: 0.28,
-            blur: 12,
-          ),
+          // 群组入口：暗色极光下用 aurora 微光；light 保持 tertiary 品牌色。
+          boxShadow: useAurora
+              ? AppElevation.glow(
+                  auroraColors.aurora,
+                  opacity: 0.28,
+                  blur: 12,
+                )
+              : AppElevation.glow(
+                  scheme.tertiary,
+                  opacity: 0.28,
+                  blur: 12,
+                ),
         ),
-        child: Icon(Icons.group_outlined, size: AppIconSize.sm, color: scheme.tertiary),
+        child: Icon(
+          Icons.group_outlined,
+          size: AppIconSize.sm,
+          color: useAurora ? auroraColors.aurora : scheme.tertiary,
+        ),
       ),
       title: const Text('我的群组', style: TextStyle(fontWeight: FontWeight.w500)),
       trailing: const Icon(Icons.chevron_right, size: AppIconSize.sm),
@@ -193,7 +212,8 @@ class _GroupEntry extends StatelessWidget {
 
 /// 好友申请入口（plan 后续：NebulaListTile 化）。
 ///
-/// 好友申请入口：品牌主色光晕，未读时更突出（呼应会话未读胶囊）。
+/// 好友申请入口：暗色极光下 onDeep@0.16 派生底 + aurora 光晕/图标，
+/// 未读时更突出（呼应会话未读胶囊）。
 class _RequestEntry extends StatelessWidget {
   final bool hasUnread;
   final VoidCallback onTap;
@@ -204,17 +224,34 @@ class _RequestEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    // 暗色极光下用 auroraColors（onDeep@0.16 底 + aurora 光晕/图标）；
+    // light 保持 primary 品牌色。
+    final auroraColors = theme.extension<AuroraColors>();
+    final useAurora = isDark && auroraColors != null;
     return NebulaListTile(
       leading: Container(
         width: 36,
         height: 36,
         decoration: BoxDecoration(
-          color: scheme.primaryContainer,
+          color: useAurora
+              ? auroraColors.onDeep.withValues(alpha: 0.16)
+              : scheme.primaryContainer,
           borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-          // 好友申请入口：品牌主色光晕，未读时更突出（呼应会话未读胶囊）。
-          boxShadow: AppElevation.glow(scheme.primary, opacity: 0.3, blur: 12),
+          // 好友申请入口：暗色极光下用 aurora 微光；light 保持 primary 品牌色。
+          boxShadow: useAurora
+              ? AppElevation.glow(
+                  auroraColors.aurora,
+                  opacity: 0.3,
+                  blur: 12,
+                )
+              : AppElevation.glow(scheme.primary, opacity: 0.3, blur: 12),
         ),
-        child: Icon(Icons.person_add_outlined, size: AppIconSize.sm, color: scheme.primary),
+        child: Icon(
+          Icons.person_add_outlined,
+          size: AppIconSize.sm,
+          color: useAurora ? auroraColors.aurora : scheme.primary,
+        ),
       ),
       title: Row(
         children: [
