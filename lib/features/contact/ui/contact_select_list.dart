@@ -119,22 +119,27 @@ class _ContactSelectListState extends State<ContactSelectList> {
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                NebulaGroup(
-                  children: [
-                    _SectionHeader(
-                      key: ValueKey('header:$letter'),
-                      letter: letter,
-                    ),
-                    for (final f in friends)
-                      _FriendTile(
-                        key: ValueKey('friend:${f.uid}'),
-                        friend: f,
-                        isChecked: widget.selectedUids.contains(f.uid),
-                        showCheckbox: isSelectMode,
-                        onToggle: widget.onToggle,
-                        onTap: widget.onTap,
+                // 卡片右内缩 22dp，给右侧 LetterIndexBar（28dp + right:2）让出 8dp gap，
+                // 避免 T 字符中心压在卡片右边缘造成视觉粘连。
+                Padding(
+                  padding: const EdgeInsets.only(right: AppSpacing.lg + AppSpacing.xs),
+                  child: NebulaGroup(
+                    children: [
+                      _SectionHeader(
+                        key: ValueKey('header:$letter'),
+                        letter: letter,
                       ),
-                  ],
+                      for (final f in friends)
+                        _FriendTile(
+                          key: ValueKey('friend:${f.uid}'),
+                          friend: f,
+                          isChecked: widget.selectedUids.contains(f.uid),
+                          showCheckbox: isSelectMode,
+                          onToggle: widget.onToggle,
+                          onTap: widget.onTap,
+                        ),
+                    ],
+                  ),
                 ),
                 AppSpacing.gapSm,
               ],
