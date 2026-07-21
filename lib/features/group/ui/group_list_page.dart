@@ -6,8 +6,8 @@ import '../../../core/constants/route_paths.dart';
 import '../../../core/services/local/database_provider.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_avatar.dart';
-import '../../../core/widgets/nebula_group.dart';
 import '../../../core/widgets/nebula_refreshable.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
@@ -72,15 +72,23 @@ class GroupListPage extends ConsumerWidget {
             );
           }
           return NebulaRefreshable(
-            child: NebulaGroup.builder(
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
               itemCount: groups.length,
               itemBuilder: (context, index) {
                 final g = groups[index];
-                return ConversationTile(
-                  key: ValueKey(g.conversationId),
-                  conversation: g,
-                  onTap: () => context.push(
-                    '${RoutePaths.conversations}/${g.conversationId}',
+                final isFirst = index == 0;
+                final isLast = index == groups.length - 1;
+                return Container(
+                  margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                  child: ConversationTile(
+                    key: ValueKey(g.conversationId),
+                    conversation: g,
+                    isFirstInGroup: isFirst,
+                    isLastInGroup: isLast,
+                    onTap: () => context.push(
+                      '${RoutePaths.conversations}/${g.conversationId}',
+                    ),
                   ),
                 );
               },

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/empty_state.dart';
-import '../../../core/widgets/nebula_group.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/refresh_button.dart';
@@ -10,6 +9,7 @@ import '../../../core/widgets/nebula_refreshable.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/nebula_avatar.dart';
 import '../../../generated/nebula/friend/friend.pbenum.dart';
@@ -84,18 +84,29 @@ class _RequestsList extends StatelessWidget {
           ? (_) =>
               const EmptyState(icon: Icons.person_add_outlined, message: '暂无好友申请')
           : null,
-      child: NebulaGroup.builder(
+      // 用 ListView.builder 直接渲染 _RequestTile 而非 NebulaGroup 包裹，
+      // 每个 tile 通过 isFirstInGroup/isLastInGroup + backgroundColor 自管
+      // 圆角归属和底色。背景仅覆盖 tile 自身高度，短列表时不铺满整屏。
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
         itemCount: state.requests.length,
         itemBuilder: (context, index) {
           final req = state.requests[index];
-          return _RequestTile(
-            req: req,
-            theme: theme,
-            isAccepting: state.isAccepting(req.requestId),
-            isRejecting: state.isRejecting(req.requestId),
-            isOperating: state.isOperating(req.requestId),
-            onAccept: () => vm.accept(req.requestId),
-            onReject: () => vm.reject(req.requestId),
+          final isFirst = index == 0;
+          final isLast = index == state.requests.length - 1;
+          return Container(
+            margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            child: _RequestTile(
+              req: req,
+              theme: theme,
+              isFirstInGroup: isFirst,
+              isLastInGroup: isLast,
+              isAccepting: state.isAccepting(req.requestId),
+              isRejecting: state.isRejecting(req.requestId),
+              isOperating: state.isOperating(req.requestId),
+              onAccept: () => vm.accept(req.requestId),
+              onReject: () => vm.reject(req.requestId),
+            ),
           );
         },
       ),
@@ -105,9 +116,14 @@ class _RequestsList extends StatelessWidget {
 
 /// 单行好友申请 — 暗色极光下用 [NebulaListTile] 替代原 Card 容器（plan
 /// 极光主题 C），圆角归属 + 软分组底色由外层 [_RequestsList] 透传。
+///
+/// [isFirstInGroup]/[isLastInGroup] + [backgroundColor] 替代 NebulaGroup
+/// 容器包裹：每个 tile 自管圆角归属和底色，避免短列表时背景铺满视口。
 class _RequestTile extends StatelessWidget {
   final FriendRequestModel req;
   final ThemeData theme;
+  final bool isFirstInGroup;
+  final bool isLastInGroup;
   final bool isAccepting;
   final bool isRejecting;
   final bool isOperating;
@@ -117,6 +133,8 @@ class _RequestTile extends StatelessWidget {
   const _RequestTile({
     required this.req,
     required this.theme,
+    required this.isFirstInGroup,
+    required this.isLastInGroup,
     required this.isAccepting,
     required this.isRejecting,
     required this.isOperating,
@@ -130,6 +148,7 @@ class _RequestTile extends StatelessWidget {
     final auroraColors = Theme.of(context).extension<AuroraColors>();
     final msg = req.message;
     final hasMsg = msg != null && msg.isNotEmpty;
+    final bg = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
     return NebulaListTile(
       // 头像：暗色极光外裹品牌主色微光，与好友/会话头像统一。
@@ -145,13 +164,19 @@ class _RequestTile extends StatelessWidget {
           color: scheme.onPrimaryContainer,
         ),
       ),
+      backgroundColor: bg,
+      isFirstInGroup: isFirstInGroup,
+      isLastInGroup: isLastInGroup,
       // 文字区：displayName + 可选 message
       title: Text(
         req.displayName,
         style: theme.textTheme.titleSmall?.copyWith(
           fontWeight: FontWeight.w600,
         ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
+      titleTooltip: req.displayName,
       subtitle: hasMsg
           ? Text(
               msg,

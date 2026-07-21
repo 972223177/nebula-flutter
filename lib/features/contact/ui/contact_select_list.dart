@@ -258,10 +258,15 @@ class _FriendTile extends StatelessWidget {
               avatar,
               const SizedBox(width: AppSpacing.md),
               Expanded(
-                child: Text(
-                  friend.display,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
+                child: Tooltip(
+                  message: friend.display,
+                  child: Text(
+                    friend.display,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ),

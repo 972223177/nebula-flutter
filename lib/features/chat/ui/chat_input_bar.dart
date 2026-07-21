@@ -177,6 +177,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
             enabled: _hasText,
             isSending: _sending,
             tooltip: '发送',
+            margin: const EdgeInsets.only(bottom: AppSpacing.xs),
           ),
         ],
       ),

@@ -8,9 +8,9 @@ import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_elevation.dart';
+import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/providers.dart';
-import '../../../core/widgets/nebula_group.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/nebula_sheet.dart';
@@ -119,13 +119,17 @@ class _AppearanceSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeProvider);
     final scheme = Theme.of(context).colorScheme;
+    final bg = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle(context, '外观'),
-        NebulaGroup(
-          children: [
-            NebulaListTile(
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: NebulaListTile(
+            backgroundColor: bg,
+            isFirstInGroup: true,
+            isLastInGroup: true,
           leading: Container(
             // 主题模式是本分支暗色极光的落点：图标外裹品牌主色微光。
             decoration: BoxDecoration(
@@ -144,9 +148,8 @@ class _AppearanceSection extends ConsumerWidget {
           title: const Text('主题模式'),
           subtitle: Text(_themeLabel(themeMode)),
           onTap: () => _showThemePicker(context, ref, themeMode),
-            ),
-          ],
-        ),
+            ),  // NebulaListTile
+        ),  // Container
       ],
     );
   }
@@ -181,19 +184,23 @@ class _PrivacySection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final approvalMode = ref.watch(privacyNotifierProvider);
+    final scheme = Theme.of(context).colorScheme;
+    final bg = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle(context, '隐私'),
-        NebulaGroup(
-          children: [
-            NebulaListTile(
-          leading: const Icon(Icons.person_add_alt),
-          title: const Text('好友申请模式'),
-          subtitle: Text(_approvalLabel(approvalMode)),
-          onTap: () => _showApprovalPicker(context, ref, approvalMode),
-            ),
-          ],
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: NebulaListTile(
+            backgroundColor: bg,
+            isFirstInGroup: true,
+            isLastInGroup: true,
+            leading: const Icon(Icons.person_add_alt),
+            title: const Text('好友申请模式'),
+            subtitle: Text(_approvalLabel(approvalMode)),
+            onTap: () => _showApprovalPicker(context, ref, approvalMode),
+          ),
         ),
       ],
     );
@@ -279,6 +286,7 @@ class _AiSection extends ConsumerWidget {
     final disableCtx = ref.watch(aiContextPrefProvider);
 
     final scheme = Theme.of(context).colorScheme;
+    final bg = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
     // 三态文案：检测中不误报「不支持」，避免检测尚未落定时的错误灰化提示。
     final aiSubtitle = aiSupported
         ? '在设备本地运行，不上传消息'
@@ -287,71 +295,81 @@ class _AiSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle(context, 'AI'),
-        NebulaGroup(
-          children: [
-            NebulaListTile(
-          leading: Container(
-            // AI 智能回复：auto_awesome 图标外裹品牌主色微光，呼应聊天 AI 按钮。
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              boxShadow: AppElevation.glow(
-                scheme.primary,
-                opacity: 0.3,
-                blur: 12,
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: NebulaListTile(
+            backgroundColor: bg,
+            isFirstInGroup: true,
+            isLastInGroup: false,
+            leading: Container(
+              // AI 智能回复：auto_awesome 图标外裹品牌主色微光，呼应聊天 AI 按钮。
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: AppElevation.glow(
+                  scheme.primary,
+                  opacity: 0.3,
+                  blur: 12,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.xs),
+                child: Icon(Icons.auto_awesome, color: scheme.onSurfaceVariant),
               ),
             ),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.xs),
-              child: Icon(Icons.auto_awesome, color: scheme.onSurfaceVariant),
+            title: const Text('AI 智能回复'),
+            subtitle: Text(aiSubtitle),
+            trailing: Switch(
+              key: const Key('aiEnabledSwitch'),
+              value: aiEnabled,
+              activeThumbColor: scheme.primary,
+              onChanged: aiSupported ? (v) => _onAiToggle(context, ref, v) : null,
             ),
           ),
-          title: const Text('AI 智能回复'),
-          subtitle: Text(aiSubtitle),
-          // key 放在 Switch 而非 NebulaListTile 上：测试期望整体"AI 开关"
-          // 可被 .tap 触发，与 plan 极光主题 C 用 NebulaListTile+Switch 改造
-          // 前的 SwitchListTile 行为等价。
-          trailing: Switch(
-            key: const Key('aiEnabledSwitch'),
-            value: aiEnabled,
-            activeThumbColor: scheme.primary,
-            onChanged: aiSupported ? (v) => _onAiToggle(context, ref, v) : null,
-          ),
         ),
-        NebulaListTile(
-          leading: Icon(
-            Icons.chat_bubble_outline,
-            color: scheme.onSurfaceVariant,
-          ),
-          title: const Text('禁用聊天记录上下文'),
-          subtitle: const Text('开启后「建议」不可用，润色也不读取聊天记录'),
-          // 整行可点击 toggle（与 [SwitchListTile] 行为等价），保持测试
-          // 通过 `find.text('禁用聊天记录上下文')` tap 触发的兼容性。
-          onTap: aiEnabled
-              ? () => _onContextToggle(context, ref, !disableCtx)
-              : null,
-          trailing: Switch(
-            value: disableCtx,
-            activeThumbColor: scheme.primary,
-            onChanged: aiEnabled
-                ? (v) => _onContextToggle(context, ref, v)
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: NebulaListTile(
+            backgroundColor: bg,
+            isFirstInGroup: false,
+            isLastInGroup: false,
+            leading: Icon(Icons.chat_bubble_outline, color: scheme.onSurfaceVariant),
+            title: const Text('禁用聊天记录上下文'),
+            subtitle: const Text('开启后「建议」不可用，润色也不读取聊天记录'),
+            onTap: aiEnabled
+                ? () => _onContextToggle(context, ref, !disableCtx)
                 : null,
-          ),
-        ),
-        NebulaListTile(
-          leading: Icon(Icons.memory, color: scheme.onSurfaceVariant),
-          title: const Text('模型信息'),
-          subtitle: Text(
-            _modelInfoText(ref.watch(modelManagerProvider), aiState),
-          ),
-        ),
-        NebulaListTile(
-          leading: Icon(Icons.tune, color: scheme.onSurfaceVariant),
-          title: const Text('模型管理'),
-          subtitle: const Text('下载与管理 AI 模型'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push(RoutePaths.modelSetup),
+            trailing: Switch(
+              value: disableCtx,
+              activeThumbColor: scheme.primary,
+              onChanged: aiEnabled
+                  ? (v) => _onContextToggle(context, ref, v)
+                  : null,
             ),
-          ],
+          ),
+        ),
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: NebulaListTile(
+            backgroundColor: bg,
+            isFirstInGroup: false,
+            isLastInGroup: false,
+            leading: Icon(Icons.memory, color: scheme.onSurfaceVariant),
+            title: const Text('模型信息'),
+            subtitle: Text(_modelInfoText(ref.watch(modelManagerProvider), aiState)),
+          ),
+        ),
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: NebulaListTile(
+            backgroundColor: bg,
+            isFirstInGroup: false,
+            isLastInGroup: true,
+            leading: Icon(Icons.tune, color: scheme.onSurfaceVariant),
+            title: const Text('模型管理'),
+            subtitle: const Text('下载与管理 AI 模型'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push(RoutePaths.modelSetup),
+          ),
         ),
       ],
     );

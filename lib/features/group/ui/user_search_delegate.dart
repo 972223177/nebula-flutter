@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../contact/data/repositories/friend_repository_provider.dart';
+import '../../../core/theme/app_opacity.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/nebula_avatar.dart';
-import '../../../core/widgets/nebula_group.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../../generated/nebula/user/user.pb.dart';
 
@@ -77,24 +78,39 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
           return const Center(child: Text('未找到相关用户'));
         }
 
-        return NebulaGroup.builder(
+        final bg = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
+        return ListView.builder(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
           itemCount: users.length,
           itemBuilder: (context, index) {
             final user = users[index];
-            return NebulaListTile(
-              leading: NebulaAvatar(
-                radius: 20,
-                glowOpacity: 0.25,
-                glowBlur: 12,
-                initials: (user.username.isNotEmpty ? user.username[0] : '?')
-                    .toUpperCase(),
-                foregroundColor: scheme.onPrimaryContainer,
+            final isFirst = index == 0;
+            final isLast = index == users.length - 1;
+            return Container(
+              margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: NebulaListTile(
+                backgroundColor: bg,
+                isFirstInGroup: isFirst,
+                isLastInGroup: isLast,
+                leading: NebulaAvatar(
+                  radius: 20,
+                  glowOpacity: 0.25,
+                  glowBlur: 12,
+                  initials: (user.username.isNotEmpty ? user.username[0] : '?')
+                      .toUpperCase(),
+                  foregroundColor: scheme.onPrimaryContainer,
+                ),
+                title: Text(
+                  user.displayName.isNotEmpty ? user.displayName : user.username,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                titleTooltip: user.displayName.isNotEmpty
+                    ? user.displayName
+                    : user.username,
+                subtitle: Text('UID: ${user.uid}'),
+                onTap: () => close(context, {user.uid.toInt()}),
               ),
-              title: Text(
-                user.displayName.isNotEmpty ? user.displayName : user.username,
-              ),
-              subtitle: Text('UID: ${user.uid}'),
-              onTap: () => close(context, {user.uid.toInt()}),
             );
           },
         );

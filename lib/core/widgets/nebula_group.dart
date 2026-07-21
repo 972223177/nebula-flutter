@@ -91,11 +91,18 @@ class NebulaGroup extends StatelessWidget {
             children: children,
           );
 
+    // Container 仅提供 margin；Material 提供底色 + 圆角裁剪 + InkWell 的
+    // MaterialInkController，确保子树 InkWell 的 hover/splash 墨水被裁剪
+    // 到圆角以内（Container(clipBehavior) 不控制 InkWell 墨水的绘制）。
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-      decoration: BoxDecoration(color: bg, borderRadius: radius),
-      clipBehavior: Clip.antiAlias,
-      child: child,
+      child: Material(
+        color: bg,
+        shape: RoundedRectangleBorder(borderRadius: radius),
+        clipBehavior: Clip.antiAlias,
+        type: MaterialType.card,
+        child: child,
+      ),
     );
   }
 }

@@ -8,7 +8,6 @@ import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/entrance.dart';
-import '../../../core/widgets/nebula_group.dart';
 import '../../../core/widgets/nebula_refreshable.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../providers/conversation_list_provider.dart';
@@ -64,36 +63,44 @@ class ConversationListPage extends ConsumerWidget {
           // 原 ListView 的整组上下间距（gap）由下方垂直 padding 保留，
           // NebulaGroup 自带水平 margin 让底色横贯到屏幕边缘。
           child: SlidableAutoCloseBehavior(
-            child: NebulaGroup.builder(
+            child: ListView.builder(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
               itemCount: conversations.length + 1, // +1: AI 助手虚拟条目
                 itemBuilder: (context, index) {
-                  // plan 微交互：列表项 stagger fadeIn + slideY（30ms 间隔，
-                  // 上限 15 项 → 总入场 ≤ 450ms）。基于 Entrance 的 Ticker，
-                  // 配合稳定 key 避免滚动/重建时重放。
                   final delay = AppMotion.staggerDelay(index.clamp(0, 15));
-                  // AI 助手虚拟条目（永远第 1 条），可用性由 AiAssistantEntryItem 内部 watch
-                  if (index == 0) {
-                    return Entrance(
-                      key: const ValueKey('ai_assistant_entry'),
-                      delay: delay,
-                      slideBegin: const Offset(0, 0.25),
-                      child: const AiAssistantEntryItem(),
-                    );
-                  }
-                  final conv = conversations[index - 1];
-                  return Entrance(
-                    key: ValueKey(conv.conversationId),
-                    delay: delay,
-                    slideBegin: const Offset(0, 0.25),
-                    child: ConversationTile(
-                      key: ValueKey(conv.conversationId),
-                      conversation: conv,
-                      onTap: () => context.push(
-                        '${RoutePaths.conversations}/${conv.conversationId}',
-                      ),
-                      onDelete: () => vm.deleteConversation(conv.conversationId),
-                    ),
+                  // 机器人助手永久第 1 条（index=0），与会话 tile 共组软分组：
+                  // AI 助手为组首（顶部圆角），最后一个会话为组尾（底部圆角）。
+                  final totalItems = conversations.length + 1;
+                  final isFirst = index == 0;
+                  final isLast = index == totalItems - 1;
+                  final child = index == 0
+                      ? Entrance(
+                          key: const ValueKey('ai_assistant_entry'),
+                          delay: delay,
+                          slideBegin: const Offset(0, 0.25),
+                          child: AiAssistantEntryItem(
+                            isFirstInGroup: true,
+                            isLastInGroup: totalItems == 1,
+                          ),
+                        ) as Widget
+                      : Entrance(
+                          key: ValueKey(conversations[index - 1].conversationId),
+                          delay: delay,
+                          slideBegin: const Offset(0, 0.25),
+                          child: ConversationTile(
+                            key: ValueKey(conversations[index - 1].conversationId),
+                            conversation: conversations[index - 1],
+                            isFirstInGroup: isFirst,
+                            isLastInGroup: isLast,
+                            onTap: () => context.push(
+                              '${RoutePaths.conversations}/${conversations[index - 1].conversationId}',
+                            ),
+                            onDelete: () => vm.deleteConversation(conversations[index - 1].conversationId),
+                          ),
+                        );
+                  return Container(
+                    margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                    child: child,
                   );
                 },
               ),

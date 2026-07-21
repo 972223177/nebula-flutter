@@ -5,6 +5,7 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/nebula_avatar.dart';
@@ -30,12 +31,16 @@ class ConversationTile extends ConsumerStatefulWidget {
   final ConversationModel conversation;
   final VoidCallback onTap;
   final VoidCallback? onDelete;
+  final bool isFirstInGroup;
+  final bool isLastInGroup;
 
   const ConversationTile({
     super.key,
     required this.conversation,
     required this.onTap,
     this.onDelete,
+    this.isFirstInGroup = false,
+    this.isLastInGroup = false,
   });
 
   @override
@@ -65,8 +70,17 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
   /// flutter_slidable v4 API：SlidableController.openEndActionPane() 触发
   /// BehindMotion 展开右端动作面板；groupTag='conversation_list' 保证同组
   /// 内只有一个 tile 处于展开态（新展开自动收起其他）。
-  void _onLongPress() {
+  ///
+  /// 源码根因（flutter_slidable 4.0.3 gesture_detector.dart:77）：
+  /// `handleDragStart` 初始 `dragExtent = 0.sign * ... = 0`。展开后
+  /// `ratio = -0.20` 时用户右滑，偏移从 0 算起而非 `-0.20 * width`，
+  /// 第一帧 `ratio = +0.05` → `_acceptRatio(+0.05)` 不通过（正方向无
+  /// startActionPane）→ Slidable 不响应。先 `close(duration: 0)`
+  /// 将 ratio 归零重置手势状态缓冲，再 `openEndActionPane()` 正常展开。
+  /// close 零时长避免可见「闭→开」闪烁。
+  Future<void> _onLongPress() async {
     HapticFeedback.mediumImpact();
+    await _slidableController.close(duration: Duration.zero);
     _slidableController.openEndActionPane();
   }
 
@@ -79,7 +93,11 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
 
     // 软分组（plan 极光主题 C）：分组底色与圆角归属现已上移到调用方
     // [NebulaGroup] 容器，本 tile 不再持有 groupColor / 圆角归属参数。
+    final bg = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
     final tile = NebulaListTile(
+      backgroundColor: bg,
+      isFirstInGroup: widget.isFirstInGroup,
+      isLastInGroup: widget.isLastInGroup,
       leading: NebulaAvatar(
         radius: 26,
         glowOpacity: 0.28,
@@ -97,6 +115,7 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
+      titleTooltip: widget.conversation.displayName,
       subtitle: Text(
         widget.conversation.lastMessagePreview ?? '',
         maxLines: 1,
@@ -136,16 +155,17 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
     // - 内置 SlidableAutoCloseBehavior 列表滚动自动收起；
     // - 每个 tile 持 SlidableController，长按展开 + groupTag 隔离自动收起。
     return Slidable(
-      // 左滑露出删除按钮的 extentRatio：25% = 88dp（与原 _actionWidth 相当）。
-      // 右侧 actionPane 关闭（只支持左滑露出删除）。
-      key: ValueKey(
-        'conversation_slidable_${widget.conversation.conversationId}',
-      ),
-      groupTag: 'conversation_list',
-      controller: _slidableController,
-      endActionPane: ActionPane(
-        motion: const BehindMotion(),
-        extentRatio: 0.25,
+    // 左滑露出删除按钮的 extentRatio：20% — 桌面端 540dp 宽下约 108dp，
+    // 原 0.25 在桌面端 135dp 浪费大量空白；移动端 72-80dp 仍可接受。
+    // 右侧 actionPane 关闭（只支持左滑露出删除）。
+    key: ValueKey(
+      'conversation_slidable_${widget.conversation.conversationId}',
+    ),
+    groupTag: 'conversation_list',
+    controller: _slidableController,
+    endActionPane: ActionPane(
+      motion: const BehindMotion(),
+      extentRatio: 0.20,
         children: [
           SlidableAction(
             onPressed: (_) => _confirmAndDelete(context, ref),

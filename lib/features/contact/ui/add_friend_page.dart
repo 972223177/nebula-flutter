@@ -5,10 +5,10 @@ import '../../../core/widgets/nebula_refreshable.dart';
 import '../../../core/widgets/operation_spinner.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nebula_avatar.dart';
-import '../../../core/widgets/nebula_group.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
+import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../providers/add_friend_view_model.dart';
@@ -110,20 +110,28 @@ class _AddFriendPageState extends ConsumerState<AddFriendPage> {
                       : null,
                   // 软分组（plan 极光主题 C）：ListView + 所有 tile 共享圆角归属，
                   // 去除 [NebulaDivider] 硬分割线，[NebulaGroup.builder] 恢复虚拟化。
-                  child: NebulaGroup.builder(
+                  child: ListView.builder(
+                    padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
                     itemCount: users.length,
                     itemBuilder: (context, index) {
                       final user = users[index];
                       final uid = user.uid.toInt();
                       final status = statuses[uid];
-                      return _UserTile(
-                        user: user,
-                        uid: uid,
-                        status: status,
-                        requestId: requestIds[uid],
-                        addingUid: addingUid,
-                        theme: theme,
-                        vm: vm,
+                      final isFirst = index == 0;
+                      final isLast = index == users.length - 1;
+                      return Container(
+                        margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                        child: _UserTile(
+                          user: user,
+                          uid: uid,
+                          status: status,
+                          requestId: requestIds[uid],
+                          addingUid: addingUid,
+                          isFirstInGroup: isFirst,
+                          isLastInGroup: isLast,
+                          theme: theme,
+                          vm: vm,
+                        ),
                       );
                     },
                   ),
@@ -142,6 +150,8 @@ class _UserTile extends StatelessWidget {
   final FriendRelationStatus? status;
   final int? requestId;
   final int? addingUid;
+  final bool isFirstInGroup;
+  final bool isLastInGroup;
   final ThemeData theme;
   final AddFriendNotifier vm;
 
@@ -151,6 +161,8 @@ class _UserTile extends StatelessWidget {
     required this.status,
     required this.requestId,
     required this.addingUid,
+    required this.isFirstInGroup,
+    required this.isLastInGroup,
     required this.theme,
     required this.vm,
   });
@@ -161,8 +173,13 @@ class _UserTile extends StatelessWidget {
         (user.displayName.isNotEmpty ? user.displayName : user.username)
             as String;
     final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
+    final scheme = theme.colorScheme;
+    final bg = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
     return NebulaListTile(
+      backgroundColor: bg,
+      isFirstInGroup: isFirstInGroup,
+      isLastInGroup: isLastInGroup,
       leading: NebulaAvatar(
         radius: 20,
         glowOpacity: 0.28,
@@ -170,7 +187,12 @@ class _UserTile extends StatelessWidget {
         glowSpread: 0,
         initials: initial,
       ),
-      title: Text(name),
+      title: Text(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      titleTooltip: name,
       subtitle: _buildSubtitle(),
       trailing: _buildAction(),
     );

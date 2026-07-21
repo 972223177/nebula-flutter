@@ -44,6 +44,10 @@ class NebulaIconCta extends StatelessWidget {
   /// 按钮形状（`BoxShape.circle` 或 `BoxShape.rectangle`）。
   final BoxShape shape;
 
+  /// 外间距（用于与同一 Row 中其他 CTA 按钮保持同一基线对齐）。
+  /// 典型场景：聊天输入栏 AI 按钮 + 发送按钮需在同一垂直位置。
+  final EdgeInsetsGeometry margin;
+
   const NebulaIconCta({
     super.key,
     required this.icon,
@@ -53,6 +57,7 @@ class NebulaIconCta extends StatelessWidget {
     this.isSending = false,
     this.tooltip,
     this.shape = BoxShape.circle,
+    this.margin = EdgeInsets.zero,
   });
 
   @override
@@ -65,6 +70,7 @@ class NebulaIconCta extends StatelessWidget {
     return NebulaSpringEffect(
       onTap: effectiveEnabled ? onTap : () {},
       child: Container(
+        margin: margin,
         width: size,
         height: size,
         decoration: BoxDecoration(

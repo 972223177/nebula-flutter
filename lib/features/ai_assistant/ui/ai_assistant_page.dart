@@ -344,32 +344,46 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     final notifier = ref.read(aiAssistantNotifierProvider.notifier);
     final repo = ref.read(characterRoleRepoProvider);
 
-    NebulaSheet.show<void>(
+    NebulaSheet.draggableHalfPanel<void>(
       context: context,
       title: '选择角色',
       isDismissible: true,
-      builder: (ctx, close) => CharacterPicker(
+      bottom: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.xxl,
+          AppSpacing.sm,
+          AppSpacing.xxl,
+          AppSpacing.sm,
+        ),
+        child: SizedBox(
+          width: double.infinity,
+          child: FilledButton.tonal(
+            onPressed: () async {
+              // 关闭面板 → 跳创建页 → 成功后切到新角色。
+              Navigator.of(context).pop();
+              final created = await Navigator.of(context).push<CharacterRole>(
+                MaterialPageRoute(builder: (_) => const CharacterCreatePage()),
+              );
+              if (created != null && mounted) {
+                await notifier.selectCharacter(created);
+                // C2：新建角色后刷新列表与当前角色（切到新角色）。
+                _refreshCharacterProviders();
+              }
+            },
+            child: const Text('＋ 自定义角色'),
+          ),
+        ),
+      ),
+      child: CharacterPicker(
         characters: characters,
         currentId: currentId,
         onSelect: (role) {
           notifier.selectCharacter(role);
-          close();
-        },
-        // 创建：关闭面板 → 跳创建页 → 成功后切到新角色。
-        onCreateTap: () async {
-          close();
-          final created = await Navigator.of(context).push<CharacterRole>(
-            MaterialPageRoute(builder: (_) => const CharacterCreatePage()),
-          );
-          if (created != null && mounted) {
-            await notifier.selectCharacter(created);
-            // C2：新建角色后刷新列表与当前角色（切到新角色）。
-            _refreshCharacterProviders();
-          }
+          Navigator.of(context).pop();
         },
         // 编辑：关闭面板 → 跳编辑页 → 若编辑的是当前角色则重新选中以应用新 prompt。
         onEditTap: (role) async {
-          close();
+          Navigator.of(context).pop();
           final updated = await Navigator.of(context).push<CharacterRole>(
             MaterialPageRoute(
               builder: (_) => CharacterCreatePage(editRole: role),
@@ -383,9 +397,9 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
             _refreshCharacterProviders();
           }
         },
-        // 删除：关闭面板 → 确认 → 删除；若删的是当前角色则回退默认（getCurrent 找不到 id 会回退 builtins.first）。
+        // 删除：关闭面板 → 确认 → 删除；若删的是当前角色则回退默认。
         onDeleteTap: (role) async {
-          close();
+          Navigator.of(context).pop();
           final confirmed = await _confirmDelete(role.name);
           if (confirmed != true || !mounted) return;
           final ok = await repo.delete(role.id);
@@ -397,7 +411,6 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
           if (ref.read(currentCharacterProvider).id == role.id) {
             await notifier.selectCharacter(repo.getCurrent());
           }
-          // C2：删除角色后刷新列表与当前角色（失效后重新选中才生效）。
           _refreshCharacterProviders();
         },
       ),

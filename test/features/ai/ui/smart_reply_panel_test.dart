@@ -236,8 +236,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('拖拽手柄向下甩动：关闭面板并触发 closePanel',
-      (tester) async {
+  testWidgets('拖拽手柄渲染且面板经遮罩关闭', (tester) async {
     final container = _makeContainer();
     container.read(chatInputControllerProvider(_kConvId)).text = '在吗';
     container.listen(smartReplyProvider(_kConvId), (_, _) {});
@@ -247,13 +246,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('回复一'), findsOneWidget);
 
-    // 拖拽手柄向下高速甩动 → 触发 _onHandleDragEnd（速度 > 320 px/s）
-    // → Navigator.pop + closePanel。原生关闭路径 #2。
-    await tester.fling(
-      find.byKey(const Key('sheet_handle')),
-      const Offset(0, 200),
-      800,
-    );
+    // 拖拽手柄为视觉元素（showDragHandle），应渲染。
+    // 注：handle 现为纯视觉（DraggableScrollableSheet 接管拖拽手势），
+    // 向下拖拽关闭已移除，面板当前经遮罩（isDismissible）关闭。
+    expect(find.byKey(const Key('sheet_handle')), findsOneWidget);
+
+    // 点击面板外空白区（遮罩）→ dismiss + closePanel（原生关闭路径）。
+    await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
     expect(find.text('回复一'), findsNothing);
     expect(find.text('AI 建议'), findsNothing);

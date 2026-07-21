@@ -121,6 +121,7 @@ class _AiInputBarState extends State<AiInputBar> {
                 enabled: _hasText && !widget.disabled,
                 isSending: _sending,
                 tooltip: '发送',
+                margin: const EdgeInsets.only(bottom: AppSpacing.xs),
               ),
             ],
           ),

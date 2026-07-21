@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/app_colors.dart';
 import '../theme/app_shape.dart';
 import '../theme/app_spacing.dart';
 import '../theme/aurora_colors.dart';
@@ -191,8 +192,10 @@ class NebulaSheet {
       context: context,
       // ★ 必须 useRootNavigator: true(同上)
       useRootNavigator: true,
+      isScrollControlled: false,
       isDismissible: isDismissible,
-      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
+      barrierColor: barrierColor ??
+          Theme.of(context).extension<AuroraColors>()?.barrier,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppShape.sheet)),
       ),
@@ -541,9 +544,6 @@ class _DraggableHalfPanelState<T> extends State<_DraggableHalfPanel<T>> {
   /// 内容已滚动：标题栏浮现细分隔线。
   bool _headerElevated = false;
 
-  /// 手柄/标题区向下拖动累计位移（用于甩动关闭判定）。
-  double _dragDelta = 0;
-
   void _onScrollableNotify(DraggableScrollableNotification n) {
     if ((_lastExtent - n.extent).abs() > 0.18) {
       HapticFeedback.selectionClick();
@@ -559,21 +559,10 @@ class _DraggableHalfPanelState<T> extends State<_DraggableHalfPanel<T>> {
     return false;
   }
 
-  void _onHandleDragStart(DragStartDetails _) => _dragDelta = 0;
-
-  void _onHandleDragUpdate(DragUpdateDetails d) => _dragDelta += d.delta.dy;
-
-  void _onHandleDragEnd(BuildContext ctx, DragEndDetails d) {
-    if (_dragDelta > 64 || d.velocity.pixelsPerSecond.dy > 320) {
-      HapticFeedback.mediumImpact();
-      Navigator.of(ctx).maybePop();
-    }
-    _dragDelta = 0;
-  }
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
     final disableAnimations = MediaQuery.of(context).disableAnimations;
     final snapDuration = disableAnimations
@@ -595,13 +584,21 @@ class _DraggableHalfPanelState<T> extends State<_DraggableHalfPanel<T>> {
         expand: false,
         builder: (ctx, _) => Container(
           decoration: BoxDecoration(
-            color: scheme.surfaceContainerHigh,
+            // 暗色极光主场：面板底色走 seedDeep @ 95% alpha，与 dialogTheme /
+            // bottomSheetTheme / drawerTheme 同源（见 AppTheme），保留微弱透出
+            // 让背景层极光渐变在面板边缘外圈可见，避免"扁平灰 mask"观感；
+            // light 模式回落 stock M3 scheme.surface。
+            color: isDark
+                ? AppColors.seedDeep.withValues(alpha: 0.95)
+                : scheme.surface,
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(AppShape.sheet),
             ),
             boxShadow: [
               BoxShadow(
-                color: scheme.shadow.withValues(alpha: 0.25),
+                color: isDark
+                    ? scheme.primary.withValues(alpha: 0.18)
+                    : scheme.shadow.withValues(alpha: 0.25),
                 blurRadius: 24,
                 offset: const Offset(0, -8),
               ),
@@ -612,74 +609,75 @@ class _DraggableHalfPanelState<T> extends State<_DraggableHalfPanel<T>> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 拖拽手柄 + 标题栏合并为可向下甩动关闭的抓取区（chrome 区不滚动）
-                GestureDetector(
-                  key: const Key('sheet_handle'),
-                  behavior: HitTestBehavior.translucent,
-                  onVerticalDragStart: _onHandleDragStart,
-                  onVerticalDragUpdate: _onHandleDragUpdate,
-                  onVerticalDragEnd: (d) => _onHandleDragEnd(ctx, d),
-                  child: Semantics(
-                    label: '拖拽调整面板大小',
-                    child: Column(
-                      children: [
-                        // 顶部拖拽手柄（胶囊 bar）
-                        Center(
-                          child: Container(
-                            margin: const EdgeInsets.only(
-                              top: AppSpacing.sm,
-                              bottom: AppSpacing.xs,
-                            ),
-                            width: 36,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: scheme.onSurfaceVariant
-                                  .withValues(alpha: 0.35),
-                              borderRadius:
-                                  BorderRadius.circular(AppSpacing.radiusXs),
-                            ),
+                // 拖拽手柄（仅视觉，拖拽手势由下方 DraggableScrollableSheet
+                // 通过内容区 SingleChildScrollView 接管，确保面板跟手拖动）。
+                // 移除 GestureDetector 避免手势拦截（UAT-4.3）。
+                Semantics(
+                  label: '拖拽调整面板大小',
+                  child: Column(
+                    children: [
+                      // 顶部拖拽手柄（胶囊 bar）
+                      Center(
+                        child: Container(
+                          key: const Key('sheet_handle'),
+                          margin: const EdgeInsets.only(
+                            top: AppSpacing.sm,
+                            bottom: AppSpacing.xs,
+                          ),
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: scheme.onSurfaceVariant
+                                .withValues(alpha: 0.35),
+                            borderRadius:
+                                BorderRadius.circular(AppSpacing.radiusXs),
                           ),
                         ),
-                        // 标题栏：标题 + 右侧操作按钮；滚动后浮现分隔线
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          decoration: BoxDecoration(
-                            border: _headerElevated
-                                ? Border(
-                                    bottom: BorderSide(
-                                      color: scheme.outlineVariant
-                                          .withValues(alpha: 0.6),
-                                    ),
-                                  )
-                                : null,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.md,
-                            vertical: AppSpacing.xs,
-                          ),
-                          child: Row(
-                            children: [
-                              if (widget.title != null)
-                                Expanded(
-                                  child: Text(
-                                    widget.title!,
-                                    style: textTheme.titleMedium?.copyWith(
-                                      color: scheme.onSurface,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                      ),
+                      // 标题栏：标题 + 右侧操作按钮；滚动后浮现分隔线
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        decoration: BoxDecoration(
+                          border: _headerElevated
+                              ? Border(
+                                  bottom: BorderSide(
+                                    color: scheme.outlineVariant
+                                        .withValues(alpha: 0.6),
+                                  ),
+                                )
+                              : null,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                          vertical: AppSpacing.xs,
+                        ),
+                        child: Row(
+                          children: [
+                            if (widget.title != null)
+                              Expanded(
+                                child: Text(
+                                  widget.title!,
+                                  style: textTheme.titleMedium?.copyWith(
+                                    color: scheme.onSurface,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              if (widget.actions != null)
-                                ...widget.actions!,
-                            ],
-                          ),
+                              ),
+                            if (widget.actions != null)
+                              ...widget.actions!,
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-                // 内容区 — child 应使用 scrollController 管理滚动，
-                // 或使用自身的 Expanded 布局（DraggableScrollableSheet 提供有界高度）
+                // 内容区 — 提供**有界高度**（由 DraggableScrollableSheet 的 extent 决定），
+                // child 需自行用 `Expanded` + 滚动组件布局「固定头 + 滚动体 + 固定尾」。
+                //
+                // 铁律：切勿在此再包 SingleChildScrollView。SCSV 会把高度变无限，使 child
+                // 内的 `Expanded` / `Column(mainAxisSize: max)` 抛 unbounded 约束断言
+                // （见 smart_reply_panel 历史崩溃）。child 溢出滚动由 child 自身用
+                // SingleChildScrollView / ListView 负责（参考 character_picker）。
                 Expanded(
                   child: NotificationListener<ScrollNotification>(
                     onNotification: _onContentScroll,
@@ -687,9 +685,9 @@ class _DraggableHalfPanelState<T> extends State<_DraggableHalfPanel<T>> {
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 560),
                         child: widget.child,
-                      ),
-                    ),
-                  ),
+                      ),  // ConstrainedBox
+                    ),  // Center
+                  ),  // NotificationListener
                 ),
                 // 底部固定区域
                 if (widget.bottom != null) ...[

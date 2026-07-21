@@ -69,15 +69,15 @@ void main() {
       final builtCount = tester.widgetList(find.byType(_Marker)).length;
       expect(builtCount, greaterThan(0));
       expect(builtCount, lessThan(1000));
-      // 软分组背景外观不变。
-      final container = tester.widget<Container>(
-        find.descendant(
-          of: find.byType(NebulaGroup),
-          matching: find.byType(Container),
-        ),
+      // 软分组背景外观不变（背景色+圆角现在在 Material 上）。
+      final materials = find.descendant(
+        of: find.byType(NebulaGroup),
+        matching: find.byType(Material),
       );
+      // 取第 1 个 Material（NebulaGroup 自身的 Material，非子级 NebulaListTile 的）。
+      final material = tester.widget<Material>(materials.at(0));
       expect(
-        (container.decoration as BoxDecoration).borderRadius,
+        (material.shape as RoundedRectangleBorder).borderRadius,
         BorderRadius.circular(AppSpacing.radiusMd),
       );
     });
@@ -93,19 +93,18 @@ void main() {
           ),
         ),
       );
-      final container = tester.widget<Container>(
-        find.descendant(
-          of: find.byType(NebulaGroup),
-          matching: find.byType(Container),
-        ),
+      final materials = find.descendant(
+        of: find.byType(NebulaGroup),
+        matching: find.byType(Material),
       );
-      final decoration = container.decoration as BoxDecoration;
+      // 取第 1 个 Material（NebulaGroup 自身的 Material，非子级 NebulaListTile 的）。
+      final material = tester.widget<Material>(materials.at(0));
       expect(
-        decoration.color,
+        material.color,
         scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim),
       );
       expect(
-        decoration.borderRadius,
+        (material.shape as RoundedRectangleBorder).borderRadius,
         BorderRadius.circular(AppSpacing.radiusMd),
       );
     });

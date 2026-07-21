@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_text.dart';
+import '../../../../core/theme/app_opacity.dart';
 import '../../../../core/theme/aurora_colors.dart';
 import '../../../../core/widgets/nebula_list_tile.dart';
 
@@ -11,11 +12,15 @@ class AiAssistantEntryTile extends StatelessWidget {
 
   /// 是否处于准备/加载态：为 true 时禁用点击并展示进度指示，提示用户正在准备。
   final bool loading;
+  final bool isFirstInGroup;
+  final bool isLastInGroup;
 
   const AiAssistantEntryTile({
     super.key,
     required this.onTap,
     this.loading = false,
+    this.isFirstInGroup = false,
+    this.isLastInGroup = false,
   });
 
   @override
@@ -23,11 +28,12 @@ class AiAssistantEntryTile extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final auroraColors = Theme.of(context).extension<AuroraColors>();
+    final bg = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
-    // 分组视觉（容器底色 + 圆角归属）现已由调用方的 [NebulaGroup] 统一管理，
-    // 本 tile 不再承载 [groupColor] / [isFirstInGroup] / [isLastInGroup]，
-    // 仅渲染自身内容。
     return NebulaListTile(
+      backgroundColor: bg,
+      isFirstInGroup: isFirstInGroup,
+      isLastInGroup: isLastInGroup,
       leading: Container(
         // 极光渐变发光头像，与登录页品牌徽章呼应，强化暗色极光语言。
         width: 52,

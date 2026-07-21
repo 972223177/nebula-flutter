@@ -104,6 +104,13 @@ class NebulaListTile extends StatelessWidget {
   /// 1px 极光描边色（默认 null，即无描边）。
   final Color? borderColor;
 
+  /// 标题 tooltip 消息（桌面端 hover 显示全名，默认 null 即无 tooltip）。
+  ///
+  /// 设置后，[title] 将被 `Tooltip(message: titleTooltip)` 包裹。
+  /// title 过长时请自行在 `Text(...)` 上设 `maxLines` + `overflow`（见
+  /// `conversation_tile.dart` 示例），[NebulaListTile] 不接管文本截断。
+  final String? titleTooltip;
+
   const NebulaListTile({
     super.key,
     this.leading,
@@ -120,6 +127,7 @@ class NebulaListTile extends StatelessWidget {
     this.backgroundColor,
     this.groupColor,
     this.borderColor,
+    this.titleTooltip,
   });
 
   @override
@@ -139,9 +147,13 @@ class NebulaListTile extends StatelessWidget {
           : Radius.zero,
     );
 
+    final effectiveTitle = titleTooltip != null && title != null
+        ? Tooltip(message: titleTooltip!, child: title!)
+        : title;
+
     final tile = ListTile(
       leading: leading,
-      title: title,
+      title: effectiveTitle,
       subtitle: subtitle,
       trailing: trailing,
       contentPadding: EdgeInsets.symmetric(

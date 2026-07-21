@@ -51,6 +51,8 @@ class GroupMemberTile extends StatelessWidget {
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w500,
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           if (isCurrentUser) ...[
@@ -92,6 +94,7 @@ class GroupMemberTile extends StatelessWidget {
               onPressed: onKick,
             )
           : null,
+      titleTooltip: member.display,
       onLongPress: onKick,
     );
   }

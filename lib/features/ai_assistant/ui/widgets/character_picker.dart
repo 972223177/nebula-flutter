@@ -33,87 +33,33 @@ class CharacterPicker extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.5,
-      maxChildSize: 0.6,
-      builder: (context, scrollController) {
-        return Container(
-          decoration: BoxDecoration(
-            color: scheme.surface,
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(AppSpacing.radiusXl),
+    // 通过 [NebulaSheet.draggableHalfPanel] 展示，标题与底部按钮由 caller
+    // 传 title/bottom 参数；本组件只返角色列表。面板内容区为有界高度，故此处
+    // 用 SingleChildScrollView 自行承接超长滚动（不可依赖面板再包 SCSV，
+    // 否则会破坏其他使用 Expanded 的面板）。
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ...characters.map(
+            (role) => _CharacterTile(
+              role: role,
+              isCurrent: role.id == currentId,
+              isFirstInGroup: role == characters.first,
+              isLastInGroup: role == characters.last,
+              groupColor: groupColor,
+              onSelect: () {
+                onSelect(role);
+                Navigator.of(context).pop();
+              },
+              onLongPress: role.isBuiltin
+                  ? null
+                  : () => _showRoleActions(context, role),
             ),
           ),
-          child: Column(
-            children: [
-              // Handle
-              Container(
-                margin: const EdgeInsets.only(top: AppSpacing.sm),
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: scheme.onSurfaceVariant.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusXxs),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.xl,
-                  AppSpacing.xl,
-                  AppSpacing.md,
-                  AppSpacing.md,
-                ),
-                child: Text(
-                  '选择角色',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  controller: scrollController,
-                  itemCount: characters.length,
-                  itemBuilder: (context, index) {
-                    final role = characters[index];
-                    final isLast = index == characters.length - 1;
-                    return _CharacterTile(
-                      role: role,
-                      isCurrent: role.id == currentId,
-                      isFirstInGroup: index == 0,
-                      isLastInGroup: isLast,
-                      groupColor: groupColor,
-                      onSelect: () {
-                        onSelect(role);
-                        Navigator.of(context).pop();
-                      },
-                      onLongPress: role.isBuiltin
-                          ? null
-                          : () => _showRoleActions(context, role),
-                    );
-                  },
-                ),
-              ),
-              if (onCreateTap != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.xxl,
-                    vertical: AppSpacing.sm,
-                  ),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.tonal(
-                      onPressed: onCreateTap,
-                      child: const Text('＋ 自定义角色'),
-                    ),
-                  ),
-                ),
-              SizedBox(
-                height: MediaQuery.of(context).padding.bottom + AppSpacing.sm,
-              ),
-            ],
-          ),
-        );
-      },
+        ],
+      ),
     );
   }
 
