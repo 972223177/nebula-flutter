@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_spacing.dart';
 import '../theme/app_motion.dart';
+import '../theme/aurora_colors.dart';
 import 'notice_box.dart';
 
 /// 聊天横幅类型枚举。
@@ -136,7 +137,10 @@ class NebulaChatBanner extends StatelessWidget {
   }
 
   Widget _buildOom(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors = theme.extension<AuroraColors>();
     final isCritical = message.contains('严重不足');
     return NoticeBox(
       type: isCritical ? NoticeType.error : NoticeType.warning,
@@ -149,7 +153,9 @@ class NebulaChatBanner extends StatelessWidget {
           style: TextButton.styleFrom(
             foregroundColor: isCritical
                 ? scheme.onErrorContainer
-                : scheme.onTertiaryContainer,
+                : (isDark && auroraColors != null
+                    ? auroraColors.onDeep
+                    : scheme.onTertiaryContainer),
             minimumSize: const Size(64, AppSpacing.textButtonHeight),
           ),
           child: const Text('关闭'),

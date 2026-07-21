@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/services/llm/llm_providers.dart';
 import '../../../../core/services/llm/model_manager.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/aurora_colors.dart';
 import '../../data/repositories/model_scanner.dart';
 import '../../providers/model_provider.dart';
 
@@ -83,14 +84,29 @@ class _StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
     return ValueListenableBuilder<ModelLoadStatus>(
       valueListenable: manager.status,
       builder: (context, status, _) {
+        // 状态徽标全栈级派生：暗色下已加载走 onDeep@0.16 + aurora.aurora
+        // （CTA/已读/激活语义色同源），已下载走 onDeep@0.12 + onDeep
+        // （leading 容器同源），加载失败保留 errorContainer（破坏性语义色合理）。
+        // light 模式完全保持 M3 stock primaryContainer/secondaryContainer。
         final (label, bg, fg) = switch (status) {
           ModelLoadStatusReady()
               when manager.loadedModelId == model.id =>
-            ('已加载', scheme.primaryContainer, scheme.onPrimaryContainer),
+            (
+              '已加载',
+              isDark && auroraColors != null
+                  ? auroraColors.onDeep.withValues(alpha: 0.16)
+                  : scheme.primaryContainer,
+              isDark && auroraColors != null
+                  ? auroraColors.aurora
+                  : scheme.onPrimaryContainer,
+            ),
           ModelLoadStatusError(:final detail) => (
             '加载失败：$detail',
             scheme.errorContainer,
@@ -98,8 +114,12 @@ class _StatusChip extends StatelessWidget {
           ),
           _ => (
             '已下载',
-            scheme.secondaryContainer,
-            scheme.onSecondaryContainer,
+            isDark && auroraColors != null
+                ? auroraColors.onDeep.withValues(alpha: 0.12)
+                : scheme.secondaryContainer,
+            isDark && auroraColors != null
+                ? auroraColors.onDeep
+                : scheme.onSecondaryContainer,
           ),
         };
         return Container(

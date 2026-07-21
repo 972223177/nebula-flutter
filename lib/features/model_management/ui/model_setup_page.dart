@@ -9,6 +9,7 @@ import 'package:llamadart/llamadart.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/notice_box.dart';
 import '../../../core/utils/providers.dart';
@@ -358,6 +359,8 @@ class _UnsupportedView extends StatelessWidget {
     final theme = Theme.of(context);
     final textTheme = theme.textTheme;
     final scheme = theme.colorScheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
 
     return SafeArea(
       child: Center(
@@ -368,7 +371,16 @@ class _UnsupportedView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.device_unknown, size: 64, color: scheme.primary),
+                // 64px 加载过渡类大图标全栈级派生：暗色下走 auroraColors.aurora
+                // （与 LoadingBarrier / OperationSpinner / RefreshButton 加载过渡
+                // 模式一致），light 保持 M3 规范 primary。
+                Icon(
+                  Icons.device_unknown,
+                  size: 64,
+                  color: isDark && auroraColors != null
+                      ? auroraColors.aurora
+                      : scheme.primary,
+                ),
                 AppSpacing.gapXxl,
                 Text(
                   '您的设备暂不支持 AI 功能',
@@ -387,7 +399,6 @@ class _UnsupportedView extends StatelessWidget {
                   style: textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
-                  textAlign: TextAlign.center,
                 ),
               ],
             ),
@@ -410,6 +421,8 @@ class _UnavailableView extends StatelessWidget {
     final theme = Theme.of(context);
     final textTheme = theme.textTheme;
     final scheme = theme.colorScheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
 
     return SafeArea(
       child: Center(
@@ -420,7 +433,15 @@ class _UnavailableView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.error_outline, size: 64, color: scheme.primary),
+                // 64px 加载过渡类大图标全栈级派生：暗色下走 auroraColors.aurora
+                // （与 _DegradeBody 的 device_unknown 同模式），light 保持 M3 规范。
+                Icon(
+                  Icons.error_outline,
+                  size: 64,
+                  color: isDark && auroraColors != null
+                      ? auroraColors.aurora
+                      : scheme.primary,
+                ),
                 AppSpacing.gapXxl,
                 Text(
                   'AI 功能暂时不可用',
@@ -500,8 +521,11 @@ class _BundledEmbeddingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final model = modelInfoById(modelId);
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
     return Card(
       margin: AppSpacing.cardMargin,
       color: scheme.surfaceContainer,
@@ -535,7 +559,12 @@ class _BundledEmbeddingCard extends StatelessWidget {
                                 vertical: AppSpacing.spacingHalf,
                               ),
                               decoration: BoxDecoration(
-                                color: scheme.secondaryContainer,
+                                // chip 全栈级派生：暗色下走 onDeep@0.12 + onDeep
+                                // （与 _RecommendedChip / smart_reply_panel AI 徽标同源），
+                                // light 保持 M3 规范 secondaryContainer。
+                                color: isDark && auroraColors != null
+                                    ? auroraColors.onDeep.withValues(alpha: 0.12)
+                                    : scheme.secondaryContainer,
                                 borderRadius: BorderRadius.circular(
                                   AppSpacing.radiusXs,
                                 ),
@@ -543,7 +572,9 @@ class _BundledEmbeddingCard extends StatelessWidget {
                               child: Text(
                                 '推荐设备使用',
                                 style: textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSecondaryContainer,
+                                  color: isDark && auroraColors != null
+                                      ? auroraColors.onDeep
+                                      : scheme.onSecondaryContainer,
                                 ),
                               ),
                             ),
@@ -553,7 +584,12 @@ class _BundledEmbeddingCard extends StatelessWidget {
                               vertical: AppSpacing.spacingHalf,
                             ),
                             decoration: BoxDecoration(
-                              color: scheme.surfaceContainerHighest,
+                              // chip 全栈级派生：暗色下走 onDeep@0.16
+                              // （与 _SourceBadge / LinearProgressIndicator bg 同源），
+                              // light 保持 M3 规范 surfaceContainerHighest。
+                              color: isDark && auroraColors != null
+                                  ? auroraColors.onDeep.withValues(alpha: 0.16)
+                                  : scheme.surfaceContainerHighest,
                               borderRadius: BorderRadius.circular(
                                 AppSpacing.radiusXs,
                               ),
@@ -579,14 +615,20 @@ class _BundledEmbeddingCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(AppSpacing.md),
               decoration: BoxDecoration(
-                color: scheme.secondaryContainer,
+                // 整段说明容器全栈级派生：暗色下走 onDeep@0.12 + onDeep
+                // （与「推荐设备使用」chip 同源），light 保持 M3 规范。
+                color: isDark && auroraColors != null
+                    ? auroraColors.onDeep.withValues(alpha: 0.12)
+                    : scheme.secondaryContainer,
                 borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
               ),
               child: Text(
                 '已随安装包内置，无需下载；首次使用端侧语义检索时自动安装'
                 '（约 ${model.sizeLabel}）。',
                 style: textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSecondaryContainer,
+                  color: isDark && auroraColors != null
+                      ? auroraColors.onDeep
+                      : scheme.onSecondaryContainer,
                 ),
               ),
             ),

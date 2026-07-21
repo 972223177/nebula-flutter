@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_elevation.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_icon_size.dart';
+import '../theme/aurora_colors.dart';
 import 'nebula_icon.dart';
 
 /// 语义通知块：统一的「语义色容器 + 图标 + 文案 + 可选动作」展示组件。
@@ -44,28 +45,51 @@ class NoticeBox extends StatelessWidget {
     this.actions,
   });
 
-  Color _bg(ColorScheme s) => switch (type) {
-        NoticeType.error => s.errorContainer,
-        NoticeType.warning => s.tertiaryContainer,
-        NoticeType.info => s.secondaryContainer,
-        // 本应用无独立 success 容器色，沿用 tertiaryContainer（与 warning 同源，
-        // 与原 model_download_card 的「已下载完成」配色一致）。
-        NoticeType.success => s.tertiaryContainer,
-      };
+  Color _bg(BuildContext context, ColorScheme s) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors = theme.extension<AuroraColors>();
+    return switch (type) {
+      NoticeType.error => s.errorContainer,
+      NoticeType.warning => isDark && auroraColors != null
+          ? auroraColors.onDeep.withValues(alpha: 0.12)
+          : s.tertiaryContainer,
+      NoticeType.info => isDark && auroraColors != null
+          ? auroraColors.onDeep.withValues(alpha: 0.12)
+          : s.secondaryContainer,
+      // 本应用无独立 success 容器色，暗色下与 warning 同源（onDeep@0.12），
+      // light 沿用 tertiaryContainer（与 warning 同源，与原 model_download_card
+      // 的「已下载完成」配色一致）。
+      NoticeType.success => isDark && auroraColors != null
+          ? auroraColors.onDeep.withValues(alpha: 0.12)
+          : s.tertiaryContainer,
+    };
+  }
 
-  Color _fg(ColorScheme s) => switch (type) {
-        NoticeType.error => s.onErrorContainer,
-        NoticeType.warning => s.onTertiaryContainer,
-        NoticeType.info => s.onSecondaryContainer,
-        NoticeType.success => s.onTertiaryContainer,
-      };
+  Color _fg(BuildContext context, ColorScheme s) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors = theme.extension<AuroraColors>();
+    return switch (type) {
+      NoticeType.error => s.onErrorContainer,
+      NoticeType.warning => isDark && auroraColors != null
+          ? auroraColors.onDeep
+          : s.onTertiaryContainer,
+      NoticeType.info => isDark && auroraColors != null
+          ? auroraColors.onDeep
+          : s.onSecondaryContainer,
+      NoticeType.success => isDark && auroraColors != null
+          ? auroraColors.onDeep
+          : s.onTertiaryContainer,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final bg = _bg(scheme);
-    final fg = _fg(scheme);
+    final bg = _bg(context, scheme);
+    final fg = _fg(context, scheme);
 
     final children = <Widget>[];
     if (icon != null) {

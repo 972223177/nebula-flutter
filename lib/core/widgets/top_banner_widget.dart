@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_spacing.dart';
 import '../theme/app_icon_size.dart';
+import '../theme/aurora_colors.dart';
 import 'nebula_icon.dart';
 
 /// 通知横幅类型。
@@ -91,30 +92,52 @@ class _TopBannerState extends State<TopBanner>
   }
 
   Color _bgFor(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors = theme.extension<AuroraColors>();
     return switch (widget.type) {
       BannerType.error => scheme.errorContainer,
-      BannerType.success => scheme.primaryContainer,
-      BannerType.info => scheme.secondaryContainer,
+      BannerType.success => isDark && auroraColors != null
+          ? auroraColors.onDeep.withValues(alpha: 0.16)
+          : scheme.primaryContainer,
+      BannerType.info => isDark && auroraColors != null
+          ? auroraColors.onDeep.withValues(alpha: 0.12)
+          : scheme.secondaryContainer,
     };
   }
 
   Color _fgFor(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors = theme.extension<AuroraColors>();
     return switch (widget.type) {
       BannerType.error => scheme.onErrorContainer,
-      BannerType.success => scheme.onPrimaryContainer,
-      BannerType.info => scheme.onSecondaryContainer,
+      BannerType.success => isDark && auroraColors != null
+          ? auroraColors.onDeep
+          : scheme.onPrimaryContainer,
+      BannerType.info => isDark && auroraColors != null
+          ? auroraColors.onDeep
+          : scheme.onSecondaryContainer,
     };
   }
 
   /// 类型对应的极光强调色，用于图标背景与暗色光晕。
+  /// 暗色下成功/提示走 auroraColors.aurora（加载过渡类同源），破坏性保留 scheme.error。
   Color _accentFor(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors = theme.extension<AuroraColors>();
     return switch (widget.type) {
       BannerType.error => scheme.error,
-      BannerType.success => scheme.primary,
-      BannerType.info => scheme.tertiary,
+      BannerType.success => isDark && auroraColors != null
+          ? auroraColors.aurora
+          : scheme.primary,
+      BannerType.info => isDark && auroraColors != null
+          ? auroraColors.aurora
+          : scheme.tertiary,
     };
   }
 

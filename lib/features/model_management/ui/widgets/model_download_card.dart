@@ -90,14 +90,21 @@ class ModelDownloadCard extends ConsumerWidget {
 class _SourceBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.xs,
         vertical: AppSpacing.spacingHalf,
       ),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
+        // chip 全栈级派生：暗色下走 onDeep@0.16（与 LinearProgressIndicator bg
+        // 派生同模式），light 保持 M3 规范 surfaceContainerHighest。
+        color: isDark && auroraColors != null
+            ? auroraColors.onDeep.withValues(alpha: 0.16)
+            : scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
       ),
       child: Text(
@@ -115,7 +122,10 @@ class _SourceBadge extends StatelessWidget {
 class _RecommendedChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.only(left: AppSpacing.xs),
       child: Container(
@@ -124,7 +134,11 @@ class _RecommendedChip extends StatelessWidget {
           vertical: AppSpacing.spacingHalf,
         ),
         decoration: BoxDecoration(
-          color: scheme.secondaryContainer,
+          // leading 容器同源：暗色下走 onDeep@0.12 + onDeep
+          // （与 smart_reply_panel AI 徽标、nebula_list_tile 派生一致）。
+          color: isDark && auroraColors != null
+              ? auroraColors.onDeep.withValues(alpha: 0.12)
+              : scheme.secondaryContainer,
           borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
         ),
         child: Text(
@@ -132,7 +146,11 @@ class _RecommendedChip extends StatelessWidget {
           style: Theme.of(context)
               .textTheme
               .bodySmall
-              ?.copyWith(color: scheme.onSecondaryContainer),
+              ?.copyWith(
+                color: isDark && auroraColors != null
+                    ? auroraColors.onDeep
+                    : scheme.onSecondaryContainer,
+              ),
         ),
       ),
     );
