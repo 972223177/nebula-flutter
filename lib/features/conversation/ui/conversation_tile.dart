@@ -5,9 +5,8 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_text.dart';
-import '../../../core/theme/aurora_colors.dart';
+import '../../../core/theme/section_bg.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_dialog.dart';
@@ -94,12 +93,7 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
 
     // 软分组（plan 极光主题 C）：分组底色与圆角归属现已上移到调用方
     // [NebulaGroup] 容器，本 tile 不再持有 groupColor / 圆角归属参数。
-    // 暗色下用 auroraColors.onDeep@0.06 派生（与极光场 seedDeep 协调）。
-    final auroraColors = theme.extension<AuroraColors>();
-    final isDark = theme.brightness == Brightness.dark;
-    final bg = isDark && auroraColors != null
-        ? auroraColors.onDeep.withValues(alpha: 0.06)
-        : scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
+    final bg = sectionBg(context);
     final tile = NebulaListTile(
       backgroundColor: bg,
       isFirstInGroup: widget.isFirstInGroup,

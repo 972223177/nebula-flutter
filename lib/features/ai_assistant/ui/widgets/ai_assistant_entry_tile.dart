@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_text.dart';
-import '../../../../core/theme/app_opacity.dart';
 import '../../../../core/theme/aurora_colors.dart';
+import '../../../../core/theme/section_bg.dart';
 import '../../../../core/widgets/nebula_list_tile.dart';
 
 /// 会话列表中的 AI 助手虚拟条目（固定第 1 条，M3 tonal 风格）。
@@ -30,10 +30,7 @@ class AiAssistantEntryTile extends StatelessWidget {
     final auroraColors = Theme.of(context).extension<AuroraColors>();
     // 软分组底色：暗色下用 onDeep@0.06 派生（与极光场 seedDeep 协调），
     // light 保持 surfaceContainerLow @ surfaceScrim。
-    final isDark = theme.brightness == Brightness.dark;
-    final bg = isDark && auroraColors != null
-        ? auroraColors.onDeep.withValues(alpha: 0.06)
-        : scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
+    final bg = sectionBg(context);
 
     return NebulaListTile(
       backgroundColor: bg,

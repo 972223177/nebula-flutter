@@ -9,8 +9,8 @@ import '../../../core/widgets/nebula_refreshable.dart';
 import '../../../core/widgets/shimmer_list.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/aurora_colors.dart';
+import '../../../core/theme/section_bg.dart';
 import '../../../core/widgets/nebula_avatar.dart';
 import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../data/models/friend_model.dart';
@@ -148,12 +148,7 @@ class _RequestTile extends StatelessWidget {
     final auroraColors = Theme.of(context).extension<AuroraColors>();
     final msg = req.message;
     final hasMsg = msg != null && msg.isNotEmpty;
-    // 软分组底色：暗色下用 onDeep@0.06 派生（与极光场 seedDeep 协调），
-    // light 保持 surfaceContainerLow @ surfaceScrim。
-    final isDark = theme.brightness == Brightness.dark;
-    final bg = isDark && auroraColors != null
-        ? auroraColors.onDeep.withValues(alpha: 0.06)
-        : scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
+    final bg = sectionBg(context);
 
     return NebulaListTile(
       // 头像：暗色极光外裹品牌主色微光，与好友/会话头像统一。

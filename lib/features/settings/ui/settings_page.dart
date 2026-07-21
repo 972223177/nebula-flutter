@@ -8,9 +8,8 @@ import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_elevation.dart';
-import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/aurora_colors.dart';
+import '../../../core/theme/section_bg.dart';
 import '../../../core/utils/providers.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
@@ -101,21 +100,6 @@ String _themeLabel(ThemeMode mode) => switch (mode) {
   ThemeMode.dark => '深色',
 };
 
-/// section 内 NebulaListTile 背景色：
-/// 暗色下用 auroraColors.onDeep@0.06 派生（与极光场 seedDeep 协调），light 保持
-/// surfaceContainerLow @ surfaceScrim。
-Color _sectionBg(BuildContext context) {
-  final theme = Theme.of(context);
-  final scheme = theme.colorScheme;
-  if (theme.brightness == Brightness.dark) {
-    final auroraColors = theme.extension<AuroraColors>();
-    if (auroraColors != null) {
-      return auroraColors.onDeep.withValues(alpha: 0.06);
-    }
-  }
-  return scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
-}
-
 String _approvalLabel(FriendApprovalMode mode) => switch (mode) {
   FriendApprovalMode.WAIT_APPROVAL => '等待同意',
   FriendApprovalMode.AUTO_ACCEPT => '自动接受',
@@ -135,7 +119,7 @@ class _AppearanceSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeProvider);
     final scheme = Theme.of(context).colorScheme;
-    final bg = _sectionBg(context);
+    final bg = sectionBg(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -200,7 +184,7 @@ class _PrivacySection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final approvalMode = ref.watch(privacyNotifierProvider);
-    final bg = _sectionBg(context);
+    final bg = sectionBg(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -301,7 +285,7 @@ class _AiSection extends ConsumerWidget {
     final disableCtx = ref.watch(aiContextPrefProvider);
 
     final scheme = Theme.of(context).colorScheme;
-    final bg = _sectionBg(context);
+    final bg = sectionBg(context);
     // 三态文案：检测中不误报「不支持」，避免检测尚未落定时的错误灰化提示。
     final aiSubtitle = aiSupported
         ? '在设备本地运行，不上传消息'
