@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/app_opacity.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/section_bg.dart';
 import '../../../../core/widgets/nebula_avatar.dart';
 import '../../../../core/widgets/nebula_sheet.dart';
 import '../../../ai_assistant/data/models/character_role.dart';
@@ -30,8 +30,9 @@ class CharacterPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
+    // 暗色下走 onDeep@0.06 派生（与极光场 seedDeep 协调），light 保持
+    // surfaceContainerLow @ surfaceScrim。详见 sectionBg 文档。
+    final groupColor = sectionBg(context);
 
     // 通过 [NebulaSheet.draggableHalfPanel] 展示，标题与底部按钮由 caller
     // 传 title/bottom 参数；本组件只返角色列表。面板内容区为有界高度，故此处

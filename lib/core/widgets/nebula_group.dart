@@ -1,19 +1,22 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_spacing.dart';
-import '../theme/app_opacity.dart';
+import '../theme/section_bg.dart';
 
 /// 分组容器组件 — 接管多个相邻列表项的"软分组"视觉（圆角归属 + 固定底色 +
 /// 水平 margin），替代原先散落在各调用方的 `Container` 包裹 + `groupColor` 着色。
 ///
 /// 设计约束（Phase 14，与 [NebulaListTile] 软分组语义对齐）：
-/// - 圆角背景：`colorScheme.surfaceContainerLow` @ [AppOpacity.surfaceScrim]，
-///   **不**暴露 `color` 参数，防止调用方传任意颜色破坏视觉一致性（anti-footgun）。
+/// - 圆角背景：[sectionBg] 共享 helper，**不**暴露 `color` 参数，防止调用方传
+///   任意颜色破坏视觉一致性（anti-footgun）。
+///   - **暗色下**：`onDeep` @ 6% 派生，与极光场 [seedDeep] 协调
+///   - **light 下**：`surfaceContainerLow` @ [AppOpacity.surfaceScrim] 派生
+///   - 详见 [sectionBg] 文档
 /// - 圆角只作用于背景 `Container` 的 `BoxDecoration`，用 `Container.clipBehavior`
 ///   裁切，**绝不**对外层 children 子树再做圆角裁剪——否则会裁掉 Slidable
 ///   动作面板（R1 红线）。
-/// - 只消费 `colorScheme` 令牌，**不**依赖 `AuroraColors` 扩展，因此即便未注入
-///   扩展也能安全渲染（light / dark 均不抛 `_TypeError`）。
+/// - 通过 [sectionBg] 间接消费 `AuroraColors.onDeep`（AppTheme 始终注册扩展），
+///   与项目极光场主线保持视觉一致（phase 21 + P1+P2）。
 ///
 /// 两种构造形态：
 /// - [NebulaGroup]（`children`）：已知子项列表，**纯 [Column]、非虚拟化**，
@@ -72,9 +75,9 @@ class NebulaGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final bg =
-        scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
+    // 暗色下走 onDeep@0.06 派生（与极光场 seedDeep 协调），light 保持
+    // surfaceContainerLow @ surfaceScrim。详见 sectionBg 文档。
+    final bg = sectionBg(context);
     final radius = BorderRadius.circular(AppSpacing.radiusMd);
 
     final child = _virtualized
