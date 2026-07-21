@@ -26,8 +26,9 @@ import '../theme/app_spacing.dart';
 ///   独立背景（如 AI 助手 hero 卡片）。**不**建议用于"分组容器"。
 /// - `groupColor`：分组容器底色（默认 null）。当 `groupColor != null` 时，
 ///   实际背景色 = `groupColor`，配合 `isFirstInGroup`/`isLastInGroup` 圆角
-///   归属形成 M3 软分组。推荐用法：`colorScheme.surfaceContainerLow`
-///   或 `.withValues(alpha: 0.5)` 弱化版。
+///   归属形成 M3 软分组。推荐用法：[sectionBg] 共享 helper（暗色下
+///   [AuroraColors.onDeep] @ 6% 派生，light 下 `colorScheme.surfaceContainerLow`
+///   @ [AppOpacity.surfaceScrim]），与 [NebulaGroup] 容器默认色保持一致。
 /// - 两者都传时，`groupColor` 优先级更高（明确表达"分组容器"语义）。
 ///
 /// **与 ListTileTheme 关系**：本组件**显式指定 shape**，不依赖
@@ -79,8 +80,9 @@ class NebulaListTile extends StatelessWidget {
   ///
   /// 与 `isFirstInGroup`/`isLastInGroup` 圆角归属配合，多个相邻 ListTile
   /// 共享同一底色 + 顶部/底部圆角，形成 M3 软分组视觉，替代硬分割线
-  /// （[NebulaDivider]）。推荐用法：暗色下用
-  /// `colorScheme.surfaceContainerLow.withValues(alpha: 0.5)` 弱化色。
+  /// （[NebulaDivider]）。推荐用法：[sectionBg] 共享 helper（暗色下
+  /// [AuroraColors.onDeep] @ 6% 派生，light 下 `colorScheme.surfaceContainerLow`
+  /// @ [AppOpacity.surfaceScrim]），与 [NebulaGroup] 容器默认色保持一致。
   ///
   /// **已弃用（Phase 14）**：分组底色 + 圆角归属 + 水平 margin 已抽取为
   /// [NebulaGroup] 容器组件。新代码请改用 `NebulaGroup` 包裹 tile 列表，
@@ -91,7 +93,7 @@ class NebulaListTile extends StatelessWidget {
   /// // 5 个 tile 组成一组
   /// for (var i = 0; i < items.length; i++) {
   ///   NebulaListTile(
-  ///     groupColor: scheme.surfaceContainerLow.withValues(alpha: 0.5),
+  ///     groupColor: sectionBg(context),
   ///     isFirstInGroup: i == 0,
   ///     isLastInGroup: i == items.length - 1,
   ///     ...

@@ -51,6 +51,10 @@ class AppTheme {
     );
     final bool isDark = brightness == Brightness.dark;
     final textTheme = AppTypography.build(scheme, brightness);
+    // 全栈级派生: 暗色下 TextField 默认填充色用 auroraColors.onDeep @ 0.08
+    // （与终极扫尾的 inputBg 同模式）；light 保持 M3 stock surfaceContainerHighest。
+    // 提前派生避免在 InputDecorationTheme 内重复 fromPalette()。
+    final auroraColors = AuroraColors.fromPalette(palette, brightness);
 
     return ThemeData(
       useMaterial3: true,
@@ -118,7 +122,12 @@ class AppTheme {
       // ── Input ──
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        // 全栈级: 暗色下用 auroraColors.onDeep @ 0.08（与 inputBg 同模式），
+        // 惠及所有未显式设 fillColor 的 TextField（chat_input_bar / ai_input_bar
+        // 已显式设 fillColor 不受全局影响）；light 保持 M3 stock 派生。
+        fillColor: isDark
+            ? auroraColors.onDeep.withValues(alpha: 0.08)
+            : scheme.surfaceContainerHighest.withValues(alpha: 0.5),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           borderSide: BorderSide(color: scheme.outline.withValues(alpha: 0.5)),

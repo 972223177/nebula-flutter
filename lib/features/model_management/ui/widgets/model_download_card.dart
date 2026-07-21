@@ -8,6 +8,7 @@ import '../../providers/model_download_notifier.dart';
 import '../../providers/model_provider.dart';
 import '../../../../core/services/llm/llm_memory_gate.dart';
 import '../../../../core/services/llm/llm_providers.dart';
+import '../../../../core/theme/aurora_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/notice_box.dart';
 
@@ -146,7 +147,17 @@ class _StatusSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // 全栈级: 暗色下 LinearProgressIndicator 走极光场（color=aurora.aurora，
+    // backgroundColor=onDeep@0.16），light 保持 M3 规范。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final progressColor =
+        isDark && auroraColors != null ? auroraColors.aurora : scheme.primary;
+    final progressBg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.16)
+        : scheme.surfaceContainerHighest;
     final textTheme = Theme.of(context).textTheme;
 
     return switch (status) {
@@ -162,8 +173,8 @@ class _StatusSection extends StatelessWidget {
           children: [
             LinearProgressIndicator(
               value: percent,
-              color: scheme.primary,
-              backgroundColor: scheme.surfaceContainerHighest,
+              color: progressColor,
+              backgroundColor: progressBg,
             ),
             AppSpacing.gapSm,
             // 固定两行结构，避免速度/ETA 宽度变化引起换行导致高度抖动：
