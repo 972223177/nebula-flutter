@@ -25,7 +25,24 @@ class GroupMemberTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final auroraColors = Theme.of(context).extension<AuroraColors>();
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    // 头像全栈级派生：暗色下走 onDeep@0.16 + onDeep（leading 容器同源），
+    // light 保持 M3 规范 primaryContainer / onPrimaryContainer。
+    final avatarBg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.16)
+        : scheme.primaryContainer;
+    final avatarFg = isDark && auroraColors != null
+        ? auroraColors.onDeep
+        : scheme.onPrimaryContainer;
+    // 群主 chip CTA 全栈级派生：暗色下走 onDeep@0.16 + aurora.aurora
+    // （与 DetectedModelCard「已加载」chip 同源），light 保持 M3 规范 primary。
+    final ownerChipBg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: AppOpacity.pressed)
+        : scheme.primary.withValues(alpha: AppOpacity.pressed);
+    final ownerChipFg = isDark && auroraColors != null
+        ? auroraColors.aurora
+        : scheme.primary;
 
     final roleLabel = member.isOwner ? '群主' : null;
 
@@ -38,8 +55,9 @@ class GroupMemberTile extends StatelessWidget {
         initials: member.display.isNotEmpty && member.display != 'Unknown'
             ? member.display[0].toUpperCase()
             : '?',
+        backgroundColor: avatarBg,
         textStyle: TextStyle(
-          color: scheme.onPrimaryContainer,
+          color: avatarFg,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -72,14 +90,14 @@ class GroupMemberTile extends StatelessWidget {
                 vertical: AppSpacing.xs,
               ),
               decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: AppOpacity.pressed),
+                color: ownerChipBg,
                 borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
               ),
               child: Text(
                 roleLabel,
                 style: theme.textTheme.labelSmall?.copyWith(
                   fontWeight: FontWeight.w600,
-                  color: scheme.primary,
+                  color: ownerChipFg,
                 ),
               ),
             ),

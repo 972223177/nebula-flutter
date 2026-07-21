@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../contact/data/repositories/friend_repository_provider.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/theme/section_bg.dart';
 import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_list_tile.dart';
@@ -61,9 +62,19 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
   }
 
   Widget _buildSearchResults(BuildContext context) {
-    if (query.trim().isEmpty) return const SizedBox.shrink();
+    // 头像全栈级派生：暗色下走 onDeep@0.16 + onDeep（与 _RecommendedChip /
+    // 群主 chip / friend_request 接受 icon 同源），light 保持 M3 规范
+    // primaryContainer / onPrimaryContainer。
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final avatarBg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.16)
+        : theme.colorScheme.primaryContainer;
+    final avatarFg = isDark && auroraColors != null
+        ? auroraColors.onDeep
+        : theme.colorScheme.onPrimaryContainer;
+    if (query.trim().isEmpty) return const SizedBox.shrink();
 
     return FutureBuilder<SearchUserResp>(
       future: _cachedSearch(context),
@@ -99,7 +110,8 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
                   glowBlur: 12,
                   initials: (user.username.isNotEmpty ? user.username[0] : '?')
                       .toUpperCase(),
-                  foregroundColor: scheme.onPrimaryContainer,
+                  backgroundColor: avatarBg,
+                  foregroundColor: avatarFg,
                 ),
                 title: Text(
                   user.displayName.isNotEmpty ? user.displayName : user.username,

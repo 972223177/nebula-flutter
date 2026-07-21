@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/letter_index_bar.dart';
 import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_group.dart';
@@ -215,6 +216,16 @@ class _FriendTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // 头像全栈级派生：暗色下走 onDeep@0.16 + onDeep（leading 容器同源），
+    // light 保持 M3 规范 primaryContainer / onPrimaryContainer。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final avatarBg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.16)
+        : scheme.primaryContainer;
+    final avatarFg = isDark && auroraColors != null
+        ? auroraColors.onDeep
+        : scheme.onPrimaryContainer;
 
     // 头像（两模式共用，外裹品牌主色微光），暗色极光品牌语言统一。
     final avatar = NebulaAvatar(
@@ -222,8 +233,9 @@ class _FriendTile extends StatelessWidget {
       glowOpacity: 0.25,
       glowBlur: 12,
       initials: friend.display.isNotEmpty ? friend.display[0].toUpperCase() : '?',
+      backgroundColor: avatarBg,
       textStyle: TextStyle(
-        color: scheme.onPrimaryContainer,
+        color: avatarFg,
         fontSize: 13,
         fontWeight: FontWeight.w600,
       ),

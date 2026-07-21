@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/utils/string_utils.dart';
 import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_dialog.dart';
@@ -103,6 +104,16 @@ class _ProfileContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = theme.colorScheme;
+    // 头像全栈级派生：暗色下走 onDeep@0.16 + onDeep（leading 容器同源），
+    // light 保持 M3 规范 primaryContainer / onPrimaryContainer。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final avatarBg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.16)
+        : scheme.primaryContainer;
+    final avatarFg = isDark && auroraColors != null
+        ? auroraColors.onDeep
+        : scheme.onPrimaryContainer;
     final display = info?.display ?? '未登录';
 
     return ListView(
@@ -117,8 +128,9 @@ class _ProfileContent extends StatelessWidget {
                 glowOpacity: 0.35,
                 glowBlur: 22,
                 initials: _avatarLetter(info),
+                backgroundColor: avatarBg,
                 textStyle: theme.textTheme.headlineMedium?.copyWith(
-                  color: scheme.onPrimaryContainer,
+                  color: avatarFg,
                   fontWeight: FontWeight.bold,
                 ),
               ),

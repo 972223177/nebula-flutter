@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/nebula_avatar.dart';
 import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
@@ -41,6 +42,22 @@ class _FriendProfilePageState extends ConsumerState<FriendProfilePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    // 头像全栈级派生：暗色下走 onDeep@0.16 + onDeep（leading 容器同源），
+    // light 保持 M3 规范 primaryContainer / onPrimaryContainer。
+    final avatarBg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.16)
+        : scheme.primaryContainer;
+    final avatarFg = isDark && auroraColors != null
+        ? auroraColors.onDeep
+        : scheme.onPrimaryContainer;
+    // chat_outlined icon CTA 全栈级派生：暗色下走 auroraColors.aurora
+    // （与 friend_request 接受 icon / character_picker 选中 / add_friend 等待验证
+    // 同源），light 保持 M3 规范 primary。
+    final chatIconColor = isDark && auroraColors != null
+        ? auroraColors.aurora
+        : scheme.primary;
     final contact = ref.watch(contactNotifierProvider);
 
     FriendModel? friend;
@@ -71,8 +88,9 @@ class _FriendProfilePageState extends ConsumerState<FriendProfilePage> {
                   glowBlur: 22,
                   glowSpread: 0,
                   initials: _avatarLetter(name),
+                  backgroundColor: avatarBg,
                   textStyle: theme.textTheme.headlineMedium?.copyWith(
-                    color: scheme.onPrimaryContainer,
+                    color: avatarFg,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -104,7 +122,7 @@ class _FriendProfilePageState extends ConsumerState<FriendProfilePage> {
               child: Column(
                 children: [
                   ListTile(
-                    leading: Icon(Icons.chat_outlined, color: scheme.primary),
+                    leading: Icon(Icons.chat_outlined, color: chatIconColor),
                     title: const Text('发消息'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => _openChat(context, name),
