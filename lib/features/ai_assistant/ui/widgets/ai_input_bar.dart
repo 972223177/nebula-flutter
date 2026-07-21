@@ -57,6 +57,11 @@ class _AiInputBarState extends State<AiInputBar> {
     final isDark = theme.brightness == Brightness.dark;
     final auroraColors =
         isDark ? theme.extension<AuroraColors>() : null;
+    // 终极扫尾补: TextField fillColor 走 isDark 派生（暗色下 onDeep@0.08 与
+    // 极光场协调；light 保持 M3 规范 surfaceContainerHighest）。
+    final inputBg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.08)
+        : scheme.surfaceContainerHighest;
 
     // bottom 安全区由外层 SafeArea(top: false) 处理，此处不再读取
     // MediaQuery.padding.bottom，避免与 SafeArea 重复计算导致底部过高留白。
@@ -113,7 +118,7 @@ class _AiInputBarState extends State<AiInputBar> {
                           ),
                         ),
                         filled: true,
-                        fillColor: scheme.surfaceContainerHighest,
+                        fillColor: inputBg,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
                           borderSide: BorderSide.none,
