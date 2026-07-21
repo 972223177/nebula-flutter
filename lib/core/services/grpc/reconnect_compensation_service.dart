@@ -187,7 +187,7 @@ class ReconnectCompensationService {
     // C1: 改为并发批处理（与步骤 2 同策略），避免长群列表逐个 await 阻塞整个补偿流程。
     if (convListResp != null) {
       final groupConvs = convListResp.conversations
-          .where((c) => c.type == 'group' && c.conversationId.isNotEmpty)
+          .where((c) => c.type == ConversationType.GROUP && c.conversationId.isNotEmpty)
           .toList();
       var gi = 0;
       while (gi < groupConvs.length) {

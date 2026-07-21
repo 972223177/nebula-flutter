@@ -94,7 +94,7 @@ Future<void> _refreshPeerInfos(Ref ref, ConvListResp resp, String userId) async 
   final currentUserId = int.tryParse(userId) ?? 0;
   final peers = <int>{};
   for (final pb in resp.conversations) {
-    if (pb.type != 'single') continue;
+    if (pb.type != ConversationType.PRIVATE) continue;
     final peer =
         ConversationIdUtils.extractPeerUid(pb.conversationId, currentUserId);
     if (peer != null) peers.add(peer);
@@ -125,7 +125,7 @@ Future<void> writeConvListResp(
   final currentUserId = int.tryParse(userId) ?? 0;
   for (final pb in resp.conversations) {
     final model = ConversationModel.fromProto(pb, userId: currentUserId);
-    if (pb.type == 'group') {
+    if (pb.type == ConversationType.GROUP) {
       _log.info('从服务端同步群会话: conv=${pb.conversationId}, '
           'protoName="${pb.name}", modelName="${model.name}", '
           'displayName="${model.displayName}"');

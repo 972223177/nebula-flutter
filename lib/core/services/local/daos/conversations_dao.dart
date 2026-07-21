@@ -4,6 +4,7 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/tables/conversations_table.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
 
 part 'conversations_dao.g.dart';
 
@@ -58,10 +59,10 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     return into(conversations).insertOnConflictUpdate(_toCompanion(model));
   }
 
-  /// 订阅用户的群组会话列表（type='group'）。
+ /// 订阅用户的群组会话列表（type=ConversationType.GROUP）。
   Stream<List<ConversationModel>> watchGroups(String userId) {
     final query = select(conversations)
-      ..where((c) => c.userId.equals(userId) & c.type.equals('group'))
+      ..where((c) => c.userId.equals(userId) & c.type.equals(ConversationType.GROUP.value))
       ..orderBy([(c) => OrderingTerm.desc(c.lastUpdatedAt)]);
     return query.watch().map(
           (rows) => rows.map(_toModel).toList(growable: false),
@@ -143,7 +144,7 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
       'WHERE conversation_id = ?9',
       variables: [
         Variable<String>(model.userId.toString()),
-        Variable<String>(model.type),
+        Variable<int>(model.type.value),
         Variable<String>(model.name ?? ''),
         Variable<String>(model.avatarUrl ?? ''),
         Variable<String>(model.lastMessagePreview ?? ''),
@@ -258,7 +259,7 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     return ConversationsCompanion(
       conversationId: Value(m.conversationId),
       userId: Value(m.userId.toString()),
-      type: Value(m.type),
+      type: Value(m.type.value),
       name: Value(m.name),
       avatarUrl: Value(m.avatarUrl),
       lastMessagePreview: Value(m.lastMessagePreview),
@@ -273,7 +274,7 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     return ConversationModel(
       conversationId: data.conversationId,
       userId: int.parse(data.userId),
-      type: data.type,
+      type: ConversationType.valueOf(data.type) ?? ConversationType.PRIVATE,
       name: data.name,
       avatarUrl: data.avatarUrl,
       lastMessagePreview: data.lastMessagePreview,

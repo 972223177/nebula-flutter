@@ -77,7 +77,7 @@ Future<void> handleChatMessage(Ref ref, ChatMessage msg, String userId) async {
     final newModel = ConversationModel(
       conversationId: msg.conversationId,
       userId: currentUserId,
-      type: 'single',
+      type: ConversationType.PRIVATE,
       name: peerName,
       lastMessagePreview: msg.content,
       lastMessageTs: msg.serverTs.toInt(),
@@ -171,7 +171,7 @@ Future<void> handleGroupCreated(
   await dao.upsert(ConversationModel(
     conversationId: payload.conversationId,
     userId: userId,
-    type: 'group',
+    type: ConversationType.GROUP,
     name: payload.name,
     lastMessagePreview: '群组已创建',
     lastMessageTs: now,
@@ -205,7 +205,7 @@ Future<void> handleGroupInvited(
   await dao.upsert(ConversationModel(
     conversationId: payload.conversationId,
     userId: userId,
-    type: 'group',
+    type: ConversationType.GROUP,
     name: payload.name,
     lastMessagePreview: '你被邀请加入群组',
     lastMessageTs: now,
@@ -260,7 +260,7 @@ Future<void> handleFriendAccepted(
   await dao.upsert(ConversationModel(
     conversationId: conversationId,
     userId: userId,
-    type: 'single',
+    type: ConversationType.PRIVATE,
     name: displayName,
     lastMessagePreview: '你们已成为好友，开始聊天吧',
     lastMessageTs: now,

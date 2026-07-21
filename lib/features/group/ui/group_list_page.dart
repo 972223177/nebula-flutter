@@ -14,7 +14,7 @@ import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
 import '../../conversation/data/models/conversation_model.dart';
 import '../../conversation/ui/conversation_tile.dart';
 
-/// 群组列表 Provider（从 Drift 读取 type='group' 的会话）。
+/// 群组列表 Provider（从 Drift 读取 type=ConversationType.GROUP 的会话）。
 final userGroupsProvider = StreamProvider.autoDispose<List<ConversationModel>>(
   (ref) {
     final userId =

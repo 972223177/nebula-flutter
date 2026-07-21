@@ -16,8 +16,11 @@ import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
 import '../group/group.pb.dart' as $0;
+import 'conversation.pbenum.dart';
 
 export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
+
+export 'conversation.pbenum.dart';
 
 /// ---- conversation/list ----
 /// 获取会话列表请求
@@ -670,7 +673,7 @@ class GroupMembersResp extends $pb.GeneratedMessage {
 class ConversationBrief extends $pb.GeneratedMessage {
   factory ConversationBrief({
     $core.String? conversationId,
-    $core.String? type,
+    ConversationType? type,
     $core.String? name,
     $core.String? avatarUrl,
     $fixnum.Int64? lastMessageId,
@@ -708,7 +711,8 @@ class ConversationBrief extends $pb.GeneratedMessage {
           _omitMessageNames ? '' : 'com.nebula.chat.conversation'),
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'conversationId')
-    ..aOS(2, _omitFieldNames ? '' : 'type')
+    ..aE<ConversationType>(2, _omitFieldNames ? '' : 'type',
+        enumValues: ConversationType.values)
     ..aOS(3, _omitFieldNames ? '' : 'name')
     ..aOS(4, _omitFieldNames ? '' : 'avatarUrl')
     ..aInt64(5, _omitFieldNames ? '' : 'lastMessageId')
@@ -747,9 +751,9 @@ class ConversationBrief extends $pb.GeneratedMessage {
   void clearConversationId() => $_clearField(1);
 
   @$pb.TagNumber(2)
-  $core.String get type => $_getSZ(1);
+  ConversationType get type => $_getN(1);
   @$pb.TagNumber(2)
-  set type($core.String value) => $_setString(1, value);
+  set type(ConversationType value) => $_setField(2, value);
   @$pb.TagNumber(2)
   $core.bool hasType() => $_has(1);
   @$pb.TagNumber(2)

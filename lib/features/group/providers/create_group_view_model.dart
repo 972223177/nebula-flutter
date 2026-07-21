@@ -5,6 +5,7 @@ import '../../../core/services/local/database_provider.dart';
 import '../../../core/services/server_clock.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
 import '../providers/group_notifier.dart';
 
 // ==========================================================================
@@ -56,7 +57,7 @@ class CreateGroupPageNotifier extends Notifier<CreateGroupPageState>
   /// 创建群聊。
   ///
   /// 成功时返回 convoId 供 Widget 跳转。
-  /// 同时把新群组 upsert 到 Drift（type='group'），
+  /// 同时把新群组 upsert 到 Drift（type=ConversationType.GROUP），
   /// 触发 [userGroupsProvider] 的 watchGroups Stream 自动推送新群到"我的群组"列表。
   Future<String?> create(String name, List<int> memberUids) =>
       withCancelOrNull((token) async {
@@ -78,7 +79,7 @@ class CreateGroupPageNotifier extends Notifier<CreateGroupPageState>
             ConversationModel(
               conversationId: resp.conversationId,
               userId: userId,
-              type: 'group',
+              type: ConversationType.GROUP,
               name: resp.name.isNotEmpty ? resp.name : null,
               lastUpdatedAt: serverClock.nowMs(),
             ),

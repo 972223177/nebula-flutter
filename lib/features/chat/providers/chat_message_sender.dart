@@ -11,6 +11,7 @@ import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
 
 /// 消息发送管线辅助类。
 ///
@@ -165,7 +166,7 @@ class ChatMessageSender {
     _log.info('会话已创建/恢复: $actualConvId');
 
     // 未命名私聊：通过 UserInfoService 查询对方显示名(local-first + 缓存写回)
-    if ((conv.name == null || conv.name!.isEmpty) && conv.type == 'single') {
+    if ((conv.name == null || conv.name!.isEmpty) && conv.type == ConversationType.PRIVATE) {
       final peerUid = ConversationIdUtils.extractPeerUid(actualConvId, userId);
       if (peerUid != null) {
         try {
