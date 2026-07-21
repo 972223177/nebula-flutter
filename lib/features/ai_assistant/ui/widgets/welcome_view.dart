@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/aurora_colors.dart';
 import '../../../../router/route_observer.dart';
 
 /// 欢迎页：角色 emoji + 标题 + 推荐问题 chip。
@@ -26,6 +27,10 @@ class WelcomeView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // 21-ai-aurora-home：暗色下取 auroraColors 用于文字/极光取色。
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors =
+        isDark ? theme.extension<AuroraColors>() : null;
 
     return Center(
       child: SingleChildScrollView(
@@ -35,28 +40,67 @@ class WelcomeView extends StatelessWidget {
           children: [
             _FloatingEmoji(emoji: emoji),
             AppSpacing.gapLg,
-            Text(title, style: theme.textTheme.titleLarge),
+            // 暗色下用 onDeep 前景色，与 seedDeep 主场协调。
+            Text(
+              title,
+              style: theme.textTheme.titleLarge?.copyWith(
+                color: isDark ? auroraColors?.onDeep : null,
+              ),
+            ),
             AppSpacing.gapXs,
             Text(
               subtitle,
-              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: isDark
+                    ? auroraColors?.onDeepMuted
+                    : scheme.onSurfaceVariant,
+              ),
             ),
             AppSpacing.gapXxl,
             Wrap(
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.sm,
               alignment: WrapAlignment.center,
-              children: questions
-                  .map((q) => ActionChip(
-                        label: Text('💬 $q'),
-                        backgroundColor: scheme.secondaryContainer,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+              children: List.generate(questions.length, (i) {
+                final q = questions[i];
+                return ActionChip(
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // 21-ai-aurora-home：等宽数字角标 01/02/03 极简科技排版。
+                      Text(
+                        (i + 1).toString().padLeft(2, '0'),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: isDark
+                              ? auroraColors?.aurora.withValues(alpha: 0.6)
+                              : scheme.primary,
+                          letterSpacing: 1.2,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
-                        labelStyle: theme.textTheme.bodyMedium,
-                        onPressed: () => onQuestionTap(q),
-                      ))
-                  .toList(),
+                      ),
+                      AppSpacing.gapXs,
+                      Text('💬 $q'),
+                    ],
+                  ),
+                  backgroundColor: isDark
+                      ? auroraColors?.onDeep.withValues(alpha: 0.06)
+                      : scheme.secondaryContainer,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                    side: BorderSide(
+                      color: isDark
+                          ? (auroraColors?.onDeep.withValues(alpha: 0.16) ??
+                              scheme.outlineVariant)
+                          : scheme.outlineVariant.withValues(alpha: 0.3),
+                      width: 0.5,
+                    ),
+                  ),
+                  labelStyle: theme.textTheme.bodyMedium?.copyWith(
+                    color: isDark ? auroraColors?.onDeep : null,
+                  ),
+                  onPressed: () => onQuestionTap(q),
+                );
+              }),
             ),
           ],
         ),
@@ -125,7 +169,12 @@ class _FloatingEmojiState extends ConsumerState<_FloatingEmoji>
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // 21-ai-aurora-home：暗色下用 auroraGradient 底 + 极光色光晕。
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors =
+        isDark ? theme.extension<AuroraColors>() : null;
     return AnimatedBuilder(
       animation: _anim,
       builder: (_, child) => Transform.translate(
@@ -136,14 +185,23 @@ class _FloatingEmojiState extends ConsumerState<_FloatingEmoji>
         width: 80,
         height: 80,
         decoration: BoxDecoration(
-          color: scheme.primaryContainer,
+          gradient: isDark ? auroraColors?.auroraGradient : null,
+          color: isDark ? null : scheme.primaryContainer,
           shape: BoxShape.circle,
           // 暗色极光：欢迎页角色头像（进场第一眼 hero）外裹品牌主色光晕。
-          boxShadow: AppElevation.glow(
-            scheme.primary,
-            opacity: 0.35,
-            blur: 22,
-          ),
+          // 21-ai-aurora-home: spread -6 内缩收敛（避免外扩光环与背景对比过大）。
+          boxShadow: isDark && auroraColors != null
+              ? AppElevation.glow(
+                  auroraColors.aurora,
+                  opacity: 0.35,
+                  blur: 22,
+                  spread: -6,
+                )
+              : AppElevation.glow(
+                  scheme.primary,
+                  opacity: 0.35,
+                  blur: 22,
+                ),
         ),
         child: Center(
           child: Text(widget.emoji, style: const TextStyle(fontSize: 36)),

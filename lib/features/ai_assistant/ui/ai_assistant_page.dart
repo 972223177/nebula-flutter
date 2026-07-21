@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/nebula_app_bar.dart';
 import '../../../core/widgets/nebula_dialog.dart';
@@ -75,6 +76,10 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     final state = ref.watch(aiAssistantNotifierProvider);
     final notifier = ref.read(aiAssistantNotifierProvider.notifier);
     final scheme = Theme.of(context).colorScheme;
+    // 21-ai-aurora-home：暗色极光主场 + 极简科技感
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final auroraColors =
+        isDark ? Theme.of(context).extension<AuroraColors>() : null;
 
     // 监听状态切换触觉反馈
     ref.listen(aiAssistantNotifierProvider, (prev, next) {
@@ -100,10 +105,23 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     final inputSection = _buildInputSection(state, notifier);
     return NebulaScaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: scheme.surface,
-      appBar: _buildAppBar(state, notifier),
+      // 暗色下整页切到 seedDeep 极光主场；light 保持 stock M3。
+      backgroundColor: isDark
+          ? (auroraColors?.seedDeep ?? scheme.surface)
+          : scheme.surface,
+      appBar: _buildAppBar(state, notifier, isDark, auroraColors),
       body: Column(
         children: [
+          // 极光渐变线（顶部）：与 AppBar 形成"terminal 上边框"暗示，
+          // 与输入栏顶部线呼应，夹出极简科技感。
+          if (isDark && auroraColors != null)
+            Container(
+              height: 1.5,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                gradient: auroraColors.auroraGradient,
+              ),
+            ),
           Expanded(child: _buildBody(state)),
           ?inputSection,
         ],
@@ -115,8 +133,14 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   PreferredSizeWidget _buildAppBar(
     AiChatState state,
     AiAssistantNotifier notifier,
+    bool isDark,
+    AuroraColors? auroraColors,
   ) => NebulaAppBar(
-    titleText: 'Nebula 助手',
+    // 暗色下用 onDeep 前景色，与 seedDeep 主场协调。
+    title: Text(
+      'Nebula 助手',
+      style: TextStyle(color: isDark ? auroraColors?.onDeep : null),
+    ),
     actions: [
       if (state is AiReady && state.messages.isNotEmpty)
         IconButton(

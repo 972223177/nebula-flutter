@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/aurora_colors.dart';
 import '../../../../core/widgets/nebula_avatar.dart';
 import 'generating_markdown_body.dart';
 
@@ -28,6 +29,10 @@ class AiMessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // 21-ai-aurora-home：暗色下用 onDeep 派生气泡背景/文字 + 终端提示符。
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors =
+        isDark ? theme.extension<AuroraColors>() : null;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
@@ -57,7 +62,10 @@ class AiMessageBubble extends StatelessWidget {
                 vertical: AppSpacing.md,
               ),
               decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
+                // 暗色下用 onDeep @ 0.08 极简浮起，light 保持 stock M3。
+                color: isDark
+                    ? auroraColors?.onDeep.withValues(alpha: 0.08)
+                    : scheme.surfaceContainerHighest,
                 borderRadius: const BorderRadius.only(
                   topLeft: Radius.circular(AppSpacing.radiusMd),
                   topRight: Radius.circular(AppSpacing.radiusMd),
@@ -69,7 +77,21 @@ class AiMessageBubble extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _messageContent(theme, scheme),
+                  // 21-ai-aurora-home：暗色下加 `>` 终端提示符，传达"AI 响应"语义。
+                  if (isDark && auroraColors != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                      child: Text(
+                        '>',
+                        style: TextStyle(
+                          color:
+                              auroraColors.aurora.withValues(alpha: 0.5),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  _messageContent(theme, scheme, isDark, auroraColors),
                   if (showActions) ...[
                     AppSpacing.gapXs,
                     Row(
@@ -79,7 +101,9 @@ class AiMessageBubble extends StatelessWidget {
                         _ActionButton(
                           icon: Icons.copy,
                           label: '复制',
-                          color: scheme.onSurfaceVariant,
+                          color: isDark
+                              ? (auroraColors?.onDeep ?? scheme.onSurfaceVariant)
+                              : scheme.onSurfaceVariant,
                           onTap: () {
                             Clipboard.setData(ClipboardData(text: content));
                             HapticFeedback.lightImpact();
@@ -90,7 +114,9 @@ class AiMessageBubble extends StatelessWidget {
                           _ActionButton(
                             icon: Icons.refresh,
                             label: '重新生成',
-                            color: scheme.onSurfaceVariant,
+                            color: isDark
+                                ? (auroraColors?.onDeep ?? scheme.onSurfaceVariant)
+                                : scheme.onSurfaceVariant,
                             onTap: onRegenerate!,
                           ),
                       ],
@@ -107,15 +133,30 @@ class AiMessageBubble extends StatelessWidget {
 
   /// 消息正文：生成态用 [GeneratingMarkdownBody]（自带光标动画），
   /// 否则用纯 [MarkdownBody]。styleSheet 在此集中构建，两分支共用。
-  Widget _messageContent(ThemeData theme, ColorScheme scheme) {
+  Widget _messageContent(
+    ThemeData theme,
+    ColorScheme scheme,
+    bool isDark,
+    AuroraColors? auroraColors,
+  ) {
+    final onSurface = isDark
+        ? (auroraColors?.onDeep ?? scheme.onSurface)
+        : scheme.onSurface;
+    final codeBg = isDark
+        ? (auroraColors?.onDeep.withValues(alpha: 0.06) ??
+            scheme.surfaceContainerHighest)
+        : scheme.surfaceContainerHighest;
     final styleSheet = MarkdownStyleSheet(
-      p: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
+      p: theme.textTheme.bodyLarge?.copyWith(color: onSurface),
       code: theme.textTheme.bodyMedium?.copyWith(
-        color: scheme.primary,
-        backgroundColor: scheme.surfaceContainerHighest,
+        color: isDark ? auroraColors?.aurora : scheme.primary,
+        backgroundColor: codeBg,
       ),
       codeblockDecoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
+        color: isDark
+            ? (auroraColors?.onDeep.withValues(alpha: 0.06) ??
+                scheme.surfaceContainerLow)
+            : scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
       ),
     );

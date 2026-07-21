@@ -52,94 +52,111 @@ class _AiInputBarState extends State<AiInputBar> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors =
+        isDark ? theme.extension<AuroraColors>() : null;
 
     // bottom 安全区由外层 SafeArea(top: false) 处理，此处不再读取
     // MediaQuery.padding.bottom，避免与 SafeArea 重复计算导致底部过高留白。
-    return Container(
-      decoration: BoxDecoration(
-        // 暗色极光主场：与 Scaffold 背景同源（extension<AuroraColors>().seedDeep，随当前调色板），
-        // 让输入栏视觉融入背景层，靠 outlineVariant 上边线划分（plan PR1A 后续）。
-        // light 模式保持 scheme.surface（stock M3）。
-        color: Theme.of(context).brightness == Brightness.dark
-            ? Theme.of(context).extension<AuroraColors>()!.seedDeep
-            : scheme.surface,
-        border: Border(
-          top: BorderSide(color: scheme.outlineVariant, width: 0.5),
-        ),
-      ),
-      padding: const EdgeInsets.only(
-        left: AppSpacing.lg,
-        right: AppSpacing.sm,
-        top: AppSpacing.sm,
-        bottom: AppSpacing.sm,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 21-ai-aurora-home：暗色下用 1.5px 极光渐变线替代原 outlineVariant 上边线，
+        // 与 AppBar 顶部线呼应，夹出极简科技感。
+        if (isDark && auroraColors != null)
+          Container(
+            height: 1.5,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              gradient: auroraColors.auroraGradient,
+            ),
+          ),
+        Container(
+          decoration: BoxDecoration(
+            // 暗色极光主场：与 Scaffold 背景同源（extension<AuroraColors>().seedDeep，随当前调色板），
+            // 让输入栏视觉融入背景层，靠上方的极光渐变线划分。
+            // light 模式保持 scheme.surface（stock M3）。
+            // 21-ai-aurora-home: 强解 isDark 必有（AppTheme 始终注册 AuroraColors 扩展）。
+            color: isDark
+                ? auroraColors!.seedDeep
+                : scheme.surface,
+          ),
+          padding: const EdgeInsets.only(
+            left: AppSpacing.lg,
+            right: AppSpacing.sm,
+            top: AppSpacing.sm,
+            bottom: AppSpacing.sm,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  enabled: !widget.disabled,
-                  maxLines: 5,
-                  minLines: 1,
-                  textInputAction: TextInputAction.send,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
-                  decoration: InputDecoration(
-                    hintText: widget.disabled ? '助手正在回复中...' : '输入消息...',
-                    hintStyle: TextStyle(
-                      color: scheme.onSurfaceVariant.withValues(
-                        alpha: widget.disabled ? 0.4 : 0.6,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      enabled: !widget.disabled,
+                      maxLines: 5,
+                      minLines: 1,
+                      textInputAction: TextInputAction.send,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
+                      decoration: InputDecoration(
+                        hintText: widget.disabled ? '助手正在回复中...' : '输入消息...',
+                        hintStyle: TextStyle(
+                          color: scheme.onSurfaceVariant.withValues(
+                            alpha: widget.disabled ? 0.4 : 0.6,
+                          ),
+                        ),
+                        filled: true,
+                        fillColor: scheme.surfaceContainerHighest,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+                          borderSide: BorderSide.none,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.lg,
+                          vertical: AppSpacing.md,
+                        ),
                       ),
-                    ),
-                    filled: true,
-                    fillColor: scheme.surfaceContainerHighest,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
-                      borderSide: BorderSide.none,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.lg,
-                      vertical: AppSpacing.md,
+                      onChanged: (v) =>
+                          setState(() => _hasText = v.trim().isNotEmpty),
+                      onSubmitted: widget.disabled ? null : (_) => _onSend(),
                     ),
                   ),
-                  onChanged: (v) =>
-                      setState(() => _hasText = v.trim().isNotEmpty),
-                  onSubmitted: widget.disabled ? null : (_) => _onSend(),
+                  AppSpacing.gapSm,
+                  // 发送按钮
+                  NebulaIconCta(
+                    icon: Icons.send_rounded,
+                    onTap: _onSend,
+                    enabled: _hasText && !widget.disabled,
+                    isSending: _sending,
+                    tooltip: '发送',
+                    margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+                  ),
+                ],
+              ),
+              if (widget.disabled && widget.onStop != null) ...[
+                AppSpacing.gapSm,
+                TextButton.icon(
+                  onPressed: widget.onStop,
+                  icon: Icon(Icons.stop, size: AppIconSize.xs, color: scheme.error),
+                  label: Text(
+                    '停止生成',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.labelSmall?.copyWith(color: scheme.error),
+                  ),
                 ),
-              ),
-              AppSpacing.gapSm,
-              // 发送按钮
-              NebulaIconCta(
-                icon: Icons.send_rounded,
-                onTap: _onSend,
-                enabled: _hasText && !widget.disabled,
-                isSending: _sending,
-                tooltip: '发送',
-                margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-              ),
+              ],
             ],
           ),
-          if (widget.disabled && widget.onStop != null) ...[
-            AppSpacing.gapSm,
-            TextButton.icon(
-              onPressed: widget.onStop,
-              icon: Icon(Icons.stop, size: AppIconSize.xs, color: scheme.error),
-              label: Text(
-                '停止生成',
-                style: Theme.of(
-                  context,
-                ).textTheme.labelSmall?.copyWith(color: scheme.error),
-              ),
-            ),
-          ],
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

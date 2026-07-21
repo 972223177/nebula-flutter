@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
+import '../../../../core/theme/aurora_colors.dart';
+
 /// 生成态消息内容：Markdown 渲染 + 行尾[思考中]动态指示器。
 ///
 /// ## P1 修复（流式全量重解析 O(n²)）
@@ -75,18 +77,23 @@ class _ThinkingIndicatorState extends State<_ThinkingIndicator>
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // 21-ai-aurora-home：暗色下用极光色 + 0.4↔1.0 呼吸感（与极光主场协调）。
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors =
+        isDark ? theme.extension<AuroraColors>() : null;
     return AnimatedBuilder(
       animation: _ctrl,
       builder: (_, _) {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _dot(scheme, 0),
+            _dot(scheme, auroraColors, 0),
             const SizedBox(width: 3),
-            _dot(scheme, 0.15),
+            _dot(scheme, auroraColors, 0.15),
             const SizedBox(width: 3),
-            _dot(scheme, 0.30),
+            _dot(scheme, auroraColors, 0.30),
           ],
         );
       },
@@ -94,16 +101,17 @@ class _ThinkingIndicatorState extends State<_ThinkingIndicator>
   }
 
   /// 单个浮动小圆点：固定 6×6，仅 opacity 变化，不改变布局宽度。
-  Widget _dot(ColorScheme scheme, double stagger) {
+  /// 21-ai-aurora-home：暗色下色用 auroraColors.aurora，opacity 0.4↔1.0 呼吸感。
+  Widget _dot(ColorScheme scheme, AuroraColors? auroraColors, double stagger) {
     final t = (_ctrl.value - stagger).clamp(0.0, 1.0);
-    final opacity = 0.3 + 0.7 * (t < 0.5 ? 2 * t : 2 * (1 - t));
+    final opacity = 0.4 + 0.6 * (t < 0.5 ? 2 * t : 2 * (1 - t));
     return Opacity(
       opacity: opacity,
       child: Container(
         width: 6,
         height: 6,
         decoration: BoxDecoration(
-          color: scheme.onSurfaceVariant,
+          color: auroraColors?.aurora ?? scheme.onSurfaceVariant,
           shape: BoxShape.circle,
         ),
       ),

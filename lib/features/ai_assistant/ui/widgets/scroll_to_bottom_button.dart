@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/aurora_colors.dart';
 
 /// 滚动到底部按钮。当用户上滑查看历史时浮现，自身管理显隐状态，
 /// 不触发上级 widget 的 **setState**。
@@ -57,7 +58,12 @@ class _ScrollToBottomButtonState extends State<ScrollToBottomButton> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // 21-ai-aurora-home：暗色下用 onDeep 派生底/边/icon，与极光主场协调。
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors =
+        isDark ? theme.extension<AuroraColors>() : null;
     const inputBarSafeGap =
         AppSpacing.fabMiniSize + AppSpacing.md + AppSpacing.xs;
     return Positioned(
@@ -74,14 +80,24 @@ class _ScrollToBottomButtonState extends State<ScrollToBottomButton> {
             width: AppSpacing.fabMiniSize,
             height: AppSpacing.fabMiniSize,
             decoration: BoxDecoration(
-              color: scheme.surfaceContainerHighest,
+              color: isDark
+                  ? auroraColors?.onDeep.withValues(alpha: 0.12)
+                  : scheme.surfaceContainerHighest,
               shape: BoxShape.circle,
-              border: Border.all(color: scheme.outlineVariant, width: 0.5),
+              border: Border.all(
+                color: isDark
+                    ? (auroraColors?.onDeep.withValues(alpha: 0.16) ??
+                        scheme.outlineVariant)
+                    : scheme.outlineVariant,
+                width: 0.5,
+              ),
             ),
             child: Icon(
               Icons.keyboard_arrow_down,
               size: 20,
-              color: scheme.onSurfaceVariant,
+              color: isDark
+                  ? (auroraColors?.onDeep ?? scheme.onSurfaceVariant)
+                  : scheme.onSurfaceVariant,
             ),
           ),
         ),

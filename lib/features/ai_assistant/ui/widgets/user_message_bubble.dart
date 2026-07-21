@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/aurora_colors.dart';
 
 /// 用户消息气泡（右对齐，纯文本）。
 class UserMessageBubble extends StatelessWidget {
@@ -10,7 +11,12 @@ class UserMessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // 21-ai-aurora-home：暗色下用 auroraGradient 起点色 @ 0.22 极光倾向。
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors =
+        isDark ? theme.extension<AuroraColors>() : null;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
@@ -24,7 +30,12 @@ class UserMessageBubble extends StatelessWidget {
             vertical: AppSpacing.md,
           ),
           decoration: BoxDecoration(
-            color: scheme.primaryContainer,
+            color: isDark
+                ? auroraColors?.auroraGradient.colors
+                        .first
+                        .withValues(alpha: 0.22) ??
+                    scheme.primaryContainer
+                : scheme.primaryContainer,
             borderRadius: const BorderRadius.only(
               topLeft: Radius.circular(AppSpacing.radiusMd),
               topRight: Radius.circular(AppSpacing.radiusMd),
@@ -34,9 +45,12 @@ class UserMessageBubble extends StatelessWidget {
           ),
           child: Text(
             content,
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  color: scheme.onPrimaryContainer,
-                ),
+            style: theme.textTheme.bodyLarge?.copyWith(
+              // 暗色下用 onDeep 前景色与极光主场协调。
+              color: isDark
+                  ? (auroraColors?.onDeep ?? scheme.onPrimaryContainer)
+                  : scheme.onPrimaryContainer,
+            ),
           ),
         ),
       ),
