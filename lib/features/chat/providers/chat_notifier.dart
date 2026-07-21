@@ -333,11 +333,10 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
   // ─── 初始/分页拉取 ───
 
-  Future<void> _syncFromServer(CancelToken token) async {
+  Future<void> _syncFromServer(CancelToken token) => withCancel((t) async {
     try {
       await _doPull(token);
     } catch (e) {
-      if (token.isCancelled) return;
       // 1403 = NOT_MEMBER：私聊会话尚未在服务端创建。自动创建后重试。
       if (e is AppException && e.code == 1403 &&
           !ConversationIdUtils.isGroup(conversationId)) {
@@ -364,10 +363,10 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         );
       }
     }
-  }
+  });
 
   /// 执行一次 message/pull 并写入 DB。
-  Future<void> _doPull(CancelToken token) async {
+  Future<void> _doPull(CancelToken token) => withCancel((t) async {
     final repo = ref.read(messageRepositoryProvider);
     final resp = await repo.pull(
       conversationId,
@@ -376,9 +375,8 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       direction: ApiMethods.pullBackward,
       cancelToken: token,
     ).timeout(const Duration(seconds: 10));
-    if (token.isCancelled) return;
-    await _writeMessagesToDb(resp);
-  }
+    await _writeMessagesToDb(resp, cancelToken: token);
+  });
 
   /// 首屏同步失败后的重试：仅当已加载本地消息（[syncError] 场景）时可用，
   /// 重新向服务端拉取首屏消息并清除错误标记。
@@ -387,8 +385,6 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   /// 字段使用 `?? this` 以便 watch 推送时保留 [sendError]（失败发送的提示需跨消息更新
   /// 存活），故 null 无法清掉旧值。此处显式重建以将 [syncError] 置空。
   void retrySync() {
-    final token = cancelToken;
-    if (token.isCancelled) return;
     final current = state;
     if (current is! ChatLoaded) return;
     state = ChatLoaded(
@@ -403,7 +399,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       syncError: null,
       isDissolved: current.isDissolved,
     );
-    _syncFromServer(token);
+    _syncFromServer(cancelToken);
   }
 
   /// 把服务端 pull 回来的 proto 消息转 Domain 并按 `msgId` 去重。
@@ -423,15 +419,19 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   ///
   /// `_syncFromServer` 与 `onMessagesPulled` 共用——前者先 RPC 再调此,
   /// 后者直接传入补偿流程已拉到的数据。
-  Future<void> _writeMessagesToDb(PullMessagesResp resp) async {
+  ///
+  /// 需要传入 [cancelToken]：内部 Future 回调中使用的 cancel 守卫需要捕获
+  /// 当前周期的 token，而非 getter（rebuild 后 getter 返回新 token，守卫失效）。
+  Future<void> _writeMessagesToDb(PullMessagesResp resp, {CancelToken? cancelToken}) async {
     final dao = ref.read(messagesDaoProvider);
     final newMsgs = await _dedupPulled(resp.messages);
     await dao.upsertBatch(newMsgs);
 
     // 更新 hasMore:Stream 不会自动更新这个字段,
     // 用 Future（事件队列）确保 Drift Stream 回调先设 ChatLoaded，再补 hasMore。
+    final token = cancelToken ?? this.cancelToken;
     Future(() {
-      if (cancelToken.isCancelled) return;
+      if (token.isCancelled) return;
       final current = state;
       if (current is ChatLoaded) {
         state = current.copyWith(hasMore: resp.hasMore);
@@ -441,12 +441,8 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
   // ─── 消息发送(乐观更新走 SSOT) ───
 
-  Future<void> sendMessage(String content) async {
+  Future<void> sendMessage(String content) => withCancel((token) async {
     if (content.trim().isEmpty) return;
-    // 捕获调用瞬间的 token：避免 build 重建后字段被替换，
-    // 旧 sendMessage 链继续用新 token 跳过 cancel 守卫。
-    final token = cancelToken;
-    if (token.isCancelled) return;
 
     final localId = _uuid.v4();
     // 用 serverClock 校准时间:乐观消息时间戳用于"今天/昨天"UI 展示
@@ -466,7 +462,6 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
     // 1. 乐观写入(SENDING) — Stream 推 UI
     await dao.upsert(model);
-    if (token.isCancelled) return;
     // 2. 通知会话列表:刷新"最后一条消息预览",避免退出 chat 页面后
     // 会话列表还显示旧的预览。这是 sendMessage 路径**唯一**触达
     // ConversationListNotifier 的入口(没有 push 事件会到达)。
@@ -474,10 +469,9 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       preview: content,
       timestamp: now,
     );
-    if (token.isCancelled) return;
     // 3. 委托 ChatMessageSender 处理发送+结果写入(与 retryMessage 共用)
     await _sendModel(model, token);
-  }
+  });
 
   /// 进入聊天页后将该会话未读数清零。
   Future<void> _clearConversationUnread() async {
@@ -508,8 +502,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
 
   // ─── 分页加载 ───
 
-  Future<void> loadMore() async {
-    final token = cancelToken;
+  Future<void> loadMore() => withCancel((token) async {
     final current = state;
     if (current is! ChatLoaded || !current.hasMore || current.isLoadingMore) {
       return;
@@ -532,37 +525,32 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         cancelToken: token,
       ).timeout(const Duration(seconds: 10));
 
-      if (token.isCancelled) return;
       final dao = ref.read(messagesDaoProvider);
       final newMsgs = await _dedupPulled(resp.messages);
       // 批量 upsert,Stream 推 UI
       await dao.upsertBatch(newMsgs);
 
       // 合并 hasMore
-      if (token.isCancelled) return;
       final afterState = state;
       if (afterState is ChatLoaded) {
         state = afterState.copyWith(hasMore: resp.hasMore, isLoadingMore: false);
       }
     } catch (e) {
-      if (token.isCancelled) return;
       state = current.copyWith(
         isLoadingMore: false,
         loadMoreError: e is TimeoutException ? '加载超时' : '加载失败',
       );
       _log.warning('分页加载失败: $e');
     }
-  }
+  });
 
-  Future<void> _recoverStuckMessages(CancelToken token) async {
-    if (token.isCancelled) return;
+  Future<void> _recoverStuckMessages(CancelToken token) => withCancel((t) async {
     final dao = ref.read(messagesDaoProvider);
     final stuck = await dao.findByConversationAndStatus(
       conversationId,
       status: MessageStatus.sending,
     );
     if (stuck.isEmpty) return;
-    if (token.isCancelled) return;
     _log.info('恢复 ${stuck.length} 条进程中断的 sending 消息为 failed');
     // 批量 upsert:把 N 条逐条 IO 合并为单事务(性能项 B4)
     await dao.upsertBatch(
@@ -570,22 +558,19 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         growable: false,
       ),
     );
-  }
+  });
 
   /// 重试发送失败/中断的消息。
-  Future<void> retryMessage(String localId) async {
-    final token = cancelToken;
+  Future<void> retryMessage(String localId) => withCancel((token) async {
     final dao = ref.read(messagesDaoProvider);
     final msg = await dao.findByClientId(localId);
     if (msg == null || msg.conversationId != conversationId) return;
-    if (token.isCancelled) return;
 
     // 更新时间戳到当前时刻，重置为 sending
     final now = serverClock.nowMs();
     await dao.upsert(msg.copyWith(status: MessageStatus.sending, clientTs: now));
-    if (token.isCancelled) return;
     await _sendModel(msg.copyWith(status: MessageStatus.sending, clientTs: now), token);
-  }
+  });
 
   Future<void> _sendModel(MessageModel model, CancelToken token) async {
     // 清除上一次发送错误，避免失败后永久残留、切走再回来重复弹通知。

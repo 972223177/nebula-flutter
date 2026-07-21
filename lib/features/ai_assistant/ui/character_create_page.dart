@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/nebula_app_bar.dart';
+import '../../../core/widgets/nebula_scaffold.dart';
 import '../data/models/character_role.dart';
 import '../providers/character_role_provider.dart';
 
@@ -13,7 +15,8 @@ class CharacterCreatePage extends ConsumerStatefulWidget {
   const CharacterCreatePage({super.key, this.editRole});
 
   @override
-  ConsumerState<CharacterCreatePage> createState() => _CharacterCreatePageState();
+  ConsumerState<CharacterCreatePage> createState() =>
+      _CharacterCreatePageState();
 }
 
 class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
@@ -27,9 +30,26 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
   bool _promptTouched = false;
 
   static const _emojis = [
-    '🤖', '🥶', '📚', '💫', '😏', '🤗', '😎', '🧐',
-    '🥳', '😇', '🤓', '🦊', '🐱', '🐶', '🦄', '🐼',
-    '🌟', '🔥', '💡', '🎯',
+    '🤖',
+    '🥶',
+    '📚',
+    '💫',
+    '😏',
+    '🤗',
+    '😎',
+    '🧐',
+    '🥳',
+    '😇',
+    '🤓',
+    '🦊',
+    '🐱',
+    '🐶',
+    '🦄',
+    '🐼',
+    '🌟',
+    '🔥',
+    '💡',
+    '🎯',
   ];
 
   @override
@@ -37,7 +57,9 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
     super.initState();
     _nameCtrl = TextEditingController(text: widget.editRole?.name ?? '');
     _descCtrl = TextEditingController(text: widget.editRole?.description ?? '');
-    _promptCtrl = TextEditingController(text: widget.editRole?.systemPrompt ?? '');
+    _promptCtrl = TextEditingController(
+      text: widget.editRole?.systemPrompt ?? '',
+    );
     if (widget.editRole != null) {
       _selectedEmoji = widget.editRole!.icon;
     }
@@ -63,7 +85,8 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
   }
 
   void _validate() {
-    final valid = _nameCtrl.text.trim().isNotEmpty &&
+    final valid =
+        _nameCtrl.text.trim().isNotEmpty &&
         _promptCtrl.text.trim().isNotEmpty &&
         _nameCtrl.text.length <= 10 &&
         _promptCtrl.text.length <= 2000;
@@ -127,16 +150,12 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
     final scheme = Theme.of(context).colorScheme;
     final isEdit = widget.editRole != null;
 
-    return Scaffold(
+    return NebulaScaffold(
       backgroundColor: scheme.surface,
-      appBar: AppBar(
-        title: Text(isEdit ? '编辑角色' : '创建角色'),
-        backgroundColor: scheme.surface,
+      appBar: NebulaAppBar(
+        titleText: isEdit ? '编辑角色' : '创建角色',
         actions: [
-          TextButton(
-            onPressed: _valid ? _save : null,
-            child: const Text('保存'),
-          ),
+          TextButton(onPressed: _valid ? _save : null, child: const Text('保存')),
         ],
       ),
       body: SingleChildScrollView(
@@ -158,10 +177,14 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
                     width: 48,
                     height: 48,
                     decoration: BoxDecoration(
-                      color: selected ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+                      color: selected
+                          ? scheme.primaryContainer
+                          : scheme.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
                     ),
-                    child: Center(child: Text(e, style: const TextStyle(fontSize: 24))),
+                    child: Center(
+                      child: Text(e, style: const TextStyle(fontSize: 24)),
+                    ),
                   ),
                 );
               }).toList(),
@@ -196,8 +219,10 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
             AppSpacing.gapMd,
 
             // System Prompt
-            Text('System Prompt（必填，≤2000 字）',
-                style: Theme.of(context).textTheme.titleSmall),
+            Text(
+              'System Prompt（必填，≤2000 字）',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
             AppSpacing.gapSm,
             TextField(
               controller: _promptCtrl,

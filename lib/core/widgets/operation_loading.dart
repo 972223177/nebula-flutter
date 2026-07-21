@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:nebula_flutter/core/theme/app_spacing.dart';
+
+import '../theme/app_spacing.dart';
+import 'app_glow.dart';
 
 /// 全局异步操作状态。
 class OperationState {
@@ -74,13 +76,18 @@ class LoadingBarrier extends ConsumerWidget {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {},
-                child: Card(
-                  elevation: 3,
-                  surfaceTintColor: scheme.surfaceTint,
-                  clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-                  ),
+                child: AppGlow(
+                  glowColor: scheme.primary,
+                  opacity: 0.15,
+                  blur: 28,
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                  child: Card(
+                    elevation: 3,
+                    surfaceTintColor: scheme.surfaceTint,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                    ),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(
                       AppSpacing.xl,
@@ -111,6 +118,7 @@ class LoadingBarrier extends ConsumerWidget {
                       ],
                     ),
                   ),
+                ),
                 ),
               ),
             ),

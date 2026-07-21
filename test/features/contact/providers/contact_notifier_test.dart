@@ -166,7 +166,7 @@ void main() {
         fromUid: 200,
         toUid: 100,
         fromUsername: '请求者',
-        status: 'PENDING',
+        status: FriendRequestStatus.PENDING,
       ));
 
       for (int i = 0; i < 30; i++) {
@@ -237,7 +237,7 @@ void main() {
         fromUid: 200,
         toUid: 100,
         fromUsername: '申请人',
-        status: 'PENDING',
+        status: FriendRequestStatus.PENDING,
       ));
       for (int i = 0; i < 30; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 25));
@@ -251,7 +251,7 @@ void main() {
       // P1:通过 DAO 直接验证 status 已更新(用 watchAll 而非 watchPending,
       // 因为 ACCEPTED 不出现在 PENDING 过滤中)
       final reqs = await db.friendRequestsDao.watchAll(100).first;
-      expect(reqs.where((r) => r.requestId == 1 && r.status == 'ACCEPTED').length,
+      expect(reqs.where((r) => r.requestId == 1 && r.status == FriendRequestStatus.ACCEPTED).length,
           equals(1));
     });
 
@@ -317,7 +317,7 @@ void main() {
         fromUid: 200,
         toUid: 100,
         fromUsername: '申请人',
-        status: 'PENDING',
+        status: FriendRequestStatus.PENDING,
       ));
       for (int i = 0; i < 30; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 25));
@@ -342,7 +342,7 @@ void main() {
         fromUid: 200,
         toUid: 100,
         fromUsername: '申请人',
-        status: 'PENDING',
+        status: FriendRequestStatus.PENDING,
       ));
       for (int i = 0; i < 30; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 25));

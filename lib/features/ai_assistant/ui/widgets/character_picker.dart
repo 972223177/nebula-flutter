@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_opacity.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/nebula_avatar.dart';
+import '../../../../core/widgets/nebula_sheet.dart';
 import '../../../ai_assistant/data/models/character_role.dart';
 
 /// 角色选择底部弹窗。
+///
+/// 软分组（plan 极光主题 C）：所有角色 tile 共享 [groupColor] + 圆角归属
+/// 形成 M3 软分组容器，替代原 [NebulaDivider.indent(64)] 硬分割线。
 class CharacterPicker extends StatelessWidget {
   final List<CharacterRole> characters;
   final String currentId;
@@ -25,114 +31,43 @@ class CharacterPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final groupColor = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.5,
-      maxChildSize: 0.6,
-      builder: (context, scrollController) {
-        return Container(
-          decoration: BoxDecoration(
-            color: scheme.surface,
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(AppSpacing.radiusXl),
+    // 通过 [NebulaSheet.draggableHalfPanel] 展示，标题与底部按钮由 caller
+    // 传 title/bottom 参数；本组件只返角色列表。面板内容区为有界高度，故此处
+    // 用 SingleChildScrollView 自行承接超长滚动（不可依赖面板再包 SCSV，
+    // 否则会破坏其他使用 Expanded 的面板）。
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ...characters.map(
+            (role) => _CharacterTile(
+              role: role,
+              isCurrent: role.id == currentId,
+              isFirstInGroup: role == characters.first,
+              isLastInGroup: role == characters.last,
+              groupColor: groupColor,
+              onSelect: () {
+                onSelect(role);
+                Navigator.of(context).pop();
+              },
+              onLongPress: role.isBuiltin
+                  ? null
+                  : () => _showRoleActions(context, role),
             ),
           ),
-          child: Column(
-            children: [
-              // Handle
-              Container(
-                margin: const EdgeInsets.only(top: AppSpacing.sm),
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: scheme.onSurfaceVariant.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.xl,
-                  AppSpacing.xl,
-                  AppSpacing.md,
-                  AppSpacing.md,
-                ),
-                child: Text(
-                  '选择角色',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-              Expanded(
-                child: ListView.separated(
-                  controller: scrollController,
-                  itemCount: characters.length,
-                  separatorBuilder: (_, _) => Divider(
-                    height: 0.5,
-                    color: scheme.outlineVariant,
-                    indent: 64,
-                  ),
-                  itemBuilder: (context, index) {
-                    final role = characters[index];
-                    return ListTile(
-                      leading: CircleAvatar(
-                        radius: 22,
-                        backgroundColor: scheme.primaryContainer,
-                        child: Text(
-                          role.icon,
-                          style: const TextStyle(fontSize: 20),
-                        ),
-                      ),
-                      title: Text(role.name),
-                      subtitle: Text(
-                        role.description,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                      trailing: role.id == currentId
-                          ? Icon(Icons.check, color: scheme.primary)
-                          : null,
-                      onTap: () {
-                        onSelect(role);
-                        Navigator.of(context).pop();
-                      },
-                      onLongPress: role.isBuiltin
-                          ? null
-                          : () {
-                              _showRoleActions(context, role);
-                            },
-                    );
-                  },
-                ),
-              ),
-              if (onCreateTap != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.xxl,
-                    vertical: AppSpacing.sm,
-                  ),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.tonal(
-                      onPressed: onCreateTap,
-                      child: const Text('＋ 自定义角色'),
-                    ),
-                  ),
-                ),
-              SizedBox(
-                height: MediaQuery.of(context).padding.bottom + AppSpacing.sm,
-              ),
-            ],
-          ),
-        );
-      },
+        ],
+      ),
     );
   }
 
   void _showRoleActions(BuildContext context, CharacterRole role) {
-    showModalBottomSheet(
+    final scheme = Theme.of(context).colorScheme;
+    NebulaSheet.show<void>(
       context: context,
-      builder: (_) => SafeArea(
+      builder: (ctx, close) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -140,25 +75,99 @@ class CharacterPicker extends StatelessWidget {
               leading: const Icon(Icons.edit),
               title: const Text('编辑'),
               onTap: () {
-                Navigator.of(context).pop();
+                close();
                 onEditTap?.call(role);
               },
             ),
             ListTile(
-              leading: Icon(
-                Icons.delete,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              title: Text(
-                '删除',
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
+              leading: Icon(Icons.delete, color: scheme.error),
+              title: Text('删除', style: TextStyle(color: scheme.error)),
               onTap: () {
-                Navigator.of(context).pop();
+                close();
                 onDeleteTap?.call(role);
               },
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 角色列表项（plan 极光主题 C 软分组）。
+///
+/// 与 [NebulaListTile] 不同：本组件需要 ListTile 的 `onLongPress` /
+/// 紧凑间距等语义，所以自管 InkWell + Material + 自定义圆角归属。
+/// 软分组底色（[groupColor]）+ 圆角归属（[isFirstInGroup] /
+/// [isLastInGroup]）由调用方传入。
+class _CharacterTile extends StatelessWidget {
+  final CharacterRole role;
+  final bool isCurrent;
+  final bool isFirstInGroup;
+  final bool isLastInGroup;
+  final Color? groupColor;
+  final VoidCallback onSelect;
+  final VoidCallback? onLongPress;
+
+  const _CharacterTile({
+    required this.role,
+    required this.isCurrent,
+    required this.isFirstInGroup,
+    required this.isLastInGroup,
+    required this.groupColor,
+    required this.onSelect,
+    this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    // 软分组（plan 极光主题 C）：圆角归属由 [isFirstInGroup] / [isLastInGroup]
+    // 决定；与 [groupColor] 配合形成 M3 软分组容器，替代 [NebulaDivider.indent]
+    // 硬分割线。
+    final radius = BorderRadius.only(
+      topLeft: isFirstInGroup
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+      topRight: isFirstInGroup
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+      bottomLeft: isLastInGroup
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+      bottomRight: isLastInGroup
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+    );
+
+    return Material(
+      color: groupColor ?? Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: radius),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onSelect,
+        onLongPress: onLongPress,
+        child: ListTile(
+          leading: NebulaAvatar(
+            radius: 22,
+            glowOpacity: 0.28,
+            glowBlur: 16,
+            glowSpread: -6,
+            initials: role.icon,
+            textStyle: const TextStyle(fontSize: 20),
+          ),
+          title: Text(role.name),
+          subtitle: Text(
+            role.description,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          trailing: isCurrent
+              ? Icon(Icons.check, color: scheme.primary)
+              : null,
         ),
       ),
     );

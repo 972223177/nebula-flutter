@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/theme/app_icon_size.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/aurora_colors.dart';
+import '../../../../core/widgets/nebula_icon_cta.dart';
 
 /// 输入栏组件（禁用门控 + 发送/停止按钮）。
 class AiInputBar extends StatefulWidget {
@@ -55,8 +58,15 @@ class _AiInputBarState extends State<AiInputBar> {
     // MediaQuery.padding.bottom，避免与 SafeArea 重复计算导致底部过高留白。
     return Container(
       decoration: BoxDecoration(
-        color: scheme.surface,
-        border: Border(top: BorderSide(color: scheme.outlineVariant, width: 0.5)),
+        // 暗色极光主场：与 Scaffold 背景同源（extension<AuroraColors>().seedDeep，随当前调色板），
+        // 让输入栏视觉融入背景层，靠 outlineVariant 上边线划分（plan PR1A 后续）。
+        // light 模式保持 scheme.surface（stock M3）。
+        color: Theme.of(context).brightness == Brightness.dark
+            ? Theme.of(context).extension<AuroraColors>()!.seedDeep
+            : scheme.surface,
+        border: Border(
+          top: BorderSide(color: scheme.outlineVariant, width: 0.5),
+        ),
       ),
       padding: const EdgeInsets.only(
         left: AppSpacing.lg,
@@ -77,13 +87,15 @@ class _AiInputBarState extends State<AiInputBar> {
                   maxLines: 5,
                   minLines: 1,
                   textInputAction: TextInputAction.send,
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: scheme.onSurface,
-                      ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
                   decoration: InputDecoration(
                     hintText: widget.disabled ? '助手正在回复中...' : '输入消息...',
                     hintStyle: TextStyle(
-                      color: scheme.onSurfaceVariant.withValues(alpha: widget.disabled ? 0.4 : 0.6),
+                      color: scheme.onSurfaceVariant.withValues(
+                        alpha: widget.disabled ? 0.4 : 0.6,
+                      ),
                     ),
                     filled: true,
                     fillColor: scheme.surfaceContainerHighest,
@@ -96,36 +108,20 @@ class _AiInputBarState extends State<AiInputBar> {
                       vertical: AppSpacing.md,
                     ),
                   ),
-                  onChanged: (v) => setState(() => _hasText = v.trim().isNotEmpty),
+                  onChanged: (v) =>
+                      setState(() => _hasText = v.trim().isNotEmpty),
                   onSubmitted: widget.disabled ? null : (_) => _onSend(),
                 ),
               ),
               AppSpacing.gapSm,
-              // 发送/停止按钮
-              Container(
-                width: AppSpacing.fabMiniSize,
-                height: AppSpacing.fabMiniSize,
+              // 发送按钮
+              NebulaIconCta(
+                icon: Icons.send_rounded,
+                onTap: _onSend,
+                enabled: _hasText && !widget.disabled,
+                isSending: _sending,
+                tooltip: '发送',
                 margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-                decoration: BoxDecoration(
-                  color: _hasText && !widget.disabled
-                      ? scheme.primary
-                      : scheme.surfaceContainerHighest,
-                  shape: BoxShape.circle,
-                ),
-                child: IconButton(
-                  onPressed: _hasText && !widget.disabled && !_sending ? () => _onSend() : null,
-                  icon: _sending
-                      ? SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: scheme.onPrimary,
-                          ),
-                        )
-                      : Icon(Icons.send_rounded, size: 18, color: _hasText ? scheme.onPrimary : scheme.onSurfaceVariant),
-                  padding: EdgeInsets.zero,
-                ),
               ),
             ],
           ),
@@ -133,8 +129,13 @@ class _AiInputBarState extends State<AiInputBar> {
             AppSpacing.gapSm,
             TextButton.icon(
               onPressed: widget.onStop,
-              icon: Icon(Icons.stop, size: 16, color: scheme.error),
-              label: Text('停止生成', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.error)),
+              icon: Icon(Icons.stop, size: AppIconSize.xs, color: scheme.error),
+              label: Text(
+                '停止生成',
+                style: Theme.of(
+                  context,
+                ).textTheme.labelSmall?.copyWith(color: scheme.error),
+              ),
             ),
           ],
         ],

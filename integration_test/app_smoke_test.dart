@@ -25,7 +25,7 @@ import 'package:nebula_flutter/core/services/app_init.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
-import 'package:nebula_flutter/main.dart';
+import 'package:nebula_flutter/app/app_shell.dart';
 
 void main() {
   // 必须在测试代码最前面调用,初始化设备端 binding

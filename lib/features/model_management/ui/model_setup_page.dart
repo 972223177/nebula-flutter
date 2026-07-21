@@ -9,6 +9,7 @@ import 'package:llamadart/llamadart.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/notice_box.dart';
 import '../../../core/utils/providers.dart';
 import '../../../features/ai/providers/model_setup_notifier.dart';
@@ -66,7 +67,9 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
   }
 
   Future<void> _initRecommended() async {
-    final id = await ref.read(modelProviderProvider.notifier).getDefaultModelId();
+    final id = await ref
+        .read(modelProviderProvider.notifier)
+        .getDefaultModelId();
     if (mounted) setState(() => _recommendedId = id);
   }
 
@@ -98,9 +101,7 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
       }
     }
     if (paused && mounted) {
-      unawaited(
-        showDialog(context: context, builder: (_) => const BackgroundPauseDialog()),
-      );
+      unawaited(showBackgroundPauseDialog(context));
     }
   }
 
@@ -109,7 +110,9 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
     for (final id in _modelIds) {
       final s = ref.read(modelDownloadNotifierProvider(id));
       if (s is DownloadStatusPaused) {
-        unawaited(ref.read(modelDownloadNotifierProvider(id).notifier).resume());
+        unawaited(
+          ref.read(modelDownloadNotifierProvider(id).notifier).resume(),
+        );
       }
     }
   }
@@ -117,12 +120,10 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
   void _onDownloadStateChange(_, DownloadStatus next) {
     if (next is DownloadStatusError && next.neededGb != null && mounted) {
       unawaited(
-        showDialog(
-          context: context,
-          builder: (_) => DiskSpaceDialog(
-            neededGb: (next.neededGb ?? 0).toStringAsFixed(1),
-            availableGb: (next.availableGb ?? 0).toStringAsFixed(1),
-          ),
+        showDiskSpaceDialog(
+          context,
+          neededGb: (next.neededGb ?? 0).toStringAsFixed(1),
+          availableGb: (next.availableGb ?? 0).toStringAsFixed(1),
         ),
       );
     }
@@ -137,10 +138,7 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
     _firstAuthShown = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      final agreed = await showDialog<bool>(
-        context: context,
-        builder: (_) => const FirstAuthDialog(),
-      );
+      final agreed = await showFirstAuthDialog(context);
       if (!mounted) return;
       final notifier = ref.read(modelProviderProvider.notifier);
       // 与原弹窗内副作用等价：同意→enableAi；暂不使用→disableAi（记录拒绝，
@@ -158,7 +156,10 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
     final setupState = ref.watch(modelSetupNotifierProvider);
 
     // 监听下载错误：磁盘空间不足弹 Dialog（MODEL-01）。
-    ref.listen(modelDownloadNotifierProvider('minicpm5'), _onDownloadStateChange);
+    ref.listen(
+      modelDownloadNotifierProvider('minicpm5'),
+      _onDownloadStateChange,
+    );
     ref.listen(modelDownloadNotifierProvider('qwen3'), _onDownloadStateChange);
 
     _maybeShowFirstAuth(setupState);
@@ -172,15 +173,17 @@ class _ModelSetupPageState extends ConsumerState<ModelSetupPage>
       }
     }
 
-    return Scaffold(
+    return NebulaScaffold(
       appBar: AppBar(
         leading: BackButton(onPressed: onBack),
         title: const Text('模型设置'),
         elevation: 0,
       ),
       body: switch (setupState) {
-        ModelSetupSupported(:final gpuType) =>
-          _SupportedBody(recommendedId: _recommendedId, gpuType: gpuType),
+        ModelSetupSupported(:final gpuType) => _SupportedBody(
+          recommendedId: _recommendedId,
+          gpuType: gpuType,
+        ),
         _ => const _DegradeBody(),
       },
     );
@@ -203,7 +206,8 @@ class _SupportedBody extends ConsumerWidget {
 
     final mini = ref.watch(modelDownloadNotifierProvider('minicpm5'));
     final qwen = ref.watch(modelDownloadNotifierProvider('qwen3'));
-    final showHint = Platform.isIOS &&
+    final showHint =
+        Platform.isIOS &&
         (mini is DownloadStatusDownloading ||
             mini is DownloadStatusPaused ||
             qwen is DownloadStatusDownloading ||
@@ -218,31 +222,31 @@ class _SupportedBody extends ConsumerWidget {
     // 未加载时回退到能力探测的预测值 gpuType。CPU 降级模式告知用户性能较慢；
     // 明确 GPU 后端提示已启用；auto/blas 等不确定后端归为中性「已就绪」，
     // 避免把引擎自动选择误报为 GPU（根因修复：加载前只能预测）。
-    final effectiveGpuType = ref.watch(modelManagerProvider).loadedBackend ?? gpuType;
+    final effectiveGpuType =
+        ref.watch(modelManagerProvider).loadedBackend ?? gpuType;
     final backendNotice = switch (effectiveGpuType) {
       GpuBackend.cpu => const NoticeBox(
-          type: NoticeType.warning,
-          variant: NoticeVariant.block,
-          icon: Icons.memory,
-          message: '当前以 CPU 模式运行，端侧推理速度较慢，但可正常使用。',
-        ),
+        type: NoticeType.warning,
+        variant: NoticeVariant.block,
+        icon: Icons.memory,
+        message: '当前以 CPU 模式运行，端侧推理速度较慢，但可正常使用。',
+      ),
       GpuBackend.metal ||
       GpuBackend.vulkan ||
       GpuBackend.cuda ||
       GpuBackend.opencl ||
-      GpuBackend.hip =>
-        const NoticeBox(
-          type: NoticeType.success,
-          variant: NoticeVariant.block,
-          icon: Icons.flash_on,
-          message: 'GPU 加速已启用，端侧推理性能更佳。',
-        ),
+      GpuBackend.hip => const NoticeBox(
+        type: NoticeType.success,
+        variant: NoticeVariant.block,
+        icon: Icons.flash_on,
+        message: 'GPU 加速已启用，端侧推理性能更佳。',
+      ),
       _ => const NoticeBox(
-          type: NoticeType.info,
-          variant: NoticeVariant.block,
-          icon: Icons.auto_awesome,
-          message: '端侧推理已就绪，引擎将自动选择最优后端（GPU 或 CPU）。',
-        ),
+        type: NoticeType.info,
+        variant: NoticeVariant.block,
+        icon: Icons.auto_awesome,
+        message: '端侧推理已就绪，引擎将自动选择最优后端（GPU 或 CPU）。',
+      ),
     };
 
     return SafeArea(
@@ -258,16 +262,21 @@ class _SupportedBody extends ConsumerWidget {
               color: scheme.surfaceContainer,
               child: Text(
                 '请保持 App 前台，下载将在进入后台时自动暂停。',
-                style: textTheme.bodySmall
-                    ?.copyWith(color: scheme.onSurfaceVariant),
+                style: textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             ),
           if (chatModelReady)
-            const NoticeBox(
-              type: NoticeType.success,
-              variant: NoticeVariant.banner,
-              icon: Icons.check_circle_outline,
-              message: '模型已就绪，返回聊天页即可使用 AI 建议',
+            Container(
+              // 横幅与下方主体内容之间的合理间距，避免紧贴。
+              margin: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: const NoticeBox(
+                type: NoticeType.success,
+                variant: NoticeVariant.banner,
+                icon: Icons.check_circle_outline,
+                message: '模型已就绪，返回聊天页即可使用 AI 建议',
+              ),
             ),
           Expanded(
             child: SingleChildScrollView(
@@ -324,15 +333,16 @@ class _DegradeBody extends ConsumerWidget {
     final notifier = ref.read(modelSetupNotifierProvider.notifier);
 
     return switch (state) {
-      ModelSetupInitial() || ModelSetupChecking() =>
-        const SafeArea(child: Center(child: CircularProgressIndicator())),
+      ModelSetupInitial() || ModelSetupChecking() => const SafeArea(
+        child: Center(child: CircularProgressIndicator()),
+      ),
       ModelSetupUnsupported(:final reason) => _UnsupportedView(reason: reason),
       // 降级体仅在非 Supported 态被渲染，此处为不可达兜底。
       ModelSetupSupported() => const SizedBox.shrink(),
       ModelSetupUnavailable(:final errorDetail) => _UnavailableView(
-          errorDetail: errorDetail,
-          onRetry: notifier.retry,
-        ),
+        errorDetail: errorDetail,
+        onRetry: notifier.retry,
+      ),
     };
   }
 }
@@ -358,11 +368,7 @@ class _UnsupportedView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  Icons.device_unknown,
-                  size: 64,
-                  color: scheme.primary,
-                ),
+                Icon(Icons.device_unknown, size: 64, color: scheme.primary),
                 AppSpacing.gapXxl,
                 Text(
                   '您的设备暂不支持 AI 功能',
@@ -397,10 +403,7 @@ class _UnavailableView extends StatelessWidget {
   final String errorDetail;
   final Future<void> Function() onRetry;
 
-  const _UnavailableView({
-    required this.errorDetail,
-    required this.onRetry,
-  });
+  const _UnavailableView({required this.errorDetail, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
@@ -417,11 +420,7 @@ class _UnavailableView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  Icons.error_outline,
-                  size: 64,
-                  color: scheme.primary,
-                ),
+                Icon(Icons.error_outline, size: 64, color: scheme.primary),
                 AppSpacing.gapXxl,
                 Text(
                   'AI 功能暂时不可用',
@@ -475,10 +474,7 @@ class _UnavailableView extends StatelessWidget {
                   textAlign: TextAlign.center,
                 ),
                 AppSpacing.gapXl,
-                FilledButton(
-                  onPressed: onRetry,
-                  child: const Text('重试检测'),
-                ),
+                FilledButton(onPressed: onRetry, child: const Text('重试检测')),
               ],
             ),
           ),
@@ -536,31 +532,37 @@ class _BundledEmbeddingCard extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: AppSpacing.xs,
-                                vertical: AppSpacing.xs / 2,
+                                vertical: AppSpacing.spacingHalf,
                               ),
                               decoration: BoxDecoration(
                                 color: scheme.secondaryContainer,
-                                borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
+                                borderRadius: BorderRadius.circular(
+                                  AppSpacing.radiusXs,
+                                ),
                               ),
                               child: Text(
                                 '推荐设备使用',
-                                style: textTheme.bodySmall
-                                    ?.copyWith(color: scheme.onSecondaryContainer),
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSecondaryContainer,
+                                ),
                               ),
                             ),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: AppSpacing.xs,
-                              vertical: AppSpacing.xs / 2,
+                              vertical: AppSpacing.spacingHalf,
                             ),
                             decoration: BoxDecoration(
                               color: scheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(AppSpacing.radiusXs),
+                              borderRadius: BorderRadius.circular(
+                                AppSpacing.radiusXs,
+                              ),
                             ),
                             child: Text(
                               '已内置 · 免下载',
-                              style: textTheme.bodySmall
-                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                              style: textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ],
@@ -583,8 +585,9 @@ class _BundledEmbeddingCard extends StatelessWidget {
               child: Text(
                 '已随安装包内置，无需下载；首次使用端侧语义检索时自动安装'
                 '（约 ${model.sizeLabel}）。',
-                style: textTheme.bodyMedium
-                    ?.copyWith(color: scheme.onSecondaryContainer),
+                style: textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSecondaryContainer,
+                ),
               ),
             ),
           ],
@@ -600,10 +603,8 @@ class _SectionHeading extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Text(
-        text,
-        style: Theme.of(context).textTheme.titleLarge,
-      );
+  Widget build(BuildContext context) =>
+      Text(text, style: Theme.of(context).textTheme.titleLarge);
 }
 
 /// 区3：已检测模型列表或空态。

@@ -4,6 +4,7 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/tables/friend_requests_table.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/generated/nebula/friend/friend.pbenum.dart';
 
 part 'friend_requests_dao.g.dart';
 
@@ -21,7 +22,7 @@ class FriendRequestsDao extends DatabaseAccessor<AppDatabase>
   Stream<List<FriendRequestModel>> watchPending(int toUid) {
     final query = select(friendRequests)
       ..where(
-          (r) => r.toUid.equals(toUid) & r.status.equals('PENDING'))
+          (r) => r.toUid.equals(toUid) & r.status.equals(FriendRequestStatus.PENDING.value))
       ..orderBy([(r) => OrderingTerm.desc(r.createdAt)]);
 
     return query.watch().map(
@@ -87,11 +88,11 @@ class FriendRequestsDao extends DatabaseAccessor<AppDatabase>
   /// 返回受影响的行数(0 表示 requestId 不存在)。
   Future<int> updateStatus({
     required int requestId,
-    required String status,
+    required FriendRequestStatus status,
   }) {
     return (update(friendRequests)
           ..where((r) => r.requestId.equals(requestId)))
-        .write(FriendRequestsCompanion(status: Value(status)));
+        .write(FriendRequestsCompanion(status: Value(status.value)));
   }
 
   // ── Drift Row ↔ Domain Model 转换 ──
@@ -103,23 +104,13 @@ class FriendRequestsDao extends DatabaseAccessor<AppDatabase>
       fromUid: Value(m.fromUid),
       toUid: Value(m.toUid),
       message: Value(m.message),
-      status: Value(m.status),
+      status: Value(m.status.value),
       fromUsername: Value(m.fromUsername),
       fromAvatar: Value(m.fromAvatar),
       createdAt: Value(m.createdAt ?? serverClock.nowMs()),
     );
   }
 
-  FriendRequestModel _toModel(FriendRequest data) {
-    return FriendRequestModel(
-      requestId: data.requestId,
-      fromUid: data.fromUid,
-      toUid: data.toUid,
-      fromUsername: data.fromUsername,
-      fromAvatar: data.fromAvatar,
-      message: data.message,
-      status: data.status,
-      createdAt: data.createdAt,
-    );
-  }
+  FriendRequestModel _toModel(FriendRequest data) =>
+      FriendRequestModel.fromDrift(data);
 }

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_elevation.dart';
+import '../theme/app_motion.dart';
+
 /// 字母索引导航条 — 联系人列表右侧快速跳转控件。
 ///
 /// 支持点击与垂直拖动手势，触达目标字母时高亮。
@@ -41,14 +44,32 @@ class LetterIndexBar extends StatelessWidget {
                 width: 28,
                 height: itemH,
                 child: Center(
-                  child: Text(
-                    l,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 11,
-                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
-                      color: isActive
-                          ? theme.colorScheme.primary
-                          : theme.colorScheme.onSurfaceVariant,
+                  child: AnimatedContainer(
+                    duration: AppMotion.fast,
+                    width: isActive ? 20 : null,
+                    height: isActive ? 20 : null,
+                    alignment: Alignment.center,
+                    // 当前字母：品牌主色圆形高亮 + 极光光晕，建立跳转焦点。
+                    decoration: isActive
+                        ? BoxDecoration(
+                            color: theme.colorScheme.primary.withValues(alpha: 0.18),
+                            shape: BoxShape.circle,
+                            boxShadow: AppElevation.glow(
+                              theme.colorScheme.primary,
+                              opacity: 0.35,
+                              blur: 12,
+                            ),
+                          )
+                        : null,
+                    child: Text(
+                      l,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 11,
+                        fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
+                        color: isActive
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ),

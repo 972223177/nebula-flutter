@@ -97,11 +97,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
     return true;
   }
 
-  Future<void> _doSearch(String keyword, int gen, {bool resetToSearching = true}) async {
-    // 捕获调用瞬间的 token，贯穿搜索/批量查询全链。
-    // CancelScope 在 build 重建/页面离开时 cancel，PendingPool 移除对应 completer，
-    // 后续 await 永不 resolve，状态写入全部跳过（无需在每个 await 后重复守卫）。
-    final token = cancelToken;
+  Future<void> _doSearch(String keyword, int gen, {bool resetToSearching = true}) => withCancel((token) async {
     if (token.isCancelled) return;
     if (resetToSearching) state = const AddFriendPageSearching();
     try {
@@ -109,21 +105,23 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
           .read(contactNotifierProvider.notifier)
           .searchUser(keyword, cancelToken: token)
           .timeout(const Duration(seconds: 5));
-      if (_searchGen != gen || token.isCancelled) return;
+      if (_searchGen != gen) return;
       final users = resp.users.toList();
-      final (statuses, requestIds) = await _fetchStatuses(
+      final fetched = await _fetchStatuses(
           users.map((u) => u.uid.toInt()).toList(), gen, token);
-      if (_searchGen != gen || token.isCancelled) return;
+      if (fetched == null) return;
+      final (statuses, requestIds) = fetched;
+      if (_searchGen != gen) return;
       state = AddFriendPageResults(
         users: users,
         statuses: statuses,
         requestIds: requestIds,
       );
     } catch (e) {
-      if (_searchGen != gen || token.isCancelled) return;
+      if (_searchGen != gen) return;
       state = AddFriendPageSearchError('$e');
     }
-  }
+  });
 
   /// 批量检查关系，并提取 [requestIds]（仅 PENDING_RECEIVED 携带有效 requestId）。
   ///
@@ -131,8 +129,8 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
   /// requestId 才能调用 [contactNotifierProvider.acceptRequest]，而
   /// [FriendRelationItem] proto 已携带该字段（tag 3）。此前遗漏提取，
   /// 导致 [AddFriendPageState.requestIds] 始终为空、[requestId!] 解包崩溃。
-  Future<(Map<int, FriendRelationStatus>, Map<int, int>)> _fetchStatuses(
-      List<int> uids, int gen, CancelToken token) async {
+  Future<(Map<int, FriendRelationStatus>, Map<int, int>)?> _fetchStatuses(
+      List<int> uids, int gen, CancelToken token) => withCancelOrNull((t) async {
     if (uids.isEmpty) {
       return (<int, FriendRelationStatus>{}, <int, int>{});
     }
@@ -141,7 +139,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
           .read(contactNotifierProvider.notifier)
           .batchCheckRelations(uids, cancelToken: token)
           .timeout(const Duration(seconds: 5));
-      if (_searchGen != gen || token.isCancelled) {
+      if (_searchGen != gen) {
         return (<int, FriendRelationStatus>{}, <int, int>{});
       }
       final statuses = <int, FriendRelationStatus>{};
@@ -159,10 +157,9 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
       _log.debug('批量检查好友关系失败: $e');
       return (<int, FriendRelationStatus>{}, <int, int>{});
     }
-  }
+  });
 
-  Future<void> addFriend(int toUid) async {
-    final token = cancelToken;
+  Future<void> addFriend(int toUid) => withCancel((token) async {
     final current = state;
     if (current is! AddFriendPageResults) return;
 
@@ -191,7 +188,6 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
       await ref
           .read(contactNotifierProvider.notifier)
           .addFriend(toUid, message: '你好', cancelToken: token);
-      if (token.isCancelled) return;
 
       final updated = state;
       if (updated is AddFriendPageResults) {
@@ -203,7 +199,6 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
         );
       }
     } catch (e) {
-      if (token.isCancelled) return;
       final updated = state;
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(
@@ -214,11 +209,10 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
         );
       }
     }
-  }
+  });
 
   /// 接受对方的好友申请（当前用户是被申请方）。
-  Future<void> acceptReceivedRequest(int uid, int requestId) async {
-    final token = cancelToken;
+  Future<void> acceptReceivedRequest(int uid, int requestId) => withCancel((token) async {
     final current = state;
     if (current is! AddFriendPageResults) return;
 
@@ -233,7 +227,6 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
       await ref
           .read(contactNotifierProvider.notifier)
           .acceptRequest(requestId, cancelToken: token);
-      if (token.isCancelled) return;
 
       final updated = state;
       if (updated is AddFriendPageResults) {
@@ -245,7 +238,6 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
         );
       }
     } catch (e) {
-      if (token.isCancelled) return;
       final updated = state;
       if (updated is AddFriendPageResults) {
         state = AddFriendPageResults(
@@ -256,7 +248,7 @@ class AddFriendNotifier extends Notifier<AddFriendPageState> with CancelScope<Ad
         );
       }
     }
-  }
+  });
 
   void clearError() {
     final current = state;

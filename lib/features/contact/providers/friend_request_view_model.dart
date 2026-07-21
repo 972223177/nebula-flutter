@@ -95,11 +95,10 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> with Cancel
 
   // ─── 用户操作 ───
 
-  Future<void> accept(int requestId) async {
+  Future<void> accept(int requestId) => withCancel((token) async {
     _addAccepting(requestId);
     try {
-      await ref.read(contactNotifierProvider.notifier).acceptRequest(requestId, cancelToken: cancelToken);
-      if (cancelToken.isCancelled) return;
+      await ref.read(contactNotifierProvider.notifier).acceptRequest(requestId, cancelToken: token);
       // 成功后清错误：防止上一次失败残留
       _errorMessage = null;
       _removeFromLocal(requestId);
@@ -108,13 +107,12 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> with Cancel
     } finally {
       _removeAccepting(requestId);
     }
-  }
+  });
 
-  Future<void> reject(int requestId) async {
+  Future<void> reject(int requestId) => withCancel((token) async {
     _addRejecting(requestId);
     try {
-      await ref.read(contactNotifierProvider.notifier).rejectRequest(requestId, cancelToken: cancelToken);
-      if (cancelToken.isCancelled) return;
+      await ref.read(contactNotifierProvider.notifier).rejectRequest(requestId, cancelToken: token);
       // 成功后清错误：防止上一次失败残留
       _errorMessage = null;
       _removeFromLocal(requestId);
@@ -123,7 +121,7 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> with Cancel
     } finally {
       _removeRejecting(requestId);
     }
-  }
+  });
 
   void clearError() => _patchReady(clearError: true);
 

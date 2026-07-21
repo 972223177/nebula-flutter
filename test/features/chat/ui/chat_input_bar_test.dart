@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:nebula_flutter/core/theme/app_theme.dart';
+
 import 'package:nebula_flutter/features/chat/ui/chat_input_bar.dart';
 
 /// 构造输入栏。
@@ -10,6 +12,7 @@ Widget _build({
   VoidCallback? onAiUnavailableTap,
 }) =>
     MaterialApp(
+      theme: AppTheme.dark,
       home: Scaffold(
         body: ChatInputBar(
           onSend: (_) {},
@@ -65,6 +68,7 @@ void main() {
     testWidgets('输入框 回车提交 应 触发发送并清空', (tester) async {
       var sent = '';
       await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.dark,
         home: Scaffold(body: ChatInputBar(onSend: (t) => sent = t)),
       ));
       await tester.enterText(find.byType(TextField), '  hello  ');

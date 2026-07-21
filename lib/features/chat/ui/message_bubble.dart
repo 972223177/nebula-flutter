@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/theme/app_elevation.dart';
+import '../../../core/theme/aurora_colors.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../data/models/message_model.dart';
@@ -24,13 +28,15 @@ class MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final auroraColors = Theme.of(context).extension<AuroraColors>();
     final alignment = isMine
         ? CrossAxisAlignment.end
         : CrossAxisAlignment.start;
     final bgColor = isMine
         ? scheme.primaryContainer
         : scheme.surfaceContainerHigh;
-    final textColor = isMine ? scheme.onPrimaryContainer : scheme.onSurface;
+    // 自己发出的气泡改用极光渐变背景，文字以 onPrimary（白）保证对比度。
+    final textColor = isMine ? scheme.onPrimary : scheme.onSurface;
     final borderColor = isMine
         ? scheme.primaryContainer
         : scheme.outlineVariant.withValues(alpha: 0.3);
@@ -39,8 +45,15 @@ class MessageBubble extends StatelessWidget {
     // constraints.maxWidth 即全屏宽，等价于原 0.75×屏宽（逐像素一致）。
     // 改用容器相对值后：① 键盘弹起/旋转不再触发 MediaQuery 依赖重建；
     // ② 分屏/窄容器下自适应（性能审查 U3）。
-    return LayoutBuilder(
-      builder: (_, constraints) {
+    // 入场微交互（plan）：自己发出 scale 0.8→1 + fadeIn；收到消息
+    // slideY(0,1)→0 + fadeIn。基于 Entrance 的 Ticker，依赖调用方
+    // ValueKey(message.localId) 仅新消息播放一次。
+    return Entrance(
+      scaleBegin: isMine ? 0.8 : 1,
+      slideBegin: isMine ? null : const Offset(0, 1),
+      duration: isMine ? AppMotion.medium : const Duration(milliseconds: 300),
+      child: LayoutBuilder(
+        builder: (_, constraints) {
         final maxBubbleWidth = constraints.maxWidth * 0.75;
         return Padding(
           // M3: 12dp 水平 / 4dp 垂直
@@ -60,20 +73,40 @@ class MessageBubble extends StatelessWidget {
                     horizontal: AppSpacing.lg,
                     vertical: AppSpacing.md,
                   ),
-                  decoration: BoxDecoration(
-                    color: bgColor,
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(AppSpacing.radiusLg),
-                      topRight: const Radius.circular(AppSpacing.radiusLg),
-                      bottomLeft: Radius.circular(
-                        isMine ? AppSpacing.radiusLg : AppSpacing.xs,
-                      ),
-                      bottomRight: Radius.circular(
-                        isMine ? AppSpacing.xs : AppSpacing.radiusLg,
-                      ),
-                    ),
-                    border: Border.all(color: borderColor, width: 0.5),
-                  ),
+                  decoration: isMine
+                      ? BoxDecoration(
+                          // 自己发出的气泡：极光渐变 + 光晕，呼应品牌语言。
+                          gradient: auroraColors!.auroraGradient,
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(AppSpacing.radiusLg),
+                            topRight: Radius.circular(AppSpacing.radiusLg),
+                            bottomLeft: Radius.circular(AppSpacing.radiusLg),
+                            bottomRight: Radius.circular(AppSpacing.xs),
+                          ),
+                          boxShadow: AppElevation.glow(
+                            auroraColors.aurora,
+                            opacity: 0.35,
+                            blur: 16,
+                          ),
+                        )
+                      : BoxDecoration(
+                          color: bgColor,
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(AppSpacing.radiusLg),
+                            topRight: Radius.circular(AppSpacing.radiusLg),
+                            bottomLeft: Radius.circular(AppSpacing.xs),
+                            bottomRight: Radius.circular(AppSpacing.radiusLg),
+                          ),
+                          border: Border.all(color: borderColor, width: 0.5),
+                          // 中庸版：对方气泡保持中性填充，仅补极弱极光光晕呼应主题，
+                          // 不抢我方渐变、不破坏「我 vs 对方」层级。
+                          boxShadow: AppElevation.glow(
+                            auroraColors!.aurora,
+                            opacity: 0.1,
+                            blur: 14,
+                            spread: 0,
+                          ),
+                        ),
                   child: Text(
                     message.content,
                     style: theme.textTheme.bodyLarge?.copyWith(
@@ -106,7 +139,8 @@ class MessageBubble extends StatelessWidget {
             ],
           ),
         );
-      },
+        },
+      ),
     );
   }
 

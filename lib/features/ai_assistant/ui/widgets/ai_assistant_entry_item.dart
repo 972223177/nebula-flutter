@@ -13,8 +13,18 @@ import 'ai_assistant_entry_tile.dart';
 ///
 /// 始终渲染 [AiAssistantEntryTile]（commit `060bf6c` 改为「始终显示入口」，
 /// 无模型时点击引导去下载）。
+///
+/// 软分组参数 [isFirstInGroup]/[isLastInGroup] 由调用方（会话列表页）传入，
+/// 与 ConversationTile 共享同一组背景和圆角归属。
 class AiAssistantEntryItem extends ConsumerWidget {
-  const AiAssistantEntryItem({super.key});
+  final bool isFirstInGroup;
+  final bool isLastInGroup;
+
+  const AiAssistantEntryItem({
+    super.key,
+    this.isFirstInGroup = false,
+    this.isLastInGroup = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -29,6 +39,8 @@ class AiAssistantEntryItem extends ConsumerWidget {
     return AiAssistantEntryTile(
       onTap: () => ref.read(aiAssistantEntryProvider.notifier).open(),
       loading: loading,
+      isFirstInGroup: isFirstInGroup,
+      isLastInGroup: isLastInGroup,
     );
   }
 }

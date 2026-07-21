@@ -2,12 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/features/auth/providers/login_view_model.dart';
 import 'package:nebula_flutter/features/auth/ui/login_page.dart';
 
 class _FakeLoginNotifier extends LoginNotifier {
   @override
   LoginPageState scopedBuild() => const LoginPageIdle();
+}
+
+class _FakeLoadingLoginNotifier extends LoginNotifier {
+  @override
+  LoginPageState scopedBuild() => const LoginPageLoading();
 }
 
 void main() {
@@ -25,7 +31,7 @@ void main() {
           overrides: [
             loginViewModelProvider.overrideWith(() => _FakeLoginNotifier()),
           ],
-          child: const MaterialApp(home: LoginPage()),
+          child: MaterialApp(theme: AppTheme.dark, home: const LoginPage()),
         ),
       );
       await tester.pumpAndSettle();
@@ -47,12 +53,137 @@ void main() {
           overrides: [
             loginViewModelProvider.overrideWith(() => _FakeLoginNotifier()),
           ],
-          child: const MaterialApp(home: LoginPage()),
+          child: MaterialApp(theme: AppTheme.dark, home: const LoginPage()),
         ),
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Nebula Chat'), findsOneWidget);
+    });
+  });
+
+  group('登录页 Loading 视觉（暗色极光可见性回归测试）', () {
+    // 背景：M3 dark mode 下，ColorScheme.fromSeed(#5B5BD6) 派生出的
+    //   primary   = 0xffc1c1ff (L=0.567, 亮紫)
+    //   onPrimary = 0xff2a2a60 (L=0.030, 深紫)
+    //   surface   = 0xff131318 (L=0.007, 近黑)
+    // 之前按钮在 isLoading 时 `onPressed: null` 触发 M3 disabled 配色
+    // （背景 ≈ onSurface@12% 叠在 surface 上接近全黑），而 spinner 用
+    // onPrimary（L=0.030）渲染其上 → 几乎不可见（深紫 on 近黑）。
+    // 修复后 isLoading 时按钮保持 active 视觉，背景 = primary 亮紫，
+    // spinner 用 onPrimary 在其上 = 高对比度（深紫 on 亮紫）。
+
+    testWidgets('暗色模式 loading 时 应 渲染 spinner 颜色 = onPrimary',
+        (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            loginViewModelProvider
+                .overrideWith(() => _FakeLoadingLoginNotifier()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: ThemeMode.dark,
+            home: const LoginPage(),
+          ),
+        ),
+      );
+      // CircularProgressIndicator 是无限动画，pumpAndSettle 会超时；这里只需
+      // 推进足够帧让 widget 树稳定、Entrance 等入场动画走完即可。
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      // 验证 LoginPage 内渲染了 CircularProgressIndicator（之前会被 Tooltip
+      // 包裹的 FilledButton 内部的 spinner 仍应在树中）。
+      final progressFinder = find.descendant(
+        of: find.byType(FilledButton),
+        matching: find.byType(CircularProgressIndicator),
+      );
+      expect(progressFinder, findsOneWidget,
+          reason: 'loading 状态下 FilledButton 内应渲染一个 spinner');
+
+      // 验证 spinner 颜色 = scheme.onPrimary（深紫），确保在 dark mode
+      // primary 亮紫背景上是高对比度。
+      final progress = tester.widget<CircularProgressIndicator>(progressFinder);
+      final scheme = Theme.of(tester.element(find.byType(LoginPage)))
+          .colorScheme;
+      expect(progress.color, equals(scheme.onPrimary),
+          reason: 'loading 颜色应取 onPrimary（深紫），在 primary 亮紫背景上高对比度');
+    });
+
+    testWidgets('暗色模式 loading + 已勾选协议 应 按钮 onPressed 非空（保持 active）',
+        (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            loginViewModelProvider
+                .overrideWith(() => _FakeLoadingLoginNotifier()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: ThemeMode.dark,
+            home: const LoginPage(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      // 模拟用户勾选协议（点击 AgreementCheckbox 内部的 Checkbox）。
+      await tester.tap(find.byType(Checkbox));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      // 关键断言：isLoading 状态下 FilledButton.onPressed **不为 null**。
+      // 防重入由 LoginNotifier 内部 `if (state is LoginPageLoading) return;`
+      // 保障（详见 login_page 注释）。
+      final loginButton = tester.widget<FilledButton>(
+        find.byType(FilledButton),
+      );
+      expect(loginButton.onPressed, isNotNull,
+          reason: 'loading 状态下按钮应保持 active（onPressed 不为 null），'
+              '避免 onPrimary spinner 在 disabled 暗灰背景上"消失"');
+
+      // 同时确认 button 内渲染的是 spinner 而不是 "登录" 文字。
+      expect(find.descendant(
+        of: find.byType(FilledButton),
+        matching: find.byType(CircularProgressIndicator),
+      ), findsOneWidget);
+      expect(find.descendant(
+        of: find.byType(FilledButton),
+        matching: find.text('登录'),
+      ), findsNothing);
+    });
+
+    testWidgets('暗色模式 idle + 未勾选协议 应 按钮 onPressed 为 null（禁用）',
+        (tester) async {
+      // 回归：未勾选协议时按钮仍应禁用（_agreed 守卫），不能因为本次
+      // 移除 isLoading 的 null 而连带破坏 _agreed 禁用守卫。
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            loginViewModelProvider.overrideWith(() => _FakeLoginNotifier()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: ThemeMode.dark,
+            home: const LoginPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final loginButton = tester.widget<FilledButton>(
+        find.byType(FilledButton),
+      );
+      expect(loginButton.onPressed, isNull,
+          reason: '未勾选协议时按钮应禁用（_agreed 守卫）');
+
+      // 仍渲染 "登录" 文字。
+      expect(find.text('登录'), findsOneWidget);
     });
   });
 }

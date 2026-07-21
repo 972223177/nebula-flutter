@@ -92,10 +92,7 @@ class _ManualModeGuideState extends ConsumerState<ManualModeGuide> {
             ),
             AppSpacing.gapSm,
             TextButton(
-              onPressed: () => showDialog(
-                context: context,
-                builder: (_) => const LargeFileRiskDialog(),
-              ),
+              onPressed: () => showLargeFileRiskDialog(context),
               child: const Text('查看大文件风险'),
             ),
             AppSpacing.gapMd,

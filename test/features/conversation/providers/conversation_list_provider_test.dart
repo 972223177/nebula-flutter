@@ -68,7 +68,7 @@ class _FakeRepo extends ConversationRepository {
         ConvListResp(conversations: [
           ConversationBrief(
             conversationId: 'c1',
-            type: 'single',
+            type: ConversationType.PRIVATE,
             name: 'Alice',
             lastMessagePreview: 'hi',
             lastMessageTs: Int64(1000),
@@ -156,7 +156,7 @@ void main() {
       await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'c-new',
         userId: 42,
-        type: 'single',
+        type: ConversationType.PRIVATE,
         name: 'New',
         lastUpdatedAt: 5000,
         unreadCount: 0,
@@ -183,15 +183,15 @@ void main() {
 
       // 写 3 条记录:已读旧、已读新、未读新
       await db.conversationsDao.upsert(const ConversationModel(
-        conversationId: 'a', userId: 42, type: 'single',
+        conversationId: 'a', userId: 42, type: ConversationType.PRIVATE,
         name: 'A', lastUpdatedAt: 1000, unreadCount: 0,
       ));
       await db.conversationsDao.upsert(const ConversationModel(
-        conversationId: 'b', userId: 42, type: 'single',
+        conversationId: 'b', userId: 42, type: ConversationType.PRIVATE,
         name: 'B', lastUpdatedAt: 2000, unreadCount: 0,
       ));
       await db.conversationsDao.upsert(const ConversationModel(
-        conversationId: 'c', userId: 42, type: 'single',
+        conversationId: 'c', userId: 42, type: ConversationType.PRIVATE,
         name: 'C', lastUpdatedAt: 3000, unreadCount: 1, // 未读
       ));
 
@@ -220,7 +220,7 @@ void main() {
       // 模拟 push 事件入口:Notifier 内部 _onChatMessage 走 dao.upsert
       // 直接验证 dao.upsert 路径工作
       await db.conversationsDao.upsert(const ConversationModel(
-        conversationId: 'c1', userId: 42, type: 'single',
+        conversationId: 'c1', userId: 42, type: ConversationType.PRIVATE,
         name: 'Alice', lastUpdatedAt: 9000, unreadCount: 5,
       ));
 

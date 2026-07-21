@@ -1,9 +1,10 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/constants/route_paths.dart';
 import '../core/services/auth/auth_listenable.dart';
+import '../core/theme/app_input_variant.dart';
 import '../core/widgets/top_notification.dart';
 import '../features/auth/ui/login_page.dart';
 import '../features/auth/ui/register_page.dart';
@@ -26,11 +27,74 @@ import '../features/settings/ui/log_viewer_page.dart';
 import '../features/settings/ui/settings_page.dart';
 import 'auth_guard.dart';
 import 'route_observer.dart';
+import 'route_transitions.dart';
 
-/// GoRouter 配置。
+/// 为 auth 页面包装 Theme（authDark input 变体）+ 默认 FadeTransition 过渡。
 ///
-/// Tab: 消息 | 我的。联系人通过左侧 Drawer 访问。
-/// ChatPage / SettingsPage 是顶层全屏路由，遮盖底部导航。
+/// 不引入 ShellRoute/StatefulShellRoute（避免嵌套 Navigator 预测返回问题）。
+/// 此 helper 仅用于 login/register 两个 auth 路由。
+CustomTransitionPage<void> _authPage(Widget child) {
+  return CustomTransitionPage<void>(
+    key: ValueKey(child.runtimeType),
+    child: _AuthThemePage(child: child),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      return FadeTransition(
+        opacity: animation,
+        child: child,
+      );
+    },
+  );
+}
+
+/// 在路由层注入 authDark inputDecorationTheme。
+///
+/// 读取 [AppInputVariant.forBrightness] 决定暗色下注入 authDark 变体
+/// （filled:false + 下划线 + focus primary 2dp），light 下返回 null → 不注入。
+/// 移除页内 `Theme(data:..., child:)` 双重包装。
+class _AuthThemePage extends ConsumerWidget {
+  const _AuthThemePage({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final variant = AppInputVariant.forBrightness(theme);
+    if (variant == null) return child;
+    return Theme(
+      data: theme.copyWith(inputDecorationTheme: variant),
+      child: child,
+    );
+  }
+}
+
+/// GoRouter 配置（路由单一事实源）。
+///
+/// # 启动流程
+/// AppInit.run()
+///   └─ Future.microtask: authNotifier.checkAuth()
+///        → state 变化 → AuthListenable 通知 GoRouter
+///          → redirect 重新评估 → 自动跳转到目标页
+/// SplashPage 是纯 StatelessWidget（仅 loading UI，无业务逻辑）。
+/// GoRouter 通过 refreshListenable: authListenableProvider 监听 auth 状态，
+/// 状态变更时自动重新执行 redirect 完成跳转。
+/// 禁止在页面 initState/build 中手动导航或修改 provider。
+///
+/// # 路由表
+/// | 路径 | 页面 | 守卫 |
+/// |------|------|------|
+/// | /splash | SplashPage（无 Token 直接跳登录） | 无 |
+/// | /auth/login | LoginPage | 已登录→/conversations |
+/// | /auth/register | RegisterPage | 已登录→/conversations |
+/// | /conversations | HomePage (StatefulShellRoute) | 未登录→/auth/login |
+/// | /conversations/:conversationId | ChatPage（顶层全屏） | 未登录→/auth/login |
+/// | 其余顶层全屏路由 | Settings / 群组 / 联系人 / AI 助手 / 法律文档 等 | 见各 GoRoute |
+///
+/// # AuthGuard 逻辑
+/// /splash 不拦截 → unknown 不拦截 → unauthenticated 重定向 → authenticated 在 auth 页重定向。
+///
+/// Tab: 消息 | 我的。联系人抽屉由 [Scaffold.drawer]（[ContactsDrawerPage]）
+/// 承载，不在路由表中。ChatPage / SettingsPage 是顶层全屏路由，遮盖底部导航。
 final goRouterProvider = Provider<GoRouter>((ref) {
   final authListenable = ref.watch(authListenableProvider);
   return GoRouter(
@@ -43,12 +107,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.login,
         name: 'login',
-        builder: (context, state) => const LoginPage(),
+        pageBuilder: (context, state) => _authPage(const LoginPage()),
       ),
       GoRoute(
         path: RoutePaths.register,
         name: 'register',
-        builder: (context, state) => const RegisterPage(),
+        pageBuilder: (context, state) => _authPage(const RegisterPage()),
       ),
       // Shell: 底部 Tab
       StatefulShellRoute.indexedStack(
@@ -76,8 +140,17 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       // ── 顶层全屏路由（遮盖底部 Tab） ──
       GoRoute(
         path: '/conversations/:conversationId',
-        builder: (context, state) =>
-            ChatPage(conversationId: state.pathParameters['conversationId']!),
+        // Chat 进入采用 SharedAxis（X 轴水平侧滑）强调「对话空间」的横向延展感，
+        // 与 pageTransitionsTheme 的全局 FadeThrough 形成可见的层次：
+        // 页面级水平侧滑 + 气泡级 [Entrance] 垂直 slideY(0,1)→0，方向正交，
+        // 避免动画互相掩盖（z 轴缩放会让气泡级入场被「吃掉」）。
+        // FadeThrough 是淡入 + 微缩放，单层节奏不足以拉开气泡级入场动画的存在感。
+        pageBuilder: (context, state) => AppRouteTransitions.sharedAxisChat(
+          key: state.pageKey,
+          child: ChatPage(
+            conversationId: state.pathParameters['conversationId']!,
+          ),
+        ),
       ),
       GoRoute(
         path: RoutePaths.profileSettings,

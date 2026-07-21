@@ -20,8 +20,9 @@ import 'package:flutter/material.dart';
 /// - `fabExtendedHeight` 56 — 扩展 FAB
 ///
 /// 形状令牌（Material 3 corner family）：
-/// - `radiusXs` 4   — 标签、Tag
-/// - `radiusSm` 8   — Chip、小型按钮
+  /// - `radiusXxs` 2  — 极细描边、指示条
+  /// - `radiusXs` 4   — 标签、Tag
+  /// - `radiusSm` 8   — Chip、小型按钮
 /// - `radiusMd` 12  — Card、Dialog 输入框
 /// - `radiusLg` 16  — FAB、Sheet
 /// - `radiusXl` 28  — Dialog、Modal Bottom Sheet
@@ -38,6 +39,13 @@ abstract final class AppSpacing {
   static const double xxxl = 48;
   static const double huge = 64;
 
+  // ── 半 token（基础间距不足时的紧凑派生态，4dp 网格内不再细分）──
+  // 主要用于 badge / chip 的垂直 padding 等「xs 之半」场景。
+  // 历史原因：原 inline `AppSpacing.xs / 2` 与 `AppSpacing.xs - 1` 散落
+  // 多处；统一为命名 token 便于未来微调。
+  static const double spacingHalf = 2;
+  static const double spacingThird = 3;
+
   // ── 触摸目标 ──
   static const double touchTarget = 48;
   static const double textButtonHeight = 40;
@@ -48,11 +56,15 @@ abstract final class AppSpacing {
   static const Size dialogButtonMinSize = Size(64, textButtonHeight);
 
   // ── 形状令牌 ──
+  static const double radiusXxs = 2;
   static const double radiusXs = 4;
   static const double radiusSm = 8;
   static const double radiusMd = 12;
   static const double radiusLg = 16;
   static const double radiusXl = 28;
+
+  /// 完全圆角（999dp，胶囊 / 头像 / 全圆角按钮）。
+  static const double radiusFull = 999;
 
   // ── 常用复合内边距 ──
 
@@ -89,6 +101,30 @@ abstract final class AppSpacing {
   /// SnackBar / Banner 内边距
   static const EdgeInsets snackBar =
       EdgeInsets.symmetric(horizontal: lg, vertical: md);
+
+  // ── AlertDialog 复合 padding（M3 默认几何的 token 化）──
+  // 6 个 dialog（5 个 model_management + FirstAuthDialog）原硬编码
+  // `EdgeInsets.fromLTRB(24,24,24,16)` / `(24,0,24,24)` 等数字，
+  // 是 Material Design AlertDialog 默认 padding 的字面重复。
+  // token 化后所有调用统一指向同一组常量，未来调整几何只改一处。
+  // 24dp horizontal 是 M3 AlertDialog 的 inset；40dp 是 dialogTheme
+  // insetPadding 水平方向。
+
+  /// AlertDialog insetPadding（弹窗与屏幕边的最小间距）。
+  static const EdgeInsets alertDialogInset =
+      EdgeInsets.symmetric(horizontal: 40, vertical: xl);
+
+  /// AlertDialog titlePadding（M3 标准）。
+  static const EdgeInsets alertDialogTitle =
+      EdgeInsets.fromLTRB(xl, xl, xl, lg);
+
+  /// AlertDialog contentPadding（标题存在时的 M3 标准）。
+  static const EdgeInsets alertDialogContent =
+      EdgeInsets.fromLTRB(xl, none, xl, xl);
+
+  /// AlertDialog actionsPadding（M3 标准）。
+  static const EdgeInsets alertDialogActions =
+      EdgeInsets.fromLTRB(sm, none, xl, xl);
 
   /// 列表项底部内边距
   static const EdgeInsets listItem =

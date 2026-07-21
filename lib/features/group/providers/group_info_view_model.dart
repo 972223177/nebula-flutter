@@ -36,6 +36,7 @@ class GroupInfoPageReady extends GroupInfoPageState {
   final int currentUserId;
   final bool isOwner;
   final String? errorMessage;
+
   /// 非 null 时表示正在执行操作，工具栏按钮 disabled。
   final String? operatingMessage;
 
@@ -81,7 +82,9 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
     if (_currentGroupId == null) {
       // 首次 build:等待 loadGroup(groupId) 触发
-      if (groupState is GroupError) return GroupInfoPageError(groupState.message);
+      if (groupState is GroupError) {
+        return GroupInfoPageError(groupState.message);
+      }
       return const GroupInfoPageLoading();
     }
 
@@ -93,9 +96,9 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
           .read(groupMembersDaoProvider)
           .watchByGroup(newGroupId)
           .listen((rows) {
-        _members = rows;
-        _emit();
-      });
+            _members = rows;
+            _emit();
+          });
       // Provider dispose 时取消订阅,避免泄漏
       ref.onDispose(() {
         _membersSub?.cancel();
@@ -121,7 +124,6 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
   /// 加载群信息(进入页面时调用)。
   Future<void> loadGroup(String groupId) async {
-    // 重置 members 缓存(切群时)
     if (_currentGroupId != groupId) {
       _members = const [];
       _membersSub?.cancel();
@@ -134,76 +136,49 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   }
 
   /// 邀请成员。
-  Future<void> inviteMember(String groupId, List<int> uids) async {
-    final token = cancelToken;
-    try {
-      _setOperating('正在邀请...');
-      await ref
-          .read(groupNotifierProvider.notifier)
-          .inviteMember(groupId, uids, cancelToken: token);
-      if (token.isCancelled) return;
-      await ref
-          .read(groupNotifierProvider.notifier)
-          .loadGroup(groupId, cancelToken: token);
-      if (token.isCancelled) return;
-      _errorMessage = null;
-      _emit();
-    } catch (e) {
-      if (token.isCancelled) return;
-      _patchError('邀请成员失败: $e');
-    }
-  }
+  Future<void> inviteMember(String groupId, List<int> uids) =>
+      withCancel((token) async {
+        _setOperating('正在邀请...');
+        await ref
+            .read(groupNotifierProvider.notifier)
+            .inviteMember(groupId, uids, cancelToken: token);
+        await ref
+            .read(groupNotifierProvider.notifier)
+            .loadGroup(groupId, cancelToken: token);
+        _errorMessage = null;
+        _emit();
+      });
 
   /// 踢出成员。
-  Future<void> kickMember(String groupId, int uid) async {
-    final token = cancelToken;
-    try {
-      _setOperating('正在踢出...');
-      await ref
-          .read(groupNotifierProvider.notifier)
-          .kickMember(groupId, uid, cancelToken: token);
-      if (token.isCancelled) return;
-      _errorMessage = null;
-      _emit();
-    } catch (e) {
-      if (token.isCancelled) return;
-      _patchError('踢出成员失败: $e');
-    }
-  }
+  Future<void> kickMember(String groupId, int uid) => withCancel((token) async {
+    _setOperating('正在踢出...');
+    await ref
+        .read(groupNotifierProvider.notifier)
+        .kickMember(groupId, uid, cancelToken: token);
+    _errorMessage = null;
+    _emit();
+  });
 
   /// 退出群聊。
-  Future<void> leaveGroup(String groupId) async {
-    final token = cancelToken;
-    try {
-      _setOperating('正在退出...');
-      await ref
-          .read(groupNotifierProvider.notifier)
-          .leaveGroup(groupId, cancelToken: token);
-      if (token.isCancelled) return;
-      _errorMessage = null;
-      _emit();
-    } catch (e) {
-      if (token.isCancelled) return;
-      _patchError('退出群聊失败: $e');
-    }
-  }
+  Future<void> leaveGroup(String groupId) => withCancel((token) async {
+    _setOperating('正在退出...');
+    await ref
+        .read(groupNotifierProvider.notifier)
+        .leaveGroup(groupId, cancelToken: token);
+    _errorMessage = null;
+    _emit();
+  });
 
   /// 更新群名称/头像。
-  Future<void> updateGroup(String groupId, {String? name}) async {
-    final token = cancelToken;
-    try {
-      _setOperating('正在保存...');
-      await ref
-          .read(groupNotifierProvider.notifier)
-          .updateGroup(groupId, name: name, cancelToken: token);
-      if (token.isCancelled) return;
-      _errorMessage = null;
-      _emit();
-    } catch (e) {
-      if (token.isCancelled) return;
-      _patchError('更新群信息失败: $e');
-    }
-  }
+  Future<void> updateGroup(String groupId, {String? name}) =>
+      withCancel((token) async {
+        _setOperating('正在保存...');
+        await ref
+            .read(groupNotifierProvider.notifier)
+            .updateGroup(groupId, name: name, cancelToken: token);
+        _errorMessage = null;
+        _emit();
+      });
 
   /// 消费一次性错误。
   void clearError() {
@@ -224,6 +199,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
     }
   }
 
+  // ignore: unused_element
   void _patchError(String message) {
     _errorMessage = message;
     _emit();
@@ -245,5 +221,5 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
 
 final groupInfoViewModelProvider =
     NotifierProvider.autoDispose<GroupInfoPageNotifier, GroupInfoPageState>(
-  GroupInfoPageNotifier.new,
-);
+      GroupInfoPageNotifier.new,
+    );

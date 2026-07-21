@@ -69,6 +69,14 @@ class ModelProvider extends Notifier<ModelProviderState> {
   bool _aiEnabled = false;
   String? _defaultModelId;
 
+  /// 构建代次计数：每次 [build] 重建自增。
+  ///
+  /// 用于守护异步回填 [refreshDownloadedIds]：目录扫描为异步，若期间发生登出
+  /// （state 重置为 [ModelProviderInitial]）或重新登录触发 [build] 重建（产生
+  /// 新的代次），旧异步返回后必须以「代次已失效」为由丢弃结果，避免用过期
+  /// 的 `_aiEnabled` / `_defaultModelId` 覆盖新 state（P-5 正确性护栏）。
+  int _generation = 0;
+
   /// 已下载 id 列表（从 state 派生，便于其他方法重建 Ready）。
   List<String> get _currentIds => switch (state) {
         ModelProviderReady(:final downloadedIds) => downloadedIds,
@@ -104,15 +112,23 @@ class ModelProvider extends Notifier<ModelProviderState> {
       downloadedIds: const <String>[],
     );
     _log.info('ModelProvider 就绪: aiEnabled=$_aiEnabled 默认模型=$_defaultModelId');
-    // 异步回填已下载列表（目录扫描为异步），首屏先空列表渲染。
-    unawaited(refreshDownloadedIds());
+    // 异步回填已下载列表（目录扫描为异步），首屏先空列表渲染（一帧后刷新）。
+    // 记录当前代次，旧异步返回时若代次已变则丢弃结果（见 refreshDownloadedIds）。
+    final generation = ++_generation;
+    unawaited(refreshDownloadedIds(generation: generation));
     return state;
   }
 
   /// 重新扫描已下载模型并刷新 state。
-  Future<void> refreshDownloadedIds() async {
+  ///
+  /// [generation] 为发起本次扫描时的构建代次（见 [_generation]）。若扫描期间
+  /// state 被重置（登出）或 [build] 重建（重新登录）导致代次失效，则丢弃结果，
+  /// 避免用过期的 `_aiEnabled` / `_defaultModelId` 覆盖新 state。
+  Future<void> refreshDownloadedIds({int? generation}) async {
     try {
       final ids = await _storage.listDownloadedModelIds();
+      // 代次护栏：仅当本次扫描仍属于当前构建时才写回 state。
+      if (generation != null && generation != _generation) return;
       if (state case ModelProviderReady()) {
         state = ModelProviderReady(
           aiEnabled: _aiEnabled,

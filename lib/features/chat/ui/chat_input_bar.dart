@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
+import '../../../core/widgets/nebula_icon_cta.dart';
 
 /// 输入栏组件。
 class ChatInputBar extends StatefulWidget {
@@ -87,7 +90,12 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
     return Container(
       decoration: BoxDecoration(
-        color: scheme.surface,
+        // 暗色极光主场：与 Scaffold 背景同源（extension<AuroraColors>().seedDeep，随当前调色板），
+        // 让输入栏视觉融入背景层，靠 outlineVariant 上边线划分（plan PR1A 后续）。
+        // light 模式保持 scheme.surface（stock M3）。
+        color: Theme.of(context).brightness == Brightness.dark
+            ? Theme.of(context).extension<AuroraColors>()!.seedDeep
+            : scheme.surface,
         border: Border(top: BorderSide(color: scheme.outlineVariant)),
       ),
       // M3: 输入栏 12dp 左 / 8dp 右 / 8dp 上 / 8dp + 安全区下
@@ -108,9 +116,9 @@ class _ChatInputBarState extends State<ChatInputBar> {
               // 回车=发送（IM 惯例），与 onSubmitted 语义一致，避免 newline 下
               // 部分输入法「既换行又发送 / 回车被拦截为发送而非换行」的语义冲突（1.9）。
               textInputAction: TextInputAction.send,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                color: scheme.onSurface,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
               decoration: InputDecoration(
                 hintText: '输入消息...',
                 hintStyle: TextStyle(color: scheme.onSurfaceVariant),
@@ -142,6 +150,10 @@ class _ChatInputBarState extends State<ChatInputBar> {
               decoration: BoxDecoration(
                 color: scheme.surfaceContainerHighest,
                 shape: BoxShape.circle,
+                // AI 可用时给品牌主色微光，引导用户使用 AI 建议。
+                boxShadow: widget.aiAvailable
+                    ? AppElevation.glow(scheme.primary, opacity: 0.3, blur: 12)
+                    : null,
               ),
               child: IconButton(
                 tooltip: widget.aiAvailable ? 'AI 建议' : '需先下载聊天模型',
@@ -159,38 +171,13 @@ class _ChatInputBarState extends State<ChatInputBar> {
               ),
             ),
           AppSpacing.gapSm,
-          Container(
-            // M3: FAB mini 40dp
-            width: AppSpacing.fabMiniSize,
-            height: AppSpacing.fabMiniSize,
+          NebulaIconCta(
+            icon: Icons.send_rounded,
+            onTap: _onSend,
+            enabled: _hasText,
+            isSending: _sending,
+            tooltip: '发送',
             margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-            decoration: BoxDecoration(
-              color: _hasText || _sending
-                  ? scheme.primary
-                  : scheme.surfaceContainerHighest,
-              shape: BoxShape.circle,
-            ),
-            child: IconButton(
-              tooltip: '发送',
-              onPressed: _sending || !_hasText ? null : () => _onSend(),
-              icon: _sending
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: scheme.onPrimary,
-                      ),
-                    )
-                  : Icon(
-                      Icons.send_rounded,
-                      size: 18,
-                      color: _hasText
-                          ? scheme.onPrimary
-                          : scheme.onSurfaceVariant,
-                    ),
-              padding: EdgeInsets.zero,
-            ),
           ),
         ],
       ),

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../../../core/services/server_clock.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 
 /// ServerClock 调试面板（仅 debug 模式可见）。
 ///
@@ -32,17 +34,17 @@ class ServerClockDebugSection extends StatelessWidget {
     final clock = serverClock;
 
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      margin: AppSpacing.page,
       color: scheme.surfaceContainerLow,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 Icon(Icons.bug_report_outlined, size: 18, color: scheme.tertiary),
-                const SizedBox(width: 8),
+                AppSpacing.gapSm,
                 Text(
                   'ServerClock 调试',
                   style: theme.textTheme.titleSmall?.copyWith(
@@ -52,7 +54,7 @@ class ServerClockDebugSection extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            AppSpacing.gapMd,
             _DebugRow(
               label: '已同步',
               value: clock.isSynced ? '是' : '否',
@@ -139,16 +141,17 @@ class _DebugRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final auroraColors = Theme.of(context).extension<AuroraColors>();
 
     Color? valueColor;
     if (highlight) {
-      valueColor = scheme.error;
+      valueColor = auroraColors!.danger;
     } else if (warn) {
-      valueColor = scheme.tertiary;
+      valueColor = auroraColors!.warning;
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.spacingThird),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

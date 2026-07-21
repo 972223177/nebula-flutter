@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/nebula_logger.dart';
+import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
 
 /// 日志查看页面。
@@ -95,7 +96,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
       return LogBuffer.entries.where((e) => e.tag == tag).length;
     }
 
-    return Scaffold(
+    return NebulaScaffold(
       appBar: AppBar(
         title: const Text('日志'),
         actions: [
@@ -142,8 +143,10 @@ class _LogViewerPageState extends State<LogViewerPage> {
                     if (index == 0) {
                       final isSelected = _selectedTag == null;
                       return FilterChip(
-                        label: Text('全部 (${LogBuffer.entries.length})',
-                            style: textTheme.labelSmall),
+                        label: Text(
+                          '全部 (${LogBuffer.entries.length})',
+                          style: textTheme.labelSmall,
+                        ),
                         selected: isSelected,
                         onSelected: (_) => setState(() => _selectedTag = null),
                       );
@@ -152,18 +155,20 @@ class _LogViewerPageState extends State<LogViewerPage> {
                     final isSelected = _selectedTag == tag;
                     final count = countForTag(tag);
                     return FilterChip(
-                      label: Text('$tag ($count)',
-                          style: textTheme.labelSmall),
+                      label: Text('$tag ($count)', style: textTheme.labelSmall),
                       selected: isSelected,
                       onSelected: (_) => setState(
-                          () => _selectedTag = isSelected ? null : tag),
+                        () => _selectedTag = isSelected ? null : tag,
+                      ),
                     );
                   },
                 ),
               ),
             ),
-          if (tags.isNotEmpty)
-            Divider(height: 1, color: scheme.outlineVariant),
+          // 软分组（plan 极光主题 C）：tag 栏与日志列表之间用 [AppSpacing.gapSm]
+          // 替代原 [NebulaDivider.fullWidth] 硬分割线，避免 list separator
+          // 风格在非列表场景误用。
+          if (tags.isNotEmpty) AppSpacing.gapSm,
 
           // ── Seq 过滤指示器 ──
           if (_seqFilter != null)
@@ -264,7 +269,9 @@ class _LogListState extends State<_LogList> {
       list = list.where((e) => e.tag == widget.selectedTag).toList();
     }
     if (widget.seqFilter != null) {
-      list = list.where((e) => e.message.startsWith('${widget.seqFilter} ')).toList();
+      list = list
+          .where((e) => e.message.startsWith('${widget.seqFilter} '))
+          .toList();
     }
     return list;
   }
@@ -301,9 +308,7 @@ class _LogListState extends State<_LogList> {
         final isExpanded = widget.expandedIds.contains(entry.id);
 
         return InkWell(
-          onTap: canOverflow
-              ? () => widget.onToggleExpand(entry.id)
-              : null,
+          onTap: canOverflow ? () => widget.onToggleExpand(entry.id) : null,
           onLongPress: () => _copyEntry(entry),
           child: Container(
             color: bgColor,
@@ -383,8 +388,11 @@ class _LogListState extends State<_LogList> {
                       if (seq != null && widget.seqFilter != seq)
                         GestureDetector(
                           onTap: () => widget.onFilterSeq(seq),
-                          child: Icon(Icons.filter_alt_outlined,
-                              size: 14, color: scheme.primary),
+                          child: Icon(
+                            Icons.filter_alt_outlined,
+                            size: 14,
+                            color: scheme.primary,
+                          ),
                         ),
                     ],
                   ),
@@ -430,8 +438,7 @@ String? _extractSeq(String message) {
 }
 
 /// 判断消息是否可能超出 10 行截断（按换行符启发式估算）。
-bool _likelyOverflow(String message) =>
-    '\n'.allMatches(message).length >= 10;
+bool _likelyOverflow(String message) => '\n'.allMatches(message).length >= 10;
 
 /// 级别 → 颜色。
 Color _levelColor(LogLevel level, ColorScheme scheme) {

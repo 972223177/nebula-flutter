@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background"/>
+    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+    <!-- Android 13+ Themed Icon：系统按主题色蒙版本 drawable 后再着色。
+         必须使用单色矢量（@drawable/ic_launcher_monochrome），不可用
+         @mipmap/ic_launcher_foreground（彩色渐变会被系统裁掉背景）。 -->
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome"/>
+</adaptive-icon>

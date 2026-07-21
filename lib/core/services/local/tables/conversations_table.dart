@@ -1,5 +1,7 @@
 import 'package:drift/drift.dart';
 
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
+
 /// 会话列表 — Drift 表定义
 ///
 /// 字段对齐 [ConversationModel](lib/features/conversation/data/models/conversation_model.dart)
@@ -15,8 +17,10 @@ class Conversations extends Table {
 
   TextColumn get conversationId => text().withLength(min: 1, max: 128)();
   TextColumn get userId => text().withLength(min: 1, max: 32)();
-  TextColumn get type =>
-      text().withLength(min: 1, max: 16).withDefault(const Constant('single'))();
+  IntColumn get type =>
+      /// 会话类型,存 [ConversationType] 枚举整型值
+      /// (PRIVATE=1/GROUP=2,UNKNOWN=0 为哑值),与 proto/SQL DDL 一致。
+      integer().withDefault(Constant(ConversationType.PRIVATE.value))();
   TextColumn get name => text().withLength(max: 64).nullable()();
   TextColumn get avatarUrl => text().withLength(max: 512).nullable()();
   TextColumn get lastMessagePreview => text().withLength(max: 256).nullable()();

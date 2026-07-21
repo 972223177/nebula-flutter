@@ -43,3 +43,9 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Android 12+ SplashScreen API 向后兼容（minSdk < 31 时仍能显示品牌 splash），
+    // 同时为 Theme.SplashScreen 提供资源父类。本项目默认 minSdk=21。
+    implementation("androidx.core:core-splashscreen:1.0.1")
+}

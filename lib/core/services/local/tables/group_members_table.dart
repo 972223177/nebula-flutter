@@ -10,7 +10,7 @@ import 'package:drift/drift.dart';
 ///
 /// **字段对齐**:
 /// - 服务端 `GroupMember` proto(uid/username/displayName/avatarUrl/role/joinedAt)
-/// - 群 ID 复用 `conversations.conversationId`(群 type='group' 的会话),不另建
+/// - 群 ID 复用 `conversations.conversationId`(群 type=ConversationType.GROUP 的会话),不另建
 ///   `groups` 元数据表 — group 元数据(name/avatarUrl) 已在 `conversations` 表
 ///   SSOT 化([ConversationsDao.watchGroups])
 ///
@@ -31,7 +31,7 @@ class GroupMembers extends Table {
   @override
   Set<Column> get primaryKey => {groupId, uid};
 
-  /// 群 ID(对应 conversations.conversationId,type='group')
+  /// 群 ID(对应 conversations.conversationId,type=ConversationType.GROUP)
   TextColumn get groupId => text().withLength(min: 1, max: 128)();
 
   /// 成员 uid

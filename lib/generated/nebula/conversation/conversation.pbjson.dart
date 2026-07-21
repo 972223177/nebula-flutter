@@ -15,6 +15,21 @@ import 'dart:convert' as $convert;
 import 'dart:core' as $core;
 import 'dart:typed_data' as $typed_data;
 
+@$core.Deprecated('Use conversationTypeDescriptor instead')
+const ConversationType$json = {
+  '1': 'ConversationType',
+  '2': [
+    {'1': 'CONVERSATION_TYPE_UNKNOWN', '2': 0},
+    {'1': 'PRIVATE', '2': 1},
+    {'1': 'GROUP', '2': 2},
+  ],
+};
+
+/// Descriptor for `ConversationType`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List conversationTypeDescriptor = $convert.base64Decode(
+    'ChBDb252ZXJzYXRpb25UeXBlEh0KGUNPTlZFUlNBVElPTl9UWVBFX1VOS05PV04QABILCgdQUk'
+    'lWQVRFEAESCQoFR1JPVVAQAg==');
+
 @$core.Deprecated('Use convListReqDescriptor instead')
 const ConvListReq$json = {
   '1': 'ConvListReq',
@@ -186,7 +201,14 @@ const ConversationBrief$json = {
   '1': 'ConversationBrief',
   '2': [
     {'1': 'conversation_id', '3': 1, '4': 1, '5': 9, '10': 'conversationId'},
-    {'1': 'type', '3': 2, '4': 1, '5': 9, '10': 'type'},
+    {
+      '1': 'type',
+      '3': 2,
+      '4': 1,
+      '5': 14,
+      '6': '.com.nebula.chat.conversation.ConversationType',
+      '10': 'type'
+    },
     {'1': 'name', '3': 3, '4': 1, '5': 9, '10': 'name'},
     {'1': 'avatar_url', '3': 4, '4': 1, '5': 9, '10': 'avatarUrl'},
     {'1': 'last_message_id', '3': 5, '4': 1, '5': 3, '10': 'lastMessageId'},
@@ -206,12 +228,13 @@ const ConversationBrief$json = {
 /// Descriptor for `ConversationBrief`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List conversationBriefDescriptor = $convert.base64Decode(
     'ChFDb252ZXJzYXRpb25CcmllZhInCg9jb252ZXJzYXRpb25faWQYASABKAlSDmNvbnZlcnNhdG'
-    'lvbklkEhIKBHR5cGUYAiABKAlSBHR5cGUSEgoEbmFtZRgDIAEoCVIEbmFtZRIdCgphdmF0YXJf'
-    'dXJsGAQgASgJUglhdmF0YXJVcmwSJgoPbGFzdF9tZXNzYWdlX2lkGAUgASgDUg1sYXN0TWVzc2'
-    'FnZUlkEjAKFGxhc3RfbWVzc2FnZV9wcmV2aWV3GAYgASgJUhJsYXN0TWVzc2FnZVByZXZpZXcS'
-    'JgoPbGFzdF9tZXNzYWdlX3RzGAcgASgDUg1sYXN0TWVzc2FnZVRzEiYKD2xhc3RfdXBkYXRlZF'
-    '9hdBgIIAEoA1INbGFzdFVwZGF0ZWRBdBInChBsYXN0X3JlYWRfbXNnX2lkGAkgASgDUg1sYXN0'
-    'UmVhZE1zZ0lk');
+    'lvbklkEkIKBHR5cGUYAiABKA4yLi5jb20ubmVidWxhLmNoYXQuY29udmVyc2F0aW9uLkNvbnZl'
+    'cnNhdGlvblR5cGVSBHR5cGUSEgoEbmFtZRgDIAEoCVIEbmFtZRIdCgphdmF0YXJfdXJsGAQgAS'
+    'gJUglhdmF0YXJVcmwSJgoPbGFzdF9tZXNzYWdlX2lkGAUgASgDUg1sYXN0TWVzc2FnZUlkEjAK'
+    'FGxhc3RfbWVzc2FnZV9wcmV2aWV3GAYgASgJUhJsYXN0TWVzc2FnZVByZXZpZXcSJgoPbGFzdF'
+    '9tZXNzYWdlX3RzGAcgASgDUg1sYXN0TWVzc2FnZVRzEiYKD2xhc3RfdXBkYXRlZF9hdBgIIAEo'
+    'A1INbGFzdFVwZGF0ZWRBdBInChBsYXN0X3JlYWRfbXNnX2lkGAkgASgDUg1sYXN0UmVhZE1zZ0'
+    'lk');
 
 @$core.Deprecated('Use groupCreatedPayloadDescriptor instead')
 const GroupCreatedPayload$json = {

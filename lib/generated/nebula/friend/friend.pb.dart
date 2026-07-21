@@ -695,7 +695,7 @@ class FriendRequestItem extends $pb.GeneratedMessage {
     $core.String? fromUsername,
     $core.String? fromAvatar,
     $core.String? message,
-    $core.String? status,
+    FriendRequestStatus? status,
     $fixnum.Int64? createdAt,
     FriendRequestDirection? direction,
   }) {
@@ -730,7 +730,8 @@ class FriendRequestItem extends $pb.GeneratedMessage {
     ..aOS(3, _omitFieldNames ? '' : 'fromUsername')
     ..aOS(4, _omitFieldNames ? '' : 'fromAvatar')
     ..aOS(5, _omitFieldNames ? '' : 'message')
-    ..aOS(6, _omitFieldNames ? '' : 'status')
+    ..aE<FriendRequestStatus>(6, _omitFieldNames ? '' : 'status',
+        enumValues: FriendRequestStatus.values)
     ..aInt64(7, _omitFieldNames ? '' : 'createdAt')
     ..aE<FriendRequestDirection>(8, _omitFieldNames ? '' : 'direction',
         enumValues: FriendRequestDirection.values)
@@ -801,9 +802,9 @@ class FriendRequestItem extends $pb.GeneratedMessage {
   void clearMessage() => $_clearField(5);
 
   @$pb.TagNumber(6)
-  $core.String get status => $_getSZ(5);
+  FriendRequestStatus get status => $_getN(5);
   @$pb.TagNumber(6)
-  set status($core.String value) => $_setString(5, value);
+  set status(FriendRequestStatus value) => $_setField(6, value);
   @$pb.TagNumber(6)
   $core.bool hasStatus() => $_has(5);
   @$pb.TagNumber(6)

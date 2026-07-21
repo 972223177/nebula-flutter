@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/generated/nebula/friend/friend.pbenum.dart';
 import 'package:nebula_flutter/features/contact/providers/friend_request_view_model.dart';
+import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/features/contact/ui/friend_request_page.dart';
 
 /// 直接返回 Ready 态（绕过真实网络/DB），操作按钮为 no-op。
@@ -29,7 +31,10 @@ void main() {
         overrides: [
           friendRequestViewModelProvider.overrideWith(() => _FakeFRNotifier(reqs)),
         ],
-        child: const MaterialApp(home: FriendRequestPage()),
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const FriendRequestPage(),
+        ),
       ),
     );
   }
@@ -41,7 +46,7 @@ void main() {
       toUid: 2,
       fromUsername: 'bob',
       fromAvatar: '',
-      status: 'PENDING',
+      status: FriendRequestStatus.PENDING,
       createdAt: 0,
     );
     await pump(tester, [req]);

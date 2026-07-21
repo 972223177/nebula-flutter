@@ -1,16 +1,27 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 import 'package:nebula_flutter/core/services/grpc/pending_pool.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 
 void main() {
   group('PendingPool', () {
     late PendingPool pool;
 
-    setUp(() => pool = PendingPool());
+    setUp(() {
+      pool = PendingPool();
+      // 清空全局 LogBuffer,避免跨测试污染。
+      LogBuffer.clear();
+    });
+
+    /// 提取 PendingPool 的 warning 日志,排除其他 tag 干扰。
+    List<LogEntry> pendingPoolWarnings() => LogBuffer.entries
+        .where((e) => e.tag == 'PendingPool' && e.level == LogLevel.warning)
+        .toList();
 
     test('register 返回 UUID 且 completer 未完成', () {
       final c = Completer<GrpcResponse>();
@@ -108,31 +119,43 @@ void main() {
 
     // ─── cancelToken 路径（P2-3 补充）───
 
-    test('cancelToken.cancel() 移除 pending，completer 永不完成', () async {
+    test('cancelToken.cancel() 完成 pending 并标记为已取消', () async {
       final c = Completer<GrpcResponse>();
       final token = CancelToken();
       pool.register(c, cancelToken: token);
       expect(pool.size, 1);
 
       token.cancel();
-      // 等几个 microtask 让 then 回调跑完
       await Future<void>.delayed(Duration.zero);
       expect(pool.size, 0);
-      // completer 永远未完成（这是设计：PendingPool 移除但不 complete）
-      expect(c.isCompleted, isFalse);
+      // completer 被 complete（不是永久挂起）
+      expect(c.isCompleted, isTrue);
+      final r = await c.future;
+      expect(r.code, GrpcErrorCode.requestCancelled);
+      expect(r.message, '请求已取消');
     });
 
-    test('cancelToken.cancel() 后服务端响应无影响（不会复活 pending）', () async {
+    test('cancelToken.cancel() 后服务端响应无影响（不会双重 complete）', () async {
       final c = Completer<GrpcResponse>();
       final token = CancelToken();
       final id = pool.register(c, cancelToken: token);
 
       token.cancel();
       await Future<void>.delayed(Duration.zero);
-      // 此时 c 已被 onDone 清理路径摘除
+      // 此时 c 已被 cancelToken 回调 complete（requestCancelled）
+      expect(c.isCompleted, isTrue);
+
+      // 服务端晚到响应：不应 double-complete（已有 isCompleted 守卫）
       final ok = pool.complete(id, const GrpcResponse(code: 200));
       expect(ok, isFalse, reason: 'cancel 后的 requestId 不应再匹配成功');
-      expect(c.isCompleted, isFalse);
+
+      // 验证日志分类
+      final warnings = pendingPoolWarnings();
+      expect(
+        warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+        isNotEmpty,
+        reason: 'cancel 后服务端晚到响应应走"窗口过期"分支',
+      );
     });
 
     test('正常 complete 后 cancelToken.cancel() 不报错', () async {
@@ -145,9 +168,8 @@ void main() {
       expect((await c.future).code, 200);
 
       // 已 complete 后再 cancel token，whenCancel.then 回调内
-      // if (!completer.isCompleted) onDone() 守卫通过 → 无副作用
+      // if (!completer.isCompleted) 守卫通过 → 不触发 complete
       token.cancel();
-      // 给 then 链跑完
       await Future<void>.delayed(Duration.zero);
       expect(pool.size, 0);
     });
@@ -164,8 +186,8 @@ void main() {
       t1.cancel();
       await Future<void>.delayed(Duration.zero);
       expect(pool.size, 1, reason: '只有 c1 被清理，c2 应保留');
-      expect(c1.isCompleted, isFalse);
-      expect(c2.isCompleted, isFalse);
+      expect(c1.isCompleted, isTrue, reason: 'c1 应被 complete（requestCancelled）');
+      expect(c2.isCompleted, isFalse, reason: 'c2 不受影响');
     });
 
     test('register 不传 cancelToken 时行为不变（兼容旧调用）', () {
@@ -176,5 +198,243 @@ void main() {
       // 不会因为 cancelToken 路径报错
       expect(pool.size, 1, reason: 'complete 的 id 找不到，pool 保持原状');
     });
+
+    // ─── forceComplete 路径必须把 requestId 加进 _lateWindow（fix: 修复误报为"未注册"）───
+    //
+    // 之前 30s 超时、cancelToken 取消、completeError 三条 forceComplete 路径都漏
+    // 标 _lateWindow，导致服务端晚到的响应被 complete() 走"未注册"分支。
+    // 修复后应统一走"窗口过期后晚到响应"分支。
+
+    test('30s 超时 forceComplete 后服务端响应 → 走"窗口过期后晚到响应"分支', () {
+      fakeAsync((async) {
+        final c = Completer<GrpcResponse>();
+        final id = pool.register(c);
+
+        // 推进虚拟时间触发 30s 超时 Timer
+        async.elapse(const Duration(seconds: 31));
+
+        // 30s 超时已 forceComplete
+        expect(c.isCompleted, isTrue);
+        expect(pool.size, 0);
+
+        // 服务端晚到响应
+        final ok = pool.complete(id, const GrpcResponse(code: 200));
+        expect(ok, isFalse, reason: '30s 超时后 _pending 已无此 id');
+
+        // 验证日志分类：必须是"窗口过期后晚到响应"，不能是"未注册"
+        final warnings = pendingPoolWarnings();
+        expect(
+          warnings.where((w) => w.message.contains('收到未注册的响应')),
+          isEmpty,
+          reason: '30s 超时后服务端晚到应走"窗口过期"分支',
+        );
+        expect(
+          warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+          isNotEmpty,
+        );
+      });
+    });
+
+    test(
+      'cancelToken.cancel() 后服务端响应 → 走"窗口过期后晚到响应"分支',
+      () async {
+        final c = Completer<GrpcResponse>();
+        final token = CancelToken();
+        final id = pool.register(c, cancelToken: token);
+
+        token.cancel();
+        await Future<void>.delayed(Duration.zero);
+        expect(pool.size, 0);
+        // 取消路径现在会 complete completer（不挂起 Future）
+        expect(c.isCompleted, isTrue);
+        final r = await c.future;
+        expect(r.code, GrpcErrorCode.requestCancelled);
+
+        // 服务端晚到响应
+        final ok = pool.complete(id, const GrpcResponse(code: 200));
+        expect(ok, isFalse, reason: 'cancel 后 _pending 已无此 id');
+
+        // 验证日志分类
+        final warnings = pendingPoolWarnings();
+        expect(
+          warnings.where((w) => w.message.contains('收到未注册的响应')),
+          isEmpty,
+          reason: 'cancel 后服务端晚到应走"窗口过期"分支',
+        );
+        expect(
+          warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+          isNotEmpty,
+        );
+      },
+    );
+
+    test(
+      'completeError 后服务端响应 → 走"窗口过期后晚到响应"分支',
+      () async {
+        final c = Completer<GrpcResponse>();
+        final id = pool.register(c);
+
+        // isolate 上报错误,强制完成 pending
+        final ok1 = pool.completeError(id, '连接已断开');
+        expect(ok1, isTrue);
+        expect(pool.size, 0);
+        final r = await c.future;
+        expect(r.code, GrpcErrorCode.internalError);
+
+        // 服务端晚到响应
+        final ok2 = pool.complete(id, const GrpcResponse(code: 200));
+        expect(ok2, isFalse, reason: 'completeError 后 _pending 已无此 id');
+
+        // 验证日志分类
+        final warnings = pendingPoolWarnings();
+        expect(
+          warnings.where((w) => w.message.contains('收到未注册的响应')),
+          isEmpty,
+          reason: 'completeError 后服务端晚到应走"窗口过期"分支',
+        );
+        expect(
+          warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+          isNotEmpty,
+        );
+      },
+    );
+
+    test(
+      '同一 forceComplete id 多次晚到响应 → _lateWindow 不累积',
+      () async {
+        // 验证:complete() 命中 _lateWindow 后 remove,避免同一 id 重复触发晚到告警时
+        // set 一直增长(UUID 唯一,理论上不会,但晚到响应可能因服务端重发多次到达)。
+        final c = Completer<GrpcResponse>();
+        final token = CancelToken();
+        final id = pool.register(c, cancelToken: token);
+        token.cancel();
+        await Future<void>.delayed(Duration.zero);
+
+        // 模拟服务端多次重发同一 requestId 的响应
+        for (var i = 0; i < 3; i++) {
+          pool.complete(id, const GrpcResponse(code: 200));
+        }
+
+        // 第一次命中 _lateWindow → warning
+        // 第二/三次 _lateWindow 已被 remove → 走"未注册"分支(语义正确:forceComplete 后多次重发
+        // 只能告警一次,后续重复收到视为新出现的"未注册")
+        final warnings = pendingPoolWarnings();
+        expect(
+          warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+          hasLength(1),
+          reason: '同一 forceComplete id 只第一次晚到响应走"窗口过期"分支',
+        );
+      },
+    );
+
+    test('startLateWindow 超时后服务端响应 → 走"窗口过期后晚到响应"分支', () {
+      // startLateWindow 路径原本就 _lateWindow.add(id)(已有逻辑),本测试作为对照,
+      // 证明四条 forceComplete 路径的分类行为在修复后完全一致。
+      fakeAsync((async) {
+        final c = Completer<GrpcResponse>();
+        final id = pool.register(c);
+
+        pool.startLateWindow();
+        // 推进虚拟时间触发 30s 晚到窗口
+        async.elapse(const Duration(seconds: 31));
+
+        expect(c.isCompleted, isTrue);
+        expect(pool.size, 0);
+
+        // 服务端晚到响应
+        pool.complete(id, const GrpcResponse(code: 200));
+
+        final warnings = pendingPoolWarnings();
+        expect(warnings.where((w) => w.message.contains('未注册的响应')), isEmpty);
+        expect(
+          warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+          isNotEmpty,
+        );
+      });
+    });
+
+    // ─── drain 路径 _lateWindow 语义修复 ───
+    //
+    // 之前 drain() 直接 clear _lateWindow 而不 add 当前 id，导致请求被连接断开排空后，
+    // 服务端晚到的响应走"未注册"分支 —— 与其他三条 forceComplete 路径(超时/cancelToken/
+    // completeError)行为不一致。
+    // 修复后 drain() 排空前将 id 加入 _lateWindow，晚到响应统一走"窗口过期"分支。
+
+    test('drain 后服务端响应 → 走"窗口过期后晚到响应"分支（修复前是"未注册"）', () async {
+      final c = Completer<GrpcResponse>();
+      final id = pool.register(c);
+
+      pool.drain('连接已断开');
+      expect(pool.size, 0);
+      final r = await c.future;
+      expect(r.code, GrpcErrorCode.connectionReset);
+
+      // 服务端晚到响应：应走"窗口过期"分支而非"未注册"
+      pool.complete(id, const GrpcResponse(code: 200));
+
+      final warnings = pendingPoolWarnings();
+      expect(
+        warnings.where((w) => w.message.contains('收到未注册的响应')),
+        isEmpty,
+        reason: 'drain 后的晚到响应应走"窗口过期"分支',
+      );
+      expect(
+        warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+        isNotEmpty,
+      );
+    });
+
+    test(
+      'drain 后 _flushSendBuffer 竞态场景：请求被排空后仍有响应到达，正确分类',
+      () async {
+        // 模拟 connected → _flushSendBuffer → disconnected 竞态：
+        // 1. register 请求
+        // 2. drain 排空(连接断开)
+        // 3. 服务端响应晚到
+        final c = Completer<GrpcResponse>();
+        final id = pool.register(c);
+        pool.drain('连接已断开');
+        expect(c.isCompleted, isTrue);
+
+        // 服务端晚到响应
+        final ok = pool.complete(id, const GrpcResponse(code: 200));
+        expect(ok, isFalse, reason: '已 drain 的请求不应匹配成功');
+
+        final warnings = pendingPoolWarnings();
+        expect(
+          warnings.where((w) => w.message.contains('收到未注册的响应')),
+          isEmpty,
+          reason: 'drain 竞态场景下晚到响应应走"窗口过期"分支',
+        );
+      },
+    );
+
+    test(
+      'startLateWindow 清理上一轮 drain 的 _lateWindow，新连接周期响应视为"未注册"',
+      () async {
+        // 模拟：连接断开 → drain → 重连 → 新连接上收到旧周期响应
+        final c = Completer<GrpcResponse>();
+        final id = pool.register(c);
+        pool.drain('连接已断开');
+        await c.future;
+
+        // 旧周期结束，新连接开始
+        pool.startLateWindow();
+        // 旧周期的请求 id 在新连接上到达
+        pool.complete(id, const GrpcResponse(code: 200));
+
+        final warnings = pendingPoolWarnings();
+        expect(
+          warnings.where((w) => w.message.contains('收到窗口过期后晚到响应')),
+          isEmpty,
+          reason: '新连接周期不应识别旧周期的 id',
+        );
+        expect(
+          warnings.where((w) => w.message.contains('收到未注册的响应')),
+          isNotEmpty,
+          reason: '跨连接周期的旧 id 应为"未注册"',
+        );
+      },
+    );
   });
 }

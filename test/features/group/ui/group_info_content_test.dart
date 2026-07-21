@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/features/group/providers/group_info_view_model.dart';
+import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/features/group/ui/group_info_content.dart';
 
 void main() {
@@ -15,6 +16,7 @@ void main() {
     var entered = false;
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.dark,
         home: GroupInfoContent(
           group: const GroupModel(
             groupId: 'group:55',
@@ -50,6 +52,7 @@ void main() {
     var entered = false;
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.dark,
         home: GroupInfoContent(
           group: const GroupModel(
             groupId: 'group:55',
@@ -112,6 +115,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.dark,
         home: GroupInfoContent(
           group: const GroupModel(
             groupId: 'group:55',

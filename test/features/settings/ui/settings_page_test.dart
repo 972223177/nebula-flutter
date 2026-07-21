@@ -14,8 +14,8 @@ import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 import 'package:nebula_flutter/features/settings/providers/privacy_notifier.dart';
-import 'package:nebula_flutter/features/settings/ui/settings_page.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
+import 'package:nebula_flutter/features/settings/ui/settings_page.dart';
 
 class FakeDetector extends PlatformCapabilityDetector {
   @override
@@ -29,14 +29,14 @@ class FakeLlmEngineChannel extends LlmEngineChannel {
 
 class FakeModelManager extends ModelManager {
   FakeModelManager()
-      : super(
-          FakeLlmEngineChannel(),
-          FakeLlmEngineChannel(),
-          FakeDetector(),
-          // ModelStorageRepository 默认构造（无参）。
-          // ignore: invalid_use_of_visible_for_testing_member
-          ModelStorageRepository(),
-        );
+    : super(
+        FakeLlmEngineChannel(),
+        FakeLlmEngineChannel(),
+        FakeDetector(),
+        // ModelStorageRepository 默认构造（无参）。
+        // ignore: invalid_use_of_visible_for_testing_member
+        ModelStorageRepository(),
+      );
 }
 
 /// 设备能力检测源假实现：直接返回固定态，跳过父类 build() 的真实 detect() kickoff。
@@ -49,8 +49,11 @@ class FakeModelSetupNotifier extends ModelSetupNotifier {
 
 class FakeModelProvider extends ModelProvider {
   @override
-  ModelProviderState build() =>
-      const ModelProviderReady(aiEnabled: false, defaultModelId: null, downloadedIds: []);
+  ModelProviderState build() => const ModelProviderReady(
+    aiEnabled: false,
+    defaultModelId: null,
+    downloadedIds: [],
+  );
 
   /// 测试桩：跳过父类的 `forceUnload`（依赖未初始化的 `_manager`），仅更新状态与
   /// pref，用于验证「暂不使用」分支闭环，避免 late 初始化错误。
@@ -70,10 +73,10 @@ class FakeModelProvider extends ModelProvider {
 class FakeModelProviderDownloaded extends ModelProvider {
   @override
   ModelProviderState build() => const ModelProviderReady(
-        aiEnabled: false,
-        defaultModelId: 'qwen3',
-        downloadedIds: ['qwen3'],
-      );
+    aiEnabled: false,
+    defaultModelId: 'qwen3',
+    downloadedIds: ['qwen3'],
+  );
 
   @override
   Future<void> disableAi() async {
@@ -132,19 +135,26 @@ Future<ProviderScope> _scope({
   // 设备能力以 modelSetupNotifierProvider 为 SSOT（与设置页生产代码一致，替换原本
   // 误用的占位 Provider）。supported 切换 Supported/Unsupported
   // 两套态；检测中用例直接用 setupState 直传。
-  final setup = setupState ??
+  final setup =
+      setupState ??
       (supported
           ? const ModelSetupSupported(GpuBackend.cpu)
           : const ModelSetupUnsupported('测试设备不支持'));
   return ProviderScope(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
-      modelSetupNotifierProvider.overrideWith(() => FakeModelSetupNotifier(setup)),
-      modelProviderProvider.overrideWith(() => modelProvider ?? FakeModelProvider()),
+      modelSetupNotifierProvider.overrideWith(
+        () => FakeModelSetupNotifier(setup),
+      ),
+      modelProviderProvider.overrideWith(
+        () => modelProvider ?? FakeModelProvider(),
+      ),
       privacyNotifierProvider.overrideWith(() => FakePrivacyNotifier()),
-      modelManagerProvider.overrideWithValue(modelManager ?? FakeModelManager()),
+      modelManagerProvider.overrideWithValue(
+        modelManager ?? FakeModelManager(),
+      ),
     ],
-    child: const MaterialApp(home: SettingsPage()),
+    child: MaterialApp(theme: AppTheme.dark, home: const SettingsPage()),
   );
 }
 
@@ -189,49 +199,61 @@ void main() {
   });
 
   testWidgets('模型信息条目（loaded）：subtitle 含 metaLine + 后端·状态', (tester) async {
-    await tester.pumpWidget(await _scope(
-      supported: true,
-      modelManager: FakeModelManagerLoaded(),
-    ));
+    await tester.pumpWidget(
+      await _scope(supported: true, modelManager: FakeModelManagerLoaded()),
+    );
     expect(find.text('模型信息'), findsOneWidget);
-    final meta = kModelScopeModels.firstWhere((m) => m.id == 'minicpm5').metaLine;
+    final meta = kModelScopeModels
+        .firstWhere((m) => m.id == 'minicpm5')
+        .metaLine;
     expect(find.textContaining(meta), findsOneWidget);
     expect(find.textContaining('metal · 已就绪'), findsOneWidget);
   });
 
   testWidgets('模型信息条目（scope 外 id）：回退显示原始 id 而非"未加载模型"', (tester) async {
-    await tester.pumpWidget(await _scope(
-      supported: true,
-      modelManager: FakeModelManagerCustomId('custom_model'),
-    ));
+    await tester.pumpWidget(
+      await _scope(
+        supported: true,
+        modelManager: FakeModelManagerCustomId('custom_model'),
+      ),
+    );
     expect(find.textContaining('custom_model'), findsOneWidget);
     expect(find.text('未加载模型'), findsNothing);
   });
 
   testWidgets('设备能力检测中时 应 显示"正在检测设备能力…"且开关置灰', (tester) async {
-    await tester.pumpWidget(await _scope(setupState: const ModelSetupChecking()));
+    await tester.pumpWidget(
+      await _scope(setupState: const ModelSetupChecking()),
+    );
     expect(find.text('正在检测设备能力…'), findsOneWidget);
-    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
+    final tile = tester.widget<Switch>(
+      find.byKey(const Key('aiEnabledSwitch')),
+    );
     expect(tile.onChanged, isNull);
   });
 
   testWidgets('模型信息条目（已下载未加载）：subtitle 含 已下载·待加载', (tester) async {
-    await tester.pumpWidget(await _scope(
-      supported: true,
-      modelManager: FakeModelManager(),
-      modelProvider: FakeModelProviderDownloaded(),
-    ));
+    await tester.pumpWidget(
+      await _scope(
+        supported: true,
+        modelManager: FakeModelManager(),
+        modelProvider: FakeModelProviderDownloaded(),
+      ),
+    );
     expect(find.textContaining('已下载 · 待加载'), findsOneWidget);
   });
 
-  testWidgets('设备不支持时 AI 开关置灰（SwitchListTile.onChanged 为 null）', (tester) async {
+  testWidgets('设备不支持时 AI 开关置灰（Switch.onChanged 为 null）', (tester) async {
     await tester.pumpWidget(await _scope(supported: false));
-    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
+    final tile = tester.widget<Switch>(
+      find.byKey(const Key('aiEnabledSwitch')),
+    );
     expect(tile.onChanged, isNull);
   });
 
-  testWidgets('首次开启确认「同意并启用」后开关立即生效（enableAi 被调用，aiEnabled=true）',
-      (tester) async {
+  testWidgets('首次开启确认「同意并启用」后开关立即生效（enableAi 被调用，aiEnabled=true）', (
+    tester,
+  ) async {
     final scope = await _scope(supported: true);
     await tester.pumpWidget(scope);
     final container = ProviderScope.containerOf(
@@ -257,12 +279,13 @@ void main() {
     final state = container.read(modelProviderProvider);
     expect(state, isA<ModelProviderReady>());
     expect((state as ModelProviderReady).aiEnabled, isTrue);
-    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
+    final tile = tester.widget<Switch>(
+      find.byKey(const Key('aiEnabledSwitch')),
+    );
     expect(tile.value, isTrue);
   });
 
-  testWidgets('首次开启点「暂不使用」后开关保持关闭并记录拒绝（disableAi 被调用）',
-      (tester) async {
+  testWidgets('首次开启点「暂不使用」后开关保持关闭并记录拒绝（disableAi 被调用）', (tester) async {
     final scope = await _scope(supported: true);
     await tester.pumpWidget(scope);
     final container = ProviderScope.containerOf(
@@ -278,7 +301,9 @@ void main() {
     final state = container.read(modelProviderProvider);
     expect(state, isA<ModelProviderReady>());
     expect((state as ModelProviderReady).aiEnabled, isFalse);
-    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('aiEnabledSwitch')));
+    final tile = tester.widget<Switch>(
+      find.byKey(const Key('aiEnabledSwitch')),
+    );
     expect(tile.value, isFalse);
     // 记录拒绝，避免下次进入重复弹窗（与原弹窗内 disableAi 行为一致）
     final prefs = await SharedPreferences.getInstance();
@@ -308,7 +333,10 @@ void main() {
     expect(find.text('已开启 AI 智能回复'), findsOneWidget);
 
     // 开启「禁用聊天记录上下文」（此时 AI 已开，开关可用）→ 反馈
-    await tester.tap(find.widgetWithText(SwitchListTile, '禁用聊天记录上下文'));
+    // plan 极光主题 C：原 SwitchListTile 改为 NebulaListTile+Switch，
+    // NebulaListTile.onTap 同步转发到 _onContextToggle，整行可点击
+    // 触发与原 SwitchListTile 等价的行为。
+    await tester.tap(find.text('禁用聊天记录上下文'));
     await tester.pumpAndSettle();
     expect(find.text('已禁用聊天记录上下文'), findsOneWidget);
 

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/nebula_avatar.dart';
 import 'generating_markdown_body.dart';
 
 /// AI 消息气泡（左对齐，Markdown 渲染）。纯展示组件，不含动画逻辑；
@@ -36,10 +37,13 @@ class AiMessageBubble extends StatelessWidget {
           // 头像
           Padding(
             padding: const EdgeInsets.only(left: AppSpacing.lg),
-            child: CircleAvatar(
+            child: NebulaAvatar(
               radius: 14,
-              backgroundColor: scheme.primaryContainer,
-              child: Text(roleIcon, style: const TextStyle(fontSize: 14)),
+              glowOpacity: 0.4,
+              glowBlur: 16,
+              glowSpread: 0,
+              initials: roleIcon,
+              textStyle: const TextStyle(fontSize: 14),
             ),
           ),
           AppSpacing.gapSm,

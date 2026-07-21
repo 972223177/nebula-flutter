@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Nebula 品牌色（与 AppTheme._seedColor #4A90D9 一致） -->
-    <color name="launch_background_color">#4A90D9</color>
+    <!-- 启动屏背景：极光深紫（与 AppColors.seed 暗化版 #1A1545 对齐，
+         见 tools/generate_app_icon.py 的暗色极光底；与图标主稿同源）。 -->
+    <color name="launch_background_color">#1A1545</color>
 </resources>

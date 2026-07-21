@@ -11,7 +11,7 @@ import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dar
 class ConversationModel {
   final String conversationId;
   final int userId; // 多用户隔离字段(D-02)
-  final String type; // 'single' | 'group'
+  final ConversationType type; // PRIVATE | GROUP
   final String? name;
   final String? avatarUrl;
   final String? lastMessagePreview;
@@ -24,7 +24,7 @@ class ConversationModel {
   const ConversationModel({
     required this.conversationId,
     required this.userId, // 02-09 切换为必填（多用户隔离）
-    this.type = 'single',
+    this.type = ConversationType.PRIVATE,
     this.name,
     this.avatarUrl,
     this.lastMessagePreview,
@@ -49,7 +49,9 @@ class ConversationModel {
     return ConversationModel(
       conversationId: pb.conversationId,
       userId: userId,
-      type: pb.type.isEmpty ? 'single' : pb.type,
+      type: pb.type == ConversationType.CONVERSATION_TYPE_UNKNOWN
+          ? ConversationType.PRIVATE
+          : pb.type,
       name: pb.name.isEmpty ? null : pb.name,
       avatarUrl: pb.avatarUrl.isEmpty ? null : pb.avatarUrl,
       lastMessagePreview:
@@ -70,7 +72,7 @@ class ConversationModel {
     return ConversationsCompanion(
       conversationId: Value(conversationId),
       userId: Value(userId.toString()),
-      type: Value(type),
+      type: Value(type.value),
       name: Value(name),
       avatarUrl: Value(avatarUrl),
       lastMessagePreview: Value(lastMessagePreview),
@@ -86,7 +88,7 @@ class ConversationModel {
     return ConversationModel(
       conversationId: data.conversationId,
       userId: int.parse(data.userId),
-      type: data.type,
+      type: ConversationType.valueOf(data.type) ?? ConversationType.PRIVATE,
       name: data.name,
       avatarUrl: data.avatarUrl,
       lastMessagePreview: data.lastMessagePreview,
@@ -132,7 +134,8 @@ class ConversationModel {
     return ConversationModel(
       conversationId: json['conversationId'] as String? ?? '',
       userId: json['userId'] as int? ?? 0,
-      type: json['type'] as String? ?? 'single',
+      type: ConversationType.valueOf(json['type'] as int? ?? 0) ??
+          ConversationType.PRIVATE,
       name: json['name'] as String?,
       avatarUrl: json['avatarUrl'] as String?,
       lastMessagePreview: json['lastMessagePreview'] as String?,
@@ -147,7 +150,7 @@ class ConversationModel {
   Map<String, dynamic> toJson() => {
         'conversationId': conversationId,
         'userId': userId,
-        'type': type,
+        'type': type.value,
         'name': name,
         'avatarUrl': avatarUrl,
         'lastMessagePreview': lastMessagePreview,

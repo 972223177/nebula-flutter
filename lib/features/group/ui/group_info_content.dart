@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/widgets/refreshable_list_view.dart';
+import '../../../../core/widgets/nebula_avatar.dart';
+import '../../../../core/widgets/nebula_refreshable.dart';
+import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../data/models/group_model.dart';
 import '../providers/group_info_view_model.dart';
@@ -47,10 +49,10 @@ class GroupInfoContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // 仅返回内容 body，Scaffold/AppBar 由父级 GroupInfoPage 统一管理，避免嵌套 Scaffold 双重 AppBar。
-    return RefreshableListView(
+    return NebulaRefreshable(
       showDesktopButton: false, // AppBar 已有刷新按钮
       onRefresh: onRefresh,
-      isEmpty: false,
+
       // 统一滚动容器：外层 CustomScrollView + 内层 SliverList 承载成员列表，
       // 取代原先「外层 ListView + 内层 ListView(shrinkWrap)」的双滚动容器，
       // 避免内层 shrinkWrap 强制测量全部子项造成的布局抖动（U4）。
@@ -62,15 +64,15 @@ class GroupInfoContent extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Column(
                 children: [
-                  CircleAvatar(
+                  NebulaAvatar(
                     radius: 40,
-                    backgroundColor: theme.colorScheme.primaryContainer,
-                    child: Text(
-                      group.name.isNotEmpty
-                          ? group.name[0].toUpperCase()
-                          : '?',
-                      style: theme.textTheme.headlineMedium,
-                    ),
+                    glowOpacity: 0.35,
+                    glowBlur: 22,
+                    glowSpread: 0,
+                    initials: group.name.isNotEmpty
+                        ? group.name[0].toUpperCase()
+                        : '?',
+                    textStyle: theme.textTheme.headlineMedium,
                   ),
                   const SizedBox(height: 12),
                   Text(group.name, style: theme.textTheme.titleLarge),
@@ -100,8 +102,10 @@ class GroupInfoContent extends StatelessWidget {
               ),
             ),
           ),
-          // 成员列表：SliverList.builder（等价于 ListView.builder 的懒构建，
-          // 与外层 CustomScrollView 共享同一滚动上下文，无需 NeverScrollableScrollPhysics）。
+          // 成员列表：SliverList.builder（虚拟化按 tile 高度累加 itemExtent）。
+          // R2 例外：Sliver 无法容纳 Column 型容器，故此处不套 [NebulaGroup]
+          // 容器；原本靠 [GroupMemberTile.groupColor] 形成的软分组底色已按
+          // Phase 14 迁移要求移除，成员列表直接以裸 tile 呈现（属已批准例外）。
           SliverList.builder(
             itemCount: members.length,
             itemBuilder: (context, index) {
@@ -123,11 +127,26 @@ class GroupInfoContent extends StatelessWidget {
                 children: [
                   SizedBox(
                     width: double.infinity,
-                    child: FilledButton.icon(
-                      // 进行中(踢人/邀请/退出)禁用，避免 pop 触发 Notifier dispose 取消进行中的操作。
-                      onPressed: isOperating ? null : onEnterChat,
-                      icon: const Icon(Icons.chat_outlined),
-                      label: const Text('进入群聊'),
+                    // 主 CTA「进入群聊」外裹品牌主色光晕，呼应 home 主 CTA /
+                    // 聊天发送按钮品牌语言。borderRadius 取 20 近似 M3
+                    // FilledButton 体育场形，使投影与按钮外形贴合。
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusLg,
+                        ),
+                        boxShadow: AppElevation.glow(
+                          theme.colorScheme.primary,
+                          opacity: 0.35,
+                          blur: 18,
+                        ),
+                      ),
+                      child: FilledButton.icon(
+                        // 进行中(踢人/邀请/退出)禁用，避免 pop 触发 Notifier dispose 取消进行中的操作。
+                        onPressed: isOperating ? null : onEnterChat,
+                        icon: const Icon(Icons.chat_outlined),
+                        label: const Text('进入群聊'),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -144,8 +163,10 @@ class GroupInfoContent extends StatelessWidget {
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       onPressed: isOperating ? null : () => onLeave(group.name),
-                      icon: Icon(Icons.exit_to_app,
-                          color: theme.colorScheme.error),
+                      icon: Icon(
+                        Icons.exit_to_app,
+                        color: theme.colorScheme.error,
+                      ),
                       label: Text(
                         '退出群聊',
                         style: TextStyle(color: theme.colorScheme.error),

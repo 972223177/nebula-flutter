@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/features/chat/ui/message_bubble.dart';
 
 /// MessageBubble 宽度约束测试。
@@ -37,7 +38,7 @@ void main() {
         child: bubble,
       );
     }
-    return MaterialApp(home: Scaffold(body: bubble));
+    return MaterialApp(theme: AppTheme.dark, home: Scaffold(body: bubble));
   }
 
   /// 取气泡内容 [Container] 的渲染宽度。

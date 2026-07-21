@@ -97,7 +97,14 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     window_class.hInstance = GetModuleHandle(nullptr);
     window_class.hIcon =
         LoadIcon(window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
-    window_class.hbrBackground = 0;
+    // Win32 窗口背景画刷 — 极光深紫 #1A1545（与 Android launch_background_color
+    // / macOS nebulaBrandColor / Flutter AppColors.seedDeep 同源），避免
+    // FlutterEngine 首帧前的黑/白闪烁暴露原生 window background。
+    // 由进程级 static 在 RegisterClass 首次调用时 lazy 创建，进程结束时由 OS
+    // 回收 GDI 句柄（无需手动 DeleteObject）。
+    static HBRUSH brand_background_brush =
+        CreateSolidBrush(RGB(0x1A, 0x15, 0x45));
+    window_class.hbrBackground = brand_background_brush;
     window_class.lpszMenuName = nullptr;
     window_class.lpfnWndProc = Win32Window::WndProc;
     RegisterClass(&window_class);

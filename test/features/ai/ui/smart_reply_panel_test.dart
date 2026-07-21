@@ -191,7 +191,7 @@ void main() {
   // 关闭“多次创建 AppDatabase”的 debug 警告，避免噪声。
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
-  testWidgets('打开面板(空草稿)：标题/刷新/关闭/AIGC 标识 + 请先输入提示',
+  testWidgets('打开面板(空草稿)：标题/刷新/AIGC 标识 + 请先输入提示',
       (tester) async {
     final container = _makeContainer();
     // 模拟 ChatPage 的常驻 watch，避免 autoDispose 在面板建立 watch 前回收 notifier。
@@ -200,17 +200,16 @@ void main() {
     await tester.tap(find.byKey(const Key('openPanel')));
     await tester.pumpAndSettle();
 
-    // 标题与操作按钮。
+    // 标题与刷新按钮（关闭按钮已移除，由原生 barrier tap / 手柄甩动接管）。
     expect(find.text('AI 建议'), findsOneWidget);
     expect(find.byIcon(Icons.refresh), findsOneWidget);
-    expect(find.byIcon(Icons.close), findsOneWidget);
     // 合规标识常驻底部（注意含「AI」前缀，由 SmartReplyAiTag 渲染）。
     expect(find.text('「AI」由 AI 生成，仅供参考'), findsOneWidget);
     // E2/b9：空草稿润色态提示。
     expect(find.text('请先输入…'), findsOneWidget);
 
-    // 显式关闭，避免 teardown 期间卸载 notifier 触发 UnmountedRef 断言。
-    await tester.tap(find.byIcon(Icons.close));
+    // 点击遮罩 dismiss（原生关闭路径 #1），避免 teardown 期间卸载 notifier 触发 UnmountedRef 断言。
+    await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
   });
 
@@ -233,12 +232,11 @@ void main() {
     expect(container.read(chatInputControllerProvider(_kConvId)).text, '回复一');
     expect(find.text('AI 建议'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.close));
+    await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
   });
 
-  testWidgets('关闭按钮：关闭面板并触发 closePanel（候选不再可见）',
-      (tester) async {
+  testWidgets('拖拽手柄渲染且面板经遮罩关闭', (tester) async {
     final container = _makeContainer();
     container.read(chatInputControllerProvider(_kConvId)).text = '在吗';
     container.listen(smartReplyProvider(_kConvId), (_, _) {});
@@ -248,8 +246,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('回复一'), findsOneWidget);
 
-    // 点关闭 → 面板收起，候选与标题不再可见。
-    await tester.tap(find.byIcon(Icons.close));
+    // 拖拽手柄为视觉元素（showDragHandle），应渲染。
+    // 注：handle 现为纯视觉（DraggableScrollableSheet 接管拖拽手势），
+    // 向下拖拽关闭已移除，面板当前经遮罩（isDismissible）关闭。
+    expect(find.byKey(const Key('sheet_handle')), findsOneWidget);
+
+    // 点击面板外空白区（遮罩）→ dismiss + closePanel（原生关闭路径）。
+    await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
     expect(find.text('回复一'), findsNothing);
     expect(find.text('AI 建议'), findsNothing);

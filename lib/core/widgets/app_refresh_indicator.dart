@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'refresh_button.dart';
 
+@Deprecated('Use NebulaRefreshable instead')
 /// 跨平台刷新包装器。
 ///
 /// - **移动端**（Android/iOS）：使用 [RefreshIndicator] 下拉刷新。

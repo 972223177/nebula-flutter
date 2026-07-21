@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Nebula 自适应图标前景（Android Adaptive Icon foreground）
+  ·
+  Android Adaptive Icon 总画布 108×108dp，中心安全区 66dp。
+  本 SVG 视口 432×432（对应 xxxhdpi 总画布），所有内容居中
+  放置，保证圆形 / 圆角矩形 / 圆形蒙版下都可见。
+  ·
+  对应：Android asset studio adaptive icon "Foreground"。
+  由 `tools/generate_app_icon.py` 一次渲染为 5 个密度。
+-->
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 432 432"
+     width="432" height="432"
+     shape-rendering="geometricPrecision">
+  <defs>
+    <linearGradient id="ringIndigo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#9A8FFF"/>
+      <stop offset="100%" stop-color="#5B5BD6"/>
+    </linearGradient>
+    <linearGradient id="ringAurora" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%"   stop-color="#00B8A9"/>
+      <stop offset="100%" stop-color="#5EEAD4"/>
+    </linearGradient>
+    <radialGradient id="bloomGrad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%"   stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="25%"  stop-color="#E8FFF7" stop-opacity="0.85"/>
+      <stop offset="55%"  stop-color="#5EEAD4" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#00B8A9" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- 中心 216 (216²≈66dp 安全圈)，略放大以填补视觉 -->
+  <g transform="translate(216 216)">
+    <!-- 靛蓝紫轨道（−26°） -->
+    <g transform="rotate(-26)">
+      <ellipse cx="0" cy="0" rx="140" ry="64"
+               fill="none"
+               stroke="url(#ringIndigo)"
+               stroke-width="34"
+               stroke-linecap="round"
+               opacity="0.96"/>
+    </g>
+    <!-- 极光青绿轨道（+26°） -->
+    <g transform="rotate(26)">
+      <ellipse cx="0" cy="0" rx="140" ry="64"
+               fill="none"
+               stroke="url(#ringAurora)"
+               stroke-width="34"
+               stroke-linecap="round"
+               opacity="0.96"/>
+    </g>
+    <!-- 中心 bloom + 高光 -->
+    <circle cx="0" cy="0" r="76" fill="url(#bloomGrad)"/>
+    <circle cx="0" cy="0" r="16" fill="#5EEAD4" opacity="0.55"/>
+    <circle cx="0" cy="0" r="7" fill="#FFFFFF"/>
+  </g>
+</svg>

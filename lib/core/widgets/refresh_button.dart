@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'app_glow.dart';
 import 'stroke_icon.dart';
+import 'nebula_icon.dart';
 
 /// 刷新按钮。
 ///
@@ -85,7 +87,7 @@ class _RefreshButtonState extends State<RefreshButton>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return IconButton(
+    final button = IconButton(
       style: widget.showBackground
           ? IconButton.styleFrom(
               // M3: 用 secondaryContainer 替代 hardcoded surfaceContainerHighest
@@ -100,6 +102,17 @@ class _RefreshButtonState extends State<RefreshButton>
       tooltip: _loading ? '刷新中…' : widget.tooltip,
       onPressed: _loading ? null : _onTap,
     );
+    // 桌面端悬浮刷新按钮：裹一层品牌主色光晕，暗色极光风格下强化悬浮层次。
+    if (widget.showBackground) {
+      return AppGlow(
+        glowColor: theme.colorScheme.primary,
+        opacity: 0.3,
+        blur: 20,
+        borderRadius: BorderRadius.circular(999),
+        child: button,
+      );
+    }
+    return button;
   }
 
   Widget _buildIcon(ThemeData theme) {
@@ -124,7 +137,7 @@ class _RefreshButtonState extends State<RefreshButton>
         animation: _strokeAnim,
       );
     }
-    return Icon(Icons.refresh,
+    return NebulaIcon(Icons.refresh,
         key: const ValueKey('idle'),
         size: widget.size,
         color: widget.color ?? theme.colorScheme.onSurfaceVariant);

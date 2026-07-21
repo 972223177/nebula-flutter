@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/theme/app_elevation.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../router/route_observer.dart';
 
@@ -137,6 +138,12 @@ class _FloatingEmojiState extends ConsumerState<_FloatingEmoji>
         decoration: BoxDecoration(
           color: scheme.primaryContainer,
           shape: BoxShape.circle,
+          // 暗色极光：欢迎页角色头像（进场第一眼 hero）外裹品牌主色光晕。
+          boxShadow: AppElevation.glow(
+            scheme.primary,
+            opacity: 0.35,
+            blur: 22,
+          ),
         ),
         child: Center(
           child: Text(widget.emoji, style: const TextStyle(fontSize: 36)),

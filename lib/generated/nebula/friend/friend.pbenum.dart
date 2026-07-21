@@ -38,6 +38,29 @@ class FriendRequestDirection extends $pb.ProtobufEnum {
   const FriendRequestDirection._(super.value, super.name);
 }
 
+/// 好友申请状态（对应 FriendRequestEntity.status 字段，值与 SQL DDL 一致）
+class FriendRequestStatus extends $pb.ProtobufEnum {
+  static const FriendRequestStatus PENDING =
+      FriendRequestStatus._(0, _omitEnumNames ? '' : 'PENDING');
+  static const FriendRequestStatus ACCEPTED =
+      FriendRequestStatus._(1, _omitEnumNames ? '' : 'ACCEPTED');
+  static const FriendRequestStatus REQUEST_REJECTED =
+      FriendRequestStatus._(2, _omitEnumNames ? '' : 'REQUEST_REJECTED');
+
+  static const $core.List<FriendRequestStatus> values = <FriendRequestStatus>[
+    PENDING,
+    ACCEPTED,
+    REQUEST_REJECTED,
+  ];
+
+  static final $core.List<FriendRequestStatus?> _byValue =
+      $pb.ProtobufEnum.$_initByValueList(values, 2);
+  static FriendRequestStatus? valueOf($core.int value) =>
+      value < 0 || value >= _byValue.length ? null : _byValue[value];
+
+  const FriendRequestStatus._(super.value, super.name);
+}
+
 /// 关系状态枚举
 class FriendRelationStatus extends $pb.ProtobufEnum {
   static const FriendRelationStatus FRIEND =

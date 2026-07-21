@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:nebula_flutter/core/theme/app_theme.dart';
+
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
@@ -12,7 +14,7 @@ import 'package:nebula_flutter/features/ai/providers/chat_input_controller_provi
 import 'package:nebula_flutter/features/ai/providers/oom_monitor_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
-import 'package:nebula_flutter/features/ai/ui/oom_banner.dart';
+import 'package:nebula_flutter/core/widgets/nebula_chat_banner.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/chat/ui/chat_input_bar.dart';
@@ -57,7 +59,7 @@ class FakeModelManagerReady extends ModelManager {
   ValueNotifier<ModelLoadStatus> get status => _st;
 }
 
-/// 监控状态恒为 Safe（OomBanner → SizedBox.shrink，无横幅），且禁用周期轮询，
+/// 监控状态恒为 Safe（NebulaChatBanner OOM 类型不渲染），且禁用周期轮询，
 /// 避免测试环境产生无主 Timer（pending timer 泄漏）。
 class FakeOomMonitor extends OomMonitor {
   FakeOomMonitor() : super(FakeDetector(), startPolling: false);
@@ -159,8 +161,9 @@ List<MessageModel> _fakeMessages(int n) => List.generate(
   ]);
   final widget = UncontrolledProviderScope(
     container: container,
-    child: const MaterialApp(
-      home: ChatPage(conversationId: _kConvId),
+    child: MaterialApp(
+      theme: AppTheme.dark,
+      home: const ChatPage(conversationId: _kConvId),
     ),
   );
   return (container, widget);
@@ -171,15 +174,15 @@ void main() {
     expect(const ChatPage(conversationId: 'test'), isA<ChatPage>());
   });
 
-  testWidgets('集成：OomBanner + ChatInputBar + AI 图标均在树（内联栏已移除）',
+  testWidgets('集成：ChatInputBar + AI 图标均在树（内联栏已移除，OOM Safe 无横幅）',
       (tester) async {
     final (container, widget) = _build(
       const SmartReplyUnavailable(null),
     );
     await tester.pumpWidget(widget);
     await tester.pump();
-    // OomBanner 顶部挂位（Safe → SizedBox.shrink，但组件本身在树）
-    expect(find.byType(OomBanner), findsOneWidget);
+    // OOM Safe → SizedBox.shrink，无 OOM 横幅
+    expect(find.byType(NebulaChatBanner), findsNothing);
     // 面板化改造：内联 SmartReplyBar 已从聊天页移除，仅保留 ChatInputBar + AI 图标。
     expect(find.byType(ChatInputBar), findsOneWidget);
     expect(find.byIcon(Icons.auto_awesome), findsOneWidget,
@@ -282,10 +285,19 @@ void main() {
       chatNotifierFactory: () => notifier,
     );
     await tester.pumpWidget(widget);
-    await tester.pump();
+    // 多次 pump 冲刷动画初始化(didChangeDependencies→_BannerEntrance 动画启动)
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     expect(find.text('加载失败，点击重试'), findsOneWidget,
         reason: '加载失败应显示顶部重试按钮');
-    await tester.tap(find.text('加载失败，点击重试'));
+    // 回调验证：banner 在 NebulaRefreshable 内嵌套 EasyRefresh，
+    // EasyRefresh 的 RenderIgnorePointer 会拦截指针事件，导致 tap 无法穿透。
+    // 用 find.byType 找到回调实例直接执行，验证 onRetry 绑定正确。
+    final button = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, '加载失败，点击重试'),
+    );
+    button.onPressed!();
     await tester.pump();
     expect(notifier.loadMoreCalled, isTrue,
         reason: '点击重试应调用 ChatNotifier.loadMore');

@@ -10,6 +10,9 @@ import 'daos/friends_dao.dart';
 import 'daos/group_members_dao.dart';
 import 'daos/messages_dao.dart';
 import 'daos/user_info_dao.dart';
+
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
+import 'package:nebula_flutter/generated/nebula/friend/friend.pbenum.dart';
 import 'tables/ai_assistant_messages_table.dart';
 import 'tables/conversations_table.dart';
 import 'tables/friend_requests_table.dart';
@@ -37,6 +40,10 @@ part 'fts5_setup.dart';
 /// - v4:新增 group_members 表(群信息完整 SSOT)
 /// - v5:tokenize 改为 trigram(中文分词)
 /// - v6:新增 ai_assistant_messages 表(AI 助手消息持久化,见 review H1 修复)
+/// - v7:friend_requests.status 由 text 改为 int,存储 FriendRequestStatus 枚举值
+///       (PENDING=0/ACCEPTED=1/REQUEST_REJECTED=2),与 proto/SQL DDL 一致。
+/// - v8:conversations.type 由 text 改为 int,存储 ConversationType 枚举值
+///       (PRIVATE=1/GROUP=2,UNKNOWN=0 为哑值),与 proto/SQL DDL 一致。
 @DriftDatabase(
   tables: [
     Conversations,
@@ -62,7 +69,7 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -91,6 +98,111 @@ class AppDatabase extends _$AppDatabase {
           if (from < 6) {
             // v6: 新增 ai_assistant_messages 表（H1 修复)
             await m.createTable(aiAssistantMessages);
+          }
+          // v7: friend_requests.status 由 text 改为 int(存 FriendRequestStatus 枚举值)。
+          if (from < 7) {
+            // 幂等恢复: 若上次迁移在 INSERT 阶段失败,磁盘会残留
+            // friend_requests_old(旧 text 数据)与 friend_requests(新空表),
+            // 且 user_version 未推进。下次启动会再次进入本分支,直接
+            // ALTER ... RENAME TO friend_requests_old 会因表已存在而失败 → 卡死。
+            // 故先检测并还原到"仅原始 friend_requests"状态再重跑。
+            if ((await customSelect(
+              "SELECT name FROM sqlite_master "
+              "WHERE type = 'table' AND name = 'friend_requests_old'",
+            ).get())
+                .isNotEmpty) {
+              await customStatement('DROP TABLE IF EXISTS friend_requests');
+              await customStatement(
+                'ALTER TABLE friend_requests_old RENAME TO friend_requests',
+              );
+            }
+            await customStatement(
+              'ALTER TABLE friend_requests RENAME TO friend_requests_old',
+            );
+            // rename 会把旧索引 idx_req_to_status_created 一并带到
+            // friend_requests_old,导致下方 createTable 的 CREATE INDEX IF NOT EXISTS
+            // 因同名已存在而跳过,最终 DROP 旧表时一并删除 → 新表丢失索引。
+            // 先清掉指向旧表的残留索引,让 createTable 能重新建索引。
+            // 用 IF EXISTS: 部分失败恢复场景下该索引可能已被上次失败的
+            // DROP INDEX 删除,此时应为 no-op 而非报错。
+            await customStatement(
+              'DROP INDEX IF EXISTS idx_req_to_status_created',
+            );
+            await m.createTable(friendRequests);
+            // createTable 只建表不建索引(见 MigrationStrategy.createTable),
+            // 需显式重建刚被 DROP 的旧索引,否则新表丢失该索引。
+            await customStatement(
+              'CREATE INDEX idx_req_to_status_created '
+              'ON friend_requests (to_uid, status, created_at)',
+            );
+            await customStatement('''
+              INSERT INTO friend_requests
+                (request_id, from_uid, to_uid, message, status,
+                 from_username, from_avatar, created_at)
+              SELECT
+                request_id, from_uid, to_uid, message,
+                CASE status
+                  WHEN 'accepted' THEN 1
+                  WHEN 'ACCEPTED' THEN 1
+                  WHEN 'rejected' THEN 2
+                  WHEN 'REJECTED' THEN 2
+                  ELSE 0
+                END,
+                from_username, from_avatar, created_at
+              FROM friend_requests_old
+            ''');
+            await customStatement('DROP TABLE friend_requests_old');
+          }
+          // v8: conversations.type 由 text 改为 int(存 ConversationType 枚举值)。
+          // 旧字符串 'group' → 2(GROUP),其余('single'/'private'/空)→ 1(PRIVATE)。
+          if (from < 8) {
+            // 幂等恢复: 同 v7,防御上次迁移在 INSERT 阶段失败后磁盘残留
+            // conversations_old 与新空 conversations 导致的"表已存在"卡死。
+            if ((await customSelect(
+              "SELECT name FROM sqlite_master "
+              "WHERE type = 'table' AND name = 'conversations_old'",
+            ).get())
+                .isNotEmpty) {
+              await customStatement('DROP TABLE IF EXISTS conversations');
+              await customStatement(
+                'ALTER TABLE conversations_old RENAME TO conversations',
+              );
+            }
+            await customStatement(
+              'ALTER TABLE conversations RENAME TO conversations_old',
+            );
+            // rename 会把旧索引 idx_conv_user_updated 一并带到 conversations_old,
+            // 导致下方 createTable 的 CREATE INDEX IF NOT EXISTS 因同名已存在而跳过,
+            // 最终 DROP 旧表时一并删除 → 新表丢失索引。先清掉残留索引。
+            // 用 IF EXISTS: 部分失败恢复场景下该索引可能已被上次失败的
+            // DROP INDEX 删除,此时应为 no-op 而非报错。
+            await customStatement(
+              'DROP INDEX IF EXISTS idx_conv_user_updated',
+            );
+            await m.createTable(conversations);
+            // createTable 只建表不建索引,需显式重建刚被 DROP 的旧索引,
+            // 否则新表丢失 idx_conv_user_updated 索引。
+            await customStatement(
+              'CREATE INDEX idx_conv_user_updated '
+              'ON conversations (user_id, last_updated_at)',
+            );
+            await customStatement('''
+              INSERT INTO conversations
+                (conversation_id, user_id, type, name, avatar_url,
+                 last_message_preview, last_message_ts, last_updated_at,
+                 unread_count, last_read_msg_id)
+              SELECT
+                conversation_id, user_id,
+                CASE type
+                  WHEN 'group' THEN 2
+                  ELSE 1
+                END,
+                name, avatar_url,
+                last_message_preview, last_message_ts, last_updated_at,
+                unread_count, last_read_msg_id
+              FROM conversations_old
+            ''');
+            await customStatement('DROP TABLE conversations_old');
           }
         },
       );

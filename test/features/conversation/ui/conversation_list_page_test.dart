@@ -1,67 +1,124 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:nebula_flutter/core/theme/app_theme.dart';
+import 'package:nebula_flutter/core/widgets/nebula_divider.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
-import 'package:nebula_flutter/features/conversation/providers/swipe_dragging_provider.dart';
 import 'package:nebula_flutter/features/conversation/ui/conversation_list_page.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
-ConversationModel _conv() => const ConversationModel(
-      conversationId: 'c1',
-      userId: 1,
-      name: '测试会话',
-    );
+ConversationModel _conv({String id = 'c1', String name = '测试会话'}) =>
+    ConversationModel(conversationId: id, userId: 1, name: name);
 
 class _FakeListNotifier extends ConversationListNotifier {
   @override
-  ConversationListState build() =>
-      ConvListLoaded(conversations: [_conv()]);
+  ConversationListState build() => ConvListLoaded(
+    conversations: [
+      _conv(id: 'c1', name: '会话 1'),
+      _conv(id: 'c2', name: '会话 2'),
+      _conv(id: 'c3', name: '会话 3'),
+    ],
+  );
 }
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   test('ConversationListPage 应可导入', () {
     expect(const ConversationListPage(), isA<ConversationListPage>());
   });
 
-  testWidgets('swipeDragging 切换 应 联动列表滚动禁用/恢复（NeverScrollable）',
-      (tester) async {
+  testWidgets('flutter_slidable 嵌入：列表项应被 Slidable 包裹', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           conversationListProvider.overrideWith(() => _FakeListNotifier()),
-          // ConversationListPage 含 AiAssistantEntryItem，其 watch 的
-          // aiChatAvailableProvider 经 ModelProvider 依赖 AppInit 初始化的
-          // SharedPreferences。本测试仅校验滑动滚动联动，隔离 AI 子系统，
-          // 直接 override 该 Provider，避免引入 AppInit 初始化依赖。
+          // 隔离 AiAssistantEntryItem 对 aiChatAvailableProvider 的 watch
+          // 依赖（其底层用 SharedPreferences，需要 AppInit 初始化）。
           aiChatAvailableProvider.overrideWithValue(false),
         ],
-        child: const MaterialApp(home: ConversationListPage()),
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const SizedBox(
+            height: 600,
+            child: ConversationListPage(),
+          ),
+        ),
       ),
     );
-    await tester.pumpAndSettle();
+    // 用 pump(700ms) + extra pump 替代 pumpAndSettle：
+    // 1. NebulaRefreshable(EasyRefresh) 有无限 loading 动画
+    // 2. AnimatedSwitcher 200ms 过渡期内给 sub-tree 0 高度约束
+    //    → 先 pumpWidget 构建 → pump(过渡完成) → pump(布局 re-resolve)
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
 
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(ConversationListPage)),
-    );
-
-    // 拖拽中：列表应禁用滚动（至少一个 Scrollable 的 physics 为 NeverScrollable）。
-    container.read(swipeDraggingProvider.notifier).setDragging(true);
-    await tester.pumpAndSettle();
-    final scrollables = tester.widgetList<Scrollable>(find.byType(Scrollable));
+    // conversation_tile 因 onDelete 非 null（vm.deleteConversation）应被
+    // Slidable 包裹。SlidableAutoCloseBehavior 在外层负责列表滚动收起。
     expect(
-      scrollables.any((s) => s.physics is NeverScrollableScrollPhysics),
-      isTrue,
+      find.byType(Slidable),
+      findsWidgets,
+      reason: '列表项应被 Slidable 包裹（左滑露出删除按钮）',
     );
+  });
 
-    // 拖拽结束：恢复可滚（无 NeverScrollable）。
-    container.read(swipeDraggingProvider.notifier).setDragging(false);
-    await tester.pumpAndSettle();
-    final restored = tester.widgetList<Scrollable>(find.byType(Scrollable));
+  testWidgets('SlidableAutoCloseBehavior 应 包裹 ListView（自动收起）', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          conversationListProvider.overrideWith(() => _FakeListNotifier()),
+          aiChatAvailableProvider.overrideWithValue(false),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const SizedBox(
+            height: 600,
+            child: ConversationListPage(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    expect(find.byType(SlidableAutoCloseBehavior), findsOneWidget);
+  });
+
+  testWidgets('plan 极光主题 C 软分组：tile 之间不再用 NebulaDivider 硬分割线', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          conversationListProvider.overrideWith(() => _FakeListNotifier()),
+          aiChatAvailableProvider.overrideWithValue(false),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const SizedBox(
+            height: 600,
+            child: ConversationListPage(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    // 软分组：不应再出现任何 [NebulaDivider]。
     expect(
-      restored.any((s) => s.physics is NeverScrollableScrollPhysics),
-      isFalse,
+      find.byType(NebulaDivider),
+      findsNothing,
+      reason: 'plan 极光主题 C：列表 tile 之间用 groupColor 软分组替代 NebulaDivider',
     );
   });
 }

@@ -49,7 +49,10 @@ void main() {
     );
 
     // 选一名好友 + 填群名，满足 _create 的前置校验。
-    await tester.tap(find.byType(CheckboxListTile));
+    // contact_select_list 已重构为 InkWell + Row + Checkbox(AbsorbPointer)，
+    // 整行点击由 InkWell 接管（Checkbox 仅展示态，AbsorbPointer 防双触发），
+    // 此处按好友名定位点击，命中 Row 内 InkWell 切换勾选。
+    await tester.tap(find.text('Bob'));
     await tester.enterText(find.byType(TextField), '新群');
     await tester.tap(find.byType(TextButton));
     await tester.pumpAndSettle();
@@ -89,7 +92,7 @@ void main() {
         createNotifier: _ErrorCreateNotifier(),
       ),
     );
-    await tester.tap(find.byType(CheckboxListTile));
+    await tester.tap(find.text('Bob'));
     await tester.enterText(find.byType(TextField), '新群');
     await tester.tap(find.byType(TextButton));
     await tester.pumpAndSettle();

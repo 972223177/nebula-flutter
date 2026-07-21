@@ -4,6 +4,7 @@ import '../../../../core/services/local/database_provider.dart';
 import '../../../../core/services/server_clock.dart';
 import '../../../../core/utils/nebula_logger.dart';
 import '../data/models/friend_model.dart';
+import '../../../../generated/nebula/friend/friend.pbenum.dart';
 import '../data/repositories/friend_repository_provider.dart';
 
 /// [ContactNotifier] 的 push 事件处理模块。
@@ -37,7 +38,7 @@ class ContactPushHandler {
         fromUsername: payload.fromUsername,
         fromAvatar: payload.fromAvatar,
         message: payload.message,
-        status: 'PENDING',
+        status: FriendRequestStatus.PENDING,
         createdAt: serverClock.nowMs(),
       ),
     );

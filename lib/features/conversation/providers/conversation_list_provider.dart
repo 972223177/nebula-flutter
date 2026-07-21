@@ -89,6 +89,9 @@ class ConversationListNotifier extends Notifier<ConversationListState>
   ConversationListState scopedBuild() {
     // 监听鉴权状态——切换用户/登录后触发 rebuild 重新加载数据
     final authStatus = ref.watch(authStatusProvider);
+    // 捕获本轮 build 的 token：回调/microtask 用此而非 getter，避免
+    // build 重建后 getter 返回新 token 导致 cancel 守卫失效。
+    final token = cancelToken;
 
     // 清理旧订阅(避免 push event 在切用户后泄漏)
     _sub?.cancel();
@@ -117,8 +120,10 @@ class ConversationListNotifier extends Notifier<ConversationListState>
     // DAO watchAll 已保证未读优先 + lastUpdatedAt DESC 输出,无需内存重排。
     // 去重网关:.distinctContent 把"内容未变重发"丢弃在进 state 之前(如重连补偿
     // 重写相同元数据、refresh 拉到相同内容),避免无谓的整列表重建。
+    // 注：回调内必须用捕获的 token 而非 getter——scopedBuild 重建后 getter 返回
+    // 新 token，旧回调若用 getter 守卫永远为 false（新 token 尚未被 cancel）。
     _sub = dao.watchAll(userId).distinctContent(_convKeys).listen((convs) {
-      if (cancelToken.isCancelled) return;
+      if (token.isCancelled) return;
       state = ConvListLoaded(conversations: convs);
     });
 
@@ -161,13 +166,11 @@ class ConversationListNotifier extends Notifier<ConversationListState>
     });
 
     // 初始拉取 — 经 fetchAndWrite 单一入口(含 inflight 守卫,Stream 自动推 UI)。
-    // CancelScope mixin 已自动创建 cancelToken,同时管理 build/refresh 的令牌生命周期。
     Future.microtask(() {
-      if (cancelToken.isCancelled) return;
-      // 与重连补偿步骤 1 共享同一 repo.list(),避免首屏 + 重连并发双拉。
+      if (token.isCancelled) return;
       fetchAndWrite(
         onError: (msg) {
-          if (!cancelToken.isCancelled) state = ConvListError(message: msg);
+          if (!token.isCancelled) state = ConvListError(message: msg);
         },
       );
     });
@@ -181,20 +184,15 @@ class ConversationListNotifier extends Notifier<ConversationListState>
   /// [RefreshIndicator] 自身已有动画反馈。写库后由 Stream 推 UI;若数据未变
   /// 则 Stream 不推、UI 维持当前 Ready 态。返回 `true` 表示成功,`false` 表示失败。
   Future<bool> refresh() async {
-    if (cancelToken.isCancelled) return false;
+    final token = cancelToken;
+    if (token.isCancelled) return false;
     final resp = await fetchAndWrite(
       onError: (msg) {
-        if (!cancelToken.isCancelled) state = ConvListError(message: msg);
+        if (!token.isCancelled) state = ConvListError(message: msg);
       },
     );
     return resp != null;
   }
-
-  /// 删除会话(仅删除记录)。
-  Future<void> deleteConversation(String conversationId) =>
-      ops.deleteConversation(ref, conversationId);
-
-  // ── 会话列表统一拉取入口(首屏 / 刷新 / 重连补偿) ──
 
   /// 聚合「服务端拉取会话列表 → 写库」的单一入口。
   ///
@@ -204,14 +202,21 @@ class ConversationListNotifier extends Notifier<ConversationListState>
   Future<ConvListResp?> fetchAndWrite({
     void Function(String message)? onError,
   }) async {
-    if (cancelToken.isCancelled) return null;
+    final token = cancelToken;
+    if (token.isCancelled) return null;
     return fetchConversations(
       ref,
       _userId,
-      cancelToken: cancelToken,
+      cancelToken: token,
       onError: onError,
     );
   }
+
+  /// 删除会话(仅删除记录)。
+  Future<void> deleteConversation(String conversationId) =>
+      ops.deleteConversation(ref, conversationId);
+
+  // ── 会话列表统一拉取入口(首屏 / 刷新 / 重连补偿) ──
 
   /// 供 ReconnectCompensationService 调用的收尾通知。
   /// 当前无副作用(数据已写库),保留入口为后续补偿状态可观察性预留。
