@@ -265,8 +265,8 @@ void main() {
       // 构造测试数据
       final convList = ConvListResp(
         conversations: [
-          ConversationBrief(conversationId: 'conv-1', type: 'private'),
-          ConversationBrief(conversationId: 'conv-2', type: 'group'),
+          ConversationBrief(conversationId: 'conv-1', type: ConversationType.PRIVATE),
+          ConversationBrief(conversationId: 'conv-2', type: ConversationType.GROUP),
         ],
       );
       conversationRepo.listResponse = convList;
@@ -389,9 +389,9 @@ void main() {
     test('getSeq 失败：某会话 getSeq 抛错 → 后续步骤仍执行', () async {
       final convList = ConvListResp(
         conversations: [
-          ConversationBrief(conversationId: 'conv-1', type: 'private'),
-          ConversationBrief(conversationId: 'conv-2', type: 'private'),
-          ConversationBrief(conversationId: 'conv-3', type: 'private'),
+          ConversationBrief(conversationId: 'conv-1', type: ConversationType.PRIVATE),
+          ConversationBrief(conversationId: 'conv-2', type: ConversationType.PRIVATE),
+          ConversationBrief(conversationId: 'conv-3', type: ConversationType.PRIVATE),
         ],
       );
       conversationRepo.listResponse = convList;
@@ -421,7 +421,7 @@ void main() {
     test('无 gap：seq=0 lastSeen=0 → 不调 pull', () async {
       final convList = ConvListResp(
         conversations: [
-          ConversationBrief(conversationId: 'conv-1', type: 'private'),
+          ConversationBrief(conversationId: 'conv-1', type: ConversationType.PRIVATE),
         ],
       );
       conversationRepo.listResponse = convList;
@@ -445,7 +445,7 @@ void main() {
       () async {
         final convList = ConvListResp(
           conversations: [
-            ConversationBrief(conversationId: 'conv-1', type: 'private'),
+            ConversationBrief(conversationId: 'conv-1', type: ConversationType.PRIVATE),
           ],
         );
         conversationRepo.listResponse = convList;
@@ -500,7 +500,7 @@ void main() {
       test('多轮 pull:hasMore=true → 继续拉直到 max ≥ serverSeq', () async {
         final convList = ConvListResp(
           conversations: [
-            ConversationBrief(conversationId: 'conv-1', type: 'private'),
+            ConversationBrief(conversationId: 'conv-1', type: ConversationType.PRIVATE),
           ],
         );
         conversationRepo.listResponse = convList;
@@ -558,7 +558,7 @@ void main() {
       test('cursor 起点=本地 max(seq):跳过已持有的', () async {
         final convList = ConvListResp(
           conversations: [
-            ConversationBrief(conversationId: 'conv-1', type: 'private'),
+            ConversationBrief(conversationId: 'conv-1', type: ConversationType.PRIVATE),
           ],
         );
         conversationRepo.listResponse = convList;
@@ -609,7 +609,7 @@ void main() {
       test('max ≥ serverSeq:跳过 pull(本地已追平)', () async {
         final convList = ConvListResp(
           conversations: [
-            ConversationBrief(conversationId: 'conv-1', type: 'private'),
+            ConversationBrief(conversationId: 'conv-1', type: ConversationType.PRIVATE),
           ],
         );
         conversationRepo.listResponse = convList;
@@ -650,9 +650,9 @@ void main() {
       () async {
         final convList = ConvListResp(
           conversations: [
-            ConversationBrief(conversationId: 'conv-1', type: 'private'),
-            ConversationBrief(conversationId: 'conv-2', type: 'private'),
-            ConversationBrief(conversationId: 'conv-3', type: 'private'),
+            ConversationBrief(conversationId: 'conv-1', type: ConversationType.PRIVATE),
+            ConversationBrief(conversationId: 'conv-2', type: ConversationType.PRIVATE),
+            ConversationBrief(conversationId: 'conv-3', type: ConversationType.PRIVATE),
           ],
         );
         conversationRepo.listResponse = convList;
@@ -690,9 +690,9 @@ void main() {
     test('isGroup 判定：type=group 调 groupMembers，type=private 不调', () async {
       final convList = ConvListResp(
         conversations: [
-          ConversationBrief(conversationId: 'p-1', type: 'private'),
-          ConversationBrief(conversationId: 'g-1', type: 'group'),
-          ConversationBrief(conversationId: 'g-2', type: 'group'),
+          ConversationBrief(conversationId: 'p-1', type: ConversationType.PRIVATE),
+          ConversationBrief(conversationId: 'g-1', type: ConversationType.GROUP),
+          ConversationBrief(conversationId: 'g-2', type: ConversationType.GROUP),
         ],
       );
       conversationRepo.listResponse = convList;

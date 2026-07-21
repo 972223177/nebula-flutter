@@ -161,7 +161,7 @@ void main() {
       await db.conversationsDao.upsert(const ConversationModel(
         conversationId: 'g1',
         userId: 100,
-        type: 'group',
+        type: ConversationType.GROUP,
         name: '测试群',
         lastUpdatedAt: 0,
       ));

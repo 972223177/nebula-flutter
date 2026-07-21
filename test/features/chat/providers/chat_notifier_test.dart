@@ -20,6 +20,7 @@ import 'package:nebula_flutter/features/conversation/providers/conversation_list
 import 'package:nebula_flutter/generated/nebula/chat/chat.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
 
 const testConvId = 'conv-chat-1';
 
@@ -526,7 +527,7 @@ void main() {
         const ConversationModel(
           conversationId: testConvId,
           userId: 100,
-          type: 'single',
+          type: ConversationType.PRIVATE,
           name: 'Alice',
           lastMessagePreview: '旧消息',
           lastMessageTs: 500,
