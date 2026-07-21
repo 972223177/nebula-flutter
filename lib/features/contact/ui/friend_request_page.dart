@@ -145,7 +145,17 @@ class _RequestTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = theme.colorScheme;
-    final auroraColors = Theme.of(context).extension<AuroraColors>();
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    // 加载过渡类全栈级派生：暗色下走 auroraColors.aurora
+    // （与 LoadingBarrier / OperationSpinner 加载过渡模式一致）。
+    final spinnerColor = isDark && auroraColors != null
+        ? auroraColors.aurora
+        : scheme.primary;
+    // 接受 CTA 派生：暗色下走 auroraColors.aurora（CTA/激活语义色同源）。
+    final acceptColor = isDark && auroraColors != null
+        ? auroraColors.aurora
+        : scheme.primary;
     final msg = req.message;
     final hasMsg = msg != null && msg.isNotEmpty;
     final bg = sectionBg(context);
@@ -194,7 +204,7 @@ class _RequestTile extends StatelessWidget {
               height: 24,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: scheme.primary,
+                color: spinnerColor,
               ),
             )
           : req.status == FriendRequestStatus.PENDING
@@ -210,7 +220,7 @@ class _RequestTile extends StatelessWidget {
                     AppSpacing.gapSm,
                     _ActionButton(
                       icon: Icons.check,
-                      color: scheme.primary,
+                      color: acceptColor,
                       tooltip: '接受',
                       onTap: onAccept,
                     ),

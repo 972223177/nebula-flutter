@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/nebula_segmented.dart';
 import '../../../core/widgets/notice_box.dart';
 import '../../../core/services/llm/llm_providers.dart';
@@ -222,8 +223,16 @@ class _CandidateList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final textTheme = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final textTheme = theme.textTheme;
+    final scheme = theme.colorScheme;
+    // _CandidateList 卡片全栈级派生：暗色下走 onDeep@0.06（与 sectionBg 派生
+    // 模式一致），light 保持 M3 规范 surfaceContainerLow。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final candidateBg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.06)
+        : scheme.surfaceContainerLow;
     final notifier = ref.read(smartReplyProvider(conversationId).notifier);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -233,7 +242,7 @@ class _CandidateList extends ConsumerWidget {
           Card(
             margin: EdgeInsets.zero,
             elevation: 0,
-            color: scheme.surfaceContainerLow,
+            color: candidateBg,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
             ),
@@ -272,8 +281,17 @@ class _StreamingBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final textTheme = theme.textTheme;
+    final scheme = theme.colorScheme;
+    // 加载过渡类全栈级派生：暗色下走 auroraColors.aurora
+    // （与 LoadingBarrier / OperationSpinner / RefreshButton 加载过渡模式一致），
+    // light 保持 M3 规范 primary。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final spinnerColor = isDark && auroraColors != null
+        ? auroraColors.aurora
+        : scheme.primary;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -282,7 +300,7 @@ class _StreamingBody extends StatelessWidget {
           height: 16,
           child: CircularProgressIndicator(
             strokeWidth: 2,
-            color: scheme.primary,
+            color: spinnerColor,
           ),
         ),
         AppSpacing.gapSm,

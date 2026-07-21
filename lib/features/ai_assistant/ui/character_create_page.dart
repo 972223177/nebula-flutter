@@ -185,8 +185,13 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
                     width: 48,
                     height: 48,
                     decoration: BoxDecoration(
+                      // emoji 选中态全栈级派生：暗色下走 onDeep@0.16
+                      // （leading 容器已激活同源），未选中保持 surfaceContainerHighest
+                      // （M3 规范骨架色不动）。light 完全保持 M3 规范。
                       color: selected
-                          ? scheme.primaryContainer
+                          ? (isDark && auroraColors != null
+                              ? auroraColors.onDeep.withValues(alpha: 0.16)
+                              : scheme.primaryContainer)
                           : scheme.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
                     ),

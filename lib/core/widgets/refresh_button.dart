@@ -95,12 +95,20 @@ class _RefreshButtonState extends State<RefreshButton>
     final loadingColor = (isDark && auroraColors != null)
         ? auroraColors.aurora
         : scheme.primary;
+    // showBackground AI 按钮容器全栈级派生：暗色下走 onDeep@0.16（与 AI 按钮
+    // 容器 / chat_input_bar.aiBtnBg / nebula_icon_cta 禁用态同源），light 保持 M3
+    // 规范 secondaryContainer。
+    final showBackgroundBg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.16)
+        : scheme.secondaryContainer;
+    final showBackgroundFg = isDark && auroraColors != null
+        ? auroraColors.onDeep
+        : scheme.onSecondaryContainer;
     final button = IconButton(
       style: widget.showBackground
           ? IconButton.styleFrom(
-              // M3: 用 secondaryContainer 替代 hardcoded surfaceContainerHighest
-              backgroundColor: theme.colorScheme.secondaryContainer,
-              foregroundColor: theme.colorScheme.onSecondaryContainer,
+              backgroundColor: showBackgroundBg,
+              foregroundColor: showBackgroundFg,
             )
           : null,
       icon: AnimatedSwitcher(

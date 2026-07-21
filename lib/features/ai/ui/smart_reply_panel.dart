@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_elevation.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/nebula_sheet.dart';
 import '../../../core/widgets/refresh_button.dart';
 import '../data/smart_reply_service.dart';
@@ -53,9 +54,24 @@ class _SmartReplyPanelContentState
     extends ConsumerState<_SmartReplyPanelContent> {
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
     final state = ref.watch(smartReplyProvider(widget.conversationId));
+    // AI 徽标 / Idle Polish 提示全栈级派生：暗色下走 onDeep@0.12 + onDeep
+    // （与 _RecommendedChip / smart_reply_panel AI 徽标同源），
+    // light 保持 M3 规范 secondaryContainer / surfaceContainerHighest。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final aiBadgeBg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.12)
+        : scheme.secondaryContainer;
+    final aiBadgeFg = isDark && auroraColors != null
+        ? auroraColors.onDeep
+        : scheme.onSecondaryContainer;
+    final idlePolishBg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.16)
+        : scheme.surfaceContainerHighest;
 
     final isIdlePolish =
         state is SmartReplyIdle && state.mode == ReplyMode.inputPolish;
@@ -72,12 +88,13 @@ class _SmartReplyPanelContentState
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               child: Row(
                 children: [
-                  // AI 徽标 (secondaryContainer + auto_awesome)
+                  // AI 徽标 (leading 容器同源：暗色下走 onDeep@0.12 + onDeep，
+                  // 光晕保留 scheme.primary @ 0.3 是设计意图 — 极光品牌主色识别符)
                   Container(
                     width: 32,
                     height: 32,
                     decoration: BoxDecoration(
-                      color: scheme.secondaryContainer,
+                      color: aiBadgeBg,
                       borderRadius:
                           BorderRadius.circular(AppSpacing.radiusSm),
                       boxShadow: AppElevation.glow(
@@ -90,7 +107,7 @@ class _SmartReplyPanelContentState
                     child: Icon(
                       Icons.auto_awesome,
                       size: 18,
-                      color: scheme.onSecondaryContainer,
+                      color: aiBadgeFg,
                     ),
                   ),
                   AppSpacing.gapSm,
@@ -139,7 +156,10 @@ class _SmartReplyPanelContentState
                   vertical: AppSpacing.sm,
                 ),
                 decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest,
+                  // Idle Polish 提示全栈级派生：暗色下走 onDeep@0.16
+                  // （与 _SourceBadge / LinearProgressIndicator bg / AI 徽标
+                  // 「已内置」chip 同源），light 保持 M3 规范 surfaceContainerHighest。
+                  color: idlePolishBg,
                   borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
                 ),
                 child: Row(

@@ -9,6 +9,7 @@ import '../../../core/widgets/nebula_list_tile.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/theme/section_bg.dart';
 import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../providers/add_friend_view_model.dart';
@@ -205,6 +206,15 @@ class _UserTile extends StatelessWidget {
   }
 
   Widget _buildAction() {
+    final scheme = theme.colorScheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    // 等待验证 CTA 全栈级派生：暗色下走 auroraColors.aurora
+    // （与 DetectedModelCard「已加载」chip / character_picker 选中 / friend_request
+    // 接受 icon 同源），light 保持 M3 规范 primary。
+    final pendingColor = isDark && auroraColors != null
+        ? auroraColors.aurora
+        : scheme.primary;
     switch (status) {
       case FriendRelationStatus.FRIEND:
         return TextButton(
@@ -222,7 +232,7 @@ class _UserTile extends StatelessWidget {
             onPressed: null,
             child: Text(
               '等待验证',
-              style: TextStyle(color: theme.colorScheme.primary),
+              style: TextStyle(color: pendingColor),
             ),
           ),
         );

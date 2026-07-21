@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/aurora_colors.dart';
 import '../../../../core/theme/section_bg.dart';
 import '../../../../core/widgets/nebula_avatar.dart';
 import '../../../../core/widgets/nebula_sheet.dart';
@@ -124,6 +125,11 @@ class _CharacterTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // 选中 CTA 全栈级派生：暗色下走 auroraColors.aurora
+    // （与 DetectedModelCard「已加载」chip / friend_request 接受 icon 同源），
+    // light 保持 M3 规范 primary。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
 
     // 软分组（plan 极光主题 C）：圆角归属由 [isFirstInGroup] / [isLastInGroup]
     // 决定；与 [groupColor] 配合形成 M3 软分组容器，替代 [NebulaDivider.indent]
@@ -167,7 +173,12 @@ class _CharacterTile extends StatelessWidget {
             ),
           ),
           trailing: isCurrent
-              ? Icon(Icons.check, color: scheme.primary)
+              ? Icon(
+                  Icons.check,
+                  color: isDark && auroraColors != null
+                      ? auroraColors.aurora
+                      : scheme.primary,
+                )
               : null,
         ),
       ),

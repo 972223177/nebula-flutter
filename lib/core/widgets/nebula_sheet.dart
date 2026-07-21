@@ -146,12 +146,23 @@ class NebulaSheet {
     bool isDismissible = true,
     Color? barrierColor,
   }) {
+    // 菜单项 leading icon 全栈级派生：暗色下走 auroraColors.aurora
+    // （与 DetectedModelCard「已加载」chip / character_picker 选中 /
+    // friend_request 接受 icon / add_friend 等待验证同源），
+    // light 保持 M3 规范 primary。
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final menuIconColor = isDark && auroraColors != null
+        ? auroraColors.aurora
+        : scheme.primary;
     return showModalBottomSheet(
       context: context,
       // ★ 必须 useRootNavigator: true(同上)
       useRootNavigator: true,
       isDismissible: isDismissible,
-      barrierColor: barrierColor ?? Theme.of(context).extension<AuroraColors>()?.barrier,
+      barrierColor: barrierColor ?? auroraColors?.barrier,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppShape.sheet)),
       ),
@@ -163,7 +174,7 @@ class NebulaSheet {
           children: items.map((item) {
             return ListTile(
               leading: item.icon != null
-                  ? NebulaIcon(item.icon, color: Theme.of(context).colorScheme.primary)
+                  ? NebulaIcon(item.icon, color: menuIconColor)
                   : null,
               title: Text(item.title),
               subtitle: item.subtitle != null ? Text(item.subtitle!) : null,
@@ -401,6 +412,13 @@ class _SingleSelectAsyncSheetState<T>
   }
 
   Widget _buildBody(ThemeData theme) {
+    // 加载过渡类全栈级派生：暗色下走 auroraColors.aurora（与 LoadingBarrier /
+    // OperationSpinner / RefreshButton 加载过渡模式一致），light 保持 M3 规范 primary。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+    final spinnerColor = isDark && auroraColors != null
+        ? auroraColors.aurora
+        : theme.colorScheme.primary;
     switch (_stage) {
       case _AsyncStage.init:
         return RadioGroup<T>(
@@ -431,7 +449,7 @@ class _SingleSelectAsyncSheetState<T>
                 height: 28,
                 child: CircularProgressIndicator(
                   strokeWidth: 2.5,
-                  color: theme.colorScheme.primary,
+                  color: spinnerColor,
                 ),
               ),
               const SizedBox(height: 16),

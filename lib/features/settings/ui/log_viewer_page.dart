@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/utils/nebula_logger.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
@@ -87,8 +88,11 @@ class _LogViewerPageState extends State<LogViewerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
     final tags = _allTags;
 
     // 统计各 tag 数量
@@ -178,7 +182,13 @@ class _LogViewerPageState extends State<LogViewerPage> {
                 horizontal: AppSpacing.lg,
                 vertical: AppSpacing.sm,
               ),
-              color: scheme.primaryContainer.withValues(alpha: 0.3),
+              // 过滤指示器全栈级派生：暗色下走 onDeep@0.12 派生（与 chip 容器
+              // 同源），保持 0.3 alpha 半透明叠加感；light 保持 M3 规范
+              // primaryContainer@0.3。文字/icon (scheme.primary) 保留 — M3
+              // 强调语义色合理。
+              color: isDark && auroraColors != null
+                  ? auroraColors.onDeep.withValues(alpha: 0.12)
+                  : scheme.primaryContainer.withValues(alpha: 0.3),
               child: Row(
                 children: [
                   Icon(Icons.filter_alt, size: 16, color: scheme.primary),
