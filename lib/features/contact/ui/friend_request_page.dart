@@ -12,6 +12,7 @@ import '../../../core/widgets/top_notification.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/nebula_avatar.dart';
+import '../../../generated/nebula/friend/friend.pbenum.dart';
 import '../data/models/friend_model.dart';
 import '../providers/friend_request_view_model.dart';
 
@@ -171,7 +172,7 @@ class _RequestTile extends StatelessWidget {
                 color: scheme.primary,
               ),
             )
-          : req.status == 'PENDING'
+          : req.status == FriendRequestStatus.PENDING
               ? Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -244,11 +245,11 @@ class _ActionButton extends StatelessWidget {
 }
 
 /// 非待处理请求的展示文案（按服务端真实状态）。
-String _statusLabel(String status) {
+String _statusLabel(FriendRequestStatus status) {
   switch (status) {
-    case 'ACCEPTED':
+    case FriendRequestStatus.ACCEPTED:
       return '已添加好友';
-    case 'REJECTED':
+    case FriendRequestStatus.REQUEST_REJECTED:
       return '已拒绝';
     default:
       return '待验证';

@@ -31,6 +31,21 @@ final $typed_data.Uint8List friendRequestDirectionDescriptor =
         'ChZGcmllbmRSZXF1ZXN0RGlyZWN0aW9uEgwKCElOQ09NSU5HEAASDAoIT1VUR09JTkcQARIICg'
         'RCT1RIEAI=');
 
+@$core.Deprecated('Use friendRequestStatusDescriptor instead')
+const FriendRequestStatus$json = {
+  '1': 'FriendRequestStatus',
+  '2': [
+    {'1': 'PENDING', '2': 0},
+    {'1': 'ACCEPTED', '2': 1},
+    {'1': 'REQUEST_REJECTED', '2': 2},
+  ],
+};
+
+/// Descriptor for `FriendRequestStatus`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List friendRequestStatusDescriptor = $convert.base64Decode(
+    'ChNGcmllbmRSZXF1ZXN0U3RhdHVzEgsKB1BFTkRJTkcQABIMCghBQ0NFUFRFRBABEhQKEFJFUV'
+    'VFU1RfUkVKRUNURUQQAg==');
+
 @$core.Deprecated('Use friendRelationStatusDescriptor instead')
 const FriendRelationStatus$json = {
   '1': 'FriendRelationStatus',
@@ -216,7 +231,14 @@ const FriendRequestItem$json = {
     {'1': 'from_username', '3': 3, '4': 1, '5': 9, '10': 'fromUsername'},
     {'1': 'from_avatar', '3': 4, '4': 1, '5': 9, '10': 'fromAvatar'},
     {'1': 'message', '3': 5, '4': 1, '5': 9, '10': 'message'},
-    {'1': 'status', '3': 6, '4': 1, '5': 9, '10': 'status'},
+    {
+      '1': 'status',
+      '3': 6,
+      '4': 1,
+      '5': 14,
+      '6': '.com.nebula.chat.friend.FriendRequestStatus',
+      '10': 'status'
+    },
     {'1': 'created_at', '3': 7, '4': 1, '5': 3, '10': 'createdAt'},
     {
       '1': 'direction',
@@ -234,9 +256,10 @@ final $typed_data.Uint8List friendRequestItemDescriptor = $convert.base64Decode(
     'ChFGcmllbmRSZXF1ZXN0SXRlbRIdCgpyZXF1ZXN0X2lkGAEgASgDUglyZXF1ZXN0SWQSGQoIZn'
     'JvbV91aWQYAiABKANSB2Zyb21VaWQSIwoNZnJvbV91c2VybmFtZRgDIAEoCVIMZnJvbVVzZXJu'
     'YW1lEh8KC2Zyb21fYXZhdGFyGAQgASgJUgpmcm9tQXZhdGFyEhgKB21lc3NhZ2UYBSABKAlSB2'
-    '1lc3NhZ2USFgoGc3RhdHVzGAYgASgJUgZzdGF0dXMSHQoKY3JlYXRlZF9hdBgHIAEoA1IJY3Jl'
-    'YXRlZEF0EkwKCWRpcmVjdGlvbhgIIAEoDjIuLmNvbS5uZWJ1bGEuY2hhdC5mcmllbmQuRnJpZW'
-    '5kUmVxdWVzdERpcmVjdGlvblIJZGlyZWN0aW9u');
+    '1lc3NhZ2USQwoGc3RhdHVzGAYgASgOMisuY29tLm5lYnVsYS5jaGF0LmZyaWVuZC5GcmllbmRS'
+    'ZXF1ZXN0U3RhdHVzUgZzdGF0dXMSHQoKY3JlYXRlZF9hdBgHIAEoA1IJY3JlYXRlZEF0EkwKCW'
+    'RpcmVjdGlvbhgIIAEoDjIuLmNvbS5uZWJ1bGEuY2hhdC5mcmllbmQuRnJpZW5kUmVxdWVzdERp'
+    'cmVjdGlvblIJZGlyZWN0aW9u');
 
 @$core.Deprecated('Use friendRequestPayloadDescriptor instead')
 const FriendRequestPayload$json = {

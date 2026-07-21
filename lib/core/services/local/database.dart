@@ -37,6 +37,8 @@ part 'fts5_setup.dart';
 /// - v4:新增 group_members 表(群信息完整 SSOT)
 /// - v5:tokenize 改为 trigram(中文分词)
 /// - v6:新增 ai_assistant_messages 表(AI 助手消息持久化,见 review H1 修复)
+/// - v7:friend_requests.status 由 text 改为 int,存储 FriendRequestStatus 枚举值
+///       (PENDING=0/ACCEPTED=1/REQUEST_REJECTED=2),与 proto/SQL DDL 一致。
 @DriftDatabase(
   tables: [
     Conversations,
@@ -62,7 +64,7 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -91,6 +93,29 @@ class AppDatabase extends _$AppDatabase {
           if (from < 6) {
             // v6: 新增 ai_assistant_messages 表（H1 修复)
             await m.createTable(aiAssistantMessages);
+          }
+          // v7: friend_requests.status 由 text 改为 int(存 FriendRequestStatus 枚举值)。
+          if (from < 7) {
+            await customStatement(
+              'ALTER TABLE friend_requests RENAME TO friend_requests_old',
+            );
+            await m.createTable(friendRequests);
+            await customStatement('''
+              INSERT INTO friend_requests
+                (requestId, fromUid, toUid, message, status, fromUsername, fromAvatar, createdAt)
+              SELECT
+                requestId, fromUid, toUid, message,
+                CASE status
+                  WHEN 'accepted' THEN 1
+                  WHEN 'ACCEPTED' THEN 1
+                  WHEN 'rejected' THEN 2
+                  WHEN 'REJECTED' THEN 2
+                  ELSE 0
+                END,
+                fromUsername, fromAvatar, createdAt
+              FROM friend_requests_old
+            ''');
+            await customStatement('DROP TABLE friend_requests_old');
           }
         },
       );

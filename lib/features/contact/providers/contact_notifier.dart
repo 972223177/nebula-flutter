@@ -311,11 +311,11 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     final t = cancelToken ?? token;
     final repo = ref.read(friendRepositoryProvider);
     await repo.accept(cancelToken: t, requestId);
-    // 直接按 requestId 写库(status='ACCEPTED'),不依赖内存 state。
+    // 直接按 requestId 写库(status=FriendRequestStatus.ACCEPTED),不依赖内存 state。
     // 由于 friend_requests 表没有按 requestId 唯一查询的便捷方法,
     // 这里用 customUpdate 做原子更新(避免 read-modify-write 竞态)。
     final reqsDao = ref.read(friendRequestsDaoProvider);
-    await reqsDao.updateStatus(requestId: requestId, status: 'ACCEPTED');
+    await reqsDao.updateStatus(requestId: requestId, status: FriendRequestStatus.ACCEPTED);
     // 镜像 onFriendAccepted：本地预写好友行,避免 FRIEND_ACCEPTED push
     // 丢失/离线时好友不落地。先按 requestId 反查 fromUid,再走 userBatchGet 落库。
     final req = await reqsDao.findByRequestId(requestId);
@@ -329,7 +329,7 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
     final repo = ref.read(friendRepositoryProvider);
     await repo.reject(cancelToken: t, requestId);
     final reqsDao = ref.read(friendRequestsDaoProvider);
-    await reqsDao.updateStatus(requestId: requestId, status: 'REJECTED');
+    await reqsDao.updateStatus(requestId: requestId, status: FriendRequestStatus.REQUEST_REJECTED);
   });
 
   Future<void> deleteFriend(int uid, {CancelToken? cancelToken}) => withCancel((token) async {
