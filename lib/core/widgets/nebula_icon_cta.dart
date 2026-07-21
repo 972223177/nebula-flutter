@@ -62,10 +62,20 @@ class NebulaIconCta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final aurora = Theme.of(context).extension<AuroraColors>()!;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final aurora = theme.extension<AuroraColors>()!;
     final effectiveEnabled = enabled && !isSending;
     final isActive = effectiveEnabled;
+    // 终极扫尾: 暗色下禁用态底色走 onDeep@0.16 与极光场协调；light 保持 M3 规范
+    // surfaceContainerHighest（中性灰容器）。
+    final disabledColor = theme.brightness == Brightness.dark
+        ? aurora.onDeep.withValues(alpha: 0.16)
+        : scheme.surfaceContainerHighest;
+    // 暗色下光晕/spinner 走 auroraColors.aurora（与 P3 一致），light 保持 scheme.primary。
+    final loadingColor = theme.brightness == Brightness.dark
+        ? aurora.aurora
+        : scheme.primary;
 
     return NebulaSpringEffect(
       onTap: effectiveEnabled ? onTap : () {},
@@ -79,10 +89,10 @@ class NebulaIconCta extends StatelessWidget {
               ? BorderRadius.circular(AppSpacing.radiusSm)
               : null,
           gradient: isActive ? aurora.auroraGradient : null,
-          color: isActive ? null : scheme.surfaceContainerHighest,
+          color: isActive ? null : disabledColor,
           boxShadow: isActive
               ? AppElevation.glow(
-                  aurora.aurora,
+                  loadingColor,
                   opacity: 0.4,
                   blur: 14,
                 )
@@ -95,9 +105,11 @@ class NebulaIconCta extends StatelessWidget {
               ? SizedBox(
                   width: size * 0.45,
                   height: size * 0.45,
-                  child: const CircularProgressIndicator(
+                  // 终极扫尾: 发送中 spinner 走 loadingColor（暗色下 auroraColors.aurora），
+                  // light 保持 scheme.primary。背景是 aurora 渐变时 white 仍可读。
+                  child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: Colors.white,
+                    color: loadingColor,
                   ),
                 )
               : Icon(

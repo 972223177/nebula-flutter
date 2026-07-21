@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/nebula_app_bar.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../data/models/character_role.dart';
@@ -147,11 +148,18 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // 终极扫尾: 与 phase 21 ai_assistant_page 模式一致——暗色下用 seedDeep 主场，
+    // light 保持 scheme.surface（M3 规范）。
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
     final isEdit = widget.editRole != null;
 
     return NebulaScaffold(
-      backgroundColor: scheme.surface,
+      backgroundColor: isDark && auroraColors != null
+          ? auroraColors.seedDeep
+          : scheme.surface,
       appBar: NebulaAppBar(
         titleText: isEdit ? '编辑角色' : '创建角色',
         actions: [

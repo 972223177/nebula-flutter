@@ -85,7 +85,19 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // 终极扫尾: TextField 填充 / AI 按钮容器 / 光晕/icon 统一 isDark 守卫派生。
+    final auroraColors = theme.extension<AuroraColors>()!;
+    final isDark = theme.brightness == Brightness.dark;
+    final inputBg = isDark
+        ? auroraColors.onDeep.withValues(alpha: 0.08)
+        : scheme.surfaceContainerHighest;
+    final aiBtnBg = isDark
+        ? auroraColors.onDeep.withValues(alpha: 0.16)
+        : scheme.surfaceContainerHighest;
+    final loadingColor =
+        isDark ? auroraColors.aurora : scheme.primary;
     final bottom = MediaQuery.of(context).padding.bottom;
 
     return Container(
@@ -123,7 +135,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                 hintText: '输入消息...',
                 hintStyle: TextStyle(color: scheme.onSurfaceVariant),
                 filled: true,
-                fillColor: scheme.surfaceContainerHighest,
+                fillColor: inputBg,
                 // M3: 输入字段 24dp 圆角 (full round for compact chat input)
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(AppSpacing.xl),
@@ -148,11 +160,12 @@ class _ChatInputBarState extends State<ChatInputBar> {
               height: AppSpacing.fabMiniSize,
               margin: const EdgeInsets.only(bottom: AppSpacing.xs),
               decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
+                color: aiBtnBg,
                 shape: BoxShape.circle,
                 // AI 可用时给品牌主色微光，引导用户使用 AI 建议。
+                // 终极扫尾: 暗色下光晕走 auroraColors.aurora（与 P3 一致）。
                 boxShadow: widget.aiAvailable
-                    ? AppElevation.glow(scheme.primary, opacity: 0.3, blur: 12)
+                    ? AppElevation.glow(loadingColor, opacity: 0.3, blur: 12)
                     : null,
               ),
               child: IconButton(
@@ -163,8 +176,9 @@ class _ChatInputBarState extends State<ChatInputBar> {
                 icon: Icon(
                   Icons.auto_awesome,
                   size: 18,
+                  // 终极扫尾: AI 可用态走 loadingColor（暗色下 aurora）。
                   color: widget.aiAvailable
-                      ? scheme.primary
+                      ? loadingColor
                       : scheme.onSurfaceVariant,
                 ),
                 padding: EdgeInsets.zero,
