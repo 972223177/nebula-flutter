@@ -28,7 +28,12 @@ class AiAssistantEntryTile extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final auroraColors = Theme.of(context).extension<AuroraColors>();
-    final bg = scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
+    // 软分组底色：暗色下用 onDeep@0.06 派生（与极光场 seedDeep 协调），
+    // light 保持 surfaceContainerLow @ surfaceScrim。
+    final isDark = theme.brightness == Brightness.dark;
+    final bg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.06)
+        : scheme.surfaceContainerLow.withValues(alpha: AppOpacity.surfaceScrim);
 
     return NebulaListTile(
       backgroundColor: bg,
