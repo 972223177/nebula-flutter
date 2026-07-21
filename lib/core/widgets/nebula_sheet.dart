@@ -594,15 +594,6 @@ class _DraggableHalfPanelState<T> extends State<_DraggableHalfPanel<T>> {
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(AppShape.sheet),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: isDark
-                    ? scheme.primary.withValues(alpha: 0.18)
-                    : scheme.shadow.withValues(alpha: 0.25),
-                blurRadius: 24,
-                offset: const Offset(0, -8),
-              ),
-            ],
           ),
           clipBehavior: Clip.antiAlias,
           child: SafeArea(

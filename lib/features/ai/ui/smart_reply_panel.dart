@@ -84,7 +84,7 @@ class _SmartReplyPanelContentState
                         scheme.primary,
                         opacity: 0.3,
                         blur: 12,
-                        spread: 0,
+                        spread: -6,
                       ),
                     ),
                     child: Icon(

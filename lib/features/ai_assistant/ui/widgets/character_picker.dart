@@ -152,9 +152,9 @@ class _CharacterTile extends StatelessWidget {
         child: ListTile(
           leading: NebulaAvatar(
             radius: 22,
-            glowOpacity: 0.4,
+            glowOpacity: 0.28,
             glowBlur: 16,
-            glowSpread: 0,
+            glowSpread: -6,
             initials: role.icon,
             textStyle: const TextStyle(fontSize: 20),
           ),
