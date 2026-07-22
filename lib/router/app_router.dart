@@ -1,3 +1,6 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -68,6 +71,41 @@ class _AuthThemePage extends ConsumerWidget {
   }
 }
 
+/// 平台感知的路由页工厂：iOS/macOS 走 [CupertinoPage]（自带边缘/触控板滑动返回
+/// 手势 + Cupertino 动画），其余平台走 [MaterialPage]（Android 经 pageTransitionsTheme
+/// 用 PredictiveSlide + 系统预测返回；Win/Linux 用 FadeThrough）。
+///
+/// 背景：路由**返回手势**由路由类自身携带（[CupertinoPageRoute] 含
+/// `_CupertinoBackGestureDetector`），而 `pageTransitionsTheme` 的
+/// [PageTransitionsBuilder] 仅控制动画、不含手势。故 macOS 要拿到触控板返回，必须用
+/// CupertinoPage 而非依赖主题动画。Android 预测返回走系统级 API（PopScope /
+/// root_back_handler），与路由类无关，故保持 MaterialPage 不影响其预测返回。
+///
+/// [name] / [arguments] 透传 [GoRouterState.matchedLocation] / [GoRouterState.extra]，
+/// 用原语参数避免依赖 [GoRouterState] 私有构造，便于单测。
+Page<void> platformPage({
+  required LocalKey key,
+  required Widget child,
+  required String name,
+  Object? arguments,
+}) {
+  if (defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.macOS) {
+    return CupertinoPage<void>(
+      key: key,
+      child: child,
+      name: name,
+      arguments: arguments,
+    );
+  }
+  return MaterialPage<void>(
+    key: key,
+    child: child,
+    name: name,
+    arguments: arguments,
+  );
+}
+
 /// GoRouter 配置（路由单一事实源）。
 ///
 /// # 启动流程
@@ -95,6 +133,9 @@ class _AuthThemePage extends ConsumerWidget {
 ///
 /// Tab: 消息 | 我的。联系人抽屉由 [Scaffold.drawer]（[ContactsDrawerPage]）
 /// 承载，不在路由表中。ChatPage / SettingsPage 是顶层全屏路由，遮盖底部导航。
+/// 顶层全屏路由统一经 [platformPage] 工厂：iOS/macOS 用 CupertinoPage（边缘/
+/// 触控板滑动返回手势），Android/Win/Linux 用 MaterialPage（动画由
+/// pageTransitionsTheme 按平台分发，Android 预测返回走系统级 API）。
 final goRouterProvider = Provider<GoRouter>((ref) {
   final authListenable = ref.watch(authListenableProvider);
   return GoRouter(
@@ -138,6 +179,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         ],
       ),
       // ── 顶层全屏路由（遮盖底部 Tab） ──
+      // 顶层全屏路由统一走 [_platformPage]：iOS/macOS 用 CupertinoPage（自带边缘/
+      // 触控板滑动返回手势 + Cupertino 动画），Android 保持 MaterialPage（主题
+      // PredictiveSlide 动画 + 系统预测返回，由 PopScope/root_back_handler 接线），
+      // Win/Linux 走 MaterialPage（主题 FadeThrough，桌面无标准返回手势）。
       GoRoute(
         path: '/conversations/:conversationId',
         // Chat 进入采用 SharedAxis（X 轴水平侧滑）强调「对话空间」的横向延展感，
@@ -145,6 +190,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         // 页面级水平侧滑 + 气泡级 [Entrance] 垂直 slideY(0,1)→0，方向正交，
         // 避免动画互相掩盖（z 轴缩放会让气泡级入场被「吃掉」）。
         // FadeThrough 是淡入 + 微缩放，单层节奏不足以拉开气泡级入场动画的存在感。
+        // 注：CustomTransitionPage 不带返回手势，chatPage 暂不接入边缘滑动。
         pageBuilder: (context, state) => AppRouteTransitions.sharedAxisChat(
           key: state.pageKey,
           child: ChatPage(
@@ -155,86 +201,115 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.profileSettings,
         name: 'profileSettings',
-        builder: (context, state) => const SettingsPage(),
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const SettingsPage(), name: state.matchedLocation, arguments: state.extra),
       ),
       // ── IP 配置（开发者工具，无 AuthGuard） ──
       GoRoute(
         path: RoutePaths.ipConfig,
         name: 'ipConfig',
-        builder: (context, state) => const IPConfigPage(),
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const IPConfigPage(), name: state.matchedLocation, arguments: state.extra),
       ),
       // ── 日志查看（开发者工具，无 AuthGuard） ──
       GoRoute(
         path: RoutePaths.logViewer,
         name: 'logViewer',
-        builder: (context, state) => const LogViewerPage(),
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const LogViewerPage(), name: state.matchedLocation, arguments: state.extra),
       ),
       // ── 联系人子页面 ──
       GoRoute(
         path: RoutePaths.contactsRequests,
         name: 'contactsRequests',
-        builder: (context, state) => const FriendRequestPage(),
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const FriendRequestPage(), name: state.matchedLocation, arguments: state.extra),
       ),
       GoRoute(
         path: RoutePaths.contactsAdd,
         name: 'contactsAdd',
-        builder: (context, state) => const AddFriendPage(),
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const AddFriendPage(), name: state.matchedLocation, arguments: state.extra),
       ),
       GoRoute(
         path: RoutePaths.friendProfile,
         name: 'friendProfile',
-        builder: (context, state) => FriendProfilePage(
-          uid: int.parse(state.pathParameters['uid']!),
-          display: state.extra as String?,
+        pageBuilder: (context, state) => platformPage(
+          key: state.pageKey,
+          child: FriendProfilePage(
+            uid: int.parse(state.pathParameters['uid']!),
+            display: state.extra as String?,
+          ),
+          name: state.matchedLocation,
+          arguments: state.extra,
         ),
       ),
       // ── 群组 ──
       GoRoute(
         path: RoutePaths.groupList,
         name: 'groupList',
-        builder: (context, state) => const GroupListPage(),
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const GroupListPage(), name: state.matchedLocation, arguments: state.extra),
       ),
       GoRoute(
         path: RoutePaths.createGroup,
         name: 'createGroup',
-        builder: (context, state) => const CreateGroupPage(),
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const CreateGroupPage(), name: state.matchedLocation, arguments: state.extra),
       ),
       GoRoute(
         path: RoutePaths.groupInfo,
         name: 'groupInfo',
-        builder: (context, state) =>
-            GroupInfoPage(groupId: state.pathParameters['groupId']!),
+        pageBuilder: (context, state) => platformPage(
+          key: state.pageKey,
+          child: GroupInfoPage(groupId: state.pathParameters['groupId']!),
+          name: state.matchedLocation,
+          arguments: state.extra,
+        ),
       ),
       // ── 模型设置（平台不支持说明页，路径 B 页面内拦截） ──
       GoRoute(
         path: RoutePaths.modelSetup,
         name: 'modelSetup',
-        builder: (context, state) => const ModelSetupPage(),
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const ModelSetupPage(), name: state.matchedLocation, arguments: state.extra),
       ),
       // ── AI 助手 ──
       GoRoute(
         path: RoutePaths.aiAssistant,
-        builder: (_, _) => const AiAssistantPage(),
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const AiAssistantPage(), name: state.matchedLocation, arguments: state.extra),
       ),
       GoRoute(
         path: RoutePaths.characterCreate,
-        builder: (_, _) => const CharacterCreatePage(),
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const CharacterCreatePage(), name: state.matchedLocation, arguments: state.extra),
       ),
       // ── 法律文档（未登录可访问，见 AuthGuard 白名单） ──
       GoRoute(
         path: RoutePaths.userAgreement,
         name: 'userAgreement',
-        builder: (context, state) => const LegalDocumentPage(
-          title: '用户协议',
-          sections: kUserAgreementSections,
+        pageBuilder: (context, state) => platformPage(
+          key: state.pageKey,
+          child: const LegalDocumentPage(
+            title: '用户协议',
+            sections: kUserAgreementSections,
+          ),
+          name: state.matchedLocation,
+          arguments: state.extra,
         ),
       ),
       GoRoute(
         path: RoutePaths.privacyPolicy,
         name: 'privacyPolicy',
-        builder: (context, state) => const LegalDocumentPage(
-          title: '隐私政策',
-          sections: kPrivacyPolicySections,
+        pageBuilder: (context, state) => platformPage(
+          key: state.pageKey,
+          child: const LegalDocumentPage(
+            title: '隐私政策',
+            sections: kPrivacyPolicySections,
+          ),
+          name: state.matchedLocation,
+          arguments: state.extra,
         ),
       ),
     ],
