@@ -189,6 +189,44 @@ void main() {
       expect(event, isA<Disconnected>());
     });
 
+    test('Disconnected(reason: userInitiated) → emit + health 不变', () async {
+      final future = _firstEvent(monitor.events);
+      monitor.handleEvent(const Disconnected(reason: DisconnectReason.userInitiated));
+      final event = await future;
+      expect(event, isA<Disconnected>());
+      expect((event as Disconnected).reason, DisconnectReason.userInitiated);
+      // handleEvent 路径不修改 health（connectedAt 由 _handleEngineEvent 清空）
+      expect(monitor.currentHealth.consecutiveFailures, 0);
+    });
+
+    test('Disconnected(reason: networkLost) → emit + health 不变', () async {
+      final future = _firstEvent(monitor.events);
+      monitor.handleEvent(const Disconnected(reason: DisconnectReason.networkLost));
+      final event = await future;
+      expect(event, isA<Disconnected>());
+      expect((event as Disconnected).reason, DisconnectReason.networkLost);
+      // handleEvent 路径不调用 recordFailure（_handleEngineEvent 才有）
+      expect(monitor.currentHealth.consecutiveFailures, 0);
+    });
+
+    test('Disconnected(reason: serverClosed) → emit + health 不变', () async {
+      final future = _firstEvent(monitor.events);
+      monitor.handleEvent(const Disconnected(reason: DisconnectReason.serverClosed));
+      final event = await future;
+      expect(event, isA<Disconnected>());
+      expect((event as Disconnected).reason, DisconnectReason.serverClosed);
+      expect(monitor.currentHealth.consecutiveFailures, 0);
+    });
+
+    test('Disconnected(reason: timeout) → emit + health 不变', () async {
+      final future = _firstEvent(monitor.events);
+      monitor.handleEvent(const Disconnected(reason: DisconnectReason.timeout));
+      final event = await future;
+      expect(event, isA<Disconnected>());
+      expect((event as Disconnected).reason, DisconnectReason.timeout);
+      expect(monitor.currentHealth.consecutiveFailures, 0);
+    });
+
     test('Failed → recordFailure + emit', () async {
       final future = _firstEvent(monitor.events);
       monitor.handleEvent(const Failed(code: 1005, message: '未连接'));
