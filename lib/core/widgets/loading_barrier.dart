@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_spacing.dart';
+import '../theme/aurora_colors.dart';
 
 /// 全屏加载遮罩组件。
 ///
@@ -51,30 +52,44 @@ class LoadingBarrier extends StatelessWidget {
 
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final aurora = theme.extension<AuroraColors>();
+
+    // 暗色极光：遮罩底色用 seedDeep（与 Scaffold 底色同源），
+    // 避免 M3 `scheme.surface`（偏灰）与极光视觉断层。
+    final barrierColor = (isDark
+            ? (aurora?.seedDeep ?? scheme.surface)
+            : scheme.surface)
+        .withValues(alpha: 0.92);
+
+    // 箭头/文字颜色：暗色下对 seedDeep 背景用 onDeep，light 回落 scheme。
+    final onBarrier = isDark ? (aurora?.onDeep ?? scheme.onSurface) : scheme.onSurface;
+    final accent = isDark ? (aurora?.aurora ?? scheme.primary) : scheme.primary;
 
     return Stack(
       children: [
         child,
-        // GestureDetector + HitTestBehavior.opaque 吸收遮罩区内所有触摸，
-        // 防止穿透到下方 child；子节点（TextButton）仍可正常接收点击事件。
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {},
           child: Container(
-            color: scheme.surface.withValues(alpha: 0.85),
+            color: barrierColor,
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (isLoading)
-                  const CircularProgressIndicator(strokeWidth: 3)
+                  CircularProgressIndicator(
+                    strokeWidth: 3,
+                    valueColor: AlwaysStoppedAnimation<Color>(accent),
+                  )
                 else
                   Icon(Icons.error_outline, size: 40, color: scheme.error),
                 AppSpacing.gapMd,
                 Text(
                   message,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    color: isError ? scheme.error : scheme.onSurfaceVariant,
+                    color: isError ? scheme.error : onBarrier,
                   ),
                 ),
                 if (isError && onRetry != null) ...[
