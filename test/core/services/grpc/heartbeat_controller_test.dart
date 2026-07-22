@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use_from_same_package
+
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
@@ -16,7 +18,7 @@ class _FakeClientCall implements ClientCall<List<int>, List<int>> {
 }
 
 void main() {
-  group('HeartbeatController', () {
+  group('HeartbeatController (Deprecated in Plan 22-03, retains for in-Isolate usage)', () {
     late StreamController<List<int>> ctrl;
     late HeartbeatController hb;
     late bool disposed;
