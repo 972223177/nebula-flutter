@@ -227,4 +227,186 @@ void main() {
       expect(next.healthScore, 100); // score 全满
     });
   });
+
+  // ──────────────── Plan 22-04 Task 3: 10 ConnectionHealth 字段验证 ────────────────
+
+  group('Plan 22-04 Task 3: 10 ConnectionHealth 字段验证 (D-11)', () {
+    test('字段 1: latency → updateLatency 正确更新 + score 重算', () {
+      const base = ConnectionHealth();
+      final next = ConnectionHealthCalculator.updateLatency(
+        base,
+        const Duration(milliseconds: 800),
+      );
+      expect(next.latency, const Duration(milliseconds: 800));
+      // 800ms → penalty 8, score = 92
+      expect(next.healthScore, 92);
+    });
+
+    test('字段 2: lastHeartbeat → recordHeartbeat 设置时间戳', () {
+      final ts = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+      const base = ConnectionHealth();
+      final next = ConnectionHealthCalculator.recordHeartbeat(base, ts);
+      expect(next.lastHeartbeat, ts);
+      expect(next.healthScore, 100); // recordHeartbeat 不重算 score
+    });
+
+    test('字段 3: reconnectCount → incrementReconnect 计数 +1', () {
+      const base = ConnectionHealth(reconnectCount: 4);
+      final ts = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+      final next = ConnectionHealthCalculator.incrementReconnect(base, ts);
+      expect(next.reconnectCount, 5);
+    });
+
+    test('字段 4: uptime → updateUptime / resetUptime 正确切换', () {
+      // resetUptime 把 uptime 重置为 zero（连接建立时）
+      const base = ConnectionHealth(uptime: Duration(minutes: 30));
+      final ts = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+      final reset = ConnectionHealthCalculator.resetUptime(base, ts);
+      expect(reset.uptime, Duration.zero);
+
+      // updateUptime 写入新的 uptime（每个心跳 tick 调）
+      const base2 = ConnectionHealth();
+      final updated = ConnectionHealthCalculator.updateUptime(
+        base2,
+        const Duration(seconds: 120),
+      );
+      expect(updated.uptime, const Duration(seconds: 120));
+    });
+
+    test('字段 5: consecutiveFailures → recordFailure +1 / resetFailures 清零', () {
+      const base = ConnectionHealth(consecutiveFailures: 2);
+      final next = ConnectionHealthCalculator.recordFailure(
+        base,
+        (code: 1008, message: 'timeout'),
+      );
+      expect(next.consecutiveFailures, 3);
+
+      // resetFailures 清零
+      final reset = ConnectionHealthCalculator.resetFailures(next);
+      expect(reset.consecutiveFailures, 0);
+
+      // incrementReconnect 同时清零 failures
+      final ts = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+      final reconnected = ConnectionHealthCalculator.incrementReconnect(
+        ConnectionHealth(consecutiveFailures: 7),
+        ts,
+      );
+      expect(reconnected.consecutiveFailures, 0);
+    });
+
+    test('字段 6: isInGrace → enterGrace / exitGrace 正确切换', () {
+      const base = ConnectionHealth(isInGrace: false);
+      final until = DateTime.fromMillisecondsSinceEpoch(1800000000000);
+      final inGrace = ConnectionHealthCalculator.enterGrace(base, until);
+      expect(inGrace.isInGrace, isTrue);
+
+      final outOfGrace = ConnectionHealthCalculator.exitGrace(inGrace);
+      expect(outOfGrace.isInGrace, isFalse);
+    });
+
+    test('字段 7: lastReconnectAt → incrementReconnect 设置时间戳', () {
+      const base = ConnectionHealth(lastReconnectAt: null);
+      final ts = DateTime.fromMillisecondsSinceEpoch(1750000000000);
+      final next = ConnectionHealthCalculator.incrementReconnect(base, ts);
+      expect(next.lastReconnectAt, ts);
+    });
+
+    test('字段 8: lastError → recordFailure 保留 code + message', () {
+      const base = ConnectionHealth();
+      final next = ConnectionHealthCalculator.recordFailure(
+        base,
+        (code: 1101, message: 'Token invalid'),
+      );
+      expect(next.lastError?.code, 1101);
+      expect(next.lastError?.message, 'Token invalid');
+    });
+
+    test('字段 9: healthScore → 根据 latency / failures / grace 重新计算', () {
+      // latency 100ms + failures=1 → 100 - 1 - 10 = 89
+      final updated = ConnectionHealthCalculator.updateLatency(
+        const ConnectionHealth(),
+        const Duration(milliseconds: 100),
+      );
+      final failed = ConnectionHealthCalculator.recordFailure(
+        updated,
+        (code: 1008, message: 'timeout'),
+      );
+      expect(failed.healthScore, 89);
+    });
+
+    test('字段 10: isAuthExpired → markAuthExpired / markAuthValid 切换', () {
+      const base = ConnectionHealth(isAuthExpired: false);
+      final expired = ConnectionHealthCalculator.markAuthExpired(base);
+      expect(expired.isAuthExpired, isTrue);
+
+      final valid = ConnectionHealthCalculator.markAuthValid(expired);
+      expect(valid.isAuthExpired, isFalse);
+    });
+  });
+
+  // ──────────────── Plan 22-04 Task 4: healthScore 8 边界条件 ────────────────
+
+  group('Plan 22-04 Task 4: healthScore 8 边界条件', () {
+    test('边界 1: latency=0 + failures=0 + isInGrace=false → score=100', () {
+      const health = ConnectionHealth();
+      expect(ConnectionHealthCalculator.computeHealthScore(health), 100);
+    });
+
+    test('边界 2: latency=100ms + failures=0 → score=99', () {
+      const health = ConnectionHealth(latency: Duration(milliseconds: 100));
+      expect(ConnectionHealthCalculator.computeHealthScore(health), 99);
+    });
+
+    test('边界 3: latency=3000ms + failures=0 → score=80 (clamp 20)', () {
+      // 3000ms/100 = 30, clamp(0, 20) = 20 → 100 - 20 = 80
+      const health = ConnectionHealth(latency: Duration(milliseconds: 3000));
+      expect(ConnectionHealthCalculator.computeHealthScore(health), 80);
+    });
+
+    test('边界 4: latency=10000ms + failures=5 → score=30', () {
+      // 10000ms/100 = 100, clamp(0, 20) = 20
+      // failures=5 → 50 分
+      // 100 - 20 - 50 = 30
+      const health = ConnectionHealth(
+        latency: Duration(milliseconds: 10000),
+        consecutiveFailures: 5,
+      );
+      expect(ConnectionHealthCalculator.computeHealthScore(health), 30);
+    });
+
+    test('边界 5: latency=0 + failures=10 → score=0 (clamp 下限)', () {
+      // latency penalty = 0, failures=10 → 100 → 100 - 0 - 100 = 0 (clamp)
+      const health = ConnectionHealth(
+        latency: Duration.zero,
+        consecutiveFailures: 10,
+      );
+      expect(ConnectionHealthCalculator.computeHealthScore(health), 0);
+    });
+
+    test('边界 6: latency=0 + failures=0 + isInGrace=true → score=70', () {
+      // 100 - 0 - 0 - 30 = 70
+      const health = ConnectionHealth(isInGrace: true);
+      expect(ConnectionHealthCalculator.computeHealthScore(health), 70);
+    });
+
+    test('边界 7: 所有最差条件 → score=0 (clamp 下限)', () {
+      // latency 10000 + failures=20 + grace → 100 - 20 - 200 - 30 = -150 → clamp 0
+      const health = ConnectionHealth(
+        latency: Duration(milliseconds: 10000),
+        consecutiveFailures: 20,
+        isInGrace: true,
+      );
+      expect(ConnectionHealthCalculator.computeHealthScore(health), 0);
+    });
+
+    test('边界 8: 所有最佳条件 → score=100', () {
+      // 所有惩罚项均为 0 → 100
+      const health = ConnectionHealth(
+        latency: Duration.zero,
+        consecutiveFailures: 0,
+        isInGrace: false,
+      );
+      expect(ConnectionHealthCalculator.computeHealthScore(health), 100);
+    });
+  });
 }
