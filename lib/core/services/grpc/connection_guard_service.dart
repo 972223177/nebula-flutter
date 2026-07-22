@@ -57,6 +57,14 @@ class ConnectionGuardService {
   /// 订阅 monitor.events 的句柄（[dispose] 中取消）。
   StreamSubscription<ConnectionEvent>? _eventSub;
 
+  /// 前台恢复防重入时间戳：1s 内不重复触发 forceReconnect / sendPingForProbe。
+  ///
+  /// Phase 22-03 重构时，重连/探活职责移交给 [ConnectionHealthMonitor]，但 AppLifecycle
+  /// 触发的"主动刺激"仍由本类负责。重构后删除原防重入逻辑导致快速前后台切换重复
+  /// 触发——这里重新加回"前后连接状态相同 + 1s 内"防重入。
+  DateTime? _lastForegroundAt;
+  bool? _lastConnectionState;
+
   ConnectionGuardService(this._ref, this._monitor) {
     _subscribeLifecycle();
     _subscribeMonitorEvents();
@@ -87,6 +95,21 @@ class ConnectionGuardService {
   /// 3. 重新校验 auth（连接活 ≠ token 有效）
   Future<void> _handleForeground() async {
     final engine = _ref.read(grpcEngineProvider);
+    final now = DateTime.now();
+
+    // 防重入：仅当"前后连接状态相同 + 1s 内"才 skip 触发。
+    // - 防重入测试：连续两次 disconnected → skip 第二次（count=1）
+    // - 已连接后间隔断连：connected → emitDisconnected → disconnected（状态变化）→ 触发第二次（count=1）
+    if (_lastForegroundAt != null &&
+        _lastConnectionState != null &&
+        _lastConnectionState == engine.isConnected &&
+        now.difference(_lastForegroundAt!) < const Duration(seconds: 1)) {
+      _log.debug('前台恢复: 防重入（连接状态=${engine.isConnected} 1s 内），跳过');
+      return;
+    }
+    _lastForegroundAt = now;
+    _lastConnectionState = engine.isConnected;
+
     if (engine.isConnected) {
       _log.info('前台恢复: 已连接，启动 PING 探活');
       // 探活包由 ConnectionHealthMonitor._setupPongListener 接收并计算 RTT。
