@@ -52,10 +52,26 @@ class HeartbeatController {
   /// 用 serverClock 而非 DateTime.now()，与项目"客户端时钟不可信"铁律一致。
   int? _nextPingExpected;
 
+  // ──────── 业务 PONG 超时（idle 期间防御性补充） ────────
+
+  /// 单次 PING 探测的 PONG 等待窗口。
+  /// 8s = HTTP/2 keepalive 10s timeout 略短,保证业务 PING 优先 fail-fast。
+  static const Duration _pongTimeout = Duration(seconds: 8);
+
+  Timer? _pongTimeoutTimer;
+  bool _waitingForPong = false;
+
+  /// ⚠️ 业务 PING 仅在 **idle 期间** 生效（> 30~60s 无业务请求）。
+  /// `_sendRequest` 会调 `reset()` 推迟 PING,活跃期间此机制是死代码。
+  /// 本超时是 idle 防御性补充,主防线见 [ConnectionGuardService] 的前台探活。
+
   // ──────── 状态机回调 ────────
 
   /// 握手 PING 发出后 5s 未收 PONG 时触发。
   void Function()? onProbingFailed;
+
+  /// 业务 PING 发出后 [_pongTimeout] 未收 PONG 时触发。
+  void Function()? onBusinessPingFailed;
 
   // ──────── 握手控制 ────────
 
@@ -115,6 +131,7 @@ class HeartbeatController {
   void stop() {
     _pingTimer?.cancel();
     _pingTimer = null;
+    cancelPongTimeout();
   }
 
   void _scheduleNextPing() {
@@ -146,6 +163,44 @@ class HeartbeatController {
     final ctrl = getRequestController();
     if (ctrl == null || ctrl.isClosed || !ctrl.hasListener) return;
     ctrl.add(_buildEnvelope(Direction.PING).writeToBuffer());
+    _startPongTimeout();
+  }
+
+  /// 主动发一次业务 PING（外部探活调用）。
+  ///
+  /// 与 `_sendPing` 行为一致：发包 + 启动 PONG 超时窗口。
+  /// 但**不**排下一个 PING 间隔 timer（避免影响既有 `start`/`reset` 节奏）。
+  void probe() {
+    if (isDisposed()) return;
+    _sendPing();
+  }
+
+  void _startPongTimeout() {
+    _waitingForPong = true;
+    _pongTimeoutTimer?.cancel();
+    _pongTimeoutTimer = Timer(_pongTimeout, _onPongTimeout);
+  }
+
+  void _onPongTimeout() {
+    _pongTimeoutTimer = null;
+    if (isDisposed() || !_waitingForPong) return;
+    _waitingForPong = false;
+    onBusinessPingFailed?.call();
+  }
+
+  /// 收到 PONG 时由 [GrpcIsolate] 调用：取消等待中的超时窗口。
+  void onPongReceived() {
+    if (!_waitingForPong) return;
+    _waitingForPong = false;
+    _pongTimeoutTimer?.cancel();
+    _pongTimeoutTimer = null;
+  }
+
+  /// 显式取消 PONG 超时（用于 stop / dispose / 状态机迁移时）。
+  void cancelPongTimeout() {
+    _pongTimeoutTimer?.cancel();
+    _pongTimeoutTimer = null;
+    _waitingForPong = false;
   }
 
   /// 收到服务端 PING 时回包。
@@ -167,6 +222,7 @@ class HeartbeatController {
     _pingTimer?.cancel();
     _pingTimer = null;
     _nextPingExpected = null;
+    cancelPongTimeout();
   }
 
   // ──────── 内部 ────────

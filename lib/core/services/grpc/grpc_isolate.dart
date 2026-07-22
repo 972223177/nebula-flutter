@@ -36,7 +36,7 @@ void grpcIsolateMain(SendPort mainSendPort) {
 /// - [failed]：探测超时 / 流错误 / 服务端 onDone，连接不可用
 ///
 /// 转换入口集中在 `GrpcIsolate._onPong` / `_onError` / `_onDone` / `_onHandshakeTimeout`
-/// 四个入口，确保每次状态变更都经过单一职责路径。
+/// / `_onBusinessPingTimeout` 五个入口，确保每次状态变更都经过单一职责路径。
 enum _HandshakeState { probing, established, failed }
 
 /// 在独立线程中运行 gRPC 双向流。
@@ -72,7 +72,7 @@ class GrpcIsolate {
   // 详见文件顶部 [_HandshakeState] 注释。
   // 状态机初始为 failed（_connect 显式重置为 probing），dispose 也置为 failed。
   // 任意业务事件走 [_onPong] / [_onError] / [_onDone] / [_onHandshakeTimeout]
-  // 四个入口，确保每次状态变更都经过单一职责路径。
+  // / [_onBusinessPingTimeout] 五个入口，确保每次状态变更都经过单一职责路径。
   _HandshakeState _handshakeState = _HandshakeState.failed;
 
   /// 心跳控制器：封装握手探测 + 业务心跳。
@@ -89,6 +89,8 @@ class GrpcIsolate {
   void _init() {
     // 握手超时回调 → 复用 _onHandshakeTimeout 入口
     _heartbeat.onProbingFailed = _onHandshakeTimeout;
+    // 业务 PONG 超时 → established 态标记 failed
+    _heartbeat.onBusinessPingFailed = _onBusinessPingTimeout;
   }
 
   void _start() {
@@ -122,9 +124,23 @@ class GrpcIsolate {
           return;
         }
         _sendRequest(c);
+      case SendPingCommand _:
+        _sendProbePing();
       case DisconnectCommand _:
         _disconnect();
     }
+  }
+
+  /// 处理上层发来的探活 PING 命令。
+  ///
+  /// 仅在 established 态生效,其他态直接忽略（避免在 probing/failed 态下打乱
+  /// 状态机或向已死的流发包）。
+  void _sendProbePing() {
+    if (_disposed) return;
+    if (_handshakeState != _HandshakeState.established) {
+      return;
+    }
+    _heartbeat.probe();
   }
 
   void _emit(IsolateEvent event) {
@@ -345,7 +361,8 @@ class GrpcIsolate {
         _heartbeat.start();
         _emit(const PongEvent());
       case _HandshakeState.established:
-        // _log.debug('业务层心跳 PONG（established）');
+        // 业务 PONG: 通知 heartbeat 取消等待中的 PONG 超时
+        _heartbeat.onPongReceived();
         _emit(const PongEvent());
       case _HandshakeState.failed:
         _log.warning('收到迟到 PONG，但连接已被判定为 failed，丢弃');
@@ -371,6 +388,32 @@ class GrpcIsolate {
       const ConnectionStateEvent(
         type: ConnectionStateType.error,
         message: '探测超时：未收到 PONG',
+      ),
+    );
+  }
+
+  /// 状态机入口：业务 PING 超时（idle 期间 8s 内未收 PONG）。
+  ///
+  /// | _handshakeState | 动作 | 对外事件 |
+  /// |---|---|---|
+  /// | established → failed | 停止心跳、cancelPongTimeout、emit error | [ConnectionStateType.error] — engine 侧触发宽限期+重连 |
+  /// | 其他 | 忽略 | — |
+  ///
+  /// ⚠️ 状态机迁移顺序固定为：set failed → stop heartbeat → cancelPongTimeout → emit。
+  /// 顺序错乱会导致 [HeartbeatController.onPongReceived] 在 failed 态被调用,
+  /// 触发已被 cancel 的 timer 重复 fire。
+  void _onBusinessPingTimeout() {
+    if (_disposed || _handshakeState != _HandshakeState.established) return;
+    _handshakeState = _HandshakeState.failed;
+    _heartbeat.stop();
+    _heartbeat.cancelPongTimeout();
+    _log.error(
+      '业务 PING 超时（idle 期间 8s 未收到 PONG）：established → failed',
+    );
+    _emit(
+      const ConnectionStateEvent(
+        type: ConnectionStateType.error,
+        message: '业务心跳超时：未收到 PONG',
       ),
     );
   }

@@ -30,6 +30,12 @@ class FakeGrpcEngine implements GrpcEngine {
       const Stream.empty();
 
   @override
+  Stream<void> get onPongEvent => const Stream.empty();
+
+  @override
+  void sendPingForProbe() {}
+
+  @override
   String? get currentToken => null;
 
   @override

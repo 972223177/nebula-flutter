@@ -53,14 +53,29 @@ class ConnectionGuardService {
     });
   }
 
-  /// 前台恢复主流程。
+  /// 前台恢复主流程（L3：信任但不假设）。
+  ///
+  /// 旧实现：完全信任 [GrpcEngine.isConnected]，陈旧 true → 跳过 → 30s timeout
+  /// 新实现：见下方流程图
   ///
   /// 流程：
-  /// 1. 订阅 [GrpcEngine.onConnectionEvent] — 先订阅再触发重连，避免广播流竞态
-  /// 2. [forceReconnect] — 立即重建 ClientChannel（绕过退避）
-  /// 3. 等待 connected — 最大 15s，收到 fatal 立即失败
-  /// 4. [checkAuth] — tokenReconnect RPC，确保 token 有效
-  /// 5. TopNotification — 终态反馈（仅通知成功或失败）
+  /// ```
+  /// ┌─ 已 connected?
+  /// │  ├─ yes: PING 探活 5s 内等 PONG
+  /// │  │  ├─ 收到 → 连接活, 仍跑 checkAuth (token 可能过期)
+  /// │  │  └─ 超时 → needReconnect = true, 落到下面强制重连
+  /// │  └─ no:  needReconnect = true
+  /// │
+  /// ├─ needReconnect?
+  /// │  └─ yes: forceReconnect + 等 connected/fatal(15s) + checkAuth + 通知
+  /// │
+  /// └─ 终态: TopNotification
+  /// ```
+  ///
+  /// 关键设计：
+  /// 1. "先订阅,再发包" — broadcast stream 不缓存历史事件,若订阅晚于发包则 PONG 丢失
+  /// 2. PING 探活不绕过状态机,isolate 内部守卫仅在 established 态生效
+  /// 3. 探活成功仍需 checkAuth —— 连接活 ≠ token 有效
   Future<void> _handleForeground() async {
     if (_isRecovering) {
       _log.info('前台恢复: 恢复流程已在执行中，跳过');
@@ -68,13 +83,43 @@ class ConnectionGuardService {
     }
 
     final engine = _ref.read(grpcEngineProvider);
+    bool needReconnect = !engine.isConnected;
+
+    // ── L3: 已 connected 时主动 PING 探活 ──
     if (engine.isConnected) {
-      _log.info('前台恢复: 连接已正常，跳过');
+      _log.info('前台恢复: 启动 PING 探活');
+      try {
+        // 先订阅,再发包 — 避免 broadcast 流竞态丢事件
+        final pongFuture = engine.onPongEvent.first
+            .timeout(const Duration(seconds: 5));
+        engine.sendPingForProbe();
+        await pongFuture;
+        _log.info('前台恢复: 探活成功, 连接活');
+      } on TimeoutException {
+        _log.warning('前台恢复: 探活超时(5s), 标记需重连');
+        needReconnect = true;
+      } catch (e, st) {
+        _log.error('前台恢复: 探活异常: $e', error: e, stackTrace: st);
+        needReconnect = true;
+      }
+    }
+
+    // ── 探活成功但需重认证 ──
+    if (!needReconnect) {
+      await _ref.read(authNotifierProvider.notifier).checkAuth();
+      final authStatus = _ref.read(authStatusProvider);
+      if (authStatus == AuthStatus.authenticated) {
+        _log.info('前台恢复: 认证有效, 无需重连');
+      } else {
+        _log.warning('前台恢复: 认证失败 (状态=$authStatus)');
+        TopNotification.showError('身份验证失败，请重新登录');
+      }
       return;
     }
 
+    // ── 需要重连 ──
     _isRecovering = true;
-    _log.info('前台恢复: 连接断开，开始强制重连');
+    _log.info('前台恢复: 开始强制重连');
 
     try {
       // ── Step 1: 先订阅，再触发重连 ──

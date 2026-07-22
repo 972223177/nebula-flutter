@@ -116,6 +116,11 @@ class GrpcEngine {
   final StreamController<ReconnectSuccessEvent> _reconnectEventController =
       StreamController.broadcast();
 
+  /// PONG 事件广播流（用于前台探活 L3 探针等待响应）。
+  /// 收到任意 PONG（包括握手 PONG 与业务 PONG）都会触发。
+  final StreamController<void> _pongEventController =
+      StreamController.broadcast();
+
   // ════════════════════════════════════════════════════════════════
   // 公开属性
   // ════════════════════════════════════════════════════════════════
@@ -128,6 +133,12 @@ class GrpcEngine {
 
   Stream<ReconnectSuccessEvent> get onReconnectSuccess =>
       _reconnectEventController.stream;
+
+  /// PONG 事件流。
+  ///
+  /// 每次收到任意 PONG 都会触发（握手 PONG 与业务 PONG 都会 broadcast）。
+  /// 主要用于 [ConnectionGuardService] 的 L3 前台探活探针。
+  Stream<void> get onPongEvent => _pongEventController.stream;
 
   bool get isConnected => _connected;
 
@@ -499,7 +510,12 @@ class GrpcEngine {
           controller.add(e.data);
         }
       case PongEvent _:
-        break;
+        // PONG 事件广播（用于前台探活 L3 探针）
+        // 旧实现: 直接 break 丢弃,导致 PING/PONG 形同单向发包。
+        // 新实现: 触发 onPongEvent 流,ConnectionGuardService 等订阅者据此判断活性。
+        if (!_pongEventController.isClosed) {
+          _pongEventController.add(null);
+        }
       case ConnectionStateEvent e:
         _handleConnectionState(e);
       case ErrorEvent e:
@@ -632,6 +648,26 @@ class GrpcEngine {
     _reconnectHandler.forceReconnect();
   }
 
+  /// 主动发一次业务 PING(用于前台探活 L3)。
+  ///
+  /// 委托 isolate 走 [SendPingCommand] 路径,isolate 内部守卫仅在 established
+  /// 态时调用 `HeartbeatController.probe()`。其他态时调用本方法会被 isolate 静默忽略。
+  ///
+  /// 调用方应配合 [onPongEvent] 流使用:
+  /// ```dart
+  /// final pongFuture = engine.onPongEvent.first.timeout(Duration(seconds: 5));
+  /// engine.sendPingForProbe();
+  /// await pongFuture; // 5s 内无 PONG 则超时,调用方应走 forceReconnect
+  /// ```
+  void sendPingForProbe() {
+    final port = _isolateSendPort;
+    if (port == null) {
+      _log.warning('sendPingForProbe: Isolate 未就绪, 探活跳过');
+      return;
+    }
+    port.send(const SendPingCommand());
+  }
+
   // ════════════════════════════════════════════════════════════════
   // 测试入口
   // ════════════════════════════════════════════════════════════════
@@ -680,5 +716,6 @@ class GrpcEngine {
     await _connectionStateController.close();
     await _connectionEventController.close();
     await _reconnectEventController.close();
+    await _pongEventController.close();
   }
 }
