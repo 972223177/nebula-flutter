@@ -162,31 +162,29 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   /// 变化整体重跑 build，方法提取不改变重建范围，零性能回归；H2 的
   /// partialText 隔离（ListView 不随流式 chunk 重建）保持不变。
   Widget _buildBody(AiChatState state) {
-    final isLoading = state is AiModelLoading;
+    final isLoading = state is AiModelLoading || state is AiRestoring;
     final isError = state is AiError;
     return LoadingBarrier(
       isLoading: isLoading,
       isError: isError,
-      message: isLoading
-          ? state.message
-          : (isError ? state.errorMessage : ''),
+      message: switch (state) {
+        AiModelLoading(:final message) => message,
+        AiRestoring() => '正在恢复对话...',
+        AiError(:final errorMessage) => errorMessage,
+        _ => '',
+      },
       onRetry: isError
           ? () => ref.invalidate(aiAssistantNotifierProvider)
           : null,
       child: Stack(
         children: [
-          // 消息内容：恢复态独立渲染，其余五态按是否为欢迎态分流。
-          // 合并为同一 || 链，保留 sealed 穷尽检查（避免用 _ 默认分支绕过）。
+          // 子内容：加载/恢复/错误态由 LoadingBarrier 全屏遮罩覆盖，
+          // child 留 SizedBox.shrink 避免无意义构建空 ListView。
           switch (state) {
-            AiRestoring() => const Center(child: CircularProgressIndicator()),
-            AiModelLoading() ||
-            AiWelcome() ||
-            AiReady() ||
-            AiGenerating() ||
-            AiError() =>
-              state is AiWelcome
-                  ? _buildWelcomeView(state)
-                  : _buildMessageList(state),
+            AiRestoring() || AiModelLoading() || AiError() =>
+              const SizedBox.shrink(),
+            AiWelcome() => _buildWelcomeView(state),
+            AiReady() || AiGenerating() => _buildMessageList(state),
           },
 
           // 倒到底部按钮。ScrollToBottomButton 自有 state 管理显隐，
