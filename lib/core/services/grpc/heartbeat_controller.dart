@@ -18,6 +18,11 @@ import '../server_clock.dart';
 /// 持有 [_call] / [_requestController] / [_handshakeState] 的引用，
 /// 由 [GrpcIsolate] 在创建时注入；状态变更通过 [onProbingFailed] / [onDisconnected]
 /// 回调通知宿主做状态机迁移。
+@Deprecated(
+  'Use ConnectionHealthMonitor (internal integrated heartbeat). '
+  'HeartbeatController was migrated in Plan 22-03 (Phase 22 D-02). '
+  'Will be removed in Phase 23 ENGINE-SPLIT (grpc-health milestone).',
+)
 class HeartbeatController {
   HeartbeatController({
     required StreamController<List<int>>? Function() getRequestController,
