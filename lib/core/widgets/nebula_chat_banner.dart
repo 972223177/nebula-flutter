@@ -74,7 +74,7 @@ class NebulaChatBanner extends StatelessWidget {
   Widget _buildContent(BuildContext context) {
     return switch (type) {
       ChatBannerType.syncError => _buildSyncError(context),
-      ChatBannerType.loading => _buildLoading(),
+      ChatBannerType.loading => _buildLoading(context),
       ChatBannerType.error => _buildError(context),
       ChatBannerType.oom => _buildOom(context),
     };
@@ -114,24 +114,64 @@ class NebulaChatBanner extends StatelessWidget {
     );
   }
 
-  Widget _buildLoading() {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-      child: Center(child: CircularProgressIndicator()),
+  Widget _buildLoading(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final aurora = theme.extension<AuroraColors>();
+    // 暗色极光：底色走 NoticeBox.warning 同款 onDeep@0.12，spinner 色 onDeep；
+    // light 保持 M3 tertiaryContainer。
+    final bg = isDark && aurora != null
+        ? aurora.onDeep.withValues(alpha: 0.12)
+        : scheme.tertiaryContainer;
+    final fg = isDark && aurora != null
+        ? aurora.onDeep
+        : scheme.onTertiaryContainer;
+    return Container(
+      width: double.infinity,
+      color: bg,
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+      child: Center(
+        child: CircularProgressIndicator(
+          strokeWidth: 3,
+          valueColor: AlwaysStoppedAnimation<Color>(fg),
+        ),
+      ),
     );
   }
 
   Widget _buildError(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
-      child: Center(
-        child: TextButton.icon(
-          onPressed: onRetry,
-          icon: const Icon(Icons.refresh),
-          label: const Text('加载失败，点击重试'),
-          style: TextButton.styleFrom(foregroundColor: scheme.error),
-        ),
+    return Container(
+      width: double.infinity,
+      color: scheme.errorContainer,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
+          AppSpacing.gapSm,
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: scheme.onErrorContainer),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh, size: 18),
+            label: const Text('重试'),
+            style: TextButton.styleFrom(
+              foregroundColor: scheme.onErrorContainer,
+              visualDensity: VisualDensity.compact,
+            ),
+          ),
+        ],
       ),
     );
   }

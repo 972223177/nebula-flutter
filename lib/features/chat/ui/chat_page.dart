@@ -273,7 +273,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                       if (chat.loadMoreError != null) {
                         return NebulaChatBanner.banner(
                           type: ChatBannerType.error,
-                          message: '',
+                          message: chat.loadMoreError!,
                           onRetry: () => ref
                               .read(chatNotifierProvider(convId).notifier)
                               .loadMore(),

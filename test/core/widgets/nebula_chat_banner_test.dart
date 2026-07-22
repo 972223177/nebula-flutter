@@ -34,18 +34,20 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
     });
 
-    testWidgets('error type renders error_outline and retry text',
+    testWidgets('error type renders errorContainer, icon and retry button',
         (tester) async {
       await tester.pumpWidget(MaterialApp(
         home: NebulaChatBanner.banner(
           type: ChatBannerType.error,
-          message: '',
+          message: '加载超时',
           onRetry: () {},
         ),
       ));
       await tester.pump(Duration.zero);
 
-      expect(find.text('加载失败，点击重试'), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('加载超时'), findsOneWidget);
+      expect(find.text('重试'), findsOneWidget);
     });
 
     testWidgets('error type onRetry triggers callback', (tester) async {
@@ -56,7 +58,7 @@ void main() {
             height: 600,
             child: NebulaChatBanner.banner(
               type: ChatBannerType.error,
-              message: '',
+              message: '加载超时',
               onRetry: () => retried = true,
             ),
           ),
@@ -65,7 +67,7 @@ void main() {
       // Pump past the entrance animation to ensure widget is visible
       await tester.pump(const Duration(milliseconds: 500));
 
-      await tester.tap(find.text('加载失败，点击重试'));
+      await tester.tap(find.text('重试'));
       expect(retried, isTrue);
     });
 
