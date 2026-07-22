@@ -1,161 +1,125 @@
-# Requirements — v1.2 Aurora UI 重构（极光暗色视觉契约统一）
+# Requirements: Nebula Chat — v1.3 gRPC Health 重构
 
-> 里程碑目标：建立全局一致的极光暗色视觉契约（颜色 / 形状 / 间距 / 动效 / 状态同源），
-> 消除 v1 组件间色差与私有实现散落，业务层 100+ 文件迁移到统一组件库。
-> 计划源：`.codebuddy/plans/aurora-ui-redesign-plan.md`（Phase 0→8）。
-> 研究：`research/SUMMARY.md`（Stack / Features / Architecture / Pitfalls）+ `research/GAPS.md`（遗漏补充，11 项确认）。
+**Defined:** 2026-07-22
+**Milestone:** v1.3
+**Core Value:** 提升 gRPC 连接层可靠性、可观测性、健壮性，落到 ConnectionHealthMonitor + GrpcEngine 拆分 + 重连策略加固，为生产环境稳定性兜底。同时收尾 v1.2 延后的 12 项设备验证。
 
-## 设计原则（验收基调）
+## v1.3 Requirements
 
-- **P1 Surface 同源**：Scaffold 与 tile 同色，禁用 `withValues(alpha: 0.5)` 半透明 trick
-- **P2 分层靠 gap 不用半透明**：section 之间靠 `AppSpacing.gap*` 隔开
-- **P3 圆角归属由调用方声明**：`NebulaGroup` 接管 `isFirstInGroup/isLastInGroup`
-- **P4 Glow 是焦点态不是底色**：仅主 CTA / 选中 / 焦点 / 反馈态用 `AppElevation.glow`
-- **P5 入场用 Entrance 不用 flutter_animate**，且必须尊重 `prefers-reduced-motion`
-- **P6 Light/Dark parity**：所有组件与 `AuroraColors` 注入在 `ThemeMode.light` 与 `ThemeMode.dark` 下均须正确渲染
+### gRPC 健康监控（GRPC-HEALTH — 主线）
 
----
+- [x] **GRPC-HEALTH-01**: User can observe connection health via `ConnectionHealthMonitor`
+  - 模块独立于 `GrpcEngine`，主动探测 + 心跳调度
+  - 提供 `Stream<ConnectionEvent>` (connecting / connected / reconnecting / disconnected / failed)
+  - 提供 `ConnectionHealth` 值对象 (latency / lastHeartbeat / reconnectCount / uptime)
+  - `ConnectionStateNotifier` Provider 暴露给 UI（loading 状态 / 断线提示 / 重连中提示）
 
-## 活跃需求（Active）
+- [ ] **GRPC-HEALTH-02**: `GrpcEngine` 拆分为 `GrpcConnection` + `GrpcCaller` 双层（关注点分离）
+  - **GrpcConnection**（连接层）：gRPC channel 管理 + Isolate spawn 生命周期 + 重连调度 + 心跳调度 + 连接状态广播（3 个 StreamController）+ token 回调注入
+  - **GrpcCaller**（请求分发层）：method → Engine.send 路由 + PendingPool 请求-响应匹配 + Push 字节流分发（`_subscribers` Map + StreamController）+ sendBuffer 缓冲队列
+  - **职责边界红线**：GrpcCaller 不接触 bytes（Proto ↔ bytes 序列化仍归 GrpcCodec），GrpcCaller 不做 Proto ↔ Model 转换（Domain Model 转换仍归 Repository）
+  - 双层接口边界清晰 + 独立单元测试覆盖（GrpcCaller ≥ 90% + GrpcConnection ≥ 90%）
+  - 不破坏现有 Repository 调用接口（GrpcCodec 仍为 Repository 的唯一入口，向后兼容）
+  - GrpcEngine 标记 `@Deprecated`（过渡期），由 GrpcConnection + GrpcCaller 组合替代
 
-### 主题令牌层（THEME — 计划 Phase 0）
+- [ ] **GRPC-HEALTH-03**: 重连策略加固
+  - 指数退避：`min(2^retry * baseMs, maxMs)`，base=1s, max=30s
+  - 抖动（jitter）：避免雷鸣群效应（random ±25%）
+  - 网络监听（`connectivity_plus`）：离线时延长退避间隔（×5），恢复后立即尝试
+  - 退避预算：max 10 retry/hour 滑动窗口，超出后停止重连 + 通知用户
+  - 区分用户主动断开 vs 网络断开（用户主动断开 = 不重连）
 
-- [ ] **THEME-01**: 新增 `AuroraColors` ThemeExtension（`copyWith`/`lerp` + dark/light 常量），承载 `seedDeep`/`aurora`/`auroraGradient`/`onDeep`/`barrier` 等品牌私有色
-- [ ] **THEME-02**: 新增 `AppShape` token（`dialog`/`sheet`/`drawer`/`tabPill` 圆角工厂），抽离 `app_theme` 散落的 28dp 圆角
-- [ ] **THEME-03**: 新增 `AppText` 语义工厂（`link`/`error`/`muted`/`label`），消除散落 `TextStyle.copyWith`
-- [ ] **THEME-04**: 新增 `AppOpacity` token（glow/overlay 等 alpha 档），替代 `withValues(alpha: 0.3-0.5)` 硬编码
-- [ ] **THEME-05**: 新增 `AppIconSize` 8 档 token（xs14→display64）
-- [ ] **THEME-06**: 新增 `NebulaIcon` 工厂 + `NebulaIconSet` 语义化快捷（默认 size/color 走 `IconTheme.of`）
-- [ ] **THEME-07**: `app_theme.dart` 补全 `IconTheme` 家族规则（appBar/iconButton/chip/listTile/bottomNav）+ **M3 `navigationBarTheme` 的 iconTheme**（详见 THEME-09）
-- [ ] **THEME-08**: `CardTheme` 收敛为满 alpha `surfaceContainer`（去半透明 card 行为）
-- [ ] **THEME-09**: `app_theme.dart` 新增 `navigationBarTheme: NavigationBarThemeData`（控制 M3 `NavigationBar` 选中 indicator + 选中/未选中 icon/label 颜色；暗色 `transparent` indicator 让极光渐变透出，light 走 `scheme.surface`）。注：现有 `bottomNavigationBarTheme`（legacy `BottomNavigationBar`）保留至业务全迁 `NebulaNavigationBar`
-- [ ] **THEME-10**: `app_theme.dart` 补 5 项 ComponentTheme：`tabBarTheme`（与 `NebulaAppBar.bottom` TabBar 对齐）、`tooltipTheme`（aurora tooltip 背景/文字）、`popupMenuTheme`/`menuTheme`（menu 背景与 `NebulaSheet.menu` 一致）、`textSelectionTheme`（aurora 文本选中色，替代 `scheme.primary` 默认）、`splashFactory`/`highlightColor`（aurora ink ripple 取代默认灰 ripple）
+- [ ] **GRPC-HEALTH-04**: PendingPool 取消链路完整化（基于 fix/pending-pool-cancel-complete 分支 7 commits）
+  - `CancelToken` 取消时 `complete(completer, requestCancelled)`，Future 不挂起
+  - `CancelScope` rebuild 不取消 token，仅 dispose 时取消
+  - `CancelledException` 异常类型 + `ErrorMapper` 映射（requestCancelled=1012）
+  - `withCancel` / `withCancelValue` helper 消除 80+ 行 cancel 样板代码
+  - 所有 Notifier 走 `withCancel` 包装（grep `cancelToken.cancel()` 业务 Notifier 0 处）
 
-### 视觉回归门禁（VISREG — 计划 Phase 0，BLOCKER）
+- [ ] **GRPC-HEALTH-05**: Heartbeat 服务化
+  - 独立 heartbeat stream（application layer ping/pong）
+  - 与 transport keepalive 区分（transport: 30~45s Jitter / application: 30~60s Jitter）
+  - `HeartbeatFailure` 触发 `GrpcConnection.reconnect()`
+  - 心跳间隔可配置（默认 30s，弱网时 60s）
 
-- [ ] **VISREG-01**: 引入 `golden_toolkit` 依赖，建立自动视觉回归 gate：
-  - Phase 0 第一件事：归档 `docs/_ui_baseline/before-v2/`（7+ 关键页：首页/会话/好友/设置/启动/登录/ai_assistant/chat）golden 基线
-  - 每个 phase 收尾补对应 golden 测试；CI 跑 `flutter test --update-goldens` 生成的 `after-v2/` 与 `before-v2/` 像素 diff，0 意外差异方可合并
-  - 注：此决策使 STACK 研究「0 新依赖」结论改为「引入 golden_toolkit 单一依赖」，因 G1 为 BLOCKER，用户已拍板
+- [ ] **GRPC-HEALTH-06**: 可观测性
+  - 连接事件流 → UI 集成（loading bar / 断线 banner / 重连中 toast）
+  - `ConnectionHealth` 暴露给 DevTools / debug overlay
+  - Metrics（重连次数 / 心跳延迟 / 退避命中 / PendingPool size）
+  - logger 接入（debug 级别日志，info 级别 Metrics）
 
-### 可访问性（A11Y — 跨 Phase）
+### v1.2 设备验证收尾（DEVICE-DEFER — 收尾）
 
-- [ ] **A11Y-01**: 所有新增/抽取组件（`NebulaAppBar`/`NebulaGroup`/`NebulaAvatar`/`NebulaIcon`/`NebulaDialog`/`NebulaSheet`/`NebulaChatBanner` 等）+ `AuroraColors` 注入，**必须在 `ThemeMode.light` 与 `ThemeMode.dark` 下各跑一次 widget test**，断言不抛出、关键色值取自对应 brightness 的 ColorScheme/Extension（贯穿 Phase 0→8）
-- [x] **A11Y-02**: `Entrance` / `TopBanner` 入场动画 / `AppMotion` 驱动的入场容器 / `NebulaScaffold`/`NebulaAppBar` 滚动渐入 hairline，在 `MediaQuery.disableAnimations == true` 时**降级为无动画/瞬时完成**（不跳过内容渲染）
-- [ ] **A11Y-03**: 对 aurora-on-dark 文本/图标 token（`onDeep`/`onDeepMuted`/`aurora`/`tertiary` 等）建立**对比度检查清单**：title/body ≥ 4.5:1，次要文字 ≥ 3:1；在暗色 `seedDeep` 背景上实测（不扩 AuroraColors 语义 token，复用 `scheme.error`/`tertiary`）
-- [ ] **A11Y-04**: 关键列表/对话/设置页组件在 `textScaler: 1.5`/`2.0` 下不出现文字截断/布局崩塌；`AppText` 工厂不强制固定 `fontSize`
+- [ ] **DEVICE-DEFER-01**: Phase 14 设备验证（5 项）
+  - Cl1: 软分组容器 + Slidable 完整裁切（5 调用方）
+  - Cl2: 分组间距/变淡（多组场景）
+  - Cl3: 群成员裸 tile 长按菜单（群信息页）
+  - Cl4: 长列表滚动流畅度（100+ 条数据）
+  - Cl5: Light 主题无崩溃（所有 page + dialog + sheet）
 
-### 核心导航组件（CORE — 计划 Phase 1）
+- [ ] **DEVICE-DEFER-02**: Phase 16 设备验证（3 项）
+  - dialog dismiss 与 `LoadingBarrier` 协作
+  - 多模态 dialog 嵌套与 sheet 滚动
+  - Light 主题下 `barrierColor` 正确性
 
-- [ ] **CORE-01**: 抽 `NebulaAppBar`（hairline 渐入 + 暗色透明背景 + `scrollOffset` 注入），替换散落 stock `AppBar`
-- [ ] **CORE-02**: 抽 `NebulaNavigationBar`（aurora 选中 pill），替换 `home_page._AuroraTabPill` 内联 `NavigationBar`
-- [ ] **CORE-03**: `NebulaScaffold.onDrawerChanged` 联动 `SystemNavigator.setFrameworkHandlesBack`（修复 Android predictive back 抽屉返回）
-- [ ] **CORE-04**: 抽 `NebulaAvatar`（头像 + primary glow 唯一来源），迁移 7+ 文件 `Container+CircleAvatar` 私有实现
-- [ ] **CORE-05**: 抽 `NebulaLogo`（极光 Logo 块），替换 `login_page` 100×100 私有块
-- [ ] **CORE-06**: 业务页迁移到 `NebulaAppBar`（ai_assistant_page / character_create_page / chat_page 4 处 / register_page / login_page）
-- [ ] **CORE-07**: 抽 `NebulaSegmented<T>(tabs, selected, onChanged)` 统一 `smart_reply_bar._ModeSegmented`/`._ModeTab` 直角分段控件；按需配置 `segmentedButtonTheme` 或内部自管直角样式（从 Future/Deferred 提升，计划 §零/§三点五 标 P1 必抽）
-- [ ] **CORE-08**: `NebulaAvatar` 增设可选 `presence`/`onlineDotColor`（或独立 `NebulaPresenceDot`），统一 contact 头像在线绿点颜色（当前散落未定义 token）。注：`AppBadge` 保持私有实现（YAGNI，仅补 A11Y-01 light parity）
+- [ ] **DEVICE-DEFER-03**: Phase 19 设备验证（1 项）
+  - 19-#4 iOS Cupertino 过渡
 
-### 分组容器（GROUP — 计划 Phase 2）
+- [ ] **DEVICE-DEFER-04**: Phase 20 设备验证（2 项）
+  - F1 main.dart 抽离后冷启动 splash → 路由 → chat/login 完整流程
+  - F2 视觉一致性核验（golden pass 等同真机视觉）
 
-- [ ] **GROUP-01**: 新增 `NebulaGroup` 容器（`color` 满 alpha 或 null 透明 + `gap` + 自动圆角归属），落实 P1 同源
-- [ ] **GROUP-02**: `NebulaListTile.groupColor` 标 `@Deprecated`，调用方迁移到 `NebulaGroup`
-- [ ] **GROUP-03**: 14+ 调用方一次性迁移（`conversation_list_page` / `group_list_page` / `friend_request_page` / `add_friend_page` / `user_search_delegate` / `group_info_content` / `contact_select_list` / `settings_page` / `log_viewer_page` / `create_group_page` / ai_assistant 3 处 P0 调用方等）
-
-### CTA 与回弹（CTA — 计划 Phase 3）
-
-- [ ] **CTA-01**: 抽 `NebulaPrimaryCta`（36×36 极光渐变 + 按下 0.95 spring），替换 `home_page._HomeCreateCta`
-- [ ] **CTA-02**: 抽 `NebulaIconCta`（支持 `shape: circle|roundedRect` + 命名 size + 弹簧回弹），替换 `chat_input_bar`/`ai_input_bar` 发送按钮
-- [ ] **CTA-03**: `chat_input_bar` 与 `ai_input_bar` 发送按钮同步迁移到 `NebulaIconCta`（避免二次返工）
-
-### 弹窗与抽屉（DIALOG — 计划 Phase 4）
-
-- [ ] **DIALOG-01**: `NebulaDialog` 抽 `_DialogActions` helper 去重 + 新增 `NebulaDialog.list` + `input` 加 `multiline`
-- [ ] **DIALOG-02**: `NebulaSheet` 抽 `_NebulaSheetScaffold` + 新增 `NebulaSheet.search`
-- [ ] **DIALOG-03**: 抽 `NebulaSheet.draggableHalfPanel`，迁移 `smart_reply_panel._SmartReplySheet` / `character_picker`
-- [ ] **DIALOG-04**: 业务弹窗迁移（`character_picker._showRoleActions` → `NebulaSheet.menu`；`first_auth_dialog` / `download_confirm_dialogs` → `NebulaDialog`）
-- [ ] **DIALOG-05**: 所有 `showModalBottomSheet` 调用方（含 `NebulaSheet` 内部 helper）显式传 `barrierColor: AuroraColors.barrier`（暗色 20% 黑，与 dialog 一致），因 `BottomSheetThemeData` 无此字段
-
-### 进度与横幅（PROGRESS — 计划 Phase 5）
-
-- [x] **PROGRESS-01**: 合并 `AppRefreshIndicator`+`NebulaListView`+`RefreshableListView` 为 `NebulaRefreshable`，旧组件标 `@Deprecated`
-- [x] **PROGRESS-02**: 抽 `NebulaChatBanner`（syncError / historyLoading / historyError），迁移 `chat_page` 3 个私有 banner
-- [x] **PROGRESS-03**: 收敛 `model_loading_overlay`（复用 `LoadingBarrier`）、`smart_reply_panel._SpinningRefreshIcon`（改用 `RefreshButton`）
-
-### 主题注入与图标迁移（INJECT — 计划 Phase 6）
-
-- [ ] **INJECT-01**: `AppTheme._build` 注入 `AuroraColors` ThemeExtension（dark/light）
-- [ ] **INJECT-02**: core widget（`app_glow`/`nebula_background`/`empty_state`/`nebula_navigation_bar` 等）改走 `Theme.of(context).extension<AuroraColors>()`
-- [ ] **INJECT-03**: 业务层图标迁移到 `NebulaIcon`：约 **30+ 处显式 `Icon(Icons.x, color:, size:)` 构造** + 约 20 处间接（`ListTile.leading` / `IconButton.icon` 包装 / `Icon(Icons.x)` 无 size）；全仓含 `Icon(` 的文件共 58 个（含测试）。计划 §零.8「77+」与 §3.17.5「30+/50+」自相矛盾，以代码 grep 为准（显式 23 处）
-- [ ] **INJECT-04**: 修 P0 错色（`main.dart:257` onDeep / `download_confirm_dialogs:207` warning）
-- [ ] **INJECT-05**: 业务 widget 禁止 import `app_colors.dart`（仅 token 文件自身保留）
-
-### 路由级注入与过渡（ROUTE — 计划 Phase 7）
-
-- [x] **ROUTE-01**: `AppInputVariant.authDark` 路由级注入（上提 login/register，消除页内双重 Theme）
-- [x] **ROUTE-02**: 抽 `AppRouteTransitions.sharedAxis()` + 把 `_PredictiveSlidePageTransitionsBuilder` 抽到独立文件
-- [x] **ROUTE-03**: chat 路由 `CustomTransitionPage` 内联改工厂调用；iOS/macOS 改 `CupertinoPageTransitionsBuilder`（修 macOS 触控板侧滑）
-
-### 收尾与文档（WRAPUP — 计划 Phase 8）
-
-- [ ] **WRAPUP-01**: 抽 `AppRootShell` / `AppSplashPage` / `AppErrorPage` / `AuroraOrbitGlyph`，`main.dart` 仅留业务逻辑
-- [ ] **WRAPUP-02**: 更新 `docs/material3-design.md` / `docs/recent-decisions.md` / `CODEBUDDY.md`（组件禁用清单、AuroraColors/AppColors 约定、新组件说明）
-- [ ] **WRAPUP-03**: 归档 `docs/_ui_baseline/after-v2/` 截图（首页 / 会话 / 好友 / 设置 / 启动 / 登录 / ai_assistant / chat）+ 对应 golden 测试
-- [ ] **WRAPUP-04**: `main_test` 集成测试 + 启动页 / 错误页 / root shell widget 测试
+- [ ] **DEVICE-DEFER-05**: Phase 21 设备验证（1 项）
+  - G1 AI 助手页视觉对比（暗色主场 + 终端提示符 + WelcomeView auroraGradient）
 
 ---
 
-## 未来需求（Future / Deferred）
+## Future Requirements (Deferred to v1.4+)
 
-- **NebulaDrawer**：当前仅 `ContactsDrawerPage` 1 个使用，v3 再做（计划 §5.2）
-- **NebulaMessageBubble.ai/.user 统一接口**：chat + ai_assistant 气泡接口对齐（计划 P2 建议，按需）
-- **NebulaInlineChip / NebulaContactTile**：系统性抽离候选项（部分已规划 Phase 1 后）
-- ~~**NebulaSegmented**：已从 Deferred 提升为活跃 REQ CORE-07（计划 §零/§三点五 标 P1 必抽）~~
+| Requirement | Reason |
+|-------------|--------|
+| 自适应码流 / WebTransport | gRPC 之外传输层选项，v1.4+ 评估 |
+| 多 gRPC 连接池（按业务分片） | 当前单一连接够用，扩展时考虑 |
+| 服务端流订阅（SSE-style） | 大消息推送考虑，本期不需要 |
+| AI 智能回复 2.0（多模态 + RAG） | v1.1 基础已铺，v1.4+ 增量 |
+| 端到端加密 | 安全重大决策，v2.0+ 考虑 |
+| WebRTC / 音视频 | v2.0+ 业务决策 |
 
-## 范围外（Out of Scope — 计划 §5.2 豁免）
+## Out of Scope
 
-- **Glass / BackdropFilter**（`AppGlow.GlassSurface`）：v1 零调用，v2 不启用
-- **flutter_animate 全量替换**：仅新增入场用 Entrance，不重写现有调用
-- **渐变 Card / 渐变 Chip**：保持 M3 stock
-- **自定义 Tooltip / SnackBar**：v1 已用 stock M3（tooltip 视觉由 THEME-10 `tooltipTheme` 统一，不改结构）
-- **图标库切换**（Material Icons → 自定义 SVG 字体）：独立设计系统决策
-- **新视觉变体**：chip/card 渐变等保持 M3
-- **AuroraColors error/warning/success 独立 token**：A11Y-03 决定不扩，复用 `scheme.error`/`tertiary`
+Explicitly excluded from v1.3. Documented to prevent scope creep.
 
----
+| Feature | Reason |
+|---------|--------|
+| 全量重写 gRPC 协议层 | Proto 协议稳定，只动连接管理层 |
+| 替换 grpc 包（grpc-dart / grpc-web） | v1.0 已选 grpc ^4.0，升级到 v5 已纳入 v1.4+ |
+| 全链路 APM（OpenTelemetry） | 接入成本大，v1.3 仅基础 Metrics |
+| 服务端推送压缩优化 | 服务端决策，客户端无能为力 |
+| 自定义 DNS resolver | v1.3 仅复用 grpc 内置 |
 
-## 验收锚点（来自计划 §6 + GAPS 补充，供 roadmapper 映射成功标准）
+## Traceability
 
-- `flutter analyze` 0 error / 0 warning
-- `flutter test` 全过：1027 现有 + 新增 ≥ 90（含 golden / light parity / reduced-motion / navigationBar / segmented 测试）
-- `grep "groupColor: surfaceContainerLow"` 返回 0
-- `grep "Icon(Icons." lib/features lib/main.dart` 返回 0（除 `nebula_icon.dart`）
-- `grep "import '.../app_colors.dart';"` 业务 widget 仅剩 token 文件
-- `main.dart` 行数减少 ≥ 200
-- `VISREG-01` golden gate：`docs/_ui_baseline/before-v2/` 已归档，`after-v2/` 像素 diff 0 意外差异
-- `A11Y-01`：每个抽取组件均有 light + dark widget test
-- `A11Y-02`：reduced-motion 下内容可见、动画时长≈0
-- `A11Y-03`：aurora-on-dark 文本/图标 token 对比度清单达标（title/body ≥ 4.5:1，次要 ≥ 3:1）
+Mapped to phases (per `.planning/ROADMAP.md`).
 
-## 可追溯性（Traceability）
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| GRPC-HEALTH-01 | Phase 22 — ConnectionHealthMonitor 抽取 | ✅ Complete (Plan 22-01 + 22-02 + 22-03 + 22-04) |
+| GRPC-HEALTH-02 | Phase 23 — GrpcEngine 拆分 | ⬜ Not Started |
+| GRPC-HEALTH-03 | Phase 24 — 重连策略加固 | ⬜ Not Started |
+| GRPC-HEALTH-04 | Phase 25 — PendingPool 取消链路完整化 | ⬜ Not Started |
+| GRPC-HEALTH-05 | Phase 26 — Heartbeat 服务化 | ⬜ Not Started |
+| GRPC-HEALTH-06 | Phase 27 — 可观测性 | ⬜ Not Started |
+| DEVICE-DEFER-01..05 | Phase 28 — v1.2 设备验证收尾 + Wrap-up | ⬜ Not Started |
 
-> 由 roadmapper 填充：每行 REQ-ID → 对应 Phase / GSD phase 编号。
+**Coverage:**
+- 12 requirements · 7 phases · 100% coverage ✓
 
-| REQ-ID | Phase（计划） | GSD Phase |
-|--------|--------------|-----------|
-| THEME-01..10 | Phase 0 | 12 |
-| VISREG-01 | Phase 0 | 12 |
-| A11Y-01..04 | 跨 Phase 0→8 | 12→20 |
-| CORE-01..08 | Phase 1 | 13 |
-| GROUP-01..03 | Phase 2 | 14 |
-| CTA-01..03 | Phase 3 | 15 |
-| DIALOG-01..05 | Phase 4 | 16 |
-| PROGRESS-01..03 | Phase 5 | 17 |
-| INJECT-01..05 | Phase 6 | 18 |
-| ROUTE-01..03 | Phase 7 | 19 |
-| WRAPUP-01..04 | Phase 8 | 20 |
+**Coverage:**
+- v1.3 requirements: 7 + 5 = 12 total (7 grpc + 5 device-defer)
+- Out of Scope: 6 explicit exclusions
+- Future: 6 deferred to v1.4+
 
 ---
 
-*Requirements defined: 2026-07-18 for milestone v1.2 Aurora UI 重构*
-*Supplemented by gap analysis (GAPS.md): +11 REQ (THEME-09/10, VISREG-01, A11Y-01..04, CORE-07/08, DIALOG-05), INJECT-03 计数修正，NebulaSegmented 提升出 Deferred — 共 49 REQ*
+*Requirements defined: 2026-07-22 for milestone v1.3 gRPC Health 重构*
+*Derived from: `.planning/seeds/seed-v1.3-grpc-health.md` (A+B+C+D+E+F+G scope, based on user 拍板) + 记忆 37974991 (PendingPool 最终方案) + 记忆 85795067 (设备验证延迟规则) + 记忆 38475129 (gitignore 约定)*
