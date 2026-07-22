@@ -288,7 +288,7 @@ void main() {
       // incrementReconnect 同时清零 failures
       final ts = DateTime.fromMillisecondsSinceEpoch(1700000000000);
       final reconnected = ConnectionHealthCalculator.incrementReconnect(
-        ConnectionHealth(consecutiveFailures: 7),
+        const ConnectionHealth(consecutiveFailures: 7),
         ts,
       );
       expect(reconnected.consecutiveFailures, 0);
