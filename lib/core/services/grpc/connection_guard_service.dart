@@ -9,43 +9,62 @@ import '../../constants/auth_status.dart';
 import '../../utils/nebula_logger.dart';
 import '../../widgets/top_notification.dart';
 import 'app_lifecycle_notifier.dart';
+import 'connection_event.dart';
+import 'connection_health_monitor.dart';
+import 'connection_health_provider.dart';
 import 'grpc_engine.dart';
-import 'grpc_isolate_event.dart';
 
-/// [ConnectionGuardService] 的 Riverpod Provider。
+/// [ConnectionGuardService] 的 Riverpod Provider（Phase 22-03 重构版）。
 ///
-/// 在 [main.dart] 中通过 eager-read 启动，跟随 [ProviderContainer] 生命周期。
+/// 依赖：
+/// - `ref.watch(connectionHealthMonitorProvider)` 注入底层 monitor
+///   （**不是** `lib/core/providers/connection_guard_provider.dart`——本 Provider 内联在此 service 文件，
+///   与 `connectionHealthMonitorProvider` 同目录惯例）。
+///
+/// 在 `main.dart` 中通过 eager-read 启动，跟随 [ProviderContainer] 生命周期。
+/// Provider 名字保留 `connectionGuardProvider` 以最小化 UI 端迁移（D-09 / D-10 决策）。
 final connectionGuardProvider = Provider<ConnectionGuardService>((ref) {
-  final service = ConnectionGuardService(ref);
+  final monitor = ref.watch(connectionHealthMonitorProvider);
+  final service = ConnectionGuardService(ref, monitor);
   ref.onDispose(() => service.dispose());
   return service;
 });
 
-/// 前台恢复时的自动重连与认证守卫。
+/// 应用层 UI 通知门脸 + AppLifecycle 探活触发器（Phase 22-03 D-04 / D-07 / D-08）。
 ///
-/// 监听应用生命周期，在从后台恢复到前台时检测 gRPC 连接状态：
-/// - 已连接 → 跳过
-/// - 断开 → 强制重连 → 等待 connected → 重新认证 → 通知用户
+/// ## 职责（重构后）
+/// - 订阅 [connectionHealthMonitorProvider.events] 流，转换 [ConnectionEvent] → [TopNotification]
+/// - 监听 [AppLifecycleNotifier] 前台恢复事件：触发 `engine.sendPingForProbe()` / `engine.forceReconnect()`
+/// - 401/403 认证守卫（FailedAuth 事件 → 通知用户重新登录）
+///
+/// ## 已移交给 ConnectionHealthMonitor 的职责
+/// - ❌ 重连状态机（connect/重连 attempt 计数 / failure 处理）（D-04）
+/// - ❌ 业务心跳调度（30~60s jitter PING，已迁入 monitor 内部 D-02）
+/// - ❌ 等 connected/fatal(15s) timeout 等待模式（monitor 心跳驱动状态变化）
+/// - ❌ 防重入 guard（monitor 内部状态机保证时序）
 ///
 /// ## 设计铁律
 /// - 不缓存请求：断连期间的请求按现有机制正常失败返回 error，
-///   重连后由 [ReconnectCompensationService] 自动补偿数据
+///   重连后由 `ReconnectCompensationService` 自动补偿数据
 /// - 不修改 [GrpcEngine] / [GrpcCodec]：本服务完全使用现有公开 API
-/// - 防重入：[_isRecovering] 守卫快速前台/后台切换场景
+/// - 单向依赖：依赖 `connectionHealthMonitorProvider`（D-09 单向依赖约束）
 class ConnectionGuardService {
   static final _log = const NebulaLogger('ConnectionGuard');
 
   final Ref _ref;
+  final ConnectionHealthMonitor _monitor;
 
-  /// 防重入守卫：快速前台/后台切换时只执行一次恢复流程。
-  bool _isRecovering = false;
+  /// 订阅 monitor.events 的句柄（[dispose] 中取消）。
+  StreamSubscription<ConnectionEvent>? _eventSub;
 
-  ConnectionGuardService(this._ref) {
-    _start();
+  ConnectionGuardService(this._ref, this._monitor) {
+    _subscribeLifecycle();
+    _subscribeMonitorEvents();
+    _log.info('ConnectionGuardService 已创建并订阅 monitor.events');
   }
 
-  /// 订阅生命周期变化。
-  void _start() {
+  /// 订阅 [AppLifecycleNotifier]，前台恢复时触发探活/重连。
+  void _subscribeLifecycle() {
     _ref.listen<AppLifecycleState?>(appLifecycleNotifierProvider, (prev, next) {
       if (prev == AppLifecycleState.paused && next == AppLifecycleState.resumed) {
         _handleForeground();
@@ -53,124 +72,88 @@ class ConnectionGuardService {
     });
   }
 
-  /// 前台恢复主流程（L3：信任但不假设）。
+  /// 订阅 [ConnectionHealthMonitor.events]，按事件类型映射 [TopNotification]。
+  void _subscribeMonitorEvents() {
+    _eventSub = _monitor.events.listen(_handleMonitorEvent);
+  }
+
+  /// 前台恢复处理（L3：信任但不假设）。
   ///
-  /// 旧实现：完全信任 [GrpcEngine.isConnected]，陈旧 true → 跳过 → 30s timeout
-  /// 新实现：见下方流程图
-  ///
-  /// 流程：
-  /// ```
-  /// ┌─ 已 connected?
-  /// │  ├─ yes: PING 探活 5s 内等 PONG
-  /// │  │  ├─ 收到 → 连接活, 仍跑 checkAuth (token 可能过期)
-  /// │  │  └─ 超时 → needReconnect = true, 落到下面强制重连
-  /// │  └─ no:  needReconnect = true
-  /// │
-  /// ├─ needReconnect?
-  /// │  └─ yes: forceReconnect + 等 connected/fatal(15s) + checkAuth + 通知
-  /// │
-  /// └─ 终态: TopNotification
-  /// ```
-  ///
-  /// 关键设计：
-  /// 1. "先订阅,再发包" — broadcast stream 不缓存历史事件,若订阅晚于发包则 PONG 丢失
-  /// 2. PING 探活不绕过状态机,isolate 内部守卫仅在 established 态生效
-  /// 3. 探活成功仍需 checkAuth —— 连接活 ≠ token 有效
+  /// 重连/等待 connected/fatal(15s) timeout 等重连状态机已移交给
+  /// [ConnectionHealthMonitor] 内部（heartbeat + 自动重连状态机驱动）。
+  /// 本方法仅负责：
+  /// 1. 已连接 → 主动 PING 探活（让 monitor 刷新 latency + lastHeartbeat）
+  /// 2. 未连接 → 触发 `engine.forceReconnect()` 作为重连刺激
+  /// 3. 重新校验 auth（连接活 ≠ token 有效）
   Future<void> _handleForeground() async {
-    if (_isRecovering) {
-      _log.info('前台恢复: 恢复流程已在执行中，跳过');
-      return;
-    }
-
     final engine = _ref.read(grpcEngineProvider);
-    bool needReconnect = !engine.isConnected;
-
-    // ── L3: 已 connected 时主动 PING 探活 ──
     if (engine.isConnected) {
-      _log.info('前台恢复: 启动 PING 探活');
-      try {
-        // 先订阅,再发包 — 避免 broadcast 流竞态丢事件
-        final pongFuture = engine.onPongEvent.first
-            .timeout(const Duration(seconds: 5));
-        engine.sendPingForProbe();
-        await pongFuture;
-        _log.info('前台恢复: 探活成功, 连接活');
-      } on TimeoutException {
-        _log.warning('前台恢复: 探活超时(5s), 标记需重连');
-        needReconnect = true;
-      } catch (e, st) {
-        _log.error('前台恢复: 探活异常: $e', error: e, stackTrace: st);
-        needReconnect = true;
-      }
-    }
-
-    // ── 探活成功但需重认证 ──
-    if (!needReconnect) {
-      await _ref.read(authNotifierProvider.notifier).checkAuth();
-      final authStatus = _ref.read(authStatusProvider);
-      if (authStatus == AuthStatus.authenticated) {
-        _log.info('前台恢复: 认证有效, 无需重连');
-      } else {
-        _log.warning('前台恢复: 认证失败 (状态=$authStatus)');
-        TopNotification.showError('身份验证失败，请重新登录');
-      }
-      return;
-    }
-
-    // ── 需要重连 ──
-    _isRecovering = true;
-    _log.info('前台恢复: 开始强制重连');
-
-    try {
-      // ── Step 1: 先订阅，再触发重连 ──
-      // broadcast stream 不缓存历史事件，若重连在订阅前完成则 connected 事件丢失。
-      final eventFuture = engine.onConnectionEvent
-          .firstWhere(
-            (e) =>
-                e.type == ConnectionStateType.connected ||
-                e.type == ConnectionStateType.fatal,
-          )
-          .timeout(const Duration(seconds: 15));
-
-      // ── Step 2: 强制重连（绕过退避、限流） ──
+      _log.info('前台恢复: 已连接，启动 PING 探活');
+      // 探活包由 ConnectionHealthMonitor._setupPongListener 接收并计算 RTT。
+      // 此处不等待 PONG：monitor.events 会异步通知 Connected/Recovered，
+      // TopNotification 由 _handleMonitorEvent 统一处理，避免 race。
+      engine.sendPingForProbe();
+    } else {
+      _log.info('前台恢复: 未连接，触发 forceReconnect');
       engine.forceReconnect();
+    }
 
-      // ── Step 3: 等待连接结果 ──
-      final event = await eventFuture;
+    // auth 重新校验（连接活 ≠ token 有效）
+    await _ref.read(authNotifierProvider.notifier).checkAuth();
+    final authStatus = _ref.read(authStatusProvider);
+    if (authStatus != AuthStatus.authenticated) {
+      _log.warning('前台恢复: 认证失败 (状态=$authStatus)');
+      TopNotification.showError('身份验证失败，请重新登录');
+    }
+  }
 
-      if (event.type == ConnectionStateType.fatal) {
-        _log.error('前台恢复: 连接 fatal: ${event.message}');
-        TopNotification.showError('无法连接服务器，请检查网络设置');
-        return;
-      }
-
-      _log.info('前台恢复: 连接已恢复');
-
-      // ── Step 4: 重新认证 ──
-      await _ref.read(authNotifierProvider.notifier).checkAuth();
-
-      // ── Step 5: 检查认证状态并通知用户 ──
-      final authStatus = _ref.read(authStatusProvider);
-      if (authStatus == AuthStatus.authenticated) {
-        _log.info('前台恢复: 认证成功，连接恢复完成');
-        TopNotification.showSuccess('连接已恢复');
-      } else {
-        _log.warning('前台恢复: 认证失败 (状态=$authStatus)');
+  /// [ConnectionEvent] → [TopNotification] 映射。
+  ///
+  /// 仅用户感知级事件触发通知；过渡事件（Connecting / AuthInProgress /
+  /// HandshakeProbing / InGracePeriod）静默通过，由其他事件驱动 UI。
+  void _handleMonitorEvent(ConnectionEvent event) {
+    switch (event) {
+      case Disconnected(:final reason):
+        TopNotification.showError(_messageForDisconnect(reason));
+      case Failed(:final message):
+        TopNotification.showError('连接失败：$message');
+      case FailedNetwork(:final detail):
+        TopNotification.showError('网络异常：$detail');
+      case FailedAuth():
         TopNotification.showError('身份验证失败，请重新登录');
-      }
-    } on TimeoutException {
-      _log.warning('前台恢复: 等待 connected 超时(15s)');
-      TopNotification.showError('无法恢复连接，请检查网络设置');
-    } catch (e, st) {
-      _log.error('前台恢复异常: $e', error: e, stackTrace: st);
-      TopNotification.showError('连接恢复失败，请稍后重试');
-    } finally {
-      _isRecovering = false;
+      case Reconnecting():
+        TopNotification.showInfo('重连中…');
+      case Recovered():
+        TopNotification.showSuccess('连接已恢复');
+      case Connecting():
+      case Connected():
+      case AuthInProgress():
+      case AuthDone():
+      case HandshakeProbing():
+      case InGracePeriod():
+        // 过渡事件 / 隐式恢复事件 — 不主动通知用户（避免 banner 闪烁）
+        break;
+    }
+  }
+
+  /// [DisconnectReason] → 用户可读文案。
+  String _messageForDisconnect(DisconnectReason reason) {
+    switch (reason) {
+      case DisconnectReason.networkLost:
+        return '网络断开';
+      case DisconnectReason.userInitiated:
+        return '已断开连接';
+      case DisconnectReason.serverClosed:
+        return '服务器已关闭连接';
+      case DisconnectReason.timeout:
+        return '连接超时';
     }
   }
 
   /// 释放资源（Riverpod dispose 时自动调用）。
-  void dispose() {
+  Future<void> dispose() async {
+    await _eventSub?.cancel();
+    _eventSub = null;
     _log.info('ConnectionGuardService 已释放');
   }
 }
