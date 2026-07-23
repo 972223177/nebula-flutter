@@ -5,6 +5,10 @@ import '../../../core/services/grpc/grpc_engine.dart';
 import '../../../core/services/grpc/grpc_isolate_event.dart';
 import '../../auth/providers/auth_provider.dart';
 
+// 重新导出新 Provider，让上游模块可以继续只 import 当前文件即可拿到 grpcConnectionProvider。
+export '../../../core/services/grpc/grpc_connection_provider.dart'
+    show grpcConnectionProvider;
+
 /// GrpcEngine 单例 Provider。
 //
 // token 读取源在构造时即注入（= `() => TokenManager.getToken()` 回调），
