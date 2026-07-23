@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/services/grpc/app_lifecycle_notifier.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_guard_service.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
+import 'fakes/fake_grpc_connection.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
@@ -26,8 +26,8 @@ class _FakeAuthNotifier extends AuthNotifier {
 }
 
 /// 可注入 ConnectionStateEvent + 控制 PONG 流的 Fake GrpcEngine。
-class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super(getToken: () => null);
+class _FakeEngine extends FakeGrpcConnection {
+  _FakeEngine();
 
   int forceReconnectCount = 0;
   int sendImmediatelyCount = 0;
@@ -149,7 +149,7 @@ void main() {
 
       container = ProviderContainer(
         overrides: [
-          grpcEngineProvider.overrideWithValue(fakeEngine),
+          grpcConnectionProvider.overrideWithValue(fakeEngine),
           authNotifierProvider.overrideWith(() => authNotifier),
         ],
       );

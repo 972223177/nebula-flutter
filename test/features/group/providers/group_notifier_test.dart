@@ -8,7 +8,7 @@ import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
+import '../../../core/services/grpc/fakes/fake_grpc_caller.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
@@ -20,8 +20,8 @@ import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/group/group.pb.dart' as proto;
 
-class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super(getToken: () => null);
+class _FakeEngine extends FakeGrpcCaller {
+  _FakeEngine();
 }
 
 class _FakeCodec extends GrpcCodec {

@@ -31,7 +31,7 @@ import 'package:nebula_flutter/core/services/grpc/connection_event.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_health.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_health_monitor.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_health_provider.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
+import 'fakes/fake_grpc_connection.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
@@ -61,10 +61,9 @@ class _FixedRandom implements Random {
 }
 
 /// Fake GrpcEngine — 同时控制 ConnectionStateEvent + PONG 流。
-class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super(getToken: () => null);
+class _FakeEngine extends FakeGrpcConnection {
+  _FakeEngine();
 
-  int sendImmediatelyCount = 0;
   bool pongOnProbe = true;
 
   final _connectionEventCtrl =
@@ -117,11 +116,11 @@ void main() {
       events = <ConnectionEvent>[];
 
       // 用 UncontrolledProviderScope 模式：通过 ProviderContainer 直接
-      // build/watch Provider，并 override grpcEngineProvider + authNotifierProvider
+      // build/watch Provider，并 override grpcConnectionProvider + authNotifierProvider
       // 把 fake engine 注入链路（authNotifierProvider 是 GrpcEngine token 读取源）。
       container = ProviderContainer(
         overrides: [
-          grpcEngineProvider.overrideWithValue(engine),
+          grpcConnectionProvider.overrideWithValue(engine),
           authNotifierProvider.overrideWith(() => authNotifier),
         ],
       );
@@ -275,7 +274,7 @@ void main() {
       final authNotifier = _FakeAuthNotifier();
       final container = ProviderContainer(
         overrides: [
-          grpcEngineProvider.overrideWithValue(engine),
+          grpcConnectionProvider.overrideWithValue(engine),
           authNotifierProvider.overrideWith(() => authNotifier),
         ],
       );

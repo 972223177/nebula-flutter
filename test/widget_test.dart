@@ -6,7 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
+import 'core/services/grpc/fakes/fake_grpc_connection.dart';
+import 'core/services/grpc/fakes/fake_grpc_caller.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
@@ -43,7 +44,8 @@ void main() {
           authStatusProvider.overrideWithValue(AuthStatus.unknown),
           sharedPreferencesProvider.overrideWithValue(prefs),
           tokenManagerProvider.overrideWithValue(TokenManager(prefs)),
-          grpcEngineProvider.overrideWithValue(GrpcEngine(getToken: () => null)),
+          grpcConnectionProvider.overrideWithValue(FakeGrpcConnection()),
+          grpcCallerProvider.overrideWithValue(FakeGrpcCaller()),
         ],
         child: Consumer(
           builder: (context, ref, _) {

@@ -19,5 +19,5 @@ class FakeGrpcCaller extends GrpcCaller {
         );
 
   @override
-  void dispose() {}
+  Future<void> dispose() async {}
 }

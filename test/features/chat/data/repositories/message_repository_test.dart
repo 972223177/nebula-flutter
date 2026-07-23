@@ -2,12 +2,12 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
+import '../../../../core/services/grpc/fakes/fake_grpc_caller.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 
-class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super(getToken: () => null);
+class _FakeEngine extends FakeGrpcCaller {
+  _FakeEngine();
 }
 
 void main() {

@@ -7,7 +7,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_event.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_health_monitor.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
+import 'fakes/fake_grpc_connection.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 
 /// 确定性 Random：nextInt(max) 固定返回 [value] % max，让 jitter 可预测。
@@ -29,10 +29,8 @@ class _FixedRandom implements Random {
 }
 
 /// 可注入 ConnectionStateEvent + PONG 流的 Fake GrpcEngine。
-class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super(getToken: () => null);
-
-  int sendImmediatelyCount = 0;
+class _FakeEngine extends FakeGrpcConnection {
+  _FakeEngine();
 
   /// 控制 sendImmediately 调用后是否自动 emit PONG。
   bool pongOnProbe = true;

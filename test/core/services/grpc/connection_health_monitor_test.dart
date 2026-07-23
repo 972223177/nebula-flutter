@@ -7,7 +7,7 @@ import 'package:nebula_flutter/core/services/grpc/connection_event.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_health.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_health_monitor.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_health_provider.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
+import 'fakes/fake_grpc_connection.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 
@@ -16,8 +16,8 @@ import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 /// 仅 override [onConnectionEvent] 暴露的 Stream,
 /// 其余公开 getter 保持父类默认实现 (返回 null/false 等),
 /// 测试不影响 Monitor 的核心行为。
-class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super(getToken: () => null);
+class _FakeEngine extends FakeGrpcConnection {
+  _FakeEngine();
 
   final _connectionEventCtrl =
       StreamController<ConnectionStateEvent>.broadcast();

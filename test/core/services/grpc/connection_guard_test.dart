@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/services/grpc/app_lifecycle_notifier.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_guard_service.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
+import 'fakes/fake_grpc_connection.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
@@ -93,7 +93,7 @@ void main() {
 
     container = ProviderContainer(
       overrides: [
-        grpcEngineProvider.overrideWithValue(fakeEngine),
+        grpcConnectionProvider.overrideWithValue(fakeEngine),
         authNotifierProvider.overrideWith(() => authNotifier),
       ],
     );
@@ -216,11 +216,8 @@ void main() {
 ///
 /// Overrides connection state getters and connection event stream
 /// to allow deterministic control over what the guard observes.
-class _FakeEngine extends GrpcEngine {
-  _FakeEngine() : super(getToken: () => null);
-
-  int forceReconnectCount = 0;
-  int sendImmediatelyCount = 0;
+class _FakeEngine extends FakeGrpcConnection {
+  _FakeEngine();
 
   /// 控制 sendImmediately 调用后是否立即 emit PONG。
   /// - true: 立即 emit（探活成功路径）

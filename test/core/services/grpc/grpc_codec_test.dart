@@ -1,69 +1,17 @@
 import 'dart:async';
-import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nebula_flutter/core/errors/heartbeat_failure.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_host_resolver.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 
-/// 手动 Mock GrpcEngine
-class FakeGrpcEngine implements GrpcEngine {
-  @override
-  bool get isConnected => true;
+import 'fakes/fake_grpc_caller.dart';
 
-  @override
-  Stream<bool> get onConnectionStateChanged =>
-      const Stream.empty();
-
-  @override
-  Stream<ConnectionStateEvent> get onConnectionEvent =>
-      const Stream.empty();
-
-  @override
-  Stream<ReconnectSuccessEvent> get onReconnectSuccess =>
-      const Stream.empty();
-
-  @override
-  Stream<void> get onPongEvent => const Stream.empty();
-
-  @override
-  void sendImmediately({
-    required String method,
-    required String requestId,
-    required List<int> requestBytes,
-    required Map<String, String> metadata,
-  }) {}
-
-  @override
-  void markHeartbeatFailure(HeartbeatFailure failure) {}
-
-  @override
-  String? get currentToken => null;
-
-  @override
-  String? get currentHost => null;
-
-  @override
-  int get currentPort => 9090;
-
-  @override
-  void switchHost({required String host, int port = 9090}) {}
-
-  @override
-  GrpcHostResolver get defaultHostResolver => GrpcHostResolver();
-
-  @override
-  void handleConnectionStateForTest(ConnectionStateEvent event) {
-    // Fake 实现：不做任何处理。
-  }
-
+/// 手动 Mock GrpcCaller（D-07 迁移：原 implements GrpcEngine 改为 extends FakeGrpcCaller）
+class FakeGrpcEngine extends FakeGrpcCaller {
   GrpcResponse? _sendResponse;
   final List<GrpcResponse> _sendQueue = [];
   Stream<List<int>>? _subscribeResponse;
@@ -82,15 +30,6 @@ class FakeGrpcEngine implements GrpcEngine {
   }
 
   @override
-  void configure({required String host, int port = 9090}) {}
-
-  @override
-  void initHostByDefault() {}
-
-  @override
-  Future<void> connect({bool waitConnected = false}) async {}
-
-  @override
   Future<GrpcResponse> send(
     String method,
     List<int> requestBytes, {
@@ -106,15 +45,6 @@ class FakeGrpcEngine implements GrpcEngine {
   Stream<List<int>> subscribe(int eventType) {
     return _subscribeResponse ?? const Stream.empty();
   }
-
-  @override
-  void forceReconnect() {}
-
-  @override
-  set testIsolate(Isolate? isolate) {}
-
-  @override
-  Future<void> dispose() async {}
 }
 
 void main() {
@@ -263,7 +193,7 @@ void main() {
     });
 
     test('授权失效刷新后仍失败则向上抛出（不无限重试）', () async {
-      // 首次 1001，刷新后重试再次 1001 → 应抛出 UnauthorizedException。
+      // 首次 1001，刷新后重试再次 1001 -> 应抛出 UnauthorizedException。
       fakeEngine.mockSendQueue([
         const GrpcResponse(code: 1001, message: '未认证'),
         const GrpcResponse(code: 1001, message: '仍无效'),
