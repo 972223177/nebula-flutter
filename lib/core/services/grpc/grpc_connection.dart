@@ -199,6 +199,15 @@ class GrpcConnection {
 
   bool get isConnected => _connected;
 
+  /// 退避预算是否耗尽（D-09: 供 Monitor emit BudgetExceeded）。
+  bool get isReconnectBlocked => _strategy.isBlocked;
+
+  /// 当前重试次数（D-09: 供 BudgetExceeded 事件携带）。
+  int get currentRetryCount => _strategy.currentRetryCount;
+
+  /// 当前窗口内重试次数（D-09: 供 BudgetExceeded 事件携带）。
+  int get hourlyRetryCount => _strategy.hourlyRetryCount;
+
   /// 当前持有的 token（null 表示未登录）。
   /// 实时从构造时注入的回调拉取（= TokenManager.getToken），
   /// 供 [GrpcCodec] 在调用 send() 前向 metadata 注入 authorization。

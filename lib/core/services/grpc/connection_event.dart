@@ -145,3 +145,25 @@ class Recovered extends ConnectionEvent {
 
   const Recovered({required this.at});
 }
+
+/// 退避预算耗尽（D-09: 每小时 10 次重连或连续 10 次失败）。
+///
+/// 由 [ConnectionHealthMonitor] 在检测到 `strategy.isBlocked == true` 时 emit。
+/// [ConnectionGuardService] 映射为 TopNotification.showError 通知用户。
+/// 1 分钟轮询 Timer 检测窗口重置后自动恢复重连（D-10）。
+class BudgetExceeded extends ConnectionEvent {
+  /// 当前重试次数。
+  final int retryCount;
+
+  /// 当前窗口内重试次数。
+  final int hourlyRetryCount;
+
+  /// 阻塞原因。
+  final String reason;
+
+  const BudgetExceeded({
+    required this.retryCount,
+    required this.hourlyRetryCount,
+    required this.reason,
+  });
+}

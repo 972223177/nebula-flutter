@@ -107,7 +107,7 @@ void main() {
 
     // ──────────── sealed 穷举检查 ────────────
 
-    test('switch 表达式可穷举 12 子类（编译期保证）', () {
+    test('switch 表达式可穷举 13 子类（编译期保证）', () {
       // 若未来新增子类未处理，这里会编译失败（sealed 强制穷举）。
       // 故意列出全部 12 case 验证类型完整性。
       String describe(ConnectionEvent e) => switch (e) {
@@ -123,6 +123,7 @@ void main() {
             HandshakeProbing() => 'handshake_probing',
             InGracePeriod() => 'in_grace_period',
             Recovered() => 'recovered',
+            BudgetExceeded() => 'budget_exceeded',
           };
 
       expect(describe(const Connecting()), 'connecting');

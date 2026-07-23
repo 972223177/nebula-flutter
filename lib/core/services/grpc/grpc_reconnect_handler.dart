@@ -82,7 +82,11 @@ class GrpcReconnectHandler {
     }
 
     final delay = _strategy.scheduleDelay();
-    if (delay < 0) return; // 被限流或熔断
+    if (delay < 0) {
+      // D-10: 退避预算耗尽，启动 1min 轮询 Timer 检测窗口重置
+      _startBudgetRecoveryPolling();
+      return;
+    }
 
     _reconnectTimer = Timer(Duration(seconds: delay), () {
       _reconnectTimer = null;
@@ -94,7 +98,34 @@ class GrpcReconnectHandler {
   void cancelReconnect() {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _stopBudgetRecoveryPolling();
     _log.info('重连定时器已取消');
+  }
+
+  // ── D-10: 预算恢复轮询 ──
+
+  Timer? _budgetRecoveryTimer;
+
+  /// 退避预算耗尽时启动 1min 轮询，检测窗口是否重置。
+  void _startBudgetRecoveryPolling() {
+    if (_budgetRecoveryTimer != null) return;
+    _log.info('退避预算耗尽，启动 1min 轮询检测窗口重置');
+    _budgetRecoveryTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) {
+        if (!_strategy.isBlocked) {
+          _log.info('退避预算已恢复（窗口重置），自动调度重连');
+          _stopBudgetRecoveryPolling();
+          _strategy.reset();
+          _reconnect();
+        }
+      },
+    );
+  }
+
+  void _stopBudgetRecoveryPolling() {
+    _budgetRecoveryTimer?.cancel();
+    _budgetRecoveryTimer = null;
   }
 
   /// 取消重连并重置策略（供 dispose 路径调用）。

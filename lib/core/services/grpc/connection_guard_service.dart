@@ -152,6 +152,8 @@ class ConnectionGuardService {
         TopNotification.showInfo('重连中…');
       case Recovered():
         TopNotification.showSuccess('连接已恢复');
+      case BudgetExceeded():
+        TopNotification.showError('连接已停止重连（重试 ${event.hourlyRetryCount}，原因：${event.reason} 次/小时，原因：${event.reason}），请稍后重试');
       case Connecting():
       case Connected():
       case AuthInProgress():

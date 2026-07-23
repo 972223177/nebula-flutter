@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../../errors/heartbeat_failure.dart';
 import '../../utils/nebula_logger.dart';
 import 'connection_event.dart';
+// BudgetExceeded is defined in connection_event.dart
 import 'connection_health.dart';
 import 'connection_health_calculator.dart';
 import 'grpc_connection.dart';
@@ -306,6 +307,10 @@ class ConnectionHealthMonitor {
         _emit(event);
       case InGracePeriod():
         _currentHealth = ConnectionHealthCalculator.enterGrace(_currentHealth);
+        _emit(event);
+      case BudgetExceeded():
+        // D-09: 退避预算耗尽 - 转发事件，不做额外 health 更新
+        //（isReconnectBlocked 检查已在 _handleEngineEvent fatal case 完成）
         _emit(event);
       case Recovered(:final DateTime at):
         _currentHealth = ConnectionHealthCalculator.exitGrace(
