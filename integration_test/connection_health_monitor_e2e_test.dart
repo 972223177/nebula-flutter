@@ -36,7 +36,7 @@ import 'package:nebula_flutter/core/services/grpc/connection_event.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_health.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_health_monitor.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_health_provider.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
+import '../test/core/services/grpc/fakes/fake_grpc_connection.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
@@ -53,21 +53,21 @@ class _E2EAuthNotifier extends AuthNotifier {
 ///
 /// 与单元测试 fake 不同:E2E 阶段需要更细粒度地模拟网络生命周期(连接/断开/恢复),
 /// 所以暴露 `simulateConnection`、`simulateNetworkLost`、`simulateRecovery` 等高层 helper。
-class _E2EFakeEngine extends GrpcEngine {
-  _E2EFakeEngine() : super(getToken: () => null);
+class _E2EFakeEngine extends FakeGrpcConnection {
+  _E2EFakeEngine();
 
   bool pongOnProbe = true;
 
-  final _connectionEventCtrl =
+  final connectionEventController =
       StreamController<ConnectionStateEvent>.broadcast();
-  final _pongEventCtrl = StreamController<void>.broadcast();
+  final pongEventController = StreamController<void>.broadcast();
 
   @override
   Stream<ConnectionStateEvent> get onConnectionEvent =>
-      _connectionEventCtrl.stream;
+      connectionEventController.stream;
 
   @override
-  Stream<void> get onPongEvent => _pongEventCtrl.stream;
+  Stream<void> get onPongEvent => pongEventController.stream;
 
   @override
   void sendImmediately({
@@ -77,7 +77,7 @@ class _E2EFakeEngine extends GrpcEngine {
     required Map<String, String> metadata,
   }) {
     if (pongOnProbe) {
-      _pongEventCtrl.add(null);
+      pongEventController.add(null);
     }
   }
 
@@ -85,23 +85,23 @@ class _E2EFakeEngine extends GrpcEngine {
 
   /// 模拟完整连接握手链:connecting → connected
   void simulateConnection() {
-    _connectionEventCtrl.add(
+    connectionEventController.add(
       const ConnectionStateEvent(type: ConnectionStateType.connecting),
     );
-    _connectionEventCtrl.add(
+    connectionEventController.add(
       const ConnectionStateEvent(type: ConnectionStateType.connected),
     );
   }
 
   /// 模拟网络断开(单向):fatal error 推送。
   void simulateNetworkLost({String detail = 'DNS timeout'}) {
-    _connectionEventCtrl.add(
+    connectionEventController.add(
       ConnectionStateEvent(
         type: ConnectionStateType.error,
         message: detail,
       ),
     );
-    _connectionEventCtrl.add(
+    connectionEventController.add(
       const ConnectionStateEvent(type: ConnectionStateType.disconnected),
     );
   }
@@ -113,7 +113,7 @@ class _E2EFakeEngine extends GrpcEngine {
 
   /// 模拟 fatal 终态失败(连接彻底失败,需要重新登录)。
   void simulateFatalFailure({String message = 'protocol broken'}) {
-    _connectionEventCtrl.add(
+    connectionEventController.add(
       ConnectionStateEvent(
         type: ConnectionStateType.fatal,
         message: message,
@@ -122,12 +122,12 @@ class _E2EFakeEngine extends GrpcEngine {
   }
 
   /// 手动推送 PONG。
-  void emitPong() => _pongEventCtrl.add(null);
+  void emitPong() => pongEventController.add(null);
 
   @override
   Future<void> dispose() async {
-    await _connectionEventCtrl.close();
-    await _pongEventCtrl.close();
+    await connectionEventController.close();
+    await pongEventController.close();
     await super.dispose();
   }
 }
@@ -168,7 +168,7 @@ void main() {
     final authNotifier = _E2EAuthNotifier();
     container = ProviderContainer(
       overrides: [
-        grpcEngineProvider.overrideWithValue(engine),
+        grpcConnectionProvider.overrideWithValue(engine),
         authNotifierProvider.overrideWith(() => authNotifier),
       ],
     );

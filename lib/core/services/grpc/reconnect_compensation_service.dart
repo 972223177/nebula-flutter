@@ -87,7 +87,7 @@ class ReconnectCompensationService {
       _log.warning('start() 已调用过，跳过重复订阅');
       return;
     }
-    _log.info('订阅 grpcEngine.onReconnectSuccess 启动断连补偿...');
+    _log.info('订阅 connection.onReconnectSuccess 启动断连补偿...');
     _sub = _onReconnectSuccess.listen(_onReconnect);
   }
 

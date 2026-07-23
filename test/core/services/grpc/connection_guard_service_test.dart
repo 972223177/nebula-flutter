@@ -29,9 +29,6 @@ class _FakeAuthNotifier extends AuthNotifier {
 class _FakeEngine extends FakeGrpcConnection {
   _FakeEngine();
 
-  int forceReconnectCount = 0;
-  int sendImmediatelyCount = 0;
-
   /// 控制 sendImmediately 调用后是否立即 emit PONG。
   /// - true: 立即 emit（探活成功路径）
   /// - false: 不 emit（探活超时路径，但本测试不需要）
