@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nebula_flutter/core/errors/heartbeat_failure.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
@@ -33,7 +34,15 @@ class FakeGrpcEngine implements GrpcEngine {
   Stream<void> get onPongEvent => const Stream.empty();
 
   @override
-  void sendPingForProbe() {}
+  void sendImmediately({
+    required String method,
+    required String requestId,
+    required List<int> requestBytes,
+    required Map<String, String> metadata,
+  }) {}
+
+  @override
+  void markHeartbeatFailure(HeartbeatFailure failure) {}
 
   @override
   String? get currentToken => null;

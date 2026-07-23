@@ -25,6 +25,8 @@ class ErrorMapper {
     return switch (code) {
       // ── 引擎内部码：由 PendingPool/GrpcEngine 产生 ──
       GrpcErrorCode.requestCancelled => const CancelledException(),
+      GrpcErrorCode.heartbeatTimeout =>
+        NetworkException('心跳超时：连接不可用', code: code),
       // ── 业务码 ──
       unauthorized => UnauthorizedException(message, code: code),
       tokenInvalid => UnauthorizedException('Token 无效', code: code),

@@ -30,9 +30,9 @@ class _FakeEngine extends GrpcEngine {
   _FakeEngine() : super(getToken: () => null);
 
   int forceReconnectCount = 0;
-  int sendPingForProbeCount = 0;
+  int sendImmediatelyCount = 0;
 
-  /// 控制 sendPingForProbe 调用后是否立即 emit PONG。
+  /// 控制 sendImmediately 调用后是否立即 emit PONG。
   /// - true: 立即 emit（探活成功路径）
   /// - false: 不 emit（探活超时路径，但本测试不需要）
   bool pongOnProbe = true;
@@ -59,8 +59,14 @@ class _FakeEngine extends GrpcEngine {
   }
 
   @override
-  void sendPingForProbe() {
-    sendPingForProbeCount++;
+  @override
+  void sendImmediately({
+    required String method,
+    required String requestId,
+    required List<int> requestBytes,
+    required Map<String, String> metadata,
+  }) {
+    sendImmediatelyCount++;
     if (pongOnProbe) {
       _pongEventCtrl.add(null);
     }
@@ -167,13 +173,13 @@ void main() {
     }
 
     group('AppLifecycle foreground handling', () {
-      testWidgets('已连接时前台恢复 → sendPingForProbe + checkAuth',
+      testWidgets('已连接时前台恢复 → sendImmediately + checkAuth',
           (tester) async {
         fakeEngine.markConnected();
 
         await simulateForeground(tester);
 
-        expect(fakeEngine.sendPingForProbeCount, 1);
+        expect(fakeEngine.sendImmediatelyCount, 1);
         expect(fakeEngine.forceReconnectCount, 0);
         // checkAuth 一定会调用（确保 token 有效）
         expect(authNotifier.checkAuthCount, 1);
@@ -186,7 +192,7 @@ void main() {
         await simulateForeground(tester);
 
         expect(fakeEngine.forceReconnectCount, 1);
-        expect(fakeEngine.sendPingForProbeCount, 0);
+        expect(fakeEngine.sendImmediatelyCount, 0);
         expect(authNotifier.checkAuthCount, 1);
       });
     });

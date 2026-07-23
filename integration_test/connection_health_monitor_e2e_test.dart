@@ -70,7 +70,12 @@ class _E2EFakeEngine extends GrpcEngine {
   Stream<void> get onPongEvent => _pongEventCtrl.stream;
 
   @override
-  void sendPingForProbe() {
+  void sendImmediately({
+    required String method,
+    required String requestId,
+    required List<int> requestBytes,
+    required Map<String, String> metadata,
+  }) {
     if (pongOnProbe) {
       _pongEventCtrl.add(null);
     }

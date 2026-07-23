@@ -32,9 +32,9 @@ class _FixedRandom implements Random {
 class _FakeEngine extends GrpcEngine {
   _FakeEngine() : super(getToken: () => null);
 
-  int sendPingForProbeCount = 0;
+  int sendImmediatelyCount = 0;
 
-  /// 控制 sendPingForProbe 调用后是否自动 emit PONG。
+  /// 控制 sendImmediately 调用后是否自动 emit PONG。
   bool pongOnProbe = true;
 
   bool _isConnected = false;
@@ -54,8 +54,13 @@ class _FakeEngine extends GrpcEngine {
   Stream<void> get onPongEvent => _pongEventCtrl.stream;
 
   @override
-  void sendPingForProbe() {
-    sendPingForProbeCount++;
+  void sendImmediately({
+    required String method,
+    required String requestId,
+    required List<int> requestBytes,
+    required Map<String, String> metadata,
+  }) {
+    sendImmediatelyCount++;
     if (pongOnProbe) {
       _pongEventCtrl.add(null);
     }
@@ -122,7 +127,7 @@ void main() {
         async.elapse(const Duration(seconds: 30));
         async.flushMicrotasks();
         expect(
-          engine.sendPingForProbeCount,
+          engine.sendImmediatelyCount,
           1,
           reason: 'connected 30s 后 PING 应已发出',
         );
@@ -131,7 +136,7 @@ void main() {
         async.elapse(const Duration(seconds: 30));
         async.flushMicrotasks();
         expect(
-          engine.sendPingForProbeCount,
+          engine.sendImmediatelyCount,
           2,
           reason: '第二轮 PING 应已发出',
         );
@@ -150,7 +155,7 @@ void main() {
         // 第一轮 PING 触发
         async.elapse(const Duration(seconds: 30));
         async.flushMicrotasks();
-        final pingCountAfterConnect = engine.sendPingForProbeCount;
+        final pingCountAfterConnect = engine.sendImmediatelyCount;
 
         // 断开连接
         engine.markDisconnected();
@@ -161,7 +166,7 @@ void main() {
         async.flushMicrotasks();
 
         expect(
-          engine.sendPingForProbeCount,
+          engine.sendImmediatelyCount,
           pingCountAfterConnect,
           reason: 'disconnected 后 timer 应停止,不应再发 PING',
         );
@@ -270,7 +275,7 @@ void main() {
         async.flushMicrotasks();
 
         // 初始未连接不应触发 PING
-        expect(engine.sendPingForProbeCount, 0);
+        expect(engine.sendImmediatelyCount, 0);
       });
     });
   });

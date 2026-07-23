@@ -49,4 +49,9 @@ class GrpcErrorCode {
   /// completer 仍会被 complete，Future 不会永久挂起，
   /// 上层通过 `token.isCancelled` 守卫跳过结果处理。
   static const int requestCancelled = 1012;
+
+  /// 心跳超时：业务 PING 发出后 8s 内未收到 PONG（D-16）。
+  /// 由 [ConnectionHealthMonitor] 检测并通过
+  /// `GrpcConnection.markHeartbeatFailure` 触发 fatal 重连路径。
+  static const int heartbeatTimeout = 1013;
 }

@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../../errors/heartbeat_failure.dart';
 import '../../utils/nebula_logger.dart';
 import 'connection_event.dart';
 import 'connection_health.dart';
@@ -22,7 +23,7 @@ import 'grpc_isolate_event.dart';
 ///   在 [_handleEngineEvent] 映射成 12 类 [ConnectionEvent] 并 emit 到 [events] 流；
 /// - **状态**：内部维护 [_currentHealth]（10 字段 [ConnectionHealth] 值对象），
 ///   所有字段变更通过 [ConnectionHealthCalculator] 公开 API（不直接 _copyWith）；
-/// - **心跳调度**（Phase 22-03 决策 D-02）：业务心跳已从 `HeartbeatController` 迁入本类，
+/// - **心跳调度**（Phase 22-03 决策 D-02）：业务心跳已从 isolate 迁入本类，
 ///   通过 [_startHeartbeat] / [_sendPing] / [_handlePong] 私有方法管理；
 /// - **输出**：[events] 流（12 类事件）和 [currentHealth]（值快照）。
 ///
@@ -94,6 +95,13 @@ class ConnectionHealthMonitor {
   /// PONG 事件流订阅句柄，在 [dispose] 中取消。
   StreamSubscription<void>? _pongSub;
 
+  /// PONG 超时 Timer（D-16）：业务 PING 发出后 8s 内未收 PONG -> markHeartbeatFailure。
+  static const Duration _pongTimeout = Duration(seconds: 8);
+  Timer? _pongTimeoutTimer;
+
+  /// 连续 PONG 超时次数（收到 PONG 时清零，超时时累加）。
+  int _consecutiveMisses = 0;
+
   /// 注入 [GrpcEngine]，构造时立刻订阅 [GrpcEngine.onConnectionEvent] + [GrpcEngine.onPongEvent]。
   ///
   /// Provider 构造时（参考 [connectionHealthMonitorProvider]）注入 Engine，
@@ -123,7 +131,7 @@ class ConnectionHealthMonitor {
   /// 或订阅 [events] 流获取事件驱动更新通知。
   ConnectionHealth get currentHealth => _currentHealth;
 
-  /// 记录一次 RTT 延迟（由 HeartbeatController / 外部探针调用，22-03 接入）。
+  /// 记录一次 RTT 延迟（由 PONG 探针 / 外部探针调用，22-03 接入）。
   ///
   /// 内部调用 [ConnectionHealthCalculator.updateLatency]（公开 API），
   /// 确保 healthScore 重算 + immutable 重建，不直接 mutate [_currentHealth]。
@@ -145,7 +153,7 @@ class ConnectionHealthMonitor {
   /// 当前会话已持续时长（最近一次 connected → now）。
   ///
   /// - 未连接时返回 [Duration.zero]（UI 端无需 null 处理）；
-  /// - 实时计算，不依赖 HeartbeatController tick——Phase 22-03 可改为基于
+  /// - 实时计算，不依赖 心跳控制器 tick——Phase 22-03 可改为基于
   ///   `Timer.periodic` 累积，与 [recordLatency] 同步刷新 [_currentHealth.uptime]。
   Duration get currentUptime {
     final anchor = _connectedAt;
@@ -164,6 +172,8 @@ class ConnectionHealthMonitor {
     _pongSub = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _pongTimeoutTimer?.cancel();
+    _pongTimeoutTimer = null;
     _lastPingAt = null;
     if (!_eventController.isClosed) {
       await _eventController.close();
@@ -320,7 +330,7 @@ class ConnectionHealthMonitor {
   }
 
   // ════════════════════════════════════════════════════════════════
-  // 心跳调度 (Phase 22-03 D-02 — HeartbeatController 已迁入本类)
+  // 心跳调度 (Phase 22-03 D-02 — 心跳控制器 已迁入本类)
   // ════════════════════════════════════════════════════════════════
 
   /// 启动业务心跳周期定时器（30~60s jitter）。
@@ -348,19 +358,29 @@ class ConnectionHealthMonitor {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _lastPingAt = null;
+    _pongTimeoutTimer?.cancel();
+    _pongTimeoutTimer = null;
   }
 
-  /// 心跳 tick 回调（Timer 触发）：发 PING + 锚定 [_lastPingAt]。
+  /// 心跳 tick 回调（Timer 触发）：发 PING + 锚定 [_lastPingAt] + 启动 PONG 超时 Timer。
   ///
-  /// 使用 [GrpcEngine.sendPingForProbe] 公开 API（**不**使用 `engine.isolate.sendCommand`
-  /// 私有 API），isolate 内部守卫仅在 established 态时实际发包，其他态时静默忽略。
+  /// 使用 [GrpcEngine.sendImmediately] 通用 API（D-15 方案 A）发送 PING，
+  /// 不再依赖已删除的专用 PING 路径。
   ///
   /// 调度下一轮：再 schedule 一次 30~60s jitter（`_sendPing` 不自动 reschedule）。
   void _sendPing() {
     if (_eventController.isClosed) return; // disposed
     _lastPingAt = DateTime.now();
-    _engine.sendPingForProbe();
-    _log.debug('_sendPing: at=$_lastPingAt');
+    _engine.sendImmediately(
+      method: 'system/ping',
+      requestId: 'ping-${_lastPingAt!.millisecondsSinceEpoch}',
+      requestBytes: const <int>[],
+      metadata: const {},
+    );
+    // 启动 PONG 超时 Timer（D-16）：8s 内未收 PONG -> markHeartbeatFailure
+    _pongTimeoutTimer?.cancel();
+    _pongTimeoutTimer = Timer(_pongTimeout, _onPongTimeout);
+    _log.debug('_sendPing: at=$_lastPingAt, PONG 超时 Timer 已启动 (${_pongTimeout.inSeconds}s)');
     // 调度下一轮心跳（_sendPing 不自动 reschedule，必须显式排下一定时器）
     _startHeartbeat();
   }
@@ -384,6 +404,10 @@ class ConnectionHealthMonitor {
       _log.debug('_handlePong: _lastPingAt==null, 忽略非探活 PONG');
       return;
     }
+    // 取消 PONG 超时 Timer + 重置连续超时计数（D-16）
+    _pongTimeoutTimer?.cancel();
+    _pongTimeoutTimer = null;
+    _consecutiveMisses = 0;
     final rtt = DateTime.now().difference(sentAt);
     _lastPingAt = null;
     recordLatency(rtt);
@@ -395,6 +419,26 @@ class ConnectionHealthMonitor {
     // 业务心跳 ack 标记（占位 token '' 让 UI 能 filter 出 "心跳到达" 事件）
     _emit(const AuthDone(token: ''));
     _log.debug('_handlePong: rtt=$rtt, healthScore=${_currentHealth.healthScore}');
+  }
+
+  /// PONG 超时回调（D-16）：业务 PING 发出后 8s 内未收到 PONG。
+  ///
+  /// 检查 [_lastPingAt] 非空（即确实在等待 PONG），若非空调用
+  /// [GrpcEngine.markHeartbeatFailure] 触发 fatal 重连路径，
+  /// 由 [GrpcConnection._handleConnectionState] 内部 drain pool + 触发重连。
+  void _onPongTimeout() {
+    _pongTimeoutTimer = null;
+    if (_lastPingAt == null) return; // 已被 _handlePong 清空（迟到 Timer）
+    _consecutiveMisses++;
+    final sentAt = _lastPingAt;
+    _lastPingAt = null;
+    _log.warning(
+      '_onPongTimeout: PONG 超时 (sentAt=$sentAt, '
+      'consecutiveMisses=$_consecutiveMisses) -> markHeartbeatFailure',
+    );
+    _engine.markHeartbeatFailure(const PongTimeoutHeartbeatFailure());
+    // 停止心跳周期，等待重连后 _handleEngineEvent(connected) 重新 _startHeartbeat
+    _stopHeartbeat();
   }
 
   /// 订阅 [GrpcEngine.onPongEvent]，将 PONG 转发到 [_handlePong]。

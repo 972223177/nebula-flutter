@@ -10,33 +10,32 @@ import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 import '../../utils/nebula_logger.dart';
 import 'grpc_isolate_command.dart';
 import 'grpc_isolate_event.dart';
-import 'heartbeat_controller.dart';
 
 /// gRPC Isolate 入口函数。
 void grpcIsolateMain(SendPort mainSendPort) {
   GrpcIsolate._(mainSendPort)._start();
 }
 
-/// 应用层可达性探测（probe）的三态生命周期——**内部状态机，仅控制自身行为**。
+/// 应用层可达性探测（probe）的三态生命周期--**内部状态机，仅控制自身行为**。
 ///
 /// 与对外事件 [ConnectionStateType] 的关系：
-/// - 本类是 GrpcIsolate 的"决策中心"，决定：何时发 PING、何时忽略迟到 PONG、
-///   何时启动业务心跳。这些细节不应暴露给主 Isolate。
+/// - 本类是 GrpcIsolate 的"决策中心"，决定：何时发 PING、何时忽略迟到 PONG。
+///   业务心跳由 [ConnectionHealthMonitor] 管理，isolate 仅保留握手探测。
 /// - [ConnectionStateType] 是"通知通道"：每个状态变更点（_onPong / _onError /
 ///   _onDone）按当前 [_HandshakeState] 选择合适的事件类型告知 GrpcEngine。
 ///
-/// 两者不是 1:1 映射——同一个 [failed] 在不同触发路径下对应不同的对外事件：
-///   - _onError:           failed → ConnectionStateType.error
-///   - _onDone:            failed → ConnectionStateType.disconnected
-///   - engine 层连续失败:  failed → ConnectionStateType.fatal（由 engine 自行判定）
+/// 两者不是 1:1 映射--同一个 [failed] 在不同触发路径下对应不同的对外事件：
+///   - _onError:           failed -> ConnectionStateType.error
+///   - _onDone:            failed -> ConnectionStateType.disconnected
+///   - engine 层连续失败:  failed -> ConnectionStateType.fatal（由 engine 自行判定）
 ///
 /// ## 转换表
 /// - [probing]：等待 PONG（连接刚建立 / 重连后）
 /// - [established]：PONG 已收到，连接可用
 /// - [failed]：探测超时 / 流错误 / 服务端 onDone，连接不可用
 ///
-/// 转换入口集中在 `GrpcIsolate._onPong` / `_onError` / `_onDone` / `_onHandshakeTimeout`
-/// / `_onBusinessPingTimeout` 五个入口，确保每次状态变更都经过单一职责路径。
+/// 转换入口集中在 `GrpcIsolate._onPong` / `_onError` / `_onDone` /
+/// `_onHandshakeTimeout` 四个入口，确保每次状态变更都经过单一职责路径。
 enum _HandshakeState { probing, established, failed }
 
 /// 在独立线程中运行 gRPC 双向流。
@@ -55,7 +54,7 @@ class GrpcIsolate {
   StreamSubscription? _channelConnectionSub;
   static const Duration _handshakeTimeout = Duration(seconds: 5);
 
-  /// Isolate 终止标志——与 [_handshakeState] 跟踪不同层级的生命周期。
+  /// Isolate 终止标志--与 [_handshakeState] 跟踪不同层级的生命周期。
   ///
   /// [_handshakeState == failed] 仅表示当前连接不可用，仍可通过新 ConnectCommand
   /// 重连（_connect 会重置为 probing）。
@@ -64,37 +63,24 @@ class GrpcIsolate {
   /// 先置为 true，再关闭 channel/call，避免清理过程中残余的 _onError/_onDone
   /// 回调通过 _emit 往已失效的 SendPort 发送事件。
   ///
-  /// 运行期间 _disposed 始终为 false；仅在 App 退出 → GrpcEngine.dispose()
-  /// → DisconnectCommand 时变为 true。
+  /// 运行期间 _disposed 始终为 false；仅在 App 退出 -> GrpcEngine.dispose()
+  /// -> DisconnectCommand 时变为 true。
   bool _disposed = false;
 
   // ──────── 握手状态机 ────────
   // 详见文件顶部 [_HandshakeState] 注释。
   // 状态机初始为 failed（_connect 显式重置为 probing），dispose 也置为 failed。
   // 任意业务事件走 [_onPong] / [_onError] / [_onDone] / [_onHandshakeTimeout]
-  // / [_onBusinessPingTimeout] 五个入口，确保每次状态变更都经过单一职责路径。
+  // 四个入口，确保每次状态变更都经过单一职责路径。
   _HandshakeState _handshakeState = _HandshakeState.failed;
 
-  /// 心跳控制器：封装握手探测 + 业务心跳。
-  late final HeartbeatController _heartbeat = HeartbeatController(
-    getRequestController: () => _requestController,
-    getCall: () => _call,
-    isDisposed: () => _disposed,
-    protocolVersion: _protocolVersion,
-    random: _random,
-  );
+  /// 握手超时 Timer（D-13/D-14 内联化：业务心跳由 ConnectionHealthMonitor 管理，
+  /// isolate 仅保留握手探测）。
+  Timer? _handshakeTimeoutTimer;
 
   GrpcIsolate._(this._mainSendPort);
 
-  void _init() {
-    // 握手超时回调 → 复用 _onHandshakeTimeout 入口
-    _heartbeat.onProbingFailed = _onHandshakeTimeout;
-    // 业务 PONG 超时 → established 态标记 failed
-    _heartbeat.onBusinessPingFailed = _onBusinessPingTimeout;
-  }
-
   void _start() {
-    _init();
     _mainSendPort.send(_commandPort.sendPort);
     _commandPort.listen(_onCommand);
   }
@@ -105,8 +91,8 @@ class GrpcIsolate {
       case ConnectCommand c:
         // probing 态：_connect() 正在执行 HTTP/2 握手 + PING/PONG，
         // 此时重复发起 ConnectCommand 会打断进行中的连接，跳过。
-        // failed 态：首次连接或前次连接失败后重连 → 允许。
-        // established 态：用户主动切换 IP，需重建 ClientChannel → 允许。
+        // failed 态：首次连接或前次连接失败后重连 -> 允许。
+        // established 态：用户主动切换 IP，需重建 ClientChannel -> 允许。
         if (_handshakeState == _HandshakeState.probing) {
           _log.info('连接正在进行中(probing)，忽略重复的 ConnectCommand');
           return;
@@ -124,23 +110,9 @@ class GrpcIsolate {
           return;
         }
         _sendRequest(c);
-      case SendPingCommand _:
-        _sendProbePing();
       case DisconnectCommand _:
         _disconnect();
     }
-  }
-
-  /// 处理上层发来的探活 PING 命令。
-  ///
-  /// 仅在 established 态生效,其他态直接忽略（避免在 probing/failed 态下打乱
-  /// 状态机或向已死的流发包）。
-  void _sendProbePing() {
-    if (_disposed) return;
-    if (_handshakeState != _HandshakeState.established) {
-      return;
-    }
-    _heartbeat.probe();
   }
 
   void _emit(IsolateEvent event) {
@@ -161,7 +133,7 @@ class GrpcIsolate {
       _setupBidiStream(cmd);
       _subscribeChannelState();
       _subscribeResponse();
-      _heartbeat.startHandshakeTimeout();
+      _startHandshakeTimeout();
       _log.info('连接流程初始化完成（等待 ready + PONG）');
     } catch (e, st) {
       _log.error('连接失败: $e', error: e, stackTrace: st);
@@ -209,7 +181,7 @@ class GrpcIsolate {
         _log.info('[HTTP/2 传输层] 状态: ${state.name}');
         if (state == ConnectionState.ready &&
             _handshakeState == _HandshakeState.probing) {
-          _heartbeat.sendHandshakePing();
+          _sendHandshakePing();
         }
       },
       onError: (Object e) =>
@@ -265,10 +237,7 @@ class GrpcIsolate {
     );
     if (ctrl.hasListener) {
       ctrl.add(envelope.writeToBuffer());
-      // 每条业务请求本身就是心跳：重置 ping timer，延后下次主动 PING
-      if (_handshakeState == _HandshakeState.established) {
-        _heartbeat.reset();
-      }
+      // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再重置心跳 timer
     } else {
       _log.warning('requestController 无 listener，丢弃请求: ${envelope.requestId}');
       _emit(
@@ -283,8 +252,7 @@ class GrpcIsolate {
 
   // ──────── 接收 ────────
   // 处理来自服务端的所有 Envelope 帧（RESPONSE / PUSH / PING / PONG），
-  // 通过 switch 分发到 _handleResponse / _handlePush / _onPong / _heartbeat.sendPong。
-  // 命名：_onResponse 暗示只处理业务响应，实际涵盖所有 direction，改为 _onEnvelope 更准确。
+  // 通过 switch 分发到 _handleResponse / _handlePush / _onPong / _sendPong。
   void _onEnvelope(List<int> data) {
     try {
       final env = Envelope.fromBuffer(data);
@@ -298,7 +266,7 @@ class GrpcIsolate {
           _onPong();
         case Direction.PING:
           // 静默：服务端主动 PING 已是 established 隐式证据，秒回即可
-          _heartbeat.sendPong();
+          _sendPong();
         case Direction.REQUEST:
           // 异常路径：服务端不应返回 REQUEST 方向
           _log.warning('收到 REQUEST 方向的 envelope，已丢弃');
@@ -332,7 +300,7 @@ class GrpcIsolate {
   }
 
   /// 流数据损坏（通常是重连后残留帧）：
-  /// 强制标记 failed → 触发重连，避免后续 pending 请求傻等 30s 超时。
+  /// 强制标记 failed -> 触发重连，避免后续 pending 请求傻等 30s 超时。
   void _onStreamCorrupted(Exception e, StackTrace st) {
     _log.error('解析 Envelope 失败: $e，强制标记流损坏', error: e, stackTrace: st);
     _handshakeState = _HandshakeState.failed;
@@ -348,21 +316,20 @@ class GrpcIsolate {
   ///
   /// | _handshakeState | 动作 | 对外事件 |
   /// |---|---|---|
-  /// | probing → established | 取消超时、启动心跳、emit 'connected' | [ConnectionStateType.connected] |
-  /// | established → established | 业务心跳，debug 日志 | — |
-  /// | failed → failed | 丢弃（连接已被判定为不可用，迟到 PONG 不可信） | — |
+  /// | probing -> established | 取消超时、emit 'connected' + PongEvent | [ConnectionStateType.connected] |
+  /// | established -> established | 转发 PongEvent 给 Monitor | - |
+  /// | failed -> failed | 丢弃（连接已被判定为不可用，迟到 PONG 不可信） | - |
   void _onPong() {
     switch (_handshakeState) {
       case _HandshakeState.probing:
         _handshakeState = _HandshakeState.established;
-        _heartbeat.cancelHandshakeTimeout();
+        _cancelHandshakeTimeout();
         _emit(const ConnectionStateEvent(type: ConnectionStateType.connected));
-        _log.info('探测成功：probing → established（收到 PONG，连接可用）');
-        _heartbeat.start();
+        _log.info('探测成功：probing -> established（收到 PONG，连接可用）');
+        // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再启动心跳周期
         _emit(const PongEvent());
       case _HandshakeState.established:
-        // 业务 PONG: 通知 heartbeat 取消等待中的 PONG 超时
-        _heartbeat.onPongReceived();
+        // 业务 PONG: 转发给 ConnectionHealthMonitor 计算延迟
         _emit(const PongEvent());
       case _HandshakeState.failed:
         _log.warning('收到迟到 PONG，但连接已被判定为 failed，丢弃');
@@ -373,13 +340,13 @@ class GrpcIsolate {
   ///
   /// | _handshakeState | 动作 | 对外事件 |
   /// |---|---|---|
-  /// | probing → failed | 取消超时、emit error | [ConnectionStateType.error] — engine 侧触发宽限期+重连 |
-  /// | 其他 | 忽略 | — |
+  /// | probing -> failed | 取消超时、emit error | [ConnectionStateType.error] - engine 侧触发宽限期+重连 |
+  /// | 其他 | 忽略 | - |
   void _onHandshakeTimeout() {
     if (_disposed || _handshakeState != _HandshakeState.probing) return;
     _handshakeState = _HandshakeState.failed;
     _log.error(
-      '探测超时（${_handshakeTimeout.inSeconds}s 未收到 PONG）：probing → failed',
+      '探测超时（${_handshakeTimeout.inSeconds}s 未收到 PONG）：probing -> failed',
     );
     _log.error(
       '当前状态: call.isCancelled=${_call?.isCancelled}, requestController.isClosed=${_requestController?.isClosed}',
@@ -392,46 +359,20 @@ class GrpcIsolate {
     );
   }
 
-  /// 状态机入口：业务 PING 超时（idle 期间 8s 内未收 PONG）。
-  ///
-  /// | _handshakeState | 动作 | 对外事件 |
-  /// |---|---|---|
-  /// | established → failed | 停止心跳、cancelPongTimeout、emit error | [ConnectionStateType.error] — engine 侧触发宽限期+重连 |
-  /// | 其他 | 忽略 | — |
-  ///
-  /// ⚠️ 状态机迁移顺序固定为：set failed → stop heartbeat → cancelPongTimeout → emit。
-  /// 顺序错乱会导致 [HeartbeatController.onPongReceived] 在 failed 态被调用,
-  /// 触发已被 cancel 的 timer 重复 fire。
-  void _onBusinessPingTimeout() {
-    if (_disposed || _handshakeState != _HandshakeState.established) return;
-    _handshakeState = _HandshakeState.failed;
-    _heartbeat.stop();
-    _heartbeat.cancelPongTimeout();
-    _log.error(
-      '业务 PING 超时（idle 期间 8s 未收到 PONG）：established → failed',
-    );
-    _emit(
-      const ConnectionStateEvent(
-        type: ConnectionStateType.error,
-        message: '业务心跳超时：未收到 PONG',
-      ),
-    );
-  }
-
   /// 状态机入口：流错误（HTTP/2 stream 不可用）。
   ///
   /// | _handshakeState | 动作 | 对外事件 |
   /// |---|---|---|
-  /// | probing → failed | 取消超时 | [ConnectionStateType.error] — engine 侧触发宽限期+重连 |
-  /// | established → failed | 停止心跳 | [ConnectionStateType.error] |
-  /// | failed | 忽略（已经不可用，再次错误无意义） | — |
+  /// | probing -> failed | 取消超时 | [ConnectionStateType.error] - engine 侧触发宽限期+重连 |
+  /// | established -> failed | emit error | [ConnectionStateType.error] |
+  /// | failed | 忽略（已经不可用，再次错误无意义） | - |
   void _onError(Object error) {
     if (_disposed) return;
     _log.error('流错误: ${error.runtimeType}: $error');
     switch (_handshakeState) {
       case _HandshakeState.probing:
         _handshakeState = _HandshakeState.failed;
-        _heartbeat.cancelHandshakeTimeout();
+        _cancelHandshakeTimeout();
         _log.error('含义: 探测阶段 gRPC 库已判定 stream 不可用（TCP 失败 / 协议错误 / 服务端拒绝）');
         _emit(
           ConnectionStateEvent(
@@ -448,7 +389,7 @@ class GrpcIsolate {
             message: '$error',
           ),
         );
-        _heartbeat.stop();
+        // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳
       case _HandshakeState.failed:
         _log.warning('failed 态再次收到流错误，忽略');
     }
@@ -458,30 +399,30 @@ class GrpcIsolate {
   ///
   /// | _handshakeState | 动作 | 对外事件 |
   /// |---|---|---|
-  /// | probing → failed | 取消超时 | [ConnectionStateType.disconnected] |
-  /// | established → failed | 停止心跳 | [ConnectionStateType.disconnected] |
-  /// | failed | 忽略 | — |
+  /// | probing -> failed | 取消超时 | [ConnectionStateType.disconnected] |
+  /// | established -> failed | emit disconnected | [ConnectionStateType.disconnected] |
+  /// | failed | 忽略 | - |
   ///
-  /// 与 [_onError] 的关键区别：_onError → error 事件（触发宽限期），
-  /// _onDone → disconnected 事件（不经过宽限期，直接标记断开）。
+  /// 与 [_onError] 的关键区别：_onError -> error 事件（触发宽限期），
+  /// _onDone -> disconnected 事件（不经过宽限期，直接标记断开）。
   void _onDone() {
     if (_disposed) return;
     switch (_handshakeState) {
       case _HandshakeState.probing:
         _handshakeState = _HandshakeState.failed;
-        _heartbeat.cancelHandshakeTimeout();
+        _cancelHandshakeTimeout();
         _log.warning('onDone：探测阶段流被关闭（服务端拒绝 / 网络中断）');
         _emit(
           const ConnectionStateEvent(type: ConnectionStateType.disconnected),
         );
       case _HandshakeState.established:
         _handshakeState = _HandshakeState.failed;
-        _heartbeat.cancelHandshakeTimeout();
+        _cancelHandshakeTimeout();
         _log.warning('onDone：established 后流被关闭（服务端 COMPLETE / RST / 网络中断）');
         _emit(
           const ConnectionStateEvent(type: ConnectionStateType.disconnected),
         );
-        _heartbeat.stop();
+        // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳
       case _HandshakeState.failed:
         _log.debug('failed 态收到 onDone，忽略');
     }
@@ -497,7 +438,9 @@ class GrpcIsolate {
     _log.info(
       '清理连接资源: subscription=${_responseSubscription != null}, channelSub=${_channelConnectionSub != null}, call=${_call != null}',
     );
-    _heartbeat.stop();
+    // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳
+    _handshakeTimeoutTimer?.cancel();
+    _handshakeTimeoutTimer = null;
 
     await _channelConnectionSub?.cancel();
     _channelConnectionSub = null;
@@ -523,11 +466,51 @@ class GrpcIsolate {
 
   Future<void> _disconnect() async {
     _disposed = true;
-    _heartbeat.cancelHandshakeTimeout();
+    _cancelHandshakeTimeout();
     _handshakeState = _HandshakeState.failed;
     // C2: 先完整释放连接资源（channel/call 等），再关闭命令端口，
     // 避免关闭端口后仍可能有命令进入并使用半清理的 _channel。
     await _cleanupConnection();
     _commandPort.close();
+  }
+
+  // ──────── 握手探测内联方法（D-13/D-14 内联化） ────────
+
+  /// 启动握手超时 Timer（5s），超时后调用 [_onHandshakeTimeout]。
+  void _startHandshakeTimeout() {
+    _handshakeTimeoutTimer?.cancel();
+    _handshakeTimeoutTimer = Timer(_handshakeTimeout, _onHandshakeTimeout);
+  }
+
+  /// 取消握手超时 Timer。
+  void _cancelHandshakeTimeout() {
+    _handshakeTimeoutTimer?.cancel();
+    _handshakeTimeoutTimer = null;
+  }
+
+  /// 发送握手 PING（HTTP/2 ready 后立即发送，等待 PONG 确认连接可用）。
+  void _sendHandshakePing() {
+    final ctrl = _requestController;
+    if (ctrl == null || ctrl.isClosed) {
+      _log.warning('_sendHandshakePing: requestController 不可用');
+      return;
+    }
+    final envelope = Envelope(
+      direction: Direction.PING,
+      protocolVersion: _protocolVersion,
+    );
+    ctrl.add(envelope.writeToBuffer());
+    _log.debug('_sendHandshakePing: PING 已发送');
+  }
+
+  /// 回复服务端 PING（发送 PONG Envelope）。
+  void _sendPong() {
+    final ctrl = _requestController;
+    if (ctrl == null || ctrl.isClosed) return;
+    final envelope = Envelope(
+      direction: Direction.PONG,
+      protocolVersion: _protocolVersion,
+    );
+    ctrl.add(envelope.writeToBuffer());
   }
 }

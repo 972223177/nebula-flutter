@@ -44,11 +44,3 @@ class SendRequestCommand extends IsolateCommand {
 class DisconnectCommand extends IsolateCommand {
   const DisconnectCommand();
 }
-
-/// 主动发一次 PING(用于上层探活 / 健康检查)。
-///
-/// 与定时器驱动的业务 PING 共享底层发送逻辑,但**不**排下一个 PING 间隔 timer。
-/// 非 established 态时由 isolate 内部守卫忽略。
-class SendPingCommand extends IsolateCommand {
-  const SendPingCommand();
-}

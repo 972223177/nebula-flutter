@@ -9,8 +9,8 @@
 ///
 /// | 类别 | 字段 | 类型 | 来源 |
 /// |------|------|------|------|
-/// | 基础 | [latency] | `Duration` | HeartbeatController（最近一次 RTT） |
-/// | 基础 | [lastHeartbeat] | `DateTime?` | HeartbeatController（最后 PONG） |
+/// | 基础 | [latency] | `Duration` | ConnectionHealthMonitor（最近一次 RTT） |
+/// | 基础 | [lastHeartbeat] | `DateTime?` | ConnectionHealthMonitor（最后 PONG） |
 /// | 基础 | [reconnectCount] | `int` | ReconnectStrategy |
 /// | 扩展 | [uptime] | `Duration` | 连接建立时间 - 当前时间 |
 /// | 扩展 | [consecutiveFailures] | `int` | ReconnectStrategy |

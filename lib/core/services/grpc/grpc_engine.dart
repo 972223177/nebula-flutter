@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
+import '../../errors/heartbeat_failure.dart';
 import '../../utils/nebula_logger.dart';
 import 'cancel_token.dart';
 import 'grpc_caller.dart';
@@ -141,12 +142,27 @@ class GrpcEngine {
     _connection.forceReconnect();
   }
 
-  /// 主动发一次业务 PING(用于前台探活 L3)。
-  ///
-  /// 委托 isolate 走 [SendPingCommand] 路径,isolate 内部守卫仅在 established
-  /// 态时调用 `HeartbeatController.probe()`。
-  /// Plan-4 阶段改为通过 `_connection.sendImmediately('system/ping', ...)` 真实通用 API。
-  void sendPingForProbe() => _connection.sendPingForProbe();
+  /// 通用发送 API（D-15 方案 A）- Plan-4 临时 facade 委托，
+  /// 供 [ConnectionHealthMonitor] / [ConnectionGuardService] 发送 PING 探活。
+  /// Plan-3a 迁移消费者到 `grpcConnectionProvider` 后此委托删除。
+  void sendImmediately({
+    required String method,
+    required String requestId,
+    required List<int> requestBytes,
+    required Map<String, String> metadata,
+  }) =>
+      _connection.sendImmediately(
+        method: method,
+        requestId: requestId,
+        requestBytes: requestBytes,
+        metadata: metadata,
+      );
+
+  /// 心跳失败标记 API（D-16）- Plan-4 临时 facade 委托，
+  /// 供 [ConnectionHealthMonitor] 在 PONG 超时后触发 fatal 重连路径。
+  /// Plan-3a 迁移消费者到 `grpcConnectionProvider` 后此委托删除。
+  void markHeartbeatFailure(HeartbeatFailure failure) =>
+      _connection.markHeartbeatFailure(failure);
 
   // ════════════════════════════════════════════════════════════════
   // 发送 — 委托 _caller (Plan-2 阶段完整迁入)

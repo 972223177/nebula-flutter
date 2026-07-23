@@ -64,7 +64,7 @@ class _FixedRandom implements Random {
 class _FakeEngine extends GrpcEngine {
   _FakeEngine() : super(getToken: () => null);
 
-  int sendPingForProbeCount = 0;
+  int sendImmediatelyCount = 0;
   bool pongOnProbe = true;
 
   final _connectionEventCtrl =
@@ -79,8 +79,14 @@ class _FakeEngine extends GrpcEngine {
   Stream<void> get onPongEvent => _pongEventCtrl.stream;
 
   @override
-  void sendPingForProbe() {
-    sendPingForProbeCount++;
+  @override
+  void sendImmediately({
+    required String method,
+    required String requestId,
+    required List<int> requestBytes,
+    required Map<String, String> metadata,
+  }) {
+    sendImmediatelyCount++;
     if (pongOnProbe) {
       _pongEventCtrl.add(null);
     }
@@ -161,13 +167,18 @@ void main() {
 
       // 业务 PING 由 heartbeat timer 30s 后自动触发（已在
       // connection_health_monitor_heartbeat_test 中覆盖），本场景验证
-      // ProviderScope 链路中 fake engine 的 sendPingForProbe + PONG 流
+      // ProviderScope 链路中 fake engine 的 sendImmediately + PONG 流
       // 与 Monitor 的 onPongEvent 订阅已正确打通。
-      engine.sendPingForProbe(); // 触发 fake PONG
+      engine.sendImmediately(
+        method: 'system/ping',
+        requestId: 'ping-test',
+        requestBytes: const <int>[],
+        metadata: const {},
+      ); // 触发 fake PONG
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
-      // sendPingForProbe 调用一次
-      expect(engine.sendPingForProbeCount, 1);
+      // sendImmediately 调用一次
+      expect(engine.sendImmediatelyCount, 1);
       // 验证事件流至少收到 Connected（说明 ProviderScope + monitor.events 链路通）
       expect(events.whereType<Connected>(), isNotEmpty);
       // 验证 ProviderScope 中 monitor 实例可访问

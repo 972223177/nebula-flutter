@@ -58,7 +58,6 @@ void main() {
           paramsBytes: [1],
         ),
         const DisconnectCommand(),
-        const SendPingCommand(),
       ];
 
       for (final cmd in commands) {
@@ -66,7 +65,6 @@ void main() {
           ConnectCommand() => 'connect',
           SendRequestCommand() => 'send_request',
           DisconnectCommand() => 'disconnect',
-          SendPingCommand() => 'send_ping',
         };
         expect(label, isNotEmpty);
       }

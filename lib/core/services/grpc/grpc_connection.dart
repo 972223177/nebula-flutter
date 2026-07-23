@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../constants/api_methods.dart';
 import '../../error/app_exceptions.dart';
+import '../../errors/heartbeat_failure.dart';
 import '../../utils/nebula_logger.dart';
 import '../server_clock.dart';
 import 'buffered_request.dart';
@@ -315,27 +316,13 @@ class GrpcConnection {
     _reconnectHandler.forceReconnect();
   }
 
-  /// 主动发一次业务 PING(用于前台探活 L3)。
-  ///
-  /// Plan-4 启用通用 [sendImmediately] API 后,本方法改委托为：
-  /// `sendImmediately('system/ping', requestId: 'ping-${seq}', bytes: [], metadata: {})`。
-  /// Plan-1 阶段保留旧 [SendPingCommand] 路径以维持行为兼容。
-  void sendPingForProbe() {
-    final port = _isolateSendPort;
-    if (port == null) {
-      _log.warning('sendPingForProbe: Isolate 未就绪, 探活跳过');
-      return;
-    }
-    port.send(const SendPingCommand());
-  }
-
   // ════════════════════════════════════════════════════════════════
   // 通用发送 API（D-15 方案 A, Plan-4 启用真实通用 API 调用方）
   // ════════════════════════════════════════════════════════════════
 
   /// 通用发送 API（D-15 方案 A）— Plan-1 阶段声明方法签名,
   /// Plan-2 阶段被 GrpcEngine._flushSendBuffer 内部委托调用,
-  /// Plan-4 阶段替换 SendPingCommand 专用路径为通用 API。
+  /// Plan-4 阶段替换专用 PING 路径为通用 API。
   ///
   /// 调用方必须在 _isolateSendPort 非空时调用。Plan-1 阶段保留旧 [SendRequestCommand]
   /// 路径以维持行为兼容;Plan-4 时切换到通用 envelope 包装。
@@ -372,13 +359,18 @@ class GrpcConnection {
   ///
   /// Plan-1 阶段接受 [AppException] 基类(占位),仅记录日志 + 转发 fatal 事件;
   /// Plan-4 时 HeartbeatFailure 强类型化为 sealed class 内的子类,行为升级。
-  void markHeartbeatFailure(AppException failure) {
+  void markHeartbeatFailure(HeartbeatFailure failure) {
     _log.warning(
-      'markHeartbeatFailure (Plan-1 占位): ${failure.message} '
-      '(Plan-4 引入 HeartbeatFailure 后升级为 fatal 事件触发)',
+      'markHeartbeatFailure: ${failure.message} (code=${failure.code})',
     );
-    // Plan-4 实现: emit ConnectionStateEvent(type: ConnectionStateType.fatal,
-    //   message: failure.message), 走现有 reconnect 路径。
+    if (!_connectionEventController.isClosed) {
+      _connectionEventController.add(
+        ConnectionStateEvent(
+          type: ConnectionStateType.fatal,
+          message: failure.message,
+        ),
+      );
+    }
   }
 
   // ════════════════════════════════════════════════════════════════

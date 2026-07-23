@@ -34,7 +34,7 @@ final connectionGuardProvider = Provider<ConnectionGuardService>((ref) {
 ///
 /// ## 职责（重构后）
 /// - 订阅 [connectionHealthMonitorProvider.events] 流，转换 [ConnectionEvent] → [TopNotification]
-/// - 监听 [AppLifecycleNotifier] 前台恢复事件：触发 `engine.sendPingForProbe()` / `engine.forceReconnect()`
+/// - 监听 [AppLifecycleNotifier] 前台恢复事件：触发 `engine.sendImmediately()` / `engine.forceReconnect()`
 /// - 401/403 认证守卫（FailedAuth 事件 → 通知用户重新登录）
 ///
 /// ## 已移交给 ConnectionHealthMonitor 的职责
@@ -57,7 +57,7 @@ class ConnectionGuardService {
   /// 订阅 monitor.events 的句柄（[dispose] 中取消）。
   StreamSubscription<ConnectionEvent>? _eventSub;
 
-  /// 前台恢复防重入时间戳：1s 内不重复触发 forceReconnect / sendPingForProbe。
+  /// 前台恢复防重入时间戳：1s 内不重复触发 forceReconnect / sendImmediately。
   ///
   /// Phase 22-03 重构时，重连/探活职责移交给 [ConnectionHealthMonitor]，但 AppLifecycle
   /// 触发的"主动刺激"仍由本类负责。重构后删除原防重入逻辑导致快速前后台切换重复
@@ -115,7 +115,12 @@ class ConnectionGuardService {
       // 探活包由 ConnectionHealthMonitor._setupPongListener 接收并计算 RTT。
       // 此处不等待 PONG：monitor.events 会异步通知 Connected/Recovered，
       // TopNotification 由 _handleMonitorEvent 统一处理，避免 race。
-      engine.sendPingForProbe();
+      engine.sendImmediately(
+        method: 'system/ping',
+        requestId: 'ping-${now.millisecondsSinceEpoch}',
+        requestBytes: const <int>[],
+        metadata: const {},
+      );
     } else {
       _log.info('前台恢复: 未连接，触发 forceReconnect');
       engine.forceReconnect();
