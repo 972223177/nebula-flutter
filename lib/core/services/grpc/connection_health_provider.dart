@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../features/chat/providers/connection_provider.dart';
+import 'connection_provider.dart';
 import 'connection_health_monitor.dart';
 
 /// ConnectionHealthMonitor 底层 Provider（Phase 22 决策 D-09 / D-10）。

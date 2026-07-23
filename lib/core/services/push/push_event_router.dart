@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../features/auth/providers/auth_provider.dart';
-import '../../../features/chat/providers/connection_provider.dart';
+import '../grpc/connection_provider.dart';
 import '../../services/presence/presence_store.dart';
 import '../../utils/nebula_logger.dart';
 import 'push_event_dispatcher.dart';

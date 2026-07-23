@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../features/auth/providers/auth_provider.dart';
 import '../../../features/auth/providers/token_service.dart';
-import '../../../features/chat/providers/connection_provider.dart';
+import 'connection_provider.dart';
 import '../../utils/nebula_logger.dart';
 import 'grpc_codec.dart';
 import 'grpc_unauthorized_handler.dart';

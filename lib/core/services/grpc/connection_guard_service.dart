@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../features/auth/providers/auth_provider.dart';
-import '../../../features/chat/providers/connection_provider.dart';
+import 'connection_provider.dart';
 import '../../constants/auth_status.dart';
 import '../../utils/nebula_logger.dart';
 import '../../widgets/top_notification.dart';

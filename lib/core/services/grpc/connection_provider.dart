@@ -1,23 +1,22 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/services/grpc/grpc_engine.dart';
-import '../../../core/services/grpc/grpc_isolate_event.dart';
-import '../../auth/providers/auth_provider.dart';
+import 'grpc_engine.dart';
+import 'grpc_isolate_event.dart';
+import '../../../features/auth/providers/auth_provider.dart';
 
 // 重新导出新 Provider，让上游模块可以继续只 import 当前文件即可拿到 grpcConnectionProvider / grpcCallerProvider。
-export '../../../core/services/grpc/grpc_caller_provider.dart'
-    show grpcCallerProvider;
-export '../../../core/services/grpc/grpc_connection_provider.dart'
-    show grpcConnectionProvider;
+// 注意：本文件已从 features/chat/providers/ 迁到 core/services/grpc/ —— gRPC 连接是跨 Feature 的全局基础设施，
+// 不属于某个具体 Feature（feature-first 要求跨 Feature 通信经由 core/services/）。
+export 'grpc_caller_provider.dart' show grpcCallerProvider;
+export 'grpc_connection_provider.dart' show grpcConnectionProvider;
 
 /// GrpcEngine 单例 Provider（Phase 23 ENGINE-SPLIT — Plan-2 阶段仍保留 facade）。
-//
-// token 读取源在构造时即注入（= `() => TokenManager.getToken()` 回调），
-// 早于 [GrpcEngine.connect]，确保首连 ConnectCommand 握手即携带凭证，
-// 不再依赖 [grpcCodecProvider] 的副作用时机。
-//
-// Plan-2 阶段 facade 仍存在; Plan-6 阶段删除。
+///
+/// token 读取源在构造时即注入（= `() => TokenManager.getToken()` 回调），
+/// 早于 [GrpcEngine.connect]，确保首连 ConnectCommand 握手即携带凭证，
+/// 不再依赖 [grpcCodecProvider] 的副作用时机。
+///
+/// Plan-2 阶段 facade 仍存在; Plan-6 阶段删除。
 final grpcEngineProvider = Provider<GrpcEngine>((ref) {
   final engine = GrpcEngine(
     getToken: () => ref.read(tokenManagerProvider).getToken(),
@@ -38,11 +37,6 @@ final connectionEventProvider = StreamProvider<ConnectionStateEvent>((ref) {
   final engine = ref.watch(grpcEngineProvider);
   return engine.onConnectionEvent;
 });
-
-/// 全局 SnackBar Key，供 ConnectionNotifier 之类在无 BuildContext 时弹窗。
-final globalScaffoldMessengerKeyProvider = Provider<GlobalKey<ScaffoldMessengerState>>(
-  (ref) => GlobalKey<ScaffoldMessengerState>(),
-);
 
 /// 连接状态 Notifier（Riverpod 3.x）。
 ///

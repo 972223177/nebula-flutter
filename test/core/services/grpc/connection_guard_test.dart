@@ -9,7 +9,7 @@ import 'package:nebula_flutter/core/services/grpc/connection_guard_service.dart'
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
-import 'package:nebula_flutter/features/chat/providers/connection_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
 
 /// 测试用 AuthNotifier: 只关心 checkAuth 调用次数,状态固定为 AuthAuthenticated。
 ///

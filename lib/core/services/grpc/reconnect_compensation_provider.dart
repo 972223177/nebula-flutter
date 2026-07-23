@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../features/chat/providers/connection_provider.dart';
+import 'connection_provider.dart';
 import 'reconnect_compensation_service.dart';
 
 /// [ReconnectCompensationService] 单例 Provider。

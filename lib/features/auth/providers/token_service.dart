@@ -5,7 +5,7 @@ import '../../../core/services/local/database_provider.dart';
 import '../../../core/error/app_exceptions.dart';
 import '../../../core/utils/nebula_logger.dart';
 import '../../../core/widgets/top_notification.dart';
-import '../../chat/providers/connection_provider.dart';
+import '../../../core/services/grpc/connection_provider.dart';
 import 'auth_provider.dart';
 
 /// 统一 Token 操作入口。

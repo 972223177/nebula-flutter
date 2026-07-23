@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/ai/providers/sensitive_word_notifier.dart';
-import '../../features/chat/providers/connection_provider.dart';
+import 'grpc/connection_provider.dart';
 import '../utils/nebula_logger.dart';
 import 'auth/token_manager.dart';
 import 'grpc/grpc_codec_provider.dart';

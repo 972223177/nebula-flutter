@@ -39,7 +39,7 @@ import 'package:nebula_flutter/core/services/grpc/connection_health_provider.dar
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
-import 'package:nebula_flutter/features/chat/providers/connection_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
 
 /// E2E 简化 AuthNotifier — 跳过 tokenManager 真实初始化。
 class _E2EAuthNotifier extends AuthNotifier {

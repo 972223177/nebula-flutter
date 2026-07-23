@@ -9,7 +9,7 @@ import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_engine.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
-import 'package:nebula_flutter/features/chat/providers/connection_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/router/app_router.dart';
 
