@@ -5,15 +5,19 @@ import '../../../core/services/grpc/grpc_engine.dart';
 import '../../../core/services/grpc/grpc_isolate_event.dart';
 import '../../auth/providers/auth_provider.dart';
 
-// 重新导出新 Provider，让上游模块可以继续只 import 当前文件即可拿到 grpcConnectionProvider。
+// 重新导出新 Provider，让上游模块可以继续只 import 当前文件即可拿到 grpcConnectionProvider / grpcCallerProvider。
+export '../../../core/services/grpc/grpc_caller_provider.dart'
+    show grpcCallerProvider;
 export '../../../core/services/grpc/grpc_connection_provider.dart'
     show grpcConnectionProvider;
 
-/// GrpcEngine 单例 Provider。
+/// GrpcEngine 单例 Provider（Phase 23 ENGINE-SPLIT — Plan-2 阶段仍保留 facade）。
 //
 // token 读取源在构造时即注入（= `() => TokenManager.getToken()` 回调），
 // 早于 [GrpcEngine.connect]，确保首连 ConnectCommand 握手即携带凭证，
 // 不再依赖 [grpcCodecProvider] 的副作用时机。
+//
+// Plan-2 阶段 facade 仍存在; Plan-6 阶段删除。
 final grpcEngineProvider = Provider<GrpcEngine>((ref) {
   final engine = GrpcEngine(
     getToken: () => ref.read(tokenManagerProvider).getToken(),

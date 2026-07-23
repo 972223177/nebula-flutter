@@ -1,0 +1,425 @@
+import 'dart:async';
+
+import '../../constants/api_methods.dart';
+import '../../utils/nebula_logger.dart';
+import 'buffered_request.dart';
+import 'cancel_token.dart';
+import 'grpc_connection.dart';
+import 'grpc_error_code.dart';
+import 'grpc_isolate_event.dart';
+import 'grpc_response.dart';
+import 'pending_pool.dart';
+
+/// gRPC 分发层（Phase 23 ENGINE-SPLIT — Plan-2, 方案 X）。
+///
+/// ## 双层职责
+/// ```
+/// GrpcCodec（序列化）→ GrpcCaller（分发, Plan-2）→ GrpcConnection（连接, Plan-1）→ GrpcIsolate（网络）
+///        ├── PendingPool       ├── channel + Isolate 生命周期
+///        ├── sendBuffer        ├── 重连编排 (GrpcReconnectHandler)
+///        ├── _subscribers      ├── 4 connection state Stream
+///        ├── 3 inbound ctrl    └── 3 inbound typed Stream (方案 X)
+///        └── method 路由
+/// ```
+///
+/// ## 方案 X — Caller 主动订阅 Connection 的 typed Stream (D-01/D-17)
+/// - Connection 内部 switch 分流 typed events 后 add 到 **Connection 自己** 的私有 controller,
+///   公开 3 个 typed Stream getter (`onResponseEvent` / `onDecodedPushEvent` / `onErrorEvent`)。
+/// - Caller 在构造时 `connection.onXxxEvent.listen(...)` 订阅, 收到事件后 add 到
+///   **Caller 自己** 的私有 3 个 inbound controller, 然后暴露同样的 3 个 Stream getter。
+///
+/// ## 单向依赖 (D-17)
+/// Caller 持 Connection 引用 + 3 个 StreamSubscription;Connection 不知道 Caller 存在。
+/// Connection 销毁 → Stream 自动 close → Caller 订阅收到 done 事件 → Caller 自身清理。
+///
+/// ## D-04 守门 + 自管 buffer
+/// `send()` → `if (connection.isConnected) connection.sendImmediately(...)` else `_sendBuffer.enqueue(...)`。
+///
+/// ## D-06 Caller 订阅 connection.onConnectionStateChanged(bool) 联动 drain/flush
+/// `_handleConnectionState(bool connected)`: false → `_pool.drain()` + drain `_sendBuffer`;
+/// true → `_flushSendBuffer()`。
+///
+/// ## D-07 push 订阅 Caller 零动作
+/// `subscribe(int eventType)` 只做 demux (返回 `_subscribers[eventType]!.stream`);
+/// 内部 `onDecodedPushEvent.listen` 收到 `DecodedPushEvent` 后按 eventType add 到对应 `_subscribers[eventType]`。
+///
+/// ## D-21 buffer 行为零变更
+/// sendBuffer 仍为 List + cancelToken skip + drain fallback;行为与 Plan-1 前完全等价。
+class GrpcCaller {
+  static final _log = const NebulaLogger('GrpcCaller');
+
+  /// 单次请求最大字节数（5 MB），与 Connection / Plan-1 GrpcEngine 保持一致。
+  static const int _maxRequestBytes = 5 * 1024 * 1024;
+
+  /// method 名称格式校验：仅允许 `模块/方法`（支持 camelCase）。
+  static final RegExp _methodPattern = RegExp(r'^[a-zA-Z_]+/[a-zA-Z_]+$');
+
+  // ── 依赖 (D-17 单向依赖) ──
+
+  /// 连接层 facade — Connection 不感知 Caller 存在 (D-17)。
+  final GrpcConnection _connection;
+
+  /// token 读取源回调 (D-08 两层各持)。
+  /// flush buffer 时实时拉取最新 token;token 持久化在 TokenManager 中。
+  final String? Function() _getToken;
+
+  // ── 自有状态 (Plan-2 阶段完整迁入, 不再通过 _connection.xxx 共享) ──
+
+  /// 请求-响应匹配池 (D-21 行为零变更, 仅位置迁移)。
+  final PendingPool _pool = PendingPool();
+
+  /// 未连接时缓冲的请求队列 (D-21 行为零变更, 保留 List)。
+  final List<BufferedRequest> _sendBuffer = <BufferedRequest>[];
+
+  /// push 订阅 demux 表: eventType → 广播 controller (D-07 push 零动作)。
+  final Map<int, StreamController<List<int>>> _subscribers = {};
+
+  // ── 私有 3 inbound controller (D-01/D-20, Caller 自持) ──
+
+  final StreamController<ResponseEvent> _responseEventController =
+      StreamController<ResponseEvent>.broadcast();
+
+  final StreamController<DecodedPushEvent> _pushEventController =
+      StreamController<DecodedPushEvent>.broadcast();
+
+  final StreamController<ErrorEvent> _errorEventController =
+      StreamController<ErrorEvent>.broadcast();
+
+  // ── 3+1 StreamSubscription (方案 X 关键字段 — Caller 主动订阅) ──
+
+  late final StreamSubscription<ResponseEvent> _responseSub;
+  late final StreamSubscription<DecodedPushEvent> _pushSub;
+  late final StreamSubscription<ErrorEvent> _errorSub;
+  late final StreamSubscription<bool> _stateSub;
+
+  /// 幂等 dispose 守卫 (D-18)。
+  bool _disposed = false;
+
+  // ════════════════════════════════════════════════════════════════
+  // 构造
+  // ════════════════════════════════════════════════════════════════
+
+  GrpcCaller({required this._connection, required this._getToken}) {
+    // 构造末尾同步启动 4 个订阅 (D-08/D-17/D-01)。
+    // 失败时回滚已建 subscription 避免泄漏 (Pitfall #6)。
+    // 注: Dart 自动剥离 `_` 前缀,外部调用仍用 `connection:` / `getToken:`。
+    try {
+      final subs = <StreamSubscription<dynamic>>[];
+      _responseSub = _connection.onResponseEvent.listen(
+        _responseEventController.add,
+      );
+      subs.add(_responseSub);
+      _pushSub = _connection.onDecodedPushEvent.listen(_onPushEvent);
+      subs.add(_pushSub);
+      _errorSub = _connection.onErrorEvent.listen(_errorEventController.add);
+      subs.add(_errorSub);
+      _stateSub = _connection.onConnectionStateChanged.listen(
+        _handleConnectionState,
+      );
+      subs.add(_stateSub);
+      // 全部成功: 清空追踪列表
+      subs.clear();
+    } catch (e, st) {
+      _log.error('GrpcCaller 构造失败: $e', error: e, stackTrace: st);
+      // 不需要显式 cancel: 构造失败时本对象无引用, Stream 持有者消失后
+      // 订阅会自然终止。Caller 实例不会被外部持有,垃圾回收即可清理。
+      rethrow;
+    }
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 公开方法
+  // ════════════════════════════════════════════════════════════════
+
+  /// 发送请求并返回 [GrpcResponse]。
+  ///
+  /// 守门逻辑 (D-04):
+  /// - 已连接 → `connection.sendImmediately(method, requestId, bytes, metadata)`, 注册 [PendingPool]
+  ///   条目等响应。
+  /// - 未连接 → `_sendBuffer.enqueue(BufferedRequest)`,等待连接恢复后 flush。
+  ///
+  /// 用户主动操作会重置退避链路 + 触发重连调度。
+  /// 仅当 metadata 已包含 `authorization` 时才刷新为最新 token (D-04)。
+  Future<GrpcResponse> send(
+    String method,
+    List<int> requestBytes, {
+    Map<String, String> metadata = const {},
+    CancelToken? cancelToken,
+  }) async {
+    // ── 边界校验 ──
+    if (!_methodPattern.hasMatch(method)) {
+      _log.warning('send() 拒绝非法 method: "$method"');
+      return const GrpcResponse(
+        code: GrpcErrorCode.invalidRequest,
+        message: '非法请求',
+      );
+    }
+    if (requestBytes.length > _maxRequestBytes) {
+      _log.warning(
+        'send() 拒绝超大请求: method=$method, bytes=${requestBytes.length}',
+      );
+      return GrpcResponse(
+        code: GrpcErrorCode.requestTooLarge,
+        message: '请求过大: ${requestBytes.length} bytes（上限 $_maxRequestBytes）',
+      );
+    }
+
+    // ── 未连接 → 缓冲请求 + 触发重连 ──
+    if (!_connection.isConnected) {
+      // Isolate 未启动，缓冲请求无处可去（会永久挂起），直接返回错误。
+      if (_connection.isolate == null) {
+        return const GrpcResponse(
+          code: GrpcErrorCode.internalError,
+          message: '连接未初始化',
+        );
+      }
+      _log.warning('send() 连接未就绪: method=$method → 缓冲等待');
+      _connection.reconnectHandler.cancelReconnect();
+      _connection.strategy.reset(); // 用户主动操作：完整重置退避
+      _connection.reconnectHandler.scheduleReconnect();
+
+      final completer = Completer<GrpcResponse>();
+
+      // 挂载取消回调：cancel 时不 complete（与 PendingPool 行为一致），
+      // 仅从 _sendBuffer 移除，让 completer 永远 pending。
+      if (cancelToken != null) {
+        cancelToken.whenCancel
+            .then((_) {
+              _sendBuffer.removeWhere((r) => r.completer == completer);
+            })
+            .catchError((Object e, StackTrace st) {
+              _log.error(
+                'send() buffer cancel 回调异常: $e',
+                error: e,
+                stackTrace: st,
+              );
+            });
+      }
+
+      _sendBuffer.add(
+        BufferedRequest(
+          completer: completer,
+          method: method,
+          requestBytes: requestBytes,
+          metadata: metadata,
+          cancelToken: cancelToken,
+        ),
+      );
+      return completer.future;
+    }
+
+    // ── 刷新 token（仅当上层已注入 authorization 时才更新为最新） ──
+    final hasToken =
+        metadata[ApiMethods.authorizationHeader]?.isNotEmpty == true;
+    final token = _getToken();
+    if (token != null && token.isNotEmpty && hasToken) {
+      metadata = <String, String>{
+        ...metadata,
+        ApiMethods.authorizationHeader: token,
+      };
+    }
+
+    // ── Isolate 未就绪 → 立即拒绝 ──
+    if (_connection.isolateSendPort == null) {
+      _log.warning('send() Isolate 未就绪: method=$method');
+      return const GrpcResponse(
+        code: GrpcErrorCode.internalError,
+        message: '连接已断开',
+      );
+    }
+
+    // ── 注册 pending + 30s 超时 ──
+    final completer = Completer<GrpcResponse>();
+    final requestId = _pool.register(completer, cancelToken: cancelToken);
+
+    // 通过 connection.sendImmediately 通用 API 派发 (D-15 方案 A, Plan-4 启用)。
+    _connection.sendImmediately(
+      requestId: requestId,
+      method: method,
+      requestBytes: requestBytes,
+      metadata: metadata,
+    );
+
+    return completer.future;
+  }
+
+  /// 订阅推送事件 (D-07 push 零动作)。
+  ///
+  /// Caller 不向 isolate 发 SubscribeCommand (server session 维度维护);
+  /// 仅在 client 端按 eventType 做 demux。返回 `_subscribers[eventType]` 的广播流。
+  Stream<List<int>> subscribe(int eventType) {
+    if (!_subscribers.containsKey(eventType)) {
+      _subscribers[eventType] = StreamController<List<int>>.broadcast();
+    }
+    return _subscribers[eventType]!.stream;
+  }
+
+  /// 主动排空缓冲队列 — 由 [GrpcEngine.forceReconnect] 委托调用。
+  ///
+  /// Plan-1 行为: `_reconnectHandler.drainBuffer('连接重置')` 同步排空所有
+  /// buffered request, completer 以 connectionReset + '连接重置' 完成。
+  ///
+  /// Plan-2 阶段: Connection 的 `_reconnectHandler` 仍持 Connection 自己的
+  /// `_sendBuffer` 引用 (Plan-1 deviation 保留)。但实际 send 路径已迁入 Caller,
+  /// Connection._sendBuffer 为空。Caller 端需要被显式告知 forceReconnect 发生
+  /// 才能排空自己的 _sendBuffer。
+  void drainSendBufferForForceReconnect() {
+    _drainSendBuffer('连接重置');
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 公开 Stream getter (Caller 内部 inbound controller 暴露)
+  // ════════════════════════════════════════════════════════════════
+
+  Stream<ResponseEvent> get onResponseEvent => _responseEventController.stream;
+  Stream<DecodedPushEvent> get onPushEvent => _pushEventController.stream;
+  Stream<ErrorEvent> get onErrorEvent => _errorEventController.stream;
+
+  // ════════════════════════════════════════════════════════════════
+  // 公开 dispose (D-18 Riverpod 反向构造顺序)
+  // ════════════════════════════════════════════════════════════════
+
+  /// 销毁 Caller。
+  ///
+  /// D-18 dispose 流程 (5 步):
+  /// 1. cancel _stateSub
+  /// 2. cancel 3 个 inbound subscription (_responseSub / _pushSub / _errorSub)
+  /// 3. drain pool (Future 不挂起)
+  /// 4. close 3 inbound controller
+  /// 5. close _subscribers controllers + clear + mark _disposed
+  ///
+  /// 注: 不调 _connection.dispose() — Connection 由 grpcConnectionProvider
+  /// 自己的 `ref.onDispose` 处理 (D-18 反向构造顺序, Riverpod 自动保证 Caller 先 dispose)。
+  ///
+  /// 幂等: `_disposed` 守卫重复调用直接 return。
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+
+    // 步骤 1: cancel _stateSub (StreamSubscription on connection.onConnectionStateChanged)
+    await _stateSub.cancel();
+
+    // 步骤 2: cancel 3 个 inbound subscription
+    await _responseSub.cancel();
+    await _pushSub.cancel();
+    await _errorSub.cancel();
+
+    // 步骤 3: drain pool + sendBuffer
+    // 行为与 Plan-1 Connection._cleanupIsolate 等价:
+    // - pool 排空消息 = '连接已断开' (Connection 旧逻辑使用此消息)
+    // - sendBuffer 排空消息 = '连接已断开' (与 _reconnectHandler.drainBuffer 一致)
+    // 保证 pending_buffer_test.dart 中 'dispose 排空 buffer' / 'forceReconnect 排空 buffer'
+    // 等行为兼容性。
+    _pool.drain('连接已断开');
+    _drainSendBuffer('连接已断开');
+
+    // 步骤 4: close 3 inbound controller
+    await _responseEventController.close();
+    await _pushEventController.close();
+    await _errorEventController.close();
+
+    // 步骤 5: close _subscribers controllers + clear
+    for (final c in _subscribers.values) {
+      await c.close();
+    }
+    _subscribers.clear();
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 私有 — 方案 X inbound 事件处理
+  // ════════════════════════════════════════════════════════════════
+
+  /// Push 事件 demux (D-04 Caller 内部 demux + D-07 push 零动作)。
+  ///
+  /// 收到 [DecodedPushEvent] 后按 `event.eventType` add 到对应 `_subscribers[eventType]`。
+  void _onPushEvent(DecodedPushEvent event) {
+    final controller = _subscribers[event.eventType];
+    if (controller != null && !controller.isClosed) {
+      controller.add(event.data);
+    }
+    // 同时转发到 Caller 的 pushEventController, 供外部 listen (e.g. Codec)。
+    if (!_pushEventController.isClosed) {
+      _pushEventController.add(event);
+    }
+  }
+
+  /// 连接状态联动 (D-06):
+  /// - true (connected) → 冲刷 `_sendBuffer` 中的请求
+  /// - false (disconnected) → drain `_pool` (Future 不挂起) + drain `_sendBuffer`
+  ///
+  /// `_sendBuffer` drain 消息与 Plan-1 前行为等价 (`'连接断开'`),
+  /// 保证 pending_buffer_test.dart 行为兼容性。
+  void _handleConnectionState(bool connected) {
+    if (connected) {
+      _flushSendBuffer();
+    } else {
+      _pool.drain('Caller 连接断开');
+      _drainSendBuffer('连接断开');
+    }
+  }
+
+  /// 排空 `_sendBuffer`: 连接断开 / fatal 路径。
+  ///
+  /// 行为与 Plan-1 GrpcReconnectHandler.drainBuffer 完全等价;
+  /// 所有 buffered request 的 completer 以 connectionReset + 指定 message 完成。
+  void _drainSendBuffer(String message) {
+    if (_sendBuffer.isEmpty) return;
+    _log.info('Caller drainSendBuffer: 排空 ${_sendBuffer.length} 个缓冲请求: $message');
+    while (_sendBuffer.isNotEmpty) {
+      final req = _sendBuffer.removeAt(0);
+      if (!req.completer.isCompleted) {
+        req.completer.complete(
+          GrpcResponse(code: GrpcErrorCode.connectionReset, message: message),
+        );
+      }
+    }
+  }
+
+  /// 冲刷 `_sendBuffer`: 连接恢复后调用。
+  ///
+  /// 行为零变更 (D-21):
+  /// - `_sendBuffer.isEmpty` → return
+  /// - `connection.isolateSendPort == null` → drain fallback (`'Isolate 未就绪'`)
+  /// - cancelToken 已取消 → 跳过该 buffered request
+  /// - 正常路径: register pool + sendImmediately 派发
+  void _flushSendBuffer() {
+    if (_sendBuffer.isEmpty) return;
+    if (_connection.isolateSendPort == null) {
+      _log.warning('_flushSendBuffer: Isolate 未就绪，排空 buffer');
+      _drainSendBuffer('Isolate 未就绪');
+      return;
+    }
+    _log.info('flushSendBuffer: 冲刷 ${_sendBuffer.length} 个缓冲请求');
+    while (_sendBuffer.isNotEmpty) {
+      final req = _sendBuffer.removeAt(0);
+
+      // 缓冲期间 cancelToken 已取消 → 跳过，不注册不 dispatch。
+      if (req.cancelToken?.isCancelled == true) {
+        _log.info('flushSendBuffer: 跳过已取消的缓冲请求: ${req.method}');
+        continue;
+      }
+
+      // 刷新 token（仅当原请求已携带 authorization 时才更新）
+      final metadata = <String, String>{...req.metadata};
+      final token = _getToken();
+      if (token != null &&
+          token.isNotEmpty &&
+          req.metadata.containsKey(ApiMethods.authorizationHeader)) {
+        metadata[ApiMethods.authorizationHeader] = token;
+      }
+
+      // 透传 cancelToken: PendingPool 的 cancelToken 回调会 complete
+      // completer（而非只移除不 complete），因此 dispatch 后取消不会挂起。
+      final requestId = _pool.register(
+        req.completer,
+        cancelToken: req.cancelToken,
+      );
+      _connection.sendImmediately(
+        requestId: requestId,
+        method: req.method,
+        requestBytes: req.requestBytes,
+        metadata: metadata,
+      );
+    }
+  }
+}

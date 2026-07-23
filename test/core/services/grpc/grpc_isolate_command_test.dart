@@ -74,8 +74,8 @@ void main() {
   });
 
   group('IsolateEvent 密封类', () {
-    test('DecodedResponseEvent 构造正确', () {
-      const event = DecodedResponseEvent(
+    test('ResponseEvent 构造正确', () {
+      const event = ResponseEvent(
         requestId: 'req-1',
         code: 200,
         message: 'ok',
@@ -117,7 +117,7 @@ void main() {
 
     test('所有事件类型可通过 sealed switch 匹配', () {
       final List<IsolateEvent> events = [
-        const DecodedResponseEvent(
+        const ResponseEvent(
           requestId: 'r',
           code: 200,
           message: '',
@@ -134,7 +134,7 @@ void main() {
 
       for (final event in events) {
         final label = switch (event) {
-          DecodedResponseEvent() => 'response',
+          ResponseEvent() => 'response',
           DecodedPushEvent() => 'push',
           PongEvent() => 'pong',
           ConnectionStateEvent() => 'connection_state',

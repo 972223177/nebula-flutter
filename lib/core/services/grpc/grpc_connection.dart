@@ -13,34 +13,35 @@ import 'grpc_isolate.dart';
 import 'grpc_isolate_command.dart';
 import 'grpc_isolate_event.dart';
 import 'grpc_reconnect_handler.dart';
-import 'grpc_response.dart';
 import 'pending_pool.dart';
 import 'reconnect_strategy.dart';
 
-/// gRPC 连接层（Phase 23 ENGINE-SPLIT — Plan-1）。
+/// gRPC 连接层（Phase 23 ENGINE-SPLIT — Plan-2）。
 ///
 /// ## 双层职责
 /// ```
 /// GrpcCodec（序列化）→ GrpcCaller（分发, Plan-2）→ GrpcConnection（连接, Plan-1）→ GrpcIsolate（网络）
 ///                          ├── PendingPool           ├── channel + Isolate 生命周期
 ///                          └── sendBuffer            ├── 重连编排 (GrpcReconnectHandler)
-///                                                     └── 4 connection state Stream
+///                                                     ├── 4 connection state Stream
+///                                                     └── 3 inbound typed Stream (Plan-2)
 /// ```
 ///
-/// 当前阶段（Plan-1）：
-/// - 仅完成 Connection 抽出；GrpcEngine 仍存在为 facade，内部委托本类。
-/// - D-10 步骤 1a：迁移连接层职责到本类。
-/// - D-10 步骤 1b（Plan-2）：GrpcCaller 抽出后，本类的 _pool / _sendBuffer / _strategy 字段
-///   同步迁出；Connection 仅保留连接层职责。
+/// 当前阶段（Plan-2）：
+/// - Connection 完成方案 X 改造：内部 switch 分流 typed events 后 add 到私有 controller,
+///   公开 3 个 typed Stream getter (`onResponseEvent` / `onDecodedPushEvent` / `onErrorEvent`)。
+/// - Caller (Plan-2) 主动订阅这 3 个 typed Stream, 转发到自己的 inbound controller。
+/// - Connection 持有的 `_pool` / `_sendBuffer` / `_strategy` 字段保留 (Plan-1 简化 deviation),
+///   但 send/subscribe 路径迁入 Caller, 这些字段在 Plan-2 阶段实际为空 — 仅供向后兼容。
 ///
 /// ## 单向依赖 (D-17)
 /// Connection 不感知 Caller / Engine 存在；反之由 Engine/Caller 持 Connection 引用并委托。
-/// Connection 销毁 → 其 4 个 controller close → 订阅者（Engine/Caller 的 StreamSubscription）
+/// Connection 销毁 → 其 controller close → 订阅者（Engine/Caller 的 StreamSubscription）
 /// 收到 done 事件 → 自身清理。
 ///
 /// ## Stream 私有 + 只读 (D-03)
-/// 4 个 controller 严格私有；外部仅通过 onXxxEvent getter 读取广播流。
-/// Producer (Connection._onIsolateEvent) 与 Consumer (Engine facade / 未来 Caller) 解耦。
+/// 7 个 controller 严格私有；外部仅通过 onXxxEvent getter 读取广播流。
+/// Producer (Connection._onIsolateEvent) 与 Consumer (Caller 内部 inbound) 解耦。
 class GrpcConnection {
   static final _log = const NebulaLogger('GrpcConnection');
 
@@ -145,6 +146,21 @@ class GrpcConnection {
   final StreamController<void> _pongEventController =
       StreamController.broadcast();
 
+  // ── Inbound typed controller (Phase 23 Plan-2, 方案 X) ──
+  //
+  // Connection 内部 switch 分流 [ResponseEvent] / [DecodedPushEvent] / [ErrorEvent] 后
+  // add 到对应 controller。Caller 主动订阅 onXxxEvent 后转发到自己的 inbound controller。
+  // Connection 不知道 Caller 存在 — 仅暴露 typed Stream getter (D-17 单向依赖)。
+
+  final StreamController<ResponseEvent> _responseEventController =
+      StreamController<ResponseEvent>.broadcast();
+
+  final StreamController<DecodedPushEvent> _decodedPushEventController =
+      StreamController<DecodedPushEvent>.broadcast();
+
+  final StreamController<ErrorEvent> _errorEventController =
+      StreamController<ErrorEvent>.broadcast();
+
   // ════════════════════════════════════════════════════════════════
   // 公开属性
   // ════════════════════════════════════════════════════════════════
@@ -163,6 +179,22 @@ class GrpcConnection {
   /// 每次收到任意 PONG 都会触发（握手 PONG 与业务 PONG 都会 broadcast）。
   /// 主要用于 [ConnectionGuardService] 的 L3 前台探活探针。
   Stream<void> get onPongEvent => _pongEventController.stream;
+
+  // ── Inbound typed Stream getter (Phase 23 Plan-2, 方案 X) ──
+
+  /// [ResponseEvent] 流 — GrpcIsolate 解析 RESPONSE envelope 后通过 ReceivePort
+  /// 回传的业务字段。Caller 订阅后用于完成 [PendingPool] 条目。
+  Stream<ResponseEvent> get onResponseEvent => _responseEventController.stream;
+
+  /// [DecodedPushEvent] 流 — GrpcIsolate 解析 PUSH envelope 后回传的
+  /// `Message.eventType` + `Message.payload` 字节。Caller 订阅后按 eventType
+  /// demux 到对应的 `_subscribers[eventType]`。
+  Stream<DecodedPushEvent> get onDecodedPushEvent =>
+      _decodedPushEventController.stream;
+
+  /// [ErrorEvent] 流 — GrpcIsolate 主动报告的错误（解析失败等）。
+  /// Caller 订阅后用于完成 [PendingPool] 条目（带错误码）。
+  Stream<ErrorEvent> get onErrorEvent => _errorEventController.stream;
 
   bool get isConnected => _connected;
 
@@ -451,21 +483,18 @@ class GrpcConnection {
 
   void _onIsolateEvent(dynamic event) {
     switch (event) {
-      case DecodedResponseEvent e:
-        _pool.complete(
-          e.requestId,
-          GrpcResponse(
-            code: e.code,
-            message: e.message,
-            resultBytes: e.resultBytes.isEmpty ? null : e.resultBytes,
-          ),
-        );
+      case ResponseEvent _:
+        // Plan-2 方案 X: Connection 不再直接 complete pool, 而是 add 到
+        // 自己的 typed controller, 由 Caller 主动订阅后完成自己持有的 _pool。
+        // Connection 不知道 Caller 存在 (D-17 单向依赖)。
+        if (!_responseEventController.isClosed) {
+          _responseEventController.add(event);
+        }
       case DecodedPushEvent _:
-        // Plan-1 阶段：Push 分发由 GrpcEngine facade 持有 _subscribers 完成。
-        // Plan-2 阶段：Caller 主动订阅此事件后分发到 _subscribers。
-        // 注：Connection 自身不持 _subscribers（Plan-2 迁入 Caller）;
-        // 事件流路径由 facade._onIsolateEvent 独立接收。
-        break;
+        // 同上: add 到 typed controller, Caller 订阅后 demux 到 _subscribers。
+        if (!_decodedPushEventController.isClosed) {
+          _decodedPushEventController.add(event);
+        }
       case PongEvent _:
         // PONG 事件广播（用于前台探活 L3 探针）
         if (!_pongEventController.isClosed) {
@@ -474,8 +503,11 @@ class GrpcConnection {
       case ConnectionStateEvent e:
         _handleConnectionState(e);
       case ErrorEvent e:
+        // 同上: add 到 typed controller, Caller 订阅后 completeError。
         _log.error('GrpcIsolate 错误: ${e.message}');
-        _pool.completeError(e.requestId ?? '', e.message);
+        if (!_errorEventController.isClosed) {
+          _errorEventController.add(e);
+        }
     }
   }
 
@@ -639,5 +671,10 @@ class GrpcConnection {
     await _connectionEventController.close();
     await _reconnectEventController.close();
     await _pongEventController.close();
+    // Phase 23 Plan-2: 关闭 3 个 inbound typed controller (方案 X)。
+    // Caller 的 StreamSubscription 在 controller close 后会收到 done 事件并自动清理。
+    await _responseEventController.close();
+    await _decodedPushEventController.close();
+    await _errorEventController.close();
   }
 }

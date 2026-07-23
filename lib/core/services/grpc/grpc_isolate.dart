@@ -315,7 +315,7 @@ class GrpcIsolate {
   void _handleResponse(Envelope env) {
     final resp = env.response;
     _emit(
-      DecodedResponseEvent(
+      ResponseEvent(
         requestId: env.requestId,
         code: resp.code,
         message: resp.msg,

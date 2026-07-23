@@ -3,12 +3,26 @@ sealed class IsolateEvent {
   const IsolateEvent();
 }
 
+/// Caller 内部 inbound 事件 sealed 超类（Phase 23 ENGINE-SPLIT — Plan-2, D-01/D-20）。
+///
+/// 标识由 Connection 内部 switch 分流后 add 到 typed controller 的事件子集;
+/// Connection 暴露 typed Stream getter,Caller 主动订阅后 add 到自有 inbound controller。
+///
+/// 不包含 [PongEvent] / [ConnectionStateEvent] — 这些由 Connection 自己的
+/// connection-state Stream 体系管理,不进入 Caller inbound controller。
+sealed class CallerInboundEvent extends IsolateEvent {
+  const CallerInboundEvent();
+}
+
 /// GrpcIsolate 解析 RESPONSE envelope 后回传的业务字段。
 ///
 /// CONN-02 重构：主 Isolate 不再接触 Envelope 字节流，GrpcIsolate 内部完成
 /// `Envelope.fromBuffer` 拆包，把 `Response.code/msg/result` 提取为结构化字段。
 /// GrpcEngine 直接用这些字段构造 `GrpcResponse`。
-class DecodedResponseEvent extends IsolateEvent {
+///
+/// Plan-2 重命名: 原 [DecodedResponseEvent] → [ResponseEvent]（与 D-01 / 方案 X
+/// 描述对齐）。"Decoded" 前缀是 CONN-02 重构期的临时命名,Plan-2 阶段统一去掉。
+class ResponseEvent extends CallerInboundEvent {
   final String requestId;
 
   /// Response.code（业务错误码，200 表示成功）。
@@ -20,7 +34,7 @@ class DecodedResponseEvent extends IsolateEvent {
   /// Response.result（业务载荷的 Protobuf 字节）。空数组表示无 result。
   final List<int> resultBytes;
 
-  const DecodedResponseEvent({
+  const ResponseEvent({
     required this.requestId,
     required this.code,
     required this.message,
@@ -33,7 +47,7 @@ class DecodedResponseEvent extends IsolateEvent {
 /// CONN-02 重构：原先 `PushBytesEvent.data` 是完整 envelope 字节流，订阅者需要
 /// 再次反序列化才能拿到 message.payload。重构后直接传 message.payload 字节，
 /// 订阅者用 fromBuffer 强类型反序列化（这层职责归属 GrpcCodec.subscribe）。
-class DecodedPushEvent extends IsolateEvent {
+class DecodedPushEvent extends CallerInboundEvent {
   /// Message.eventType 值（见 message_type.proto）。
   final int eventType;
 
@@ -66,7 +80,7 @@ class ConnectionStateEvent extends IsolateEvent {
 }
 
 /// 错误
-class ErrorEvent extends IsolateEvent {
+class ErrorEvent extends CallerInboundEvent {
   final String message;
   final String? requestId;
   final String? stackTrace;
