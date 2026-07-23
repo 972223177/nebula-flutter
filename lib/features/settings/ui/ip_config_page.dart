@@ -29,10 +29,10 @@ class _IPConfigPageState extends ConsumerState<IPConfigPage> {
   @override
   void initState() {
     super.initState();
-    final engine = ref.read(grpcEngineProvider);
-    _hostController = TextEditingController(text: engine.currentHost ?? '');
+    final connection = ref.read(grpcConnectionProvider);
+    _hostController = TextEditingController(text: connection.currentHost ?? '');
     _portController = TextEditingController(
-      text: engine.currentPort.toString(),
+      text: connection.currentPort.toString(),
     );
   }
 
@@ -164,13 +164,13 @@ class _IPConfigPageState extends ConsumerState<IPConfigPage> {
 
     final host = _hostController.text.trim();
     final port = int.parse(_portController.text.trim());
-    final engine = ref.read(grpcEngineProvider);
+    final connection = ref.read(grpcConnectionProvider);
 
-    engine.switchHost(host: host, port: port);
+    connection.switchHost(host: host, port: port);
 
     // 等待连接结果
     try {
-      final event = await engine.onConnectionEvent
+      final event = await connection.onConnectionEvent
           .firstWhere(
             (e) =>
                 e.type == ConnectionStateType.connected ||

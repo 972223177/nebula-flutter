@@ -13,13 +13,13 @@ import 'grpc_unauthorized_handler.dart';
 /// [TokenService.handleTokenInvalid]（自动刷新 → 失败才登出）并重试一次，调用方零改动。
 /// 认证编排集中在拦截器内，[GrpcCodec] 保持纯编解码职责。
 final grpcCodecProvider = Provider<GrpcCodec>((ref) {
-  final engine = ref.watch(grpcEngineProvider);
-  // token 读取源已由 [grpcEngineProvider] 在构造 engine 时提前注入（早于 connect），
-  // 此处无需再 setTokenSource。engine 在所有使用点实时拉取，与持久化层天然一致。
+  final caller = ref.watch(grpcCallerProvider);
+  // token 读取源已由 [grpcCallerProvider] 在构造 caller 时提前注入（早于 connect），
+  // 此处无需再 setTokenSource。caller 在所有使用点实时拉取，与持久化层天然一致。
   return GrpcCodec(
-    engine,
+    caller,
     unauthorizedHandler: GrpcUnauthorizedHandler(
-      engine,
+      caller,
       refresh: () =>
           ref.read(tokenServiceProvider.notifier).handleTokenInvalid(),
       getToken: () => ref.read(tokenManagerProvider).getToken(),
@@ -37,10 +37,10 @@ final grpcCodecProvider = Provider<GrpcCodec>((ref) {
 Future<bool> initializeGrpcConnection(ProviderContainer container) async {
   final log = const NebulaLogger('GrpcInit');
   try {
-    final engine = container.read(grpcEngineProvider);
+    final connection = container.read(grpcConnectionProvider);
     // waitConnected=true 阻塞直到 HTTP/2 ready + PONG 完成，
     // 确保后续 checkAuth() 发 tokenReconnect 时连接已就绪
-    await engine.connect(waitConnected: true);
+    await connection.connect(waitConnected: true);
     log.info('gRPC 连接初始化完成');
     return true;
   } catch (e) {

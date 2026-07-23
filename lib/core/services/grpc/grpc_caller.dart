@@ -63,6 +63,9 @@ class GrpcCaller {
   /// flush buffer 时实时拉取最新 token;token 持久化在 TokenManager 中。
   final String? Function() _getToken;
 
+  /// 暴露 [GrpcConnection] 供 [GrpcCodec] 读取 `currentToken`（D-08 Connection 持 token）。
+  GrpcConnection get connection => _connection;
+
   // ── 自有状态 (Plan-2 阶段完整迁入, 不再通过 _connection.xxx 共享) ──
 
   /// 请求-响应匹配池 (D-21 行为零变更, 仅位置迁移)。

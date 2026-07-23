@@ -7,7 +7,7 @@ import '../../error/app_exceptions.dart';
 import '../../error/error_mapper.dart';
 import '../../utils/nebula_logger.dart';
 import 'cancel_token.dart';
-import 'grpc_engine.dart';
+import 'grpc_caller.dart';
 import 'grpc_error_code.dart';
 import 'grpc_response.dart';
 import 'grpc_unauthorized_handler.dart';
@@ -22,7 +22,7 @@ import 'grpc_unauthorized_handler.dart';
 /// Uint8List 可见性边界：Repository 只接触强类型 Proto。
 class GrpcCodec {
   static final _log = const NebulaLogger('GrpcCodec');
-  final GrpcEngine _engine;
+  final GrpcCaller _caller;
 
   /// 脱敏 Proto 文本中的敏感字段（如 password），避免明文写入日志。
   static String _redact(String text) {
@@ -40,7 +40,7 @@ class GrpcCodec {
   static int _seq = 0;
 
   GrpcCodec(
-    this._engine, {
+    this._caller, {
     required this._unauthorizedHandler,
   });
 
@@ -59,7 +59,7 @@ class GrpcCodec {
     _log.debug('[$seq] → $method request:\n${_redact(request.toString())}');
     final requestBytes = request.writeToBuffer();
     if (requiresAuth) {
-      final token = _engine.currentToken;
+      final token = _caller.connection.currentToken;
       if (token != null && token.isNotEmpty) {
         metadata = {
           ...metadata,
@@ -162,7 +162,7 @@ class GrpcCodec {
     required int eventType,
     required T Function(List<int>) fromBuffer,
   }) {
-    return _engine.subscribe(eventType).transform(
+    return _caller.subscribe(eventType).transform(
       StreamTransformer<List<int>, T>.fromHandlers(
         handleData: (bytes, sink) {
           try {

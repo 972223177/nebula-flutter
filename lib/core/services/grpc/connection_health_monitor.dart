@@ -10,7 +10,7 @@ import '../../utils/nebula_logger.dart';
 import 'connection_event.dart';
 import 'connection_health.dart';
 import 'connection_health_calculator.dart';
-import 'grpc_engine.dart';
+import 'grpc_connection.dart';
 import 'grpc_error_code.dart';
 import 'grpc_isolate_event.dart';
 
@@ -39,8 +39,8 @@ import 'grpc_isolate_event.dart';
 class ConnectionHealthMonitor {
   static final _log = const NebulaLogger('HealthMonitor');
 
-  /// 订阅的 Engine 实例（持有引用 = 订阅生命周期跟随 Engine Provider）。
-  final GrpcEngine _engine;
+  /// 订阅的 Connection 实例（持有引用 = 订阅生命周期跟随 Connection Provider）。
+  final GrpcConnection _connection;
 
   /// 业务心跳 jitter 范围下界（秒）。30~60s 与 HTTP/2 keepalive 互补。
   static const int _minPingSeconds = 30;
@@ -60,7 +60,7 @@ class ConnectionHealthMonitor {
       StreamController<ConnectionEvent>.broadcast();
 
   /// Engine 事件流的订阅句柄，在 [dispose] 中取消。
-  StreamSubscription<ConnectionStateEvent>? _engineEventSub;
+  StreamSubscription<ConnectionStateEvent>? _connectionEventSub;
 
   /// 当前健康值（10 字段 immutable 值对象）。
   ///
@@ -108,9 +108,9 @@ class ConnectionHealthMonitor {
   /// 本类不构造 Engine 实例也不持有 Engine 生命周期——Engine 由 Provider 容器管理。
   ///
   /// [random] 可选注入（测试场景），默认生产用 [Random]()。
-  ConnectionHealthMonitor(this._engine, {Random? random})
+  ConnectionHealthMonitor(this._connection, {Random? random})
       : random = random ?? Random() {
-    _engineEventSub = _engine.onConnectionEvent.listen(_handleEngineEvent);
+    _connectionEventSub = _connection.onConnectionEvent.listen(_handleEngineEvent);
     _setupPongListener();
     _log.info('ConnectionHealthMonitor 已创建并订阅 engine.onConnectionEvent + onPongEvent');
   }
@@ -166,8 +166,8 @@ class ConnectionHealthMonitor {
   /// 由 Riverpod Provider 在 dispose 时触发（`ref.onDispose(monitor.dispose)`）。
   /// 多次调用幂等（null-check 保护）。
   Future<void> dispose() async {
-    await _engineEventSub?.cancel();
-    _engineEventSub = null;
+    await _connectionEventSub?.cancel();
+    _connectionEventSub = null;
     await _pongSub?.cancel();
     _pongSub = null;
     _heartbeatTimer?.cancel();
@@ -371,7 +371,7 @@ class ConnectionHealthMonitor {
   void _sendPing() {
     if (_eventController.isClosed) return; // disposed
     _lastPingAt = DateTime.now();
-    _engine.sendImmediately(
+    _connection.sendImmediately(
       method: 'system/ping',
       requestId: 'ping-${_lastPingAt!.millisecondsSinceEpoch}',
       requestBytes: const <int>[],
@@ -436,7 +436,7 @@ class ConnectionHealthMonitor {
       '_onPongTimeout: PONG 超时 (sentAt=$sentAt, '
       'consecutiveMisses=$_consecutiveMisses) -> markHeartbeatFailure',
     );
-    _engine.markHeartbeatFailure(const PongTimeoutHeartbeatFailure());
+    _connection.markHeartbeatFailure(const PongTimeoutHeartbeatFailure());
     // 停止心跳周期，等待重连后 _handleEngineEvent(connected) 重新 _startHeartbeat
     _stopHeartbeat();
   }
@@ -445,7 +445,7 @@ class ConnectionHealthMonitor {
   ///
   /// 在构造函数中调用一次，订阅句柄存在 [_pongSub] 字段，[dispose] 中取消。
   void _setupPongListener() {
-    _pongSub = _engine.onPongEvent.listen((_) => _handlePong());
+    _pongSub = _connection.onPongEvent.listen((_) => _handlePong());
     _log.debug('_setupPongListener: 已订阅 engine.onPongEvent');
   }
 }

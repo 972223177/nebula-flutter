@@ -12,7 +12,6 @@ import 'app_lifecycle_notifier.dart';
 import 'connection_event.dart';
 import 'connection_health_monitor.dart';
 import 'connection_health_provider.dart';
-import 'grpc_engine.dart';
 
 /// [ConnectionGuardService] 的 Riverpod Provider（Phase 22-03 重构版）。
 ///
@@ -34,7 +33,7 @@ final connectionGuardProvider = Provider<ConnectionGuardService>((ref) {
 ///
 /// ## 职责（重构后）
 /// - 订阅 [connectionHealthMonitorProvider.events] 流，转换 [ConnectionEvent] → [TopNotification]
-/// - 监听 [AppLifecycleNotifier] 前台恢复事件：触发 `engine.sendImmediately()` / `engine.forceReconnect()`
+/// - 监听 [AppLifecycleNotifier] 前台恢复事件：触发 `connection.sendImmediately()` / `connection.forceReconnect()`
 /// - 401/403 认证守卫（FailedAuth 事件 → 通知用户重新登录）
 ///
 /// ## 已移交给 ConnectionHealthMonitor 的职责
@@ -91,10 +90,10 @@ class ConnectionGuardService {
   /// [ConnectionHealthMonitor] 内部（heartbeat + 自动重连状态机驱动）。
   /// 本方法仅负责：
   /// 1. 已连接 → 主动 PING 探活（让 monitor 刷新 latency + lastHeartbeat）
-  /// 2. 未连接 → 触发 `engine.forceReconnect()` 作为重连刺激
+  /// 2. 未连接 → 触发 `connection.forceReconnect()` 作为重连刺激
   /// 3. 重新校验 auth（连接活 ≠ token 有效）
   Future<void> _handleForeground() async {
-    final engine = _ref.read(grpcEngineProvider);
+    final connection = _ref.read(grpcConnectionProvider);
     final now = DateTime.now();
 
     // 防重入：仅当"前后连接状态相同 + 1s 内"才 skip 触发。
@@ -102,20 +101,20 @@ class ConnectionGuardService {
     // - 已连接后间隔断连：connected → emitDisconnected → disconnected（状态变化）→ 触发第二次（count=1）
     if (_lastForegroundAt != null &&
         _lastConnectionState != null &&
-        _lastConnectionState == engine.isConnected &&
+        _lastConnectionState == connection.isConnected &&
         now.difference(_lastForegroundAt!) < const Duration(seconds: 1)) {
-      _log.debug('前台恢复: 防重入（连接状态=${engine.isConnected} 1s 内），跳过');
+      _log.debug('前台恢复: 防重入（连接状态=${connection.isConnected} 1s 内），跳过');
       return;
     }
     _lastForegroundAt = now;
-    _lastConnectionState = engine.isConnected;
+    _lastConnectionState = connection.isConnected;
 
-    if (engine.isConnected) {
+    if (connection.isConnected) {
       _log.info('前台恢复: 已连接，启动 PING 探活');
       // 探活包由 ConnectionHealthMonitor._setupPongListener 接收并计算 RTT。
       // 此处不等待 PONG：monitor.events 会异步通知 Connected/Recovered，
       // TopNotification 由 _handleMonitorEvent 统一处理，避免 race。
-      engine.sendImmediately(
+      connection.sendImmediately(
         method: 'system/ping',
         requestId: 'ping-${now.millisecondsSinceEpoch}',
         requestBytes: const <int>[],
@@ -123,7 +122,7 @@ class ConnectionGuardService {
       );
     } else {
       _log.info('前台恢复: 未连接，触发 forceReconnect');
-      engine.forceReconnect();
+      connection.forceReconnect();
     }
 
     // auth 重新校验（连接活 ≠ token 有效）

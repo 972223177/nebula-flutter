@@ -5,14 +5,14 @@ import 'reconnect_compensation_service.dart';
 
 /// [ReconnectCompensationService] 单例 Provider。
 ///
-/// 依赖 [grpcEngineProvider] 的重连事件流，Riverpod 在依赖变化或容器销毁时
+/// 依赖 [grpcConnectionProvider] 的重连事件流，Riverpod 在依赖变化或容器销毁时
 /// 自动 dispose → 调用 [ReconnectCompensationService.dispose] 取消订阅。
 final reconnectCompensationServiceProvider =
     Provider<ReconnectCompensationService>((ref) {
-      final engine = ref.watch(grpcEngineProvider);
+      final connection = ref.watch(grpcConnectionProvider);
       final service = ReconnectCompensationService(
         ref.container,
-        engine.onReconnectSuccess,
+        connection.onReconnectSuccess,
       );
       ref.onDispose(service.dispose);
       return service;

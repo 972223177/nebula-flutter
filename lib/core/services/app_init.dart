@@ -13,7 +13,7 @@ import 'grpc/connection_provider.dart';
 import '../utils/nebula_logger.dart';
 import 'auth/token_manager.dart';
 import 'grpc/grpc_codec_provider.dart';
-import 'grpc/grpc_engine.dart';
+import 'grpc/grpc_connection.dart';
 import 'grpc/grpc_host_resolver.dart';
 import 'grpc/reconnect_compensation_provider.dart';
 import 'local/database_provider.dart';
@@ -60,8 +60,8 @@ class AppStartup {
     _log.info('Drift 就绪');
 
     // 2. 设备检测
-    final engine = _container.read(grpcEngineProvider);
-    final resolver = engine.defaultHostResolver;
+    final connection = _container.read(grpcConnectionProvider);
+    final resolver = connection.defaultHostResolver;
     await _detectDevice(resolver);
     _log.info('设备检测完成');
 
@@ -71,7 +71,7 @@ class AppStartup {
       resolver.setCustomHost(devHost);
       _log.info('已加载开发机 host: $devHost');
     }
-    await _connectGrpc(engine);
+    await _connectGrpc(connection);
 
     // 4. 推送 + 断连补偿
     _container.read(pushEventRouterStartProvider);
@@ -95,9 +95,9 @@ class AppStartup {
 
   // ── 内部 ──
 
-  Future<bool> _connectGrpc(GrpcEngine engine) async {
+  Future<bool> _connectGrpc(GrpcConnection connection) async {
     try {
-      engine.initHostByDefault();
+      connection.initHostByDefault();
       _grpcConnected = await initializeGrpcConnection(_container);
     } catch (e) {
       _log.error('gRPC 连接失败', error: e);
