@@ -16,7 +16,7 @@
 /// | 扩展 | [consecutiveFailures] | `int` | ReconnectStrategy |
 /// | 扩展 | [isInGrace] | `bool` | ReconnectStrategy 宽限期 |
 /// | 扩展 | [lastReconnectAt] | `DateTime?` | ReconnectStrategy |
-/// | 诊断 | [lastError] | `({int code, String message})?` | GrpcEngine 错误回调 |
+/// | 诊断 | [lastError] | `({int code, String message})?` | GrpcConnection 错误回调 |
 /// | 诊断 | [healthScore] | `int` (0-100) | 综合计算 |
 /// | 诊断 | [isAuthExpired] | `bool` | token TTL 检测 |
 ///

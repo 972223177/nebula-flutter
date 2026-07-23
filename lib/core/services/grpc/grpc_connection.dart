@@ -91,27 +91,27 @@ class GrpcConnection {
   /// 入队等待，连接恢复后 flush 到 Isolate 侧发送。
   final List<BufferedRequest> _sendBuffer = <BufferedRequest>[];
 
-  /// PendingPool 共享引用 — 供 GrpcEngine.send() 委托期间复用同一实例。
+  /// PendingPool 共享引用 — 供 GrpcCaller.send() 委托期间复用同一实例。
   /// Plan-2 迁入 Caller 后此 getter 同步删除。
   PendingPool get pool => _pool;
 
-  /// sendBuffer 共享引用 — 供 GrpcEngine.send() 委托期间复用同一列表实例。
+  /// sendBuffer 共享引用 — 供 GrpcCaller.send() 委托期间复用同一列表实例。
   /// Plan-2 迁入 Caller 后此 getter 同步删除。
   List<BufferedRequest> get sendBuffer => _sendBuffer;
 
-  /// ReconnectStrategy 共享引用 — 供 GrpcEngine.send() 委托期间复用同一实例。
+  /// ReconnectStrategy 共享引用 — 供 GrpcCaller.send() 委托期间复用同一实例。
   /// Plan-2 迁入 Caller 后此 getter 同步删除。
   ReconnectStrategy get strategy => _strategy;
 
-  /// 重连 handler 引用 — 供 GrpcEngine facade 复用 (Plan-2 迁入 Caller 后删除)。
+  /// 重连 handler 引用 — 供 GrpcConnection facade 复用 (Plan-2 迁入 Caller 后删除)。
   /// 仅用于 send() 路径的 cancelReconnect / scheduleReconnect 调用;
   /// Plan-2 后所有 caller 端代码应直接通过 Connection 公开方法触发重连。
   GrpcReconnectHandler get reconnectHandler => _reconnectHandler;
 
-  /// 当前 Isolate 句柄 — 供 GrpcEngine.send() 守卫 `_isolate == null` 路径使用。
+  /// 当前 Isolate 句柄 — 供 GrpcCaller.send() 守卫 `_isolate == null` 路径使用。
   Isolate? get isolate => _isolate;
 
-  /// 当前 isolate 的 SendPort — 供 GrpcEngine.send() 守卫
+  /// 当前 isolate 的 SendPort — 供 GrpcCaller.send() 守卫
   /// `_isolateSendPort == null` 路径 + sendImmediately 调用使用。
   SendPort? get isolateSendPort => _isolateSendPort;
 
@@ -321,7 +321,7 @@ class GrpcConnection {
   // ════════════════════════════════════════════════════════════════
 
   /// 通用发送 API（D-15 方案 A）— Plan-1 阶段声明方法签名,
-  /// Plan-2 阶段被 GrpcEngine._flushSendBuffer 内部委托调用,
+  /// Plan-2 阶段被 GrpcConnection._flushSendBuffer 内部委托调用,
   /// Plan-4 阶段替换专用 PING 路径为通用 API。
   ///
   /// 调用方必须在 _isolateSendPort 非空时调用。Plan-1 阶段保留旧 [SendRequestCommand]

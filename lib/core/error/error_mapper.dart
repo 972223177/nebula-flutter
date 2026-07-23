@@ -23,7 +23,7 @@ class ErrorMapper {
   /// [CancelledException]，便于 Notifier 按类型区分取消 vs 服务端错误。
   static AppException map(int code, String message) {
     return switch (code) {
-      // ── 引擎内部码：由 PendingPool/GrpcEngine 产生 ──
+      // ── 引擎内部码：由 PendingPool/GrpcConnection 产生 ──
       GrpcErrorCode.requestCancelled => const CancelledException(),
       GrpcErrorCode.heartbeatTimeout =>
         NetworkException('心跳超时：连接不可用', code: code),

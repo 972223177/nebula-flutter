@@ -16,7 +16,7 @@ import 'grpc_response.dart';
 /// - 断连时排空所有 pending（避免傻等超时）
 /// - 重连后的晚到响应清理窗口
 ///
-/// 消除 GrpcEngine 中三处重复的 pending drain 逻辑。
+/// 消除 GrpcCaller 中三处重复的 pending drain 逻辑。
 class PendingPool {
   static final _log = const NebulaLogger('PendingPool');
   static final _uuid = const Uuid();

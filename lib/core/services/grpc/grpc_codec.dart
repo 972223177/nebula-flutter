@@ -15,7 +15,7 @@ import 'grpc_unauthorized_handler.dart';
 /// 编解码层，作为 Repository 访问后端的唯一入口。
 ///
 /// 职责：
-/// 1. 序列化 Request Proto → 调用 GrpcEngine → 反序列化 Response
+/// 1. 序列化 Request Proto → 调用 GrpcConnection → 反序列化 Response
 /// 2. Response.code 检查（code≠200 抛出 AppException）
 /// 3. 推送事件订阅，返回强类型 Stream
 ///
@@ -94,9 +94,8 @@ class GrpcCodec {
   /// [request] 为 Proto Request 对象，将被序列化为 bytes。
   /// [fromBuffer] 为 Response 的反序列化工厂函数。
   /// [metadata] 为 gRPC 元数据，如 {"authorization": "token"}。
-  /// [requiresAuth] 是否需要登录态，默认 true。为 true 时自动从 Engine
-  ///   注入当前 token 到 metadata 的 authorization header。
-  ///   公共接口（login/register）传 false。
+  /// [requiresAuth] 是否需要登录态，默认 true。为 true 时自动
+  ///   从 GrpcCaller.connection 注入当前 token 到 metadata 的 authorization header。
   Future<R> sendRequest<T extends GeneratedMessage, R extends GeneratedMessage>({
     required String method,
     required T request,

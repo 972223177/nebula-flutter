@@ -18,7 +18,7 @@ sealed class CallerInboundEvent extends IsolateEvent {
 ///
 /// CONN-02 重构：主 Isolate 不再接触 Envelope 字节流，GrpcIsolate 内部完成
 /// `Envelope.fromBuffer` 拆包，把 `Response.code/msg/result` 提取为结构化字段。
-/// GrpcEngine 直接用这些字段构造 `GrpcResponse`。
+/// GrpcConnection 直接用这些字段构造 `GrpcResponse`。
 ///
 /// Plan-2 重命名: 原 [DecodedResponseEvent] → [ResponseEvent]（与 D-01 / 方案 X
 /// 描述对齐）。"Decoded" 前缀是 CONN-02 重构期的临时命名,Plan-2 阶段统一去掉。
@@ -62,7 +62,7 @@ class PongEvent extends IsolateEvent {
   const PongEvent();
 }
 
-/// 连接状态类型——GrpcIsolate 对外通知 GrpcEngine 的连接状态。
+/// 连接状态类型——GrpcIsolate 对外通知 GrpcConnection 的连接状态。
 ///
 /// 与 GrpcIsolate 内部 `_HandshakeState`（probing/established/failed）的关系：
 /// - `_HandshakeState` 是内部决策中心（控制 PING 发送/忽略、心跳启停），不对外暴露。
@@ -89,10 +89,10 @@ class ErrorEvent extends CallerInboundEvent {
 
 /// 重连成功事件（CONN-06 断连补偿 5 步触发点）。
 ///
-/// 仅当 GrpcEngine 从"重连中"状态（`_retryCount > 0`）恢复到 connected
+/// 仅当 GrpcConnection 从"重连中"状态（`_retryCount > 0`）恢复到 connected
 /// 时才会发出；首次连接不会发出，避免误触发补偿流程。
 ///
-/// 不携带 userId —— GrpcEngine 是纯传输层，不感知业务身份。
+/// 不携带 userId —— GrpcConnection 是纯传输层，不感知业务身份。
 /// 需要 userId 的消费者（如 [ReconnectCompensationService]）自行从 [TokenManager] 获取。
 class ReconnectSuccessEvent extends IsolateEvent {
   /// 重连成功的本地时间戳。

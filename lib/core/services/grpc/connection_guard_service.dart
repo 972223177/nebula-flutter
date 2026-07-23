@@ -45,7 +45,7 @@ final connectionGuardProvider = Provider<ConnectionGuardService>((ref) {
 /// ## 设计铁律
 /// - 不缓存请求：断连期间的请求按现有机制正常失败返回 error，
 ///   重连后由 `ReconnectCompensationService` 自动补偿数据
-/// - 不修改 [GrpcEngine] / [GrpcCodec]：本服务完全使用现有公开 API
+/// - 不修改 [GrpcConnection] / [GrpcCodec]：本服务完全使用现有公开 API
 /// - 单向依赖：依赖 `connectionHealthMonitorProvider`（D-09 单向依赖约束）
 class ConnectionGuardService {
   static final _log = const NebulaLogger('ConnectionGuard');

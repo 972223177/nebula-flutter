@@ -30,8 +30,8 @@ final grpcCodecProvider = Provider<GrpcCodec>((ref) {
 /// 初始化 gRPC 连接。
 ///
 /// 使用 [ProviderContainer] 注入依赖，便于在 runApp 之前/期间调用。
-/// host 必须由调用方在调用本函数之前通过 [GrpcEngine.configure] 或
-/// [GrpcEngine.initHostByDefault] 完成配置；本函数不再做 host 默认初始化。
+/// host 必须由调用方在调用本函数之前通过 [GrpcConnection.configure] 或
+/// [GrpcConnection.initHostByDefault] 完成配置；本函数不再做 host 默认初始化。
 ///
 /// 返回 `true` 表示连接成功，`false` 表示连接失败。
 Future<bool> initializeGrpcConnection(ProviderContainer container) async {

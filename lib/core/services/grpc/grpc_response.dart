@@ -1,6 +1,6 @@
 /// gRPC 响应数据。
 ///
-/// 由 GrpcEngine 返回给 GrpcCodec，包含服务端 Response 中的反序列化结果。
+/// 由 GrpcCaller 返回给 GrpcCodec，包含服务端 Response 中的反序列化结果。
 /// Envelope/Response 的解析在 GrpcIsolate 内部完成，
 /// 主 Isolate 只接触此数据类。
 class GrpcResponse {

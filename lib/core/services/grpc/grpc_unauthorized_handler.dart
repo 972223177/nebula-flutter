@@ -7,7 +7,7 @@ import 'grpc_response.dart';
 
 /// 授权失效统一拦截器（interceptor）。
 ///
-/// 位于 [GrpcCodec]（编解码）与 [GrpcEngine]（传输）之间：所有经 codec 出口的
+/// 位于 [GrpcCodec]（编解码）与 [GrpcCaller]（传输）之间：所有经 codec 出口的
 /// 业务请求最终都通过 [sendOrRetry] 发送。当响应属于「授权失效」系列码
 /// (1001/1101/1102/1103) 时，先触发 [refresh]（= `TokenService.handleTokenInvalid`，
 /// 内部自动刷新，刷新失败才登出），再用刷新后的新 token **自动重试一次**原请求，
@@ -24,7 +24,7 @@ class GrpcUnauthorizedHandler {
 
   /// 读取「当前最新 token」的回调，由 [grpcCodecProvider] 注入（= `TokenManager.getToken`）。
   ///
-  /// 直接取自 token 持久化源头，而非 [GrpcEngine.currentToken]（caller 也是外部注入的
+  /// 直接取自 token 持久化源头，而非 [GrpcCaller.connection.currentToken]（caller 也是外部注入的
   /// 传输镜像，不是 token 的权威来源；刷新链路 [AuthRepository.tokenReconnect] 会把
   /// 新 token 写回 [TokenManager]，故刷新后此处读到的是权威最新值）。
   final String? Function() getToken;

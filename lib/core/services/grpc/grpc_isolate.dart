@@ -22,7 +22,7 @@ void grpcIsolateMain(SendPort mainSendPort) {
 /// - 本类是 GrpcIsolate 的"决策中心"，决定：何时发 PING、何时忽略迟到 PONG。
 ///   业务心跳由 [ConnectionHealthMonitor] 管理，isolate 仅保留握手探测。
 /// - [ConnectionStateType] 是"通知通道"：每个状态变更点（_onPong / _onError /
-///   _onDone）按当前 [_HandshakeState] 选择合适的事件类型告知 GrpcEngine。
+///   _onDone）按当前 [_HandshakeState] 选择合适的事件类型告知 GrpcConnection。
 ///
 /// 两者不是 1:1 映射--同一个 [failed] 在不同触发路径下对应不同的对外事件：
 ///   - _onError:           failed -> ConnectionStateType.error
@@ -63,7 +63,7 @@ class GrpcIsolate {
   /// 先置为 true，再关闭 channel/call，避免清理过程中残余的 _onError/_onDone
   /// 回调通过 _emit 往已失效的 SendPort 发送事件。
   ///
-  /// 运行期间 _disposed 始终为 false；仅在 App 退出 -> GrpcEngine.dispose()
+  /// 运行期间 _disposed 始终为 false；仅在 App 退出 -> GrpcConnection.dispose()
   /// -> DisconnectCommand 时变为 true。
   bool _disposed = false;
 

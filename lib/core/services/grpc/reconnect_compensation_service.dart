@@ -24,7 +24,7 @@ import 'grpc_isolate_event.dart';
 
 /// CONN-06 断连补偿服务（5 步同步）。
 ///
-/// 在 gRPC 重连成功后由 [GrpcEngine.onReconnectSuccess] 触发，
+/// 在 gRPC 重连成功后由 [GrpcConnection.onReconnectSuccess] 触发，
 /// 串行执行 5 步补拉流程并把结果通过 Notifier 公开方法下发到 UI / Drift：
 ///
 /// 1. 拉取会话列表 → `ConversationListNotifier.fetchAndWrite`(含 inflight 守卫,与首屏 build 共享同一 RPC)

@@ -48,7 +48,7 @@ import 'pending_pool.dart';
 class GrpcCaller {
   static final _log = const NebulaLogger('GrpcCaller');
 
-  /// 单次请求最大字节数（5 MB），与 Connection / Plan-1 GrpcEngine 保持一致。
+  /// 单次请求最大字节数（5 MB），与 Connection / Plan-1 GrpcConnection 保持一致。
   static const int _maxRequestBytes = 5 * 1024 * 1024;
 
   /// method 名称格式校验：仅允许 `模块/方法`（支持 camelCase）。
@@ -257,15 +257,11 @@ class GrpcCaller {
     return _subscribers[eventType]!.stream;
   }
 
-  /// 主动排空缓冲队列 — 由 [GrpcEngine.forceReconnect] 委托调用。
+  /// 主动排空缓冲队列 — 由外部调用方在 forceReconnect 场景调用。
   ///
   /// Plan-1 行为: `_reconnectHandler.drainBuffer('连接重置')` 同步排空所有
-  /// buffered request, completer 以 connectionReset + '连接重置' 完成。
+  /// buffered request, 自动触发 _handleConnectionState(false) 排空 pool + sendBuffer。
   ///
-  /// Plan-2 阶段: Connection 的 `_reconnectHandler` 仍持 Connection 自己的
-  /// `_sendBuffer` 引用 (Plan-1 deviation 保留)。但实际 send 路径已迁入 Caller,
-  /// Connection._sendBuffer 为空。Caller 端需要被显式告知 forceReconnect 发生
-  /// 才能排空自己的 _sendBuffer。
   void drainSendBufferForForceReconnect() {
     _drainSendBuffer('连接重置');
   }
@@ -364,7 +360,7 @@ class GrpcCaller {
   /// 排空 `_sendBuffer`: 连接断开 / fatal 路径。
   ///
   /// 行为与 Plan-1 GrpcReconnectHandler.drainBuffer 完全等价;
-  /// 所有 buffered request 的 completer 以 connectionReset + 指定 message 完成。
+  /// 所有 buffered request 的 自动触发 _handleConnectionState(false) 排空 pool + sendBuffer。
   void _drainSendBuffer(String message) {
     if (_sendBuffer.isEmpty) return;
     _log.info('Caller drainSendBuffer: 排空 ${_sendBuffer.length} 个缓冲请求: $message');

@@ -18,8 +18,8 @@ import 'grpc_isolate_event.dart';
 ///
 /// ## 设计 (Phase 22 决策 D-01 / D-02 / D-07 / D-09 / D-11)
 ///
-/// 独立于 [GrpcEngine] 的健康观测层：
-/// - **输入**：订阅 [GrpcEngine.onConnectionEvent]（5 值粗粒度 `ConnectionStateType`），
+/// 独立于 GrpcConnection 的健康观测层：
+/// - **输入**：订阅 [GrpcConnection.onConnectionEvent]（5 值粗粒度 `ConnectionStateType`），
 ///   在 [_handleEngineEvent] 映射成 12 类 [ConnectionEvent] 并 emit 到 [events] 流；
 /// - **状态**：内部维护 [_currentHealth]（10 字段 [ConnectionHealth] 值对象），
 ///   所有字段变更通过 [ConnectionHealthCalculator] 公开 API（不直接 _copyWith）；
@@ -102,7 +102,7 @@ class ConnectionHealthMonitor {
   /// 连续 PONG 超时次数（收到 PONG 时清零，超时时累加）。
   int _consecutiveMisses = 0;
 
-  /// 注入 [GrpcEngine]，构造时立刻订阅 [GrpcEngine.onConnectionEvent] + [GrpcEngine.onPongEvent]。
+  /// 注入 GrpcConnection，构造时立刻订阅 [GrpcConnection.onConnectionEvent] + [GrpcConnection.onPongEvent]。
   ///
   /// Provider 构造时（参考 [connectionHealthMonitorProvider]）注入 Engine，
   /// 本类不构造 Engine 实例也不持有 Engine 生命周期——Engine 由 Provider 容器管理。
@@ -112,7 +112,7 @@ class ConnectionHealthMonitor {
       : random = random ?? Random() {
     _connectionEventSub = _connection.onConnectionEvent.listen(_handleEngineEvent);
     _setupPongListener();
-    _log.info('ConnectionHealthMonitor 已创建并订阅 engine.onConnectionEvent + onPongEvent');
+    _log.info('ConnectionHealthMonitor 已创建并订阅 connection.onConnectionEvent + onPongEvent');
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -364,7 +364,7 @@ class ConnectionHealthMonitor {
 
   /// 心跳 tick 回调（Timer 触发）：发 PING + 锚定 [_lastPingAt] + 启动 PONG 超时 Timer。
   ///
-  /// 使用 [GrpcEngine.sendImmediately] 通用 API（D-15 方案 A）发送 PING，
+  /// 使用 [GrpcConnection.sendImmediately] 通用 API（D-15 方案 A）发送 PING，
   /// 不再依赖已删除的专用 PING 路径。
   ///
   /// 调度下一轮：再 schedule 一次 30~60s jitter（`_sendPing` 不自动 reschedule）。
@@ -385,10 +385,10 @@ class ConnectionHealthMonitor {
     _startHeartbeat();
   }
 
-  /// PONG 到达处理（订阅 [GrpcEngine.onPongEvent] 的回调）。
+  /// PONG 到达处理（订阅 [GrpcConnection.onPongEvent] 的回调）。
   ///
   /// ## 重要签名
-  /// [GrpcEngine.onPongEvent] 是 `Stream<void>`（不带时间戳），所以本方法无参。
+  /// [GrpcConnection.onPongEvent] 是 `Stream<void>`（不带时间戳），所以本方法无参。
   ///
   /// 处理流程：
   /// 1. 防御：`_lastPingAt == null` → 直接 return（可能收到非探活 PONG，如握手 PONG）
@@ -424,7 +424,7 @@ class ConnectionHealthMonitor {
   /// PONG 超时回调（D-16）：业务 PING 发出后 8s 内未收到 PONG。
   ///
   /// 检查 [_lastPingAt] 非空（即确实在等待 PONG），若非空调用
-  /// [GrpcEngine.markHeartbeatFailure] 触发 fatal 重连路径，
+  /// [GrpcConnection.markHeartbeatFailure] 触发 fatal 重连路径，
   /// 由 [GrpcConnection._handleConnectionState] 内部 drain pool + 触发重连。
   void _onPongTimeout() {
     _pongTimeoutTimer = null;
@@ -441,7 +441,7 @@ class ConnectionHealthMonitor {
     _stopHeartbeat();
   }
 
-  /// 订阅 [GrpcEngine.onPongEvent]，将 PONG 转发到 [_handlePong]。
+  /// 订阅 [GrpcConnection.onPongEvent]，将 PONG 转发到 [_handlePong]。
   ///
   /// 在构造函数中调用一次，订阅句柄存在 [_pongSub] 字段，[dispose] 中取消。
   void _setupPongListener() {

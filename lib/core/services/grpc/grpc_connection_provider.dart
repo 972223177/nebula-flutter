@@ -10,7 +10,7 @@ import 'grpc_connection.dart';
 /// 确保首连 [ConnectCommand] 握手即携带凭证。
 ///
 /// ## D-08 两层各持 getToken callback
-/// Connection 持独立的 getToken 回调,与 Engine 层互不影响。
+/// Connection 持独立的 getToken 回调,与 Caller 层互不影响。
 ///
 /// ## D-17 单向依赖
 /// Connection 不感知 Caller / Engine 存在;本 Provider 仅暴露 Connection 引用。
