@@ -304,11 +304,8 @@ class ConnectionHealthMonitor {
       case HandshakeProbing():
         // 过渡事件，不影响 health 字段
         _emit(event);
-      case InGracePeriod(:final DateTime until):
-        _currentHealth = ConnectionHealthCalculator.enterGrace(
-          _currentHealth,
-          until,
-        );
+      case InGracePeriod():
+        _currentHealth = ConnectionHealthCalculator.enterGrace(_currentHealth);
         _emit(event);
       case Recovered(:final DateTime at):
         _currentHealth = ConnectionHealthCalculator.exitGrace(
@@ -395,8 +392,11 @@ class ConnectionHealthMonitor {
   /// 2. 计算 RTT = `now - _lastPingAt`
   /// 3. `recordLatency(rtt)` 写延迟 + 重算 healthScore
   /// 4. `recordHeartbeat(now)` 更新 lastHeartbeat
-  /// 5. emit `AuthDone(token: '')` 作为业务心跳 ack 标记（占位用，便于 UI 观察）
-  /// 6. 清空 `_lastPingAt`
+  /// 5. 清空 `_lastPingAt`
+  ///
+  /// 注：不再 emit `AuthDone(token: '')` 作为心跳 ack 标记（WR-04 修复）--
+  /// 心跳到达通过 `currentHealth.lastHeartbeat` + `latency` 变化体现，
+  /// 避免污染 `AuthDone` 的鉴权完成语义。
   void _handlePong() {
     final sentAt = _lastPingAt;
     if (sentAt == null) {
@@ -416,8 +416,7 @@ class ConnectionHealthMonitor {
       _currentHealth,
       now,
     );
-    // 业务心跳 ack 标记（占位 token '' 让 UI 能 filter 出 "心跳到达" 事件）
-    _emit(const AuthDone(token: ''));
+    // 心跳 ack 通过 currentHealth.lastHeartbeat + latency 变化体现（WR-04: 不再 emit AuthDone）
     _log.debug('_handlePong: rtt=$rtt, healthScore=${_currentHealth.healthScore}');
   }
 

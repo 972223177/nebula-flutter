@@ -199,10 +199,11 @@ void main() {
         // 验证 lastHeartbeat 已更新
         expect(monitor.currentHealth.lastHeartbeat, isNotNull);
 
-        // 验证 AuthDone ack 已发出
+        // WR-04: 不再 emit AuthDone(token: '') 作为心跳 ack 标记
+        // 心跳到达通过 currentHealth.lastHeartbeat + latency 变化体现
         final authDoneEvents = events.whereType<AuthDone>().toList();
-        expect(authDoneEvents, isNotEmpty,
-            reason: 'PONG 到达应 emit AuthDone(token: "")');
+        expect(authDoneEvents, isEmpty,
+            reason: 'PONG 到达不应 emit AuthDone（WR-04 修复：语义污染）');
 
         sub.cancel();
       });

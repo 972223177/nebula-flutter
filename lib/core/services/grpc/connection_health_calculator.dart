@@ -77,20 +77,11 @@ class ConnectionHealthCalculator {
   }
 
   /// 进入宽限期。
-  static ConnectionHealth enterGrace(
-    ConnectionHealth health,
-    DateTime until,
-  ) {
+  static ConnectionHealth enterGrace(ConnectionHealth health) {
     final next = health.copyWith(
       isInGrace: true,
-      // 复用 lastReconnectAt 槽位暂存 grace 触发时刻，
-      // 但单独字段开销大且目前消费者无此需求，先保留原 lastReconnectAt。
       lastError: null,
     );
-    // 把 until 暂存为 health 的隐式约定：调用方持有 until，health 本身只暴露 bool。
-    // 若后续需展示倒计时，扩展 ConnectionHealth 加 graceUntil 字段。
-    next.healthScore; // no-op，保留 lint
-    until; // 参数显式使用占位
     return next.copyWith(healthScore: computeHealthScore(next));
   }
 

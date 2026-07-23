@@ -52,12 +52,9 @@ void main() {
 
     test('enterGrace 设置 isInGrace=true + 扣 30 分', () {
       const base = ConnectionHealth();
-      final until = DateTime.fromMillisecondsSinceEpoch(1800000000000);
-      final next = ConnectionHealthCalculator.enterGrace(base, until);
+      final next = ConnectionHealthCalculator.enterGrace(base);
       expect(next.isInGrace, isTrue);
       expect(next.healthScore, 70); // 100 - 30
-      // 参数显式使用避免 unused_local_variable
-      expect(until.millisecondsSinceEpoch, 1800000000000);
     });
 
     test('exitGrace 设置 isInGrace=false', () {
@@ -296,8 +293,7 @@ void main() {
 
     test('字段 6: isInGrace → enterGrace / exitGrace 正确切换', () {
       const base = ConnectionHealth(isInGrace: false);
-      final until = DateTime.fromMillisecondsSinceEpoch(1800000000000);
-      final inGrace = ConnectionHealthCalculator.enterGrace(base, until);
+      final inGrace = ConnectionHealthCalculator.enterGrace(base);
       expect(inGrace.isInGrace, isTrue);
 
       final outOfGrace = ConnectionHealthCalculator.exitGrace(inGrace);
