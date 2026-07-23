@@ -59,8 +59,9 @@ class AppStartup {
     await db.open();
     _log.info('Drift 就绪');
 
-    // 2. 设备检测
+    // 2. 设备检测 + gRPC 双 Provider 构造
     final connection = _container.read(grpcConnectionProvider);
+    _container.read(grpcCallerProvider); // 显式触发 Caller 构造（D-17 单向依赖）
     final resolver = connection.defaultHostResolver;
     await _detectDevice(resolver);
     _log.info('设备检测完成');

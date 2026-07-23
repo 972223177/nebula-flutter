@@ -6,7 +6,7 @@ import 'grpc_connection.dart';
 /// gRPC 连接层单例 Provider（Phase 23 ENGINE-SPLIT — Plan-1, D-10 步骤 1a）。
 ///
 /// 暴露 [GrpcConnection] 单例，注入 token 读取回调（= TokenManager.getToken()）。
-/// 与 [grpcEngineProvider] 同样在构造时即注入 token 回调，早于 [GrpcConnection.connect]，
+/// 与原 Engine 层 Provider 同样在构造时即注入 token 回调，早于 [GrpcConnection.connect]，
 /// 确保首连 [ConnectCommand] 握手即携带凭证。
 ///
 /// ## D-08 两层各持 getToken callback
