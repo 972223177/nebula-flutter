@@ -381,6 +381,15 @@ final $typed_data.Uint8List getPrivacyRespDescriptor = $convert.base64Decode(
     'VTdGF0dXMSUQoPZnJpZW5kX2FwcHJvdmFsGAIgASgOMiguY29tLm5lYnVsYS5jaGF0LnVzZXIu'
     'RnJpZW5kQXBwcm92YWxNb2RlUg5mcmllbmRBcHByb3ZhbA==');
 
+@$core.Deprecated('Use logoutReqDescriptor instead')
+const LogoutReq$json = {
+  '1': 'LogoutReq',
+};
+
+/// Descriptor for `LogoutReq`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List logoutReqDescriptor =
+    $convert.base64Decode('CglMb2dvdXRSZXE=');
+
 @$core.Deprecated('Use userBriefDescriptor instead')
 const UserBrief$json = {
   '1': 'UserBrief',

@@ -1142,6 +1142,49 @@ class GetPrivacyResp extends $pb.GeneratedMessage {
   void clearFriendApproval() => $_clearField(2);
 }
 
+/// ---- user/logout ----
+/// 退出登录请求（空消息，userId/token 由服务端从 Session 中获取）
+/// 此接口响应不包含业务数据（无 result 字段），仅通过 Response.code 和 Response.msg 表示操作结果；
+/// 登出成功后服务端主动注销当前 Session（L1+L2+设备类型映射全清），并向本连接推送 LOGOUT(DISCONNECT) 后关闭连接，
+/// 客户端收到后应主动重建 gRPC 流并以新账号登录（即“切换账号 = 关闭旧流 + 新流登录”）。
+class LogoutReq extends $pb.GeneratedMessage {
+  factory LogoutReq() => create();
+
+  LogoutReq._();
+
+  factory LogoutReq.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory LogoutReq.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'LogoutReq',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.user'),
+      createEmptyInstance: create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LogoutReq clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LogoutReq copyWith(void Function(LogoutReq) updates) =>
+      super.copyWith((message) => updates(message as LogoutReq)) as LogoutReq;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static LogoutReq create() => LogoutReq._();
+  @$core.override
+  LogoutReq createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static LogoutReq getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<LogoutReq>(create);
+  static LogoutReq? _defaultInstance;
+}
+
 /// 用户简要信息（多接口复用）
 class UserBrief extends $pb.GeneratedMessage {
   factory UserBrief({

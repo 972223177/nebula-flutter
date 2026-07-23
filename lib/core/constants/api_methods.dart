@@ -13,6 +13,7 @@ class ApiMethods {
   static const String userGetProfile = 'user/getProfile';
   static const String userSearch = 'user/search';
   static const String userBatchGet = 'user/batchGet';
+  static const String userLogout = 'user/logout';
 
   // ── message ──
   static const String messageSeq = 'message/seq';
