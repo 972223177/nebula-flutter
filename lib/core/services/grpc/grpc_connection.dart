@@ -85,7 +85,7 @@ class GrpcConnection {
   // ── 子模块（Plan-1 阶段保留在 Connection 内；Plan-2 迁入 GrpcCaller） ──
 
   final PendingPool _pool = PendingPool();
-  final ReconnectStrategy _strategy = ReconnectStrategy();
+  late final ReconnectStrategy _strategy = ReconnectStrategy();
 
   /// 连接未就绪时的请求缓冲队列：_connected=false 时 send() 不立即拒绝，
   /// 入队等待，连接恢复后 flush 到 Isolate 侧发送。
@@ -386,6 +386,7 @@ class GrpcConnection {
   /// 当前唯一调用方是 [dispose]（App 退出），因此设为私有避免误用。
   Future<void> _destroyInternal() async {
     _reconnectHandler.cancelAndReset();
+    _strategy.dispose(); // D-04: 清理 connectivity_plus 订阅
     // _cleanupIsolate 内部统一处理 _sendBuffer + PendingPool 清理
     _isolateSendPort?.send(const DisconnectCommand());
     await _cleanupIsolate();

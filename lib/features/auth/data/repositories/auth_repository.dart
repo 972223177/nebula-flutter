@@ -191,4 +191,23 @@ class AuthRepository {
       // 同步失败不阻塞流程
     }
   }
+
+  /// 通知服务端用户主动登出（D-07）。
+  ///
+  /// 服务端收到后注销当前 Session（L1+L2+设备类型映射全清）并关闭连接。
+  /// 不推送 LOGOUT(DISCONNECT) 事件（D-08a: 服务端已改，无竞态）。
+  ///
+  /// 调用方应在收到 200 后执行 [TokenService.revoke] 切流。
+  Future<void> logout({
+    CancelToken? cancelToken,
+  }) async {
+    // user/logout 响应无 result 字段，sendRequest 在 resultBytes=null 时
+    // 返回 fromBuffer([]) 默认实例。LogoutReq 是空消息，可复用为 response type。
+    await _codec.sendRequest<LogoutReq, LogoutReq>(
+      method: ApiMethods.userLogout,
+      request: LogoutReq(),
+      fromBuffer: LogoutReq.fromBuffer,
+      cancelToken: cancelToken,
+    );
+  }
 }

@@ -40,7 +40,10 @@ class GrpcReconnectHandler {
     required this._getToken,
     required this._host,
     required this._port,
-  });
+  }) {
+    // D-06: 网络恢复时取消退避 Timer + 立即重连
+    _strategy.onNetworkRecovered = _onNetworkRecovered;
+  }
 
   // ── 状态同步（Engine 在变更后调用） ──
 
@@ -117,6 +120,14 @@ class GrpcReconnectHandler {
   }
 
   // ── 私有 ──
+
+  /// 网络恢复回调（由 ReconnectStrategy 的 connectivity_plus 监听触发）。
+  /// D-06: 取消当前退避 Timer，立即发起重连（不走退避）。
+  void _onNetworkRecovered() {
+    _log.info('网络已恢复，取消退避定时器，立即重连');
+    cancelReconnect();
+    _reconnect();
+  }
 
   /// 复用现有 isolate 重建 gRPC 连接：仅发新 ConnectCommand，
   /// 由 GrpcIsolate._connect() 清理旧 ClientChannel 并重建双向流。

@@ -102,12 +102,14 @@ class AuthNotifier extends Notifier<AuthState> {
 
   /// 登出 → 委托 [TokenService.revoke]。
   Future<void> logout() async {
-    await ref.read(tokenServiceProvider.notifier).revoke();
+    // D-07: 用户主动登出 -> sendLogoutRpc=true 调 user/logout RPC
+    await ref.read(tokenServiceProvider.notifier).revoke(sendLogoutRpc: true);
   }
 
   /// Token 失效回调（服务端推送强制登出）→ 委托 [TokenService.revoke]。
   Future<void> onTokenInvalid() async {
-    await ref.read(tokenServiceProvider.notifier).revoke();
+    // D-07: 服务端 LOGOUT push 触发 -> sendLogoutRpc=false 跳过 RPC
+    await ref.read(tokenServiceProvider.notifier).revoke(sendLogoutRpc: false);
   }
 }
 

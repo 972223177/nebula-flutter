@@ -140,8 +140,15 @@ class TokenService extends Notifier<void> {
   ///
   /// 清 token + 标记 auth 失败 + 强制重连丢弃旧 session 关联的 gRPC 流。
   /// 不销毁 isolate —— [forceReconnect] 复用现有 isolate 仅重建 ClientChannel。
-  Future<void> revoke() async {
+  Future<void> revoke({bool sendLogoutRpc = false}) async {
     _refreshGeneration++;
+    if (sendLogoutRpc) {
+      try {
+        await ref.read(authRepositoryProvider).logout();
+      } catch (e) {
+        _log.warning('user/logout RPC 失败（继续本地清理 + 切流）: $e');
+      }
+    }
     await ref.read(tokenManagerProvider).clearToken();
     // 同时清本地用户资料缓存，避免同 uid 重登读到旧昵称/头像。
     await ref.read(userInfoDaoProvider).clear();
