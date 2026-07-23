@@ -227,7 +227,16 @@ class ConnectionHealthMonitor {
           (code: GrpcErrorCode.internalError, message: detail),
         );
         _stopHeartbeat();
-        _emit(FailedNetwork(detail: detail));
+        // D-09: 退避预算耗尽时 emit BudgetExceeded
+        if (_connection.isReconnectBlocked) {
+          _emit(BudgetExceeded(
+            retryCount: _connection.currentRetryCount,
+            hourlyRetryCount: _connection.hourlyRetryCount,
+            reason: detail,
+          ));
+        } else {
+          _emit(FailedNetwork(detail: detail));
+        }
       case ConnectionStateType.fatal:
         // 终态 fatal → emit Failed + 记录失败
         final message = event.message ?? 'fatal';
@@ -236,7 +245,16 @@ class ConnectionHealthMonitor {
           (code: GrpcErrorCode.internalError, message: message),
         );
         _stopHeartbeat();
-        _emit(Failed(code: GrpcErrorCode.internalError, message: message));
+        // D-09: 退避预算耗尽时 emit BudgetExceeded
+        if (_connection.isReconnectBlocked) {
+          _emit(BudgetExceeded(
+            retryCount: _connection.currentRetryCount,
+            hourlyRetryCount: _connection.hourlyRetryCount,
+            reason: message,
+          ));
+        } else {
+          _emit(Failed(code: GrpcErrorCode.internalError, message: message));
+        }
     }
   }
 

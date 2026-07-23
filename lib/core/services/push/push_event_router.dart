@@ -15,7 +15,7 @@ import 'push_event_dispatcher.dart';
 /// | 类别 | 数量 | 路由位置 |
 /// |------|------|----------|
 /// | **系统级** | 2 类 | 本 router 主体(全局副作用,跨 Feature) |
-/// |   LOGOUT | | → `AuthNotifier.logout`(清 Token + 切到未登录态) |
+/// |   LOGOUT | | → `AuthNotifier.onTokenInvalid（D-07: 服务端推送，不调 user/logout RPC）`(清 Token + 切到未登录态) |
 /// |   DISCONNECT | | → `ConnectionNotifier.onServerDisconnected`(切到断连态) |
 /// | **Presence** | 1 类 | 本 router 主体(全局内存状态) |
 /// |   STATUS_CHANGED | | → `PresenceStore.update`(uid 在线状态变更) |
@@ -65,11 +65,11 @@ class PushEventRouter {
   void start() {
     _log.info('注册推送事件全局路由...');
 
-    // 系统级 1/2:LOGOUT → AuthNotifier.logout
+    // 系统级 1/2:LOGOUT → AuthNotifier.onTokenInvalid（D-07: 服务端推送，不调 user/logout RPC）
     _subscriptions.add(
       _dispatcher.onLogout.listen((_) {
-        _log.info('收到服务端 LOGOUT,执行登出');
-        _ref.read(authNotifierProvider.notifier).logout();
+        _log.info('收到服务端 LOGOUT,执行登出（sendLogoutRpc=false）');
+        _ref.read(authNotifierProvider.notifier).onTokenInvalid();
       }),
     );
 
