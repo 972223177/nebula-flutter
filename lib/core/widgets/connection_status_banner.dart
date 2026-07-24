@@ -76,9 +76,23 @@ class _ConnectionStatusBannerState extends ConsumerState<ConnectionStatusBanner>
     if (newState == _BannerState.connected ||
         newState == _BannerState.recovered) {
       _autoHideTimer = Timer(const Duration(seconds: 2), () {
-        _transitionTo(_BannerState.idle);
+        // 同 ref.listen 的 rebuild 问题：Timer 回调改 _state 不触发 build，
+        // 必须 setState 包一层。`mounted` 守卫防 dispose 后。
+        _safeTransitionTo(_BannerState.idle);
       });
     }
+  }
+
+  /// 安全的状态转换：mounted 守卫 + setState 触发 rebuild。
+  ///
+  /// 所有来自异步/外部来源（ref.listen 回调、Timer 回调）的状态变更都必须
+  /// 走这个入口；_handleEvent 内部同步链路上仍可直接调 _transitionTo（已被
+  /// 外层 setState 包裹）。
+  void _safeTransitionTo(_BannerState newState) {
+    if (!mounted) return;
+    setState(() {
+      _transitionTo(newState);
+    });
   }
 
   void _handleEvent(ConnectionStateEvent? event) {
@@ -104,7 +118,10 @@ class _ConnectionStatusBannerState extends ConsumerState<ConnectionStatusBanner>
         _wasDisconnected = true;
         _transitionTo(_BannerState.disconnected);
       case ConnectionStateType.fatal:
-        _wasDisconnected = true;
+        // fatal 是终态：清 _wasDisconnected 与 _reconnectAttempt，
+        // 后续 connecting 视为首次连接（而非"重连中"）。
+        _wasDisconnected = false;
+        _reconnectAttempt = 0;
         _transitionTo(_BannerState.fatal);
     }
   }
@@ -118,13 +135,24 @@ class _ConnectionStatusBannerState extends ConsumerState<ConnectionStatusBanner>
     final isDark = theme.brightness == Brightness.dark;
 
     // 监听事件流
+    //
+    // Riverpod 3 在 ConsumerStatefulWidget 内，`ref.listen` 不会自动触发 widget
+    // rebuild —— 它只跑回调。`_handleEvent` 改 `_state` / `controller`，但 build()
+    // 不重跑 = UI 永远停在 idle 初始渲染（SlideTransition offset=-1.2 隐藏）。
+    //
+    // 显式包一层 setState 让 build() 重跑，UI 才能反映事件状态。
+    // `mounted` 守卫防 dispose 后事件触发 setState 抛异常。
     ref.listen(connectionEventProvider, (_, next) {
-      _handleEvent(next.value);
+      if (!mounted) return;
+      final event = next.value;
+      if (event == null) return;
+      setState(() {
+        _handleEvent(event);
+      });
     });
 
-    if (_state == _BannerState.idle) {
-      return const SizedBox.shrink();
-    }
+    // 即使 idle 也保留 widget 树，让 SlideTransition 的 reverse() 动画可播。
+    // idle 时 controller 已 reverse 到 0，offset=(0,-1.2) 自动隐藏于屏外。
 
     // 派生颜色（按状态）
     final (bg, accent, fg) = _colorsForState(
@@ -195,6 +223,10 @@ class _ConnectionStatusBannerState extends ConsumerState<ConnectionStatusBanner>
   }
 
   Widget _buildLeading(Color accent) {
+    if (_state == _BannerState.idle) {
+      // idle 时 leading 不渲染任何图样（reverse 滑出动画期间避免 error_outline 闪烁）
+      return const SizedBox.shrink();
+    }
     if (_state == _BannerState.connecting ||
         _state == _BannerState.reconnecting) {
       return SizedBox(

@@ -1,9 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../services/grpc/connection_health.dart';
 import '../../services/grpc/connection_health_provider.dart';
-import '../../services/grpc/connection_metrics.dart';
 import '../../services/grpc/connection_metrics_provider.dart';
 import '../../services/grpc/connection_provider.dart';
 import '../../theme/app_spacing.dart';
@@ -22,6 +21,9 @@ class ConnectionDebugPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // debug-only 守卫（PLAN 27-04 + 威胁模型 T-27-10）
+    if (kReleaseMode) return const SizedBox.shrink();
+
     // 极光主题派生（aurora-page-scaffold 模式）
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
