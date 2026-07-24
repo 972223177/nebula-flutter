@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:isolate';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:grpc/grpc.dart';
@@ -45,7 +44,6 @@ class GrpcIsolate {
 
   final SendPort _mainSendPort;
   final ReceivePort _commandPort = ReceivePort();
-  final Random _random = Random();
 
   ClientChannel? _channel;
   ClientCall<List<int>, List<int>>? _call;
@@ -152,7 +150,7 @@ class GrpcIsolate {
             ? const ChannelCredentials.secure()
             : const ChannelCredentials.insecure(),
         keepAlive: ClientKeepAliveOptions(
-          pingInterval: Duration(seconds: 30 + _random.nextInt(15)),
+          pingInterval: const Duration(seconds: 30),
           timeout: const Duration(seconds: 10),
           permitWithoutCalls: true,
         ),

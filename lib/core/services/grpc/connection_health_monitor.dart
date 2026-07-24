@@ -1,11 +1,7 @@
-// ignore_for_file: prefer_final_fields
-
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
-import '../../errors/heartbeat_failure.dart';
 import '../../utils/nebula_logger.dart';
 import 'connection_event.dart';
 // BudgetExceeded is defined in connection_event.dart
@@ -14,6 +10,7 @@ import 'connection_health_calculator.dart';
 import 'grpc_connection.dart';
 import 'grpc_error_code.dart';
 import 'grpc_isolate_event.dart';
+import 'heartbeat_service.dart';
 
 /// ConnectionHealth 值对象生产器 — 聚合 12 细粒度 [ConnectionEvent] 流 + 维护 [ConnectionHealth] 快照。
 ///
@@ -24,8 +21,8 @@ import 'grpc_isolate_event.dart';
 ///   在 [_handleEngineEvent] 映射成 12 类 [ConnectionEvent] 并 emit 到 [events] 流；
 /// - **状态**：内部维护 [_currentHealth]（10 字段 [ConnectionHealth] 值对象），
 ///   所有字段变更通过 [ConnectionHealthCalculator] 公开 API（不直接 _copyWith）；
-/// - **心跳调度**（Phase 22-03 决策 D-02）：业务心跳已从 isolate 迁入本类，
-///   通过 [_startHeartbeat] / [_sendPing] / [_handlePong] 私有方法管理；
+/// - **心跳委托**（Phase 26 D-03）：业务心跳已从本类迁出到独立 [HeartbeatService]，
+///   本类只设置回调，不直接管理 Timer/PONG 订阅/超时检测；
 /// - **输出**：[events] 流（12 类事件）和 [currentHealth]（值快照）。
 ///
 /// ## 与 ConnectionGuardService 的关系 (D-09 / D-10)
@@ -43,15 +40,8 @@ class ConnectionHealthMonitor {
   /// 订阅的 Connection 实例（持有引用 = 订阅生命周期跟随 Connection Provider）。
   final GrpcConnection _connection;
 
-  /// 业务心跳 jitter 范围下界（秒）。30~60s 与 HTTP/2 keepalive 互补。
-  static const int _minPingSeconds = 30;
-
-  /// 业务心跳 jitter 范围上界（秒）。
-  static const int _maxPingSeconds = 60;
-
-  /// 测试可注入 Random，默认生产用 Random()。@visibleForTesting 暴露。
-  @visibleForTesting
-  final Random random;
+  /// 心跳服务（Phase 26 D-03 委托）：本类不再直接管理 Timer/PONG 订阅/超时检测。
+  late final HeartbeatService _heartbeatService;
 
   /// 12 类 ConnectionEvent 对外广播流。
   ///
@@ -75,45 +65,27 @@ class ConnectionHealthMonitor {
   /// - 收到 `disconnected` / `error` / `fatal` 时清空。
   DateTime? _connectedAt;
 
-  /// 业务心跳周期定时器（30~60s jitter）。
-  ///
-  /// - `null` 表示未启动（初始 / 未连接）；
-  /// - 在 `_handleEngineEvent` 收到 `connected` 时启动；
-  /// - 在 `disconnected` / `error` / `fatal` 时停止；
-  /// - 在 [dispose] 中强制取消。
-  Timer? _heartbeatTimer;
-
-  /// 最近一次 PING 发送时间戳（用于计算 RTT）。
-  ///
-  /// - `null` 表示当前未在等待 PONG（初始 / 收到 PONG 后 / 未连接）；
-  /// - 在 [_sendPing] 私有方法中设置；
-  /// - 在 [_handlePong] 中读取并清空。
-  ///
-  /// 注：`onPongEvent` 是 `Stream<void>`（不带时间戳），所以 RTT 只能通过
-  /// 客户端记录 "PING 发送时刻" + "PONG 到达时刻" 的差值来计算。
-  DateTime? _lastPingAt;
-
-  /// PONG 事件流订阅句柄，在 [dispose] 中取消。
-  StreamSubscription<void>? _pongSub;
-
-  /// PONG 超时 Timer（D-16）：业务 PING 发出后 8s 内未收 PONG -> markHeartbeatFailure。
-  static const Duration _pongTimeout = Duration(seconds: 8);
-  Timer? _pongTimeoutTimer;
-
-  /// 连续 PONG 超时次数（收到 PONG 时清零，超时时累加）。
-  int _consecutiveMisses = 0;
-
-  /// 注入 GrpcConnection，构造时立刻订阅 [GrpcConnection.onConnectionEvent] + [GrpcConnection.onPongEvent]。
+  /// 注入 GrpcConnection，构造时立刻订阅 [GrpcConnection.onConnectionEvent] +
+  /// 创建 [HeartbeatService] 委托心跳。
   ///
   /// Provider 构造时（参考 [connectionHealthMonitorProvider]）注入 Engine，
   /// 本类不构造 Engine 实例也不持有 Engine 生命周期——Engine 由 Provider 容器管理。
-  ///
-  /// [random] 可选注入（测试场景），默认生产用 [Random]()。
-  ConnectionHealthMonitor(this._connection, {Random? random})
-      : random = random ?? Random() {
+  ConnectionHealthMonitor(this._connection) {
     _connectionEventSub = _connection.onConnectionEvent.listen(_handleEngineEvent);
-    _setupPongListener();
-    _log.info('ConnectionHealthMonitor 已创建并订阅 connection.onConnectionEvent + onPongEvent');
+    _heartbeatService = HeartbeatService(
+      _connection,
+      onPongReceived: (rtt) {
+        recordLatency(rtt);
+        _currentHealth = ConnectionHealthCalculator.recordHeartbeat(
+          _currentHealth,
+          DateTime.now(),
+        );
+      },
+      onPongTimeout: (failure) {
+        _connection.markHeartbeatFailure(failure);
+      },
+    );
+    _log.info('ConnectionHealthMonitor 已创建（心跳委托给 HeartbeatService）');
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -132,7 +104,7 @@ class ConnectionHealthMonitor {
   /// 或订阅 [events] 流获取事件驱动更新通知。
   ConnectionHealth get currentHealth => _currentHealth;
 
-  /// 记录一次 RTT 延迟（由 PONG 探针 / 外部探针调用，22-03 接入）。
+  /// 记录一次 RTT 延迟（由 [HeartbeatService] 的 `onPongReceived` 回调调用）。
   ///
   /// 内部调用 [ConnectionHealthCalculator.updateLatency]（公开 API），
   /// 确保 healthScore 重算 + immutable 重建，不直接 mutate [_currentHealth]。
@@ -162,20 +134,14 @@ class ConnectionHealthMonitor {
     return DateTime.now().difference(anchor);
   }
 
-  /// 释放资源：取消 Engine 订阅 + 关闭事件流 + 停止心跳。
+  /// 释放资源：取消 Engine 订阅 + 关闭事件流 + 释放心跳服务。
   ///
   /// 由 Riverpod Provider 在 dispose 时触发（`ref.onDispose(monitor.dispose)`）。
   /// 多次调用幂等（null-check 保护）。
   Future<void> dispose() async {
+    await _heartbeatService.dispose();
     await _connectionEventSub?.cancel();
     _connectionEventSub = null;
-    await _pongSub?.cancel();
-    _pongSub = null;
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = null;
-    _pongTimeoutTimer?.cancel();
-    _pongTimeoutTimer = null;
-    _lastPingAt = null;
     if (!_eventController.isClosed) {
       await _eventController.close();
     }
@@ -189,11 +155,11 @@ class ConnectionHealthMonitor {
   /// Engine 状态变更 → ConnectionEvent 转换入口。
   ///
   /// 决策 D-01 / D-02 / D-05：Engine 仅暴露 5 值粗粒度 [ConnectionStateType]，
-  /// ConnectionHealthMonitor 内部状态机补充 7 类细粒度事件 + 启动/停止心跳调度。
+  /// ConnectionHealthMonitor 内部状态机补充 7 类细粒度事件。
   ///
-  /// 5 → 12 映射 + 心跳联动：
+  /// 5 → 12 映射 + 心跳委托：
   /// - `connecting` → [Connecting]
-  /// - `connected` → [Connected] + 设置 [_connectedAt] 锚点 + 启动心跳 ([_startHeartbeat])
+  /// - `connected` → [Connected] + 设置 [_connectedAt] 锚点 + 启动心跳（`_heartbeatService.start()`）
   /// - `disconnected` → [Disconnected]（reason: `networkLost`）+ 清空 [_connectedAt] + 停心跳
   /// - `error` → [FailedNetwork] + `recordFailure` 增量计数（DNS/TCP/TLS 类）+ 停心跳
   /// - `fatal` → [Failed]（code: `internalError`）+ `recordFailure` 终态失败 + 停心跳
@@ -212,12 +178,12 @@ class ConnectionHealthMonitor {
         _currentHealth = ConnectionHealthCalculator.resetFailures(
           _currentHealth,
         );
-        // 连接就绪 → 启动心跳周期 (D-02)
-        _startHeartbeat();
+        // 连接就绪 → 委托心跳给 HeartbeatService 启动周期 (D-03)
+        _heartbeatService.start();
         _emit(Connected(at: at));
       case ConnectionStateType.disconnected:
         _connectedAt = null;
-        _stopHeartbeat();
+        _heartbeatService.stop();
         _emit(const Disconnected(reason: DisconnectReason.networkLost));
       case ConnectionStateType.error:
         // 网络层错误（DNS/TCP/TLS），非 fatal → emit FailedNetwork + 增量计数
@@ -226,7 +192,7 @@ class ConnectionHealthMonitor {
           _currentHealth,
           (code: GrpcErrorCode.internalError, message: detail),
         );
-        _stopHeartbeat();
+        _heartbeatService.stop();
         // D-09: 退避预算耗尽时 emit BudgetExceeded
         if (_connection.isReconnectBlocked) {
           _emit(BudgetExceeded(
@@ -244,7 +210,7 @@ class ConnectionHealthMonitor {
           _currentHealth,
           (code: GrpcErrorCode.internalError, message: message),
         );
-        _stopHeartbeat();
+        _heartbeatService.stop();
         // D-09: 退避预算耗尽时 emit BudgetExceeded
         if (_connection.isReconnectBlocked) {
           _emit(BudgetExceeded(
@@ -347,127 +313,5 @@ class ConnectionHealthMonitor {
     if (!_eventController.isClosed) {
       _eventController.add(event);
     }
-  }
-
-  // ════════════════════════════════════════════════════════════════
-  // 心跳调度 (Phase 22-03 D-02 — 心跳控制器 已迁入本类)
-  // ════════════════════════════════════════════════════════════════
-
-  /// 启动业务心跳周期定时器（30~60s jitter）。
-  ///
-  /// 调用时机：[_handleEngineEvent] 收到 `ConnectionStateType.connected` 时。
-  /// 内部使用 [Random] 生成 jitter 间隔，避免与对端 keepalive 节奏耦合。
-  /// 已有 timer 会先取消（重入幂等）。
-  void _startHeartbeat() {
-    _heartbeatTimer?.cancel();
-    final seconds =
-        _minPingSeconds + random.nextInt(_maxPingSeconds - _minPingSeconds + 1);
-    // Timer 构造器接受 void Function() 回调，_sendPing 无参符合。
-    // 使用 Timer（不是 Timer.periodic）：_sendPing 内部会显式调用 _startHeartbeat()
-    // 调度下一轮，避免 periodic 在取消/重启时与停止逻辑耦合。
-    // ignore: prefer_function_declarations_over_variables
-    final callback = () => _sendPing();
-    _heartbeatTimer = Timer(Duration(seconds: seconds), callback);
-    _log.debug('_startHeartbeat: 调度 ${seconds}s 后首次 PING');
-  }
-
-  /// 停止业务心跳（取消 timer + 清空 [_lastPingAt]）。
-  ///
-  /// 调用时机：[dispose] / 收到 `disconnected` / `error` / `fatal` 时。
-  void _stopHeartbeat() {
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = null;
-    _lastPingAt = null;
-    _pongTimeoutTimer?.cancel();
-    _pongTimeoutTimer = null;
-  }
-
-  /// 心跳 tick 回调（Timer 触发）：发 PING + 锚定 [_lastPingAt] + 启动 PONG 超时 Timer。
-  ///
-  /// 使用 [GrpcConnection.sendImmediately] 通用 API（D-15 方案 A）发送 PING，
-  /// 不再依赖已删除的专用 PING 路径。
-  ///
-  /// 调度下一轮：再 schedule 一次 30~60s jitter（`_sendPing` 不自动 reschedule）。
-  void _sendPing() {
-    if (_eventController.isClosed) return; // disposed
-    _lastPingAt = DateTime.now();
-    _connection.sendImmediately(
-      method: 'system/ping',
-      requestId: 'ping-${_lastPingAt!.millisecondsSinceEpoch}',
-      requestBytes: const <int>[],
-      metadata: const {},
-    );
-    // 启动 PONG 超时 Timer（D-16）：8s 内未收 PONG -> markHeartbeatFailure
-    _pongTimeoutTimer?.cancel();
-    _pongTimeoutTimer = Timer(_pongTimeout, _onPongTimeout);
-    _log.debug('_sendPing: at=$_lastPingAt, PONG 超时 Timer 已启动 (${_pongTimeout.inSeconds}s)');
-    // 调度下一轮心跳（_sendPing 不自动 reschedule，必须显式排下一定时器）
-    _startHeartbeat();
-  }
-
-  /// PONG 到达处理（订阅 [GrpcConnection.onPongEvent] 的回调）。
-  ///
-  /// ## 重要签名
-  /// [GrpcConnection.onPongEvent] 是 `Stream<void>`（不带时间戳），所以本方法无参。
-  ///
-  /// 处理流程：
-  /// 1. 防御：`_lastPingAt == null` → 直接 return（可能收到非探活 PONG，如握手 PONG）
-  /// 2. 计算 RTT = `now - _lastPingAt`
-  /// 3. `recordLatency(rtt)` 写延迟 + 重算 healthScore
-  /// 4. `recordHeartbeat(now)` 更新 lastHeartbeat
-  /// 5. 清空 `_lastPingAt`
-  ///
-  /// 注：不再 emit `AuthDone(token: '')` 作为心跳 ack 标记（WR-04 修复）--
-  /// 心跳到达通过 `currentHealth.lastHeartbeat` + `latency` 变化体现，
-  /// 避免污染 `AuthDone` 的鉴权完成语义。
-  void _handlePong() {
-    final sentAt = _lastPingAt;
-    if (sentAt == null) {
-      // 可能收到握手 PONG 或 dispose 后迟到事件 — 静默忽略
-      _log.debug('_handlePong: _lastPingAt==null, 忽略非探活 PONG');
-      return;
-    }
-    // 取消 PONG 超时 Timer + 重置连续超时计数（D-16）
-    _pongTimeoutTimer?.cancel();
-    _pongTimeoutTimer = null;
-    _consecutiveMisses = 0;
-    final rtt = DateTime.now().difference(sentAt);
-    _lastPingAt = null;
-    recordLatency(rtt);
-    final now = DateTime.now();
-    _currentHealth = ConnectionHealthCalculator.recordHeartbeat(
-      _currentHealth,
-      now,
-    );
-    // 心跳 ack 通过 currentHealth.lastHeartbeat + latency 变化体现（WR-04: 不再 emit AuthDone）
-    _log.debug('_handlePong: rtt=$rtt, healthScore=${_currentHealth.healthScore}');
-  }
-
-  /// PONG 超时回调（D-16）：业务 PING 发出后 8s 内未收到 PONG。
-  ///
-  /// 检查 [_lastPingAt] 非空（即确实在等待 PONG），若非空调用
-  /// [GrpcConnection.markHeartbeatFailure] 触发 fatal 重连路径，
-  /// 由 [GrpcConnection._handleConnectionState] 内部 drain pool + 触发重连。
-  void _onPongTimeout() {
-    _pongTimeoutTimer = null;
-    if (_lastPingAt == null) return; // 已被 _handlePong 清空（迟到 Timer）
-    _consecutiveMisses++;
-    final sentAt = _lastPingAt;
-    _lastPingAt = null;
-    _log.warning(
-      '_onPongTimeout: PONG 超时 (sentAt=$sentAt, '
-      'consecutiveMisses=$_consecutiveMisses) -> markHeartbeatFailure',
-    );
-    _connection.markHeartbeatFailure(const PongTimeoutHeartbeatFailure());
-    // 停止心跳周期，等待重连后 _handleEngineEvent(connected) 重新 _startHeartbeat
-    _stopHeartbeat();
-  }
-
-  /// 订阅 [GrpcConnection.onPongEvent]，将 PONG 转发到 [_handlePong]。
-  ///
-  /// 在构造函数中调用一次，订阅句柄存在 [_pongSub] 字段，[dispose] 中取消。
-  void _setupPongListener() {
-    _pongSub = _connection.onPongEvent.listen((_) => _handlePong());
-    _log.debug('_setupPongListener: 已订阅 engine.onPongEvent');
   }
 }
