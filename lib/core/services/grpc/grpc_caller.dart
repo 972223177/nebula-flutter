@@ -68,6 +68,12 @@ class GrpcCaller {
   /// 暴露 [GrpcConnection] 供 [GrpcCodec] 读取 `currentToken`（D-08 Connection 持 token）。
   GrpcConnection get connection => _connection;
 
+  /// PendingPool 当前大小（Phase 27 D-04: 供 ConnectionMetricsNotifier 轮询）。
+  int get pendingPoolSize => _pool.size;
+
+  /// sendBuffer 当前大小（Phase 27 D-04: 供 ConnectionMetricsNotifier 轮询）。
+  int get bufferSize => _sendBuffer.length;
+
   // ── 自有状态 (Plan-2 阶段完整迁入, 不再通过 _connection.xxx 共享) ──
 
   /// 请求-响应匹配池 (D-21 行为零变更, 仅位置迁移)。

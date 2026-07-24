@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/ai/providers/sensitive_word_notifier.dart';
+import 'grpc/connection_event_logger.dart';
 import 'grpc/connection_provider.dart';
 import '../utils/nebula_logger.dart';
 import 'auth/token_manager.dart';
@@ -77,7 +78,8 @@ class AppStartup {
     // 4. 推送 + 断连补偿
     _container.read(pushEventRouterStartProvider);
     _container.read(reconnectCompensationStartProvider);
-    _log.info('推送 & 断连补偿已注册');
+    _container.read(connectionEventLoggerStartProvider); // D-06: 连接事件结构化日志
+    _log.info('推送 & 断连补偿 & 事件日志已注册');
 
     // 5. 敏感词词库同步（SVC-03）：订阅 SENSITIVE_WORD_UPDATED 推送 + 登录后拉取。
     //    读取即触发 Notifier.build（注册订阅 + 触发初始拉取），词库为空时 OutputFilter
