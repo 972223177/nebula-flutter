@@ -27,6 +27,7 @@ import '../features/home/ui/home_page.dart';
 import '../features/profile/ui/profile_page.dart';
 import '../features/settings/ui/ip_config_page.dart';
 import '../features/settings/ui/log_viewer_page.dart';
+import '../core/widgets/debug/connection_debug_page.dart';
 import '../features/settings/ui/settings_page.dart';
 import 'auth_guard.dart';
 import 'route_observer.dart';
@@ -217,6 +218,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         name: 'logViewer',
         pageBuilder: (context, state) =>
             platformPage(key: state.pageKey, child: const LogViewerPage(), name: state.matchedLocation, arguments: state.extra),
+      ),
+      GoRoute(
+        path: RoutePaths.connectionDebug,
+        name: 'connectionDebug',
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const ConnectionDebugPage(), name: state.matchedLocation, arguments: state.extra),
       ),
       // ── 联系人子页面 ──
       GoRoute(

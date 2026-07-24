@@ -85,6 +85,11 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
       routeName: 'logViewer',
     ),
     _DebugMenuEntry(
+      label: '连接状态',
+      icon: Icons.sensors,
+      routeName: 'connectionDebug',
+    ),
+    _DebugMenuEntry(
       label: '切换 host',
       icon: Icons.dns,
       routeName: 'ipConfig',

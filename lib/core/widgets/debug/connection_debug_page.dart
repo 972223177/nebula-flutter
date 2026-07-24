@@ -1,0 +1,160 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../services/grpc/connection_health.dart';
+import '../../services/grpc/connection_health_provider.dart';
+import '../../services/grpc/connection_metrics.dart';
+import '../../services/grpc/connection_metrics_provider.dart';
+import '../../services/grpc/connection_provider.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/aurora_colors.dart';
+import '../nebula_scaffold.dart';
+import '../nebula_app_bar.dart';
+
+/// 连接状态调试页面（Phase 27 D-03）。
+///
+/// Debug-only 页面，展示 ConnectionHealth 10 字段 + ReconnectStrategy detail
+/// + ConnectionMetrics 7 字段 + PendingPool / Buffer size。
+///
+/// 极光主题：暗色下 onDeep@0.06 debug Card 底色（与 server_clock_debug_section 一致）。
+class ConnectionDebugPage extends ConsumerWidget {
+  const ConnectionDebugPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // 极光主题派生（aurora-page-scaffold 模式）
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final auroraColors = theme.extension<AuroraColors>();
+    final isDark = theme.brightness == Brightness.dark;
+
+    final cardColor = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.06)
+        : scheme.surfaceContainerLow;
+    final fg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.8)
+        : scheme.onSurface;
+    final labelFg = isDark && auroraColors != null
+        ? auroraColors.onDeep.withValues(alpha: 0.5)
+        : scheme.onSurfaceVariant;
+
+    // 数据源
+    final monitor = ref.watch(connectionHealthMonitorProvider);
+    final health = monitor.currentHealth;
+    final connection = ref.watch(grpcConnectionProvider);
+    final caller = ref.watch(grpcCallerProvider);
+    final metrics = ref.watch(connectionMetricsProvider);
+
+    return NebulaScaffold(
+      appBar: const NebulaAppBar(title: Text('连接状态')),
+      body: ListView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        children: [
+          _section(context, 'ConnectionHealth', cardColor, fg, labelFg, [
+            _row('latency', '${health.latency.inMilliseconds}ms', fg, labelFg),
+            _row('lastHeartbeat', _fmtDateTime(health.lastHeartbeat), fg, labelFg),
+            _row('reconnectCount', '${health.reconnectCount}', fg, labelFg),
+            _row('uptime', _fmtDuration(health.uptime), fg, labelFg),
+            _row('consecutiveFailures', '${health.consecutiveFailures}', fg, labelFg),
+            _row('isInGrace', health.isInGrace ? '是' : '否', fg, labelFg),
+            _row('lastReconnectAt', _fmtDateTime(health.lastReconnectAt), fg, labelFg),
+            _row('lastError', health.lastError != null
+                ? 'code=${health.lastError!.code}, msg=${health.lastError!.message}' : 'null', fg, labelFg),
+            _row('healthScore', '${health.healthScore}/100', fg, labelFg),
+            _row('isAuthExpired', health.isAuthExpired ? '是' : '否', fg, labelFg),
+          ]),
+          const SizedBox(height: AppSpacing.md),
+          _section(context, 'ReconnectStrategy', cardColor, fg, labelFg, [
+            _row('detail', connection.strategy.detail, fg, labelFg),
+            _row('isBlocked', connection.isReconnectBlocked ? '是' : '否', fg, labelFg),
+          ]),
+          const SizedBox(height: AppSpacing.md),
+          _section(context, 'ConnectionMetrics', cardColor, fg, labelFg, [
+            _row('totalReconnects', '${metrics.totalReconnects}', fg, labelFg),
+            _row('lastRtt', '${metrics.lastRtt.inMilliseconds}ms', fg, labelFg),
+            _row('avgRtt', '${metrics.avgRtt.inMilliseconds}ms', fg, labelFg),
+            _row('backoffHits', '${metrics.backoffHits}', fg, labelFg),
+            _row('pendingPoolSize', '${metrics.pendingPoolSize}', fg, labelFg),
+            _row('bufferSize', '${metrics.bufferSize}', fg, labelFg),
+            _row('uptime', _fmtDuration(metrics.uptime), fg, labelFg),
+          ]),
+          const SizedBox(height: AppSpacing.md),
+          _section(context, 'Pool / Buffer', cardColor, fg, labelFg, [
+            _row('pendingPoolSize (live)', '${caller.pendingPoolSize}', fg, labelFg),
+            _row('bufferSize (live)', '${caller.bufferSize}', fg, labelFg),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  Widget _section(
+    BuildContext context,
+    String title,
+    Color cardColor,
+    Color fg,
+    Color labelFg,
+    List<Widget> children,
+  ) {
+    return Card(
+      color: cardColor,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                color: fg,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            ...children,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _row(String label, String value, Color fg, Color labelFg) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 160,
+            child: Text(
+              label,
+              style: TextStyle(color: labelFg, fontSize: 13),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(color: fg, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _fmtDateTime(DateTime? dt) {
+    if (dt == null) return 'null';
+    return '${dt.hour.toString().padLeft(2, '0')}:'
+        '${dt.minute.toString().padLeft(2, '0')}:'
+        '${dt.second.toString().padLeft(2, '0')}';
+  }
+
+  String _fmtDuration(Duration d) {
+    if (d == Duration.zero) return '0s';
+    final m = d.inMinutes;
+    final s = d.inSeconds % 60;
+    if (m > 0) return '${m}m ${s}s';
+    return '${s}s';
+  }
+}

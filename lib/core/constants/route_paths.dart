@@ -32,4 +32,5 @@ class RoutePaths {
   static const String debugPrefix = '/debug';
   static const String ipConfig = '/ip-config';
   static const String logViewer = '$debugPrefix/logs';
+  static const String connectionDebug = '$debugPrefix/connection';
 }
