@@ -22,14 +22,12 @@
 //   只验证 Monitor 本身逻辑。
 
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nebula_flutter/core/services/grpc/connection_event.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_health.dart';
-import 'package:nebula_flutter/core/services/grpc/connection_health_monitor.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_health_provider.dart';
 import 'fakes/fake_grpc_connection.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
@@ -43,21 +41,6 @@ class _FakeAuthNotifier extends AuthNotifier {
   AuthState build() => const AuthAuthenticated();
   @override
   Future<void> checkAuth() async {}
-}
-
-/// 确定性 Random：固定返回 nextInt(max) = value % max，避开 jitter 不确定性。
-class _FixedRandom implements Random {
-  final int value;
-  const _FixedRandom(this.value);
-
-  @override
-  bool nextBool() => value.isOdd;
-
-  @override
-  double nextDouble() => value.toDouble();
-
-  @override
-  int nextInt(int max) => max == 0 ? 0 : value % max;
 }
 
 /// Fake GrpcEngine — 同时控制 ConnectionStateEvent + PONG 流。
@@ -78,7 +61,6 @@ class _FakeEngine extends FakeGrpcConnection {
   Stream<void> get onPongEvent => _pongEventCtrl.stream;
 
   @override
-  @override
   void sendImmediately({
     required String method,
     required String requestId,
@@ -86,6 +68,16 @@ class _FakeEngine extends FakeGrpcConnection {
     required Map<String, String> metadata,
   }) {
     sendImmediatelyCount++;
+    if (pongOnProbe) {
+      _pongEventCtrl.add(null);
+    }
+  }
+
+  /// Phase 26: HeartbeatService 走 [GrpcConnection.sendPing]（Direction.PING 通道），
+  /// 测试需 override 此方法以模拟"fake PING → fake PONG"链路。
+  @override
+  void sendPing({String? requestId}) {
+    sendPingCount++;
     if (pongOnProbe) {
       _pongEventCtrl.add(null);
     }
@@ -166,18 +158,14 @@ void main() {
 
       // 业务 PING 由 heartbeat timer 30s 后自动触发（已在
       // connection_health_monitor_heartbeat_test 中覆盖），本场景验证
-      // ProviderScope 链路中 fake engine 的 sendImmediately + PONG 流
+      // ProviderScope 链路中 fake engine 的 sendPing + PONG 流
       // 与 Monitor 的 onPongEvent 订阅已正确打通。
-      engine.sendImmediately(
-        method: 'system/ping',
-        requestId: 'ping-test',
-        requestBytes: const <int>[],
-        metadata: const {},
-      ); // 触发 fake PONG
+      // Phase 26: 心跳从 system/ping 切换到 Direction.PING（sendPing）。
+      engine.sendPing(requestId: 'ping-test'); // 触发 fake PONG
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
-      // sendImmediately 调用一次
-      expect(engine.sendImmediatelyCount, 1);
+      // sendPing 调用一次
+      expect(engine.sendPingCount, 1);
       // 验证事件流至少收到 Connected（说明 ProviderScope + monitor.events 链路通）
       expect(events.whereType<Connected>(), isNotEmpty);
       // 验证 ProviderScope 中 monitor 实例可访问
@@ -296,16 +284,9 @@ void main() {
     });
 
     test('固定 Random 注入 → heartbeat jitter 确定性', () {
-      // 验证 Random 注入路径在 ProviderScope 下生效（虽然心跳 timer 需要等待，
-      // 这里只验证构造 + 字段可访问性）。
-      final engine = _FakeEngine();
-      final monitor = ConnectionHealthMonitor(engine, random: const _FixedRandom(0));
-      addTearDown(() async {
-        await monitor.dispose();
-        await engine.dispose();
-      });
-
-      expect(monitor.random, isA<_FixedRandom>());
-    });
+      // Phase 26 重构后:Random 注入已转移到 HeartbeatService（monitor 不再持有 random），
+      // 确定性验证见 test/core/services/grpc/heartbeat_service_test.dart。
+      // 本文件保留空 body + skip，避免破坏场景列表结构。
+    }, skip: 'Random 注入已迁出至 HeartbeatService — 见 heartbeat_service_test.dart');
   });
 }

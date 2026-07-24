@@ -38,6 +38,7 @@ class FakeGrpcConnection extends GrpcConnection {
 
   /// 调用计数器
   int sendImmediatelyCount = 0;
+  int sendPingCount = 0;
   int markHeartbeatFailureCount = 0;
   int forceReconnectCount = 0;
   int switchHostCount = 0;
@@ -83,6 +84,12 @@ class FakeGrpcConnection extends GrpcConnection {
     required Map<String, String> metadata,
   }) {
     sendImmediatelyCount++;
+  }
+
+  /// Phase 26: Direction.PING 心跳路径的计数器。
+  @override
+  void sendPing({String? requestId}) {
+    sendPingCount++;
   }
 
   @override

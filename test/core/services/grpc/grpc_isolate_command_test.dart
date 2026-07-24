@@ -58,6 +58,7 @@ void main() {
           paramsBytes: [1],
         ),
         const DisconnectCommand(),
+        const SendPingCommand(),
       ];
 
       for (final cmd in commands) {
@@ -65,9 +66,18 @@ void main() {
           ConnectCommand() => 'connect',
           SendRequestCommand() => 'send_request',
           DisconnectCommand() => 'disconnect',
+          SendPingCommand() => 'send_ping',
         };
         expect(label, isNotEmpty);
       }
+    });
+
+    test('SendPingCommand 构造正确（Phase 26 应用层心跳）', () {
+      const cmd = SendPingCommand();
+      expect(cmd.requestId, isNull);
+
+      const cmdWithId = SendPingCommand(requestId: 'ping-123');
+      expect(cmdWithId.requestId, equals('ping-123'));
     });
   });
 

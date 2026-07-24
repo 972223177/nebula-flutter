@@ -363,6 +363,32 @@ class GrpcConnection {
     );
   }
 
+  /// 应用层心跳 PING（Phase 26）。
+  ///
+  /// 通过 [SendPingCommand] 让 GrpcIsolate 直接写
+  /// `Envelope(direction: Direction.PING, request_id)` 到双向流——
+  /// **不经**业务 Dispatcher / AuthInterceptor。
+  ///
+  /// 与 [sendImmediately]（`system/ping`）的区别：
+  /// - **TTL 续期**：服务端收到 Direction.PING 会续 Presence 在线状态 TTL，
+  ///   是客户端**保持在线**的正确路径；
+  /// - **开销**：跳过业务 Dispatcher，比 `system/ping` 轻（无参数序列化、
+  ///   无 AuthInterceptor、无 Handler 注册）。
+  ///
+  /// 推荐调用方：[HeartbeatService]（30~60s jitter）。
+  /// `system/ping` 留给"建流后未登录预检"或"服务端诊断"等窄场景。
+  ///
+  /// [_isolateSendPort] 为空时（如未连接）静默丢弃——心跳未到连接尚未就绪
+  /// 是正常路径，不应抛异常打断上层调度。
+  void sendPing({String? requestId}) {
+    final port = _isolateSendPort;
+    if (port == null) {
+      _log.debug('sendPing: _isolateSendPort 为空（未连接），跳过');
+      return;
+    }
+    port.send(SendPingCommand(requestId: requestId));
+  }
+
   /// 心跳失败标记 API（D-16）— Plan-4 引入 [HeartbeatFailure] 异常后,
   /// Monitor 检测到 PONG 超时调用本方法触发 fatal 重连路径。
   ///

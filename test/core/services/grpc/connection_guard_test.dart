@@ -132,8 +132,9 @@ void main() {
 
     // L3 探活成功 → 不走 forceReconnect
     expect(fakeEngine.forceReconnectCount, 0);
-    // 探活调用发生
-    expect(fakeEngine.sendImmediatelyCount, 1);
+    // 探活调用发生（Phase 26 改走 sendPing）
+    expect(fakeEngine.sendPingCount, 1);
+    expect(fakeEngine.sendImmediatelyCount, 0);
   });
 
   // 探活超时 5s 是真实 wall-clock 定时,tester.pump 无法快进,
@@ -248,7 +249,7 @@ class _FakeEngine extends FakeGrpcConnection {
     forceReconnectCount++;
   }
 
-  @override
+  /// Phase 26: 心跳改走 Direction.PING（sendPing），保留 sendImmediately 兼容。
   @override
   void sendImmediately({
     required String method,
@@ -257,6 +258,11 @@ class _FakeEngine extends FakeGrpcConnection {
     required Map<String, String> metadata,
   }) {
     sendImmediatelyCount++;
+  }
+
+  @override
+  void sendPing({String? requestId}) {
+    sendPingCount++;
     if (pongOnProbe) {
       // 立即 emit PONG（探活成功）
       _pongEventCtrl.add(null);

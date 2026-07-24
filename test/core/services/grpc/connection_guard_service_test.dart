@@ -55,7 +55,7 @@ class _FakeEngine extends FakeGrpcConnection {
     forceReconnectCount++;
   }
 
-  @override
+  /// Phase 26: 心跳改走 Direction.PING（sendPing），保留 sendImmediately 兼容。
   @override
   void sendImmediately({
     required String method,
@@ -64,6 +64,11 @@ class _FakeEngine extends FakeGrpcConnection {
     required Map<String, String> metadata,
   }) {
     sendImmediatelyCount++;
+  }
+
+  @override
+  void sendPing({String? requestId}) {
+    sendPingCount++;
     if (pongOnProbe) {
       _pongEventCtrl.add(null);
     }
@@ -176,7 +181,9 @@ void main() {
 
         await simulateForeground(tester);
 
-        expect(fakeEngine.sendImmediatelyCount, 1);
+        // Phase 26: 前台探活改走 Direction.PING（sendPing）
+        expect(fakeEngine.sendPingCount, 1);
+        expect(fakeEngine.sendImmediatelyCount, 0);
         expect(fakeEngine.forceReconnectCount, 0);
         // checkAuth 一定会调用（确保 token 有效）
         expect(authNotifier.checkAuthCount, 1);
@@ -189,6 +196,8 @@ void main() {
         await simulateForeground(tester);
 
         expect(fakeEngine.forceReconnectCount, 1);
+        // 未连接时不发 PING
+        expect(fakeEngine.sendPingCount, 0);
         expect(fakeEngine.sendImmediatelyCount, 0);
         expect(authNotifier.checkAuthCount, 1);
       });
