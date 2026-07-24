@@ -114,9 +114,8 @@ class ConnectionGuardService {
       // 探活包由 ConnectionHealthMonitor._setupPongListener 接收并计算 RTT。
       // 此处不等待 PONG：monitor.events 会异步通知 Connected/Recovered，
       // TopNotification 由 _handleMonitorEvent 统一处理，避免 race。
-      // Phase 26 D-XX 迁移：原 sendImmediately('system/ping') 不续 Presence TTL
-      // （参见 heartbeat_service.dart KDoc），改走 Direction.PING 通道——
-      // 与 HeartbeatService 复用同一 PONG 监听，附带续 TTL 副作用。
+      // Phase 26 D-XX 协议切换：改走 Direction.PING 通道（不写 Dispatcher 路径），
+      // 服务端会续保 Presence online TTL。
       connection.sendPing(
         requestId: 'fg-ping-${now.millisecondsSinceEpoch}',
       );

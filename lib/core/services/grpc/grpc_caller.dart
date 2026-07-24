@@ -113,10 +113,12 @@ class GrpcCaller {
   GrpcCaller({
     required this._connection,
     required this._getToken,
-    this._maxBufferSize = 1000,
-    this._bufferTtl = const Duration(seconds: 60),
-    this._overflowStrategy = BufferOverflowStrategy.rejectNew,
-  }) {
+    int maxBufferSize = 1000,
+    Duration bufferTtl = const Duration(seconds: 60),
+    BufferOverflowStrategy overflowStrategy = BufferOverflowStrategy.rejectNew,
+  })  : _maxBufferSize = maxBufferSize,
+        _bufferTtl = bufferTtl,
+        _overflowStrategy = overflowStrategy {
     // 构造末尾同步启动 4 个订阅 (D-08/D-17/D-01)。
     // 失败时回滚已建 subscription 避免泄漏 (Pitfall #6)。
     // 注: Dart 自动剥离 `_` 前缀,外部调用仍用 `connection:` / `getToken:`。
@@ -206,19 +208,11 @@ class GrpcCaller {
       if (_sendBuffer.length >= _maxBufferSize) {
         if (_overflowStrategy == BufferOverflowStrategy.rejectNew) {
           _log.warning('send() 缓冲区已满 ($_maxBufferSize) -> rejectNew');
-          return const GrpcResponse(
-            code: GrpcErrorCode.bufferFull,
-            message: '缓冲区已满',
-          );
+          return const GrpcResponse(code: GrpcErrorCode.bufferFull, message: '缓冲区已满');
         } else {
           final oldest = _sendBuffer.removeAt(0);
           if (!oldest.completer.isCompleted) {
-            oldest.completer.complete(
-              const GrpcResponse(
-                code: GrpcErrorCode.connectionReset,
-                message: '缓冲区溢出，丢弃最老请求',
-              ),
-            );
+            oldest.completer.complete(GrpcResponse(code: GrpcErrorCode.connectionReset, message: '缓冲区溢出，丢弃最老请求'));
           }
           _log.info('send() 缓冲区已满 -> dropOldest, 丢弃: ${oldest.method}');
         }
@@ -354,17 +348,10 @@ class GrpcCaller {
       return false;
     });
     if (expired.isNotEmpty) {
-      _log.info(
-        'TTL 扫描: 移除 ${expired.length} 个过期缓冲请求 (${_bufferTtl.inSeconds}s)',
-      );
+      _log.info('TTL 扫描: 移除 ${expired.length} 个过期缓冲请求 (${_bufferTtl.inSeconds}s)');
       for (final req in expired) {
         if (!req.completer.isCompleted) {
-          req.completer.complete(
-            GrpcResponse(
-              code: GrpcErrorCode.connectionReset,
-              message: '缓冲请求超时(${_bufferTtl.inSeconds}s)',
-            ),
-          );
+          req.completer.complete(GrpcResponse(code: GrpcErrorCode.connectionReset, message: '缓冲请求超时(${_bufferTtl.inSeconds}s)'));
         }
       }
     }
@@ -379,10 +366,7 @@ class GrpcCaller {
   /// 手动触发 TTL 扫描（W1: 测试用，避免 6s 等待）。
   @visibleForTesting
   void scanTtlNow() {
-    _scanTtl(
-      _ttlTimer ?? Timer(const Duration(seconds: 0), () {})
-        ..cancel(),
-    );
+    _scanTtl(_ttlTimer ?? Timer(const Duration(seconds: 0), () {})..cancel());
   }
 
   Future<void> dispose() async {
@@ -459,9 +443,7 @@ class GrpcCaller {
   /// 所有 buffered request 的 自动触发 _handleConnectionState(false) 排空 pool + sendBuffer。
   void _drainSendBuffer(String message) {
     if (_sendBuffer.isEmpty) return;
-    _log.info(
-      'Caller drainSendBuffer: 排空 ${_sendBuffer.length} 个缓冲请求: $message',
-    );
+    _log.info('Caller drainSendBuffer: 排空 ${_sendBuffer.length} 个缓冲请求: $message');
     while (_sendBuffer.isNotEmpty) {
       final req = _sendBuffer.removeAt(0);
       if (!req.completer.isCompleted) {
@@ -487,19 +469,10 @@ class GrpcCaller {
       return;
     }
     // D-05: 优先级排序 (critical 先, 同优先级 FIFO)
-    final critical = _sendBuffer
-        .where((r) => r.priority == RequestPriority.critical)
-        .toList();
-    final normal = _sendBuffer
-        .where((r) => r.priority == RequestPriority.normal)
-        .toList();
-    _sendBuffer
-      ..clear()
-      ..addAll(critical)
-      ..addAll(normal);
-    _log.info(
-      'flushSendBuffer: 冲刷 ${_sendBuffer.length} 个缓冲请求 (critical: ${critical.length}, normal: ${normal.length})',
-    );
+    final critical = _sendBuffer.where((r) => r.priority == RequestPriority.critical).toList();
+    final normal = _sendBuffer.where((r) => r.priority == RequestPriority.normal).toList();
+    _sendBuffer..clear()..addAll(critical)..addAll(normal);
+    _log.info('flushSendBuffer: 冲刷 ${_sendBuffer.length} 个缓冲请求 (critical: ${critical.length}, normal: ${normal.length})');
     while (_sendBuffer.isNotEmpty) {
       final req = _sendBuffer.removeAt(0);
 
@@ -513,12 +486,7 @@ class GrpcCaller {
       if (!req.idempotent) {
         _log.info('flushSendBuffer: 非幂等请求不自动重发，drain: ${req.method}');
         if (!req.completer.isCompleted) {
-          req.completer.complete(
-            const GrpcResponse(
-              code: GrpcErrorCode.connectionReset,
-              message: '非幂等请求不自动重发',
-            ),
-          );
+          req.completer.complete(GrpcResponse(code: GrpcErrorCode.connectionReset, message: '非幂等请求不自动重发'));
         }
         continue;
       }

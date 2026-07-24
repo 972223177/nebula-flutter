@@ -109,13 +109,7 @@ class GrpcIsolate {
         }
         _sendRequest(c);
       case SendPingCommand c:
-        // 应用层心跳 PING：与握手 PING 复用 Direction.PING 通道，
-        // 区别在 request_id 关联（服务端用于日志 / 链路追踪）。
-        if (_handshakeState != _HandshakeState.established) {
-          _log.debug('SendPingCommand: 连接未就绪 ($_handshakeState)，跳过');
-          return;
-        }
-        _sendApplicationPing(c.requestId);
+        _sendApplicationPing(c);
       case DisconnectCommand _:
         _disconnect();
     }
@@ -153,13 +147,13 @@ class GrpcIsolate {
     _channel = ClientChannel(
       cmd.host,
       port: cmd.port,
-      options: const ChannelOptions(
+      options: ChannelOptions(
         credentials: kReleaseMode
-            ? ChannelCredentials.secure()
-            : ChannelCredentials.insecure(),
+            ? const ChannelCredentials.secure()
+            : const ChannelCredentials.insecure(),
         keepAlive: ClientKeepAliveOptions(
-          pingInterval: Duration(seconds: 30),
-          timeout: Duration(seconds: 10),
+          pingInterval: const Duration(seconds: 30),
+          timeout: const Duration(seconds: 10),
           permitWithoutCalls: true,
         ),
       ),
@@ -395,7 +389,7 @@ class GrpcIsolate {
             message: '$error',
           ),
         );
-      // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳
+        // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳
       case _HandshakeState.failed:
         _log.warning('failed 态再次收到流错误，忽略');
     }
@@ -428,7 +422,7 @@ class GrpcIsolate {
         _emit(
           const ConnectionStateEvent(type: ConnectionStateType.disconnected),
         );
-      // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳
+        // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳
       case _HandshakeState.failed:
         _log.debug('failed 态收到 onDone，忽略');
     }
@@ -509,32 +503,6 @@ class GrpcIsolate {
     _log.debug('_sendHandshakePing: PING 已发送');
   }
 
-  /// 发送应用层心跳 PING（Phase 26）。
-  ///
-  /// 走与握手 PING **相同**的 `Direction.PING` 通道，关键差异是：
-  /// 1. 由 [HeartbeatService] 周期性触发（30~60s jitter），非建流预检；
-  /// 2. 服务端收到后会**续期 Presence 在线状态 TTL**（参见 `envelope.proto`
-  ///    Direction 注释）—— 这是客户端保持"在线"状态的正确路径；
-  /// 3. `system/ping`（走 Request/Dispatcher）**不会**续 TTL，Presence 会
-  ///    静默过期。
-  ///
-  /// 调用方传入的 [requestId] 用于服务端日志关联；为空时自动生成。
-  void _sendApplicationPing(String? requestId) {
-    final ctrl = _requestController;
-    if (ctrl == null || ctrl.isClosed) {
-      _log.warning('_sendApplicationPing: requestController 不可用');
-      return;
-    }
-    final id = requestId ?? 'ping-${DateTime.now().microsecondsSinceEpoch}';
-    final envelope = Envelope(
-      direction: Direction.PING,
-      protocolVersion: _protocolVersion,
-      requestId: id,
-    );
-    ctrl.add(envelope.writeToBuffer());
-    _log.debug('_sendApplicationPing: PING 已发送 (id=$id)');
-  }
-
   /// 回复服务端 PING（发送 PONG Envelope）。
   void _sendPong() {
     final ctrl = _requestController;
@@ -544,5 +512,37 @@ class GrpcIsolate {
       protocolVersion: _protocolVersion,
     );
     ctrl.add(envelope.writeToBuffer());
+  }
+
+  /// 发送业务心跳 PING（Phase 26 D-XX 协议切换）。
+  ///
+  /// 与 [_sendHandshakePing] 的关键区别：
+  /// - **不更新状态机**：本方法只写 `Direction.PING` envelope 不动 [_handshakeState]，
+  ///   也不会启动/取消握手超时 timer；
+  /// - **服务端语义**：服务端收到 `Direction.PING` 会**续保 Presence online TTL**，
+  ///   保证客户端"在线"状态不静默过期——`system/ping`（Request/Dispatcher）路径**不会**续 TTL；
+  /// - **响应路径**：服务端 PONG 经 [`Envelope.direction == Direction.PONG`] 路径
+  ///   走 [_onPong]（established 态）转发为 [PongEvent]，由 [HeartbeatService] 订阅。
+  ///
+  /// 失败静默：连接未就绪 / controller 已关闭 / 已 disposed 时跳过 emit，
+  /// 避免打断上层调度（HeartbeatService 每 30~60s 重试）。
+  void _sendApplicationPing(SendPingCommand cmd) {
+    if (_disposed) return;
+    final ctrl = _requestController;
+    if (ctrl == null || ctrl.isClosed) {
+      _log.debug('_sendApplicationPing: requestController 不可用，跳过');
+      return;
+    }
+    if (!ctrl.hasListener) {
+      _log.debug('_sendApplicationPing: requestController 无 listener，跳过');
+      return;
+    }
+    final envelope = Envelope(
+      direction: Direction.PING,
+      requestId: cmd.requestId,
+      protocolVersion: _protocolVersion,
+    );
+    ctrl.add(envelope.writeToBuffer());
+    _log.debug('_sendApplicationPing: PING 已发送 (requestId=${cmd.requestId})');
   }
 }

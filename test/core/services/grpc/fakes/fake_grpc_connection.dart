@@ -86,7 +86,6 @@ class FakeGrpcConnection extends GrpcConnection {
     sendImmediatelyCount++;
   }
 
-  /// Phase 26: Direction.PING 心跳路径的计数器。
   @override
   void sendPing({String? requestId}) {
     sendPingCount++;

@@ -363,27 +363,25 @@ class GrpcConnection {
     );
   }
 
-  /// 应用层心跳 PING（Phase 26）。
+  /// 业务心跳探活（Phase 26 D-XX 协议切换）。
   ///
-  /// 通过 [SendPingCommand] 让 GrpcIsolate 直接写
-  /// `Envelope(direction: Direction.PING, request_id)` 到双向流——
-  /// **不经**业务 Dispatcher / AuthInterceptor。
+  /// 与 [sendImmediately] 的关键区别：
+  /// - **走专用 envelope 通道**：本方法发送 `SendPingCommand` → [GrpcIsolate] 写
+  ///   `Envelope(direction: Direction.PING, requestId)`，**不**走业务 Dispatcher /
+  ///   AuthInterceptor / response 处理；
+  /// - **服务端语义**：服务端 [Direction.PING] 会**续保 Presence online TTL**，
+  ///   保证客户端"在线"状态不静默过期——`system/ping`（Request/Dispatcher）**不会**续 TTL；
+  /// - **响应路径**：服务端 PONG 走 [onPongEvent] 流（不是 Dispatcher 响应），
+  ///   [HeartbeatService] 直接订阅 `connection.onPongEvent` 即可。
   ///
-  /// 与 [sendImmediately]（`system/ping`）的区别：
-  /// - **TTL 续期**：服务端收到 Direction.PING 会续 Presence 在线状态 TTL，
-  ///   是客户端**保持在线**的正确路径；
-  /// - **开销**：跳过业务 Dispatcher，比 `system/ping` 轻（无参数序列化、
-  ///   无 AuthInterceptor、无 Handler 注册）。
+  /// **失败静默**：`_isolateSendPort == null` 时跳过（连接未就绪或已 dispose），避免
+  /// 打断上层调度——[HeartbeatService] 每 30~60s 重试，无需向调用方报错。
   ///
-  /// 推荐调用方：[HeartbeatService]（30~60s jitter）。
-  /// `system/ping` 留给"建流后未登录预检"或"服务端诊断"等窄场景。
-  ///
-  /// [_isolateSendPort] 为空时（如未连接）静默丢弃——心跳未到连接尚未就绪
-  /// 是正常路径，不应抛异常打断上层调度。
+  /// `system/ping` 保留用于"建流后未登录的预检"或"服务端诊断"等窄场景。
   void sendPing({String? requestId}) {
     final port = _isolateSendPort;
     if (port == null) {
-      _log.debug('sendPing: _isolateSendPort 为空（未连接），跳过');
+      _log.debug('sendPing: _isolateSendPort 未就绪，跳过');
       return;
     }
     port.send(SendPingCommand(requestId: requestId));

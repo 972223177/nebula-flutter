@@ -1,11 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-
 import '../../utils/nebula_logger.dart';
 import 'connection_event.dart';
 // BudgetExceeded is defined in connection_event.dart
-import '../../errors/heartbeat_failure.dart';
 import 'connection_health.dart';
 import 'connection_health_calculator.dart';
 import 'grpc_connection.dart';
@@ -71,68 +68,24 @@ class ConnectionHealthMonitor {
   ///
   /// Provider 构造时（参考 [connectionHealthMonitorProvider]）注入 Engine，
   /// 本类不构造 Engine 实例也不持有 Engine 生命周期——Engine 由 Provider 容器管理。
-  ///
-  /// [heartbeatServiceFactory] 是 Phase 26 D-XX 新增的注入点：测试场景可注入
-  /// 自定义 HeartbeatService（短 interval / 自定义 Random / 自定义回调），
-  /// 验证 Monitor ↔ HeartbeatService 协作（默认 null 时按生产参数创建）。
-  ConnectionHealthMonitor(
-    this._connection, {
-    HeartbeatService Function(GrpcConnection)? heartbeatServiceFactory,
-  }) {
-    _connectionEventSub = _connection.onConnectionEvent.listen(_handleEngineEvent);
-    if (heartbeatServiceFactory != null) {
-      // Phase 26 D-XX：测试场景可注入自定义 HeartbeatService（短 interval / Random），
-      // 回调由 Monitor 通过 [bindHeartbeatCallbacks] 后置绑定，避免 factory 构造时
-      // 引用 Monitor 的循环依赖。
-      _heartbeatService = heartbeatServiceFactory(_connection);
-    } else {
-      _heartbeatService = HeartbeatService(
-        _connection,
-        onPongReceived: (rtt) {
-          recordLatency(rtt);
-          _currentHealth = ConnectionHealthCalculator.recordHeartbeat(
-            _currentHealth,
-            DateTime.now(),
-          );
-        },
-        onPongTimeout: (failure) {
-          _connection.markHeartbeatFailure(failure);
-        },
-      );
-    }
-    _log.info('ConnectionHealthMonitor 已创建（心跳委托给 HeartbeatService）');
-  }
-
-  /// Phase 26 D-XX：测试场景在 [heartbeatServiceFactory] 注入自定义 HeartbeatService
-  /// 后，可通过本方法后置绑定回调（生产代码不应调用）。
-  ///
-  /// 示例用法：
-  /// ```dart
-  /// monitor = ConnectionHealthMonitor(engine, heartbeatServiceFactory: ...);
-  /// monitor.bindHeartbeatCallbacks(
-  ///   onPongReceived: (rtt) => monitor.recordLatency(rtt),
-  ///   onPongTimeout: (failure) => monitor.markHeartbeatFailure(failure),
-  /// );
-  /// ```
-  @visibleForTesting
-  void bindHeartbeatCallbacks({
-    void Function(Duration rtt)? onPongReceived,
-    void Function(HeartbeatFailure failure)? onPongTimeout,
-  }) {
-    _heartbeatService.bindCallbacks(
-      onPongReceived: onPongReceived ??
-          (rtt) {
-            recordLatency(rtt);
-            _currentHealth = ConnectionHealthCalculator.recordHeartbeat(
-              _currentHealth,
-              DateTime.now(),
-            );
-          },
-      onPongTimeout: onPongTimeout ??
-          (failure) {
-            _connection.markHeartbeatFailure(failure);
-          },
+  ConnectionHealthMonitor(this._connection) {
+    _connectionEventSub = _connection.onConnectionEvent.listen(
+      _handleEngineEvent,
     );
+    _heartbeatService = HeartbeatService(
+      _connection,
+      onPongReceived: (rtt) {
+        recordLatency(rtt);
+        _currentHealth = ConnectionHealthCalculator.recordHeartbeat(
+          _currentHealth,
+          DateTime.now(),
+        );
+      },
+      onPongTimeout: (failure) {
+        _connection.markHeartbeatFailure(failure);
+      },
+    );
+    _log.info('ConnectionHealthMonitor 已创建（心跳委托给 HeartbeatService）');
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -160,7 +113,9 @@ class ConnectionHealthMonitor {
       _currentHealth,
       rtt,
     );
-    _log.debug('recordLatency: rtt=$rtt, healthScore=${_currentHealth.healthScore}');
+    _log.debug(
+      'recordLatency: rtt=$rtt, healthScore=${_currentHealth.healthScore}',
+    );
   }
 
   /// 当前会话的 connected 锚点时间戳（最近一次 connect 成功时设置）。
@@ -242,11 +197,13 @@ class ConnectionHealthMonitor {
         _heartbeatService.stop();
         // D-09: 退避预算耗尽时 emit BudgetExceeded
         if (_connection.isReconnectBlocked) {
-          _emit(BudgetExceeded(
-            retryCount: _connection.currentRetryCount,
-            hourlyRetryCount: _connection.hourlyRetryCount,
-            reason: detail,
-          ));
+          _emit(
+            BudgetExceeded(
+              retryCount: _connection.currentRetryCount,
+              hourlyRetryCount: _connection.hourlyRetryCount,
+              reason: detail,
+            ),
+          );
         } else {
           _emit(FailedNetwork(detail: detail));
         }
@@ -260,11 +217,13 @@ class ConnectionHealthMonitor {
         _heartbeatService.stop();
         // D-09: 退避预算耗尽时 emit BudgetExceeded
         if (_connection.isReconnectBlocked) {
-          _emit(BudgetExceeded(
-            retryCount: _connection.currentRetryCount,
-            hourlyRetryCount: _connection.hourlyRetryCount,
-            reason: message,
-          ));
+          _emit(
+            BudgetExceeded(
+              retryCount: _connection.currentRetryCount,
+              hourlyRetryCount: _connection.hourlyRetryCount,
+              reason: message,
+            ),
+          );
         } else {
           _emit(Failed(code: GrpcErrorCode.internalError, message: message));
         }
@@ -344,9 +303,7 @@ class ConnectionHealthMonitor {
         //（isReconnectBlocked 检查已在 _handleEngineEvent fatal case 完成）
         _emit(event);
       case Recovered(:final DateTime at):
-        _currentHealth = ConnectionHealthCalculator.exitGrace(
-          _currentHealth,
-        );
+        _currentHealth = ConnectionHealthCalculator.exitGrace(_currentHealth);
         _currentHealth = ConnectionHealthCalculator.recordHeartbeat(
           _currentHealth,
           at,

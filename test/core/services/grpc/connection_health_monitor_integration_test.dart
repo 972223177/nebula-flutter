@@ -60,21 +60,8 @@ class _FakeEngine extends FakeGrpcConnection {
   @override
   Stream<void> get onPongEvent => _pongEventCtrl.stream;
 
-  @override
-  void sendImmediately({
-    required String method,
-    required String requestId,
-    required List<int> requestBytes,
-    required Map<String, String> metadata,
-  }) {
-    sendImmediatelyCount++;
-    if (pongOnProbe) {
-      _pongEventCtrl.add(null);
-    }
-  }
-
-  /// Phase 26: HeartbeatService 走 [GrpcConnection.sendPing]（Direction.PING 通道），
-  /// 测试需 override 此方法以模拟"fake PING → fake PONG"链路。
+  /// Phase 26 D-XX 协议切换:HeartbeatService 心跳走 [sendPing]（Direction.PING
+  /// 通道），而非 [sendImmediately]（`system/ping`）。 测 [sendPingCount] 验证 PING 触发。
   @override
   void sendPing({String? requestId}) {
     sendPingCount++;
@@ -160,7 +147,6 @@ void main() {
       // connection_health_monitor_heartbeat_test 中覆盖），本场景验证
       // ProviderScope 链路中 fake engine 的 sendPing + PONG 流
       // 与 Monitor 的 onPongEvent 订阅已正确打通。
-      // Phase 26: 心跳从 system/ping 切换到 Direction.PING（sendPing）。
       engine.sendPing(requestId: 'ping-test'); // 触发 fake PONG
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
@@ -282,11 +268,5 @@ void main() {
       await sub.cancel();
       await engine.dispose();
     });
-
-    test('固定 Random 注入 → heartbeat jitter 确定性', () {
-      // Phase 26 重构后:Random 注入已转移到 HeartbeatService（monitor 不再持有 random），
-      // 确定性验证见 test/core/services/grpc/heartbeat_service_test.dart。
-      // 本文件保留空 body + skip，避免破坏场景列表结构。
-    }, skip: 'Random 注入已迁出至 HeartbeatService — 见 heartbeat_service_test.dart');
   });
 }

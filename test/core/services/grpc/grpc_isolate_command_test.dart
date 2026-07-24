@@ -49,6 +49,16 @@ void main() {
       expect(cmd.requestId, isNull);
     });
 
+    test('SendPingCommand 构造正确', () {
+      const cmd = SendPingCommand(requestId: 'ping-1');
+      expect(cmd.requestId, equals('ping-1'));
+    });
+
+    test('SendPingCommand requestId 可省略', () {
+      const cmd = SendPingCommand();
+      expect(cmd.requestId, isNull);
+    });
+
     test('所有命令类型可通过 sealed switch 匹配', () {
       final List<IsolateCommand> commands = [
         const ConnectCommand(host: 'h'),
@@ -57,27 +67,19 @@ void main() {
           method: 'm',
           paramsBytes: [1],
         ),
+        const SendPingCommand(requestId: 'ping-1'),
         const DisconnectCommand(),
-        const SendPingCommand(),
       ];
 
       for (final cmd in commands) {
         final label = switch (cmd) {
           ConnectCommand() => 'connect',
           SendRequestCommand() => 'send_request',
-          DisconnectCommand() => 'disconnect',
           SendPingCommand() => 'send_ping',
+          DisconnectCommand() => 'disconnect',
         };
         expect(label, isNotEmpty);
       }
-    });
-
-    test('SendPingCommand 构造正确（Phase 26 应用层心跳）', () {
-      const cmd = SendPingCommand();
-      expect(cmd.requestId, isNull);
-
-      const cmdWithId = SendPingCommand(requestId: 'ping-123');
-      expect(cmdWithId.requestId, equals('ping-123'));
     });
   });
 

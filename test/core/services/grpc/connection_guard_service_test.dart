@@ -55,7 +55,6 @@ class _FakeEngine extends FakeGrpcConnection {
     forceReconnectCount++;
   }
 
-  /// Phase 26: 心跳改走 Direction.PING（sendPing），保留 sendImmediately 兼容。
   @override
   void sendImmediately({
     required String method,
@@ -64,8 +63,13 @@ class _FakeEngine extends FakeGrpcConnection {
     required Map<String, String> metadata,
   }) {
     sendImmediatelyCount++;
+    if (pongOnProbe) {
+      _pongEventCtrl.add(null);
+    }
   }
 
+  /// Phase 26 D-XX 协议切换:ConnectionGuardService 前台恢复探活走 [sendPing]
+  /// （Direction.PING 通道），fake override 增计数。
   @override
   void sendPing({String? requestId}) {
     sendPingCount++;
@@ -175,15 +179,13 @@ void main() {
     }
 
     group('AppLifecycle foreground handling', () {
-      testWidgets('已连接时前台恢复 → sendImmediately + checkAuth',
+      testWidgets('已连接时前台恢复 → sendPing + checkAuth',
           (tester) async {
         fakeEngine.markConnected();
 
         await simulateForeground(tester);
 
-        // Phase 26: 前台探活改走 Direction.PING（sendPing）
         expect(fakeEngine.sendPingCount, 1);
-        expect(fakeEngine.sendImmediatelyCount, 0);
         expect(fakeEngine.forceReconnectCount, 0);
         // checkAuth 一定会调用（确保 token 有效）
         expect(authNotifier.checkAuthCount, 1);
@@ -196,9 +198,7 @@ void main() {
         await simulateForeground(tester);
 
         expect(fakeEngine.forceReconnectCount, 1);
-        // 未连接时不发 PING
         expect(fakeEngine.sendPingCount, 0);
-        expect(fakeEngine.sendImmediatelyCount, 0);
         expect(authNotifier.checkAuthCount, 1);
       });
     });

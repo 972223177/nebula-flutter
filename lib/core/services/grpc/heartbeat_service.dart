@@ -17,17 +17,7 @@ import 'grpc_connection.dart';
 /// - **两层心跳**（D-01/D-02 + D-05）：
 ///   - Transport keepalive：HTTP/2 PING 帧，由 `GrpcIsolate._createChannel`
 ///     的 `ChannelOptions.keepAlive` 配置（**固定 30s**，无 jitter）。
-///   - Application heartbeat：本服务负责，[Direction.PING] envelope
-///     （**30~60s jitter**，经 [GrpcConnection.sendPing]）。
-///
-/// - **为什么走 Direction.PING 而不是 `system/ping` RPC**：
-///   - `Direction.PING` 是 envelope 协议层的控制帧，由 [GrpcIsolate] 直接
-///     写双向流，**不经**业务 Dispatcher / AuthInterceptor；
-///   - 服务端收到 `Direction.PING` 会**续期 Presence 在线状态 TTL**，
-///     保证客户端"在线"状态不静默过期——`system/ping`（Request/Dispatcher）
-///     **不会**续 TTL，是个坑；
-///   - `system/ping` 留给"建流后未登录的预检"或"服务端诊断"等窄场景。
-///   （参见 `envelope.proto` Direction 注释 + Phase 26 决策 D-XX）
+///   - Application heartbeat：本服务负责，`system/ping` RPC（**30~60s jitter**）。
 ///
 /// - **回调通知**：本服务只负责心跳调度 + RTT 计算 + 超时检测，
 ///   health 字段更新与 fatal 重连通过回调通知 [ConnectionHealthMonitor]：
@@ -53,13 +43,7 @@ class HeartbeatService {
   /// 心跳最大间隔（默认 60s，弱网时）。可注入用于测试。
   final Duration maxInterval;
 
-  /// PONG 超时阈值（默认 12s）。
-  ///
-  /// 客户端仅等待服务端 PONG 应答；与 `keepAliveTimeout`（服务端 HTTP/2
-  /// keepalive 超时，约 10s 量级）解耦——本值管"这次探没回就重连"，与
-  /// [minInterval]（管"多久探一次"）独立。
-  /// 取值建议 10~15s（Phase 26 D-XX）：太短会在弱网下误杀，太长则延迟
-  /// 断开检测。
+  /// PONG 超时阈值（默认 8s，与现有 D-16 一致）。
   final Duration pongTimeout;
 
   /// 注入 Random 供测试确定性验证 jitter 间隔。生产用 `Random()`。
@@ -67,11 +51,11 @@ class HeartbeatService {
   final Random random;
 
   /// PONG 到达回调，参数为 RTT 延迟。Monitor 用此更新 health.latency / lastHeartbeat。
-  void Function(Duration rtt)? onPongReceived;
+  final void Function(Duration rtt)? onPongReceived;
 
   /// PONG 超时回调，参数为强类型 HeartbeatFailure。Monitor 用此触发
   /// `connection.markHeartbeatFailure(failure)` 走 fatal 重连路径。
-  void Function(HeartbeatFailure failure)? onPongTimeout;
+  final void Function(HeartbeatFailure failure)? onPongTimeout;
 
   Timer? _heartbeatTimer;
   Timer? _pongTimeoutTimer;
@@ -83,7 +67,7 @@ class HeartbeatService {
     this._connection, {
     this.minInterval = const Duration(seconds: 30),
     this.maxInterval = const Duration(seconds: 60),
-    this.pongTimeout = const Duration(seconds: 12),
+    this.pongTimeout = const Duration(seconds: 8),
     Random? random,
     this.onPongReceived,
     this.onPongTimeout,
@@ -97,19 +81,16 @@ class HeartbeatService {
 
   /// 启动心跳周期（幂等：已有 timer 先取消）。
   ///
-  /// jitter = `minInterval + random * (maxInterval - minInterval)`，以毫秒精度
-  /// 计算（Phase 26 D-XX 修正：原先用 `inSeconds` 对亚秒级 interval 会截断成 0，
-  /// 导致测试场景与"心跳过密"无限触发）。
+  /// jitter = `minInterval.inSeconds + random.nextInt(maxInterval - minInterval + 1)`。
   /// 使用 Timer（非 periodic）：`_sendPing` 内部会显式 reschedule，
   /// 避免 periodic 在取消/重启时与停止逻辑耦合。
   void start() {
     _heartbeatTimer?.cancel();
-    final minMs = minInterval.inMilliseconds;
-    final maxMs = maxInterval.inMilliseconds;
-    final span = maxMs - minMs + 1;
-    final ms = minMs + (span > 0 ? random.nextInt(span) : 0);
-    _heartbeatTimer = Timer(Duration(milliseconds: ms), _sendPing);
-    _log.debug('start: 调度 ${ms}ms 后首次 PING');
+    final span = maxInterval.inSeconds - minInterval.inSeconds + 1;
+    final seconds =
+        minInterval.inSeconds + (span > 0 ? random.nextInt(span) : 0);
+    _heartbeatTimer = Timer(Duration(seconds: seconds), _sendPing);
+    _log.debug('start: 调度 ${seconds}s 后首次 PING');
   }
 
   /// 停止心跳：取消所有 timer + 清空 `_lastPingAt`。
@@ -145,20 +126,6 @@ class HeartbeatService {
     onPongReceived?.call(rtt);
   }
 
-
-  /// Phase 26 D-XX：后置绑定 onPongReceived / onPongTimeout 回调。
-  /// 设计动机：[ConnectionHealthMonitor] 通过 [heartbeatServiceFactory]
-  /// 注入自定义 HeartbeatService 时，factory 闭包引用 Monitor 会形成循环
-  /// 依赖（factory 在 Monitor 构造时同步执行）。本方法允许 Monitor 构造后
-  /// 再绑定回调，避免循环。
-  void bindCallbacks({
-    void Function(Duration rtt)? onPongReceived,
-    void Function(HeartbeatFailure failure)? onPongTimeout,
-  }) {
-    if (onPongReceived != null) this.onPongReceived = onPongReceived;
-    if (onPongTimeout != null) this.onPongTimeout = onPongTimeout;
-  }
-
   /// 释放资源：取消 PONG 订阅 + 所有 Timer + 清空状态。
   ///
   /// 由 Riverpod Provider 销毁时调用（`ref.onDispose(service.dispose)`）。
@@ -176,38 +143,20 @@ class HeartbeatService {
   // ════════════════════════════════════════════════════════════════
 
   /// 心跳 tick 回调（Timer 触发）：发 PING + 锚定 `_lastPingAt` + 启动 PONG 超时 Timer。
-  ///
-  /// 语义变更（Phase 26 D-XX）：每次 PING **独立启动一个 PONG 超时窗口**，与
-  /// 已存在的 PONG timer 并存（**不**取消旧的）。语义类比 TCP keepalive——
-  /// 每次探测有自己的超时窗口，第一个超时的探测即视为心跳失败。
-  ///
-  /// 旧实现每次新 PING 都**重置** PONG timer，会导致 `minInterval < pongTimeout`
-  /// 时 PONG 永远来不及触发就被新 PING 取消（也使测试场景不可达）。修复后行为：
-  ///
-  /// **A. PONG 已到达**（[handlePong]）：
-  /// - 清空 `_lastPingAt` + cancel 当前 `_pongTimeoutTimer`（最新 timer）；
-  /// - 残留旧 timer 触发时 `_lastPingAt == null` → [_onPongTimeout] early-return；
-  ///   ✅ 不会重复触发 fatal。
-  ///
-  /// **B. PONG 永不到达**（per-probe 失败，user spec "这次探没回就重连"）：
-  /// - 每个 PING 的 timer **独立**触发；第一个超时的 timer 走 [_onPongTimeout]，
-  ///   触发 `onPongTimeout` → `markHeartbeatFailure` → `stop()`；
-  /// - 后续 timer 触发时 `_lastPingAt` 已被 `stop()` 清空 → early-return；
-  ///   ✅ 仅 fatal **一次**（不会误判"健康的新 PING"为失败）。
   void _sendPing() {
     _lastPingAt = DateTime.now();
-    // 通过 GrpcConnection.sendPing 走 Direction.PING 通道：
+    // 通过 GrpcConnection.sendPing 走 Direction.PING 通道（Phase 26 D-XX 协议切换）：
     // - 经 [GrpcIsolate._sendApplicationPing] 直接写
-    //   `Envelope(direction: Direction.PING, request_id)`，不经 Dispatcher；
+    //   `Envelope(direction: Direction.PING, requestId)`，不经 Dispatcher；
     // - 服务端会续 Presence TTL（保证"在线"状态）；
     // - 失败静默（_isolateSendPort 为空时跳过），避免打断上层调度。
     _connection.sendPing(
       requestId: 'ping-${_lastPingAt!.millisecondsSinceEpoch}',
     );
-    // 启动 PONG 超时 Timer（D-16）：**独立**窗口，不取消已有 timer
-    // （参见本方法 KDoc 关于"每个 PING 独立窗口"的语义说明）
+    // 启动 PONG 超时 Timer（D-16）：pongTimeout 内未收 PONG -> markHeartbeatFailure
+    _pongTimeoutTimer?.cancel();
     _pongTimeoutTimer = Timer(pongTimeout, _onPongTimeout);
-    _log.debug('_sendPing: at=$_lastPingAt, PONG 超时 Timer 已启动 (${pongTimeout.inMilliseconds}ms)');
+    _log.debug('_sendPing: at=$_lastPingAt, PONG 超时 Timer 已启动 (${pongTimeout.inSeconds}s)');
     // 调度下一轮（_sendPing 不自动 reschedule）
     start();
   }
