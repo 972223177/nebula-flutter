@@ -58,8 +58,12 @@ class _E2EFakeEngine extends FakeGrpcConnection {
 
   bool pongOnProbe = true;
 
+  @override
+  // ignore: overridden_fields
   final connectionEventController =
       StreamController<ConnectionStateEvent>.broadcast();
+  @override
+  // ignore: overridden_fields
   final pongEventController = StreamController<void>.broadcast();
 
   @override
@@ -96,10 +100,7 @@ class _E2EFakeEngine extends FakeGrpcConnection {
   /// 模拟网络断开(单向):fatal error 推送。
   void simulateNetworkLost({String detail = 'DNS timeout'}) {
     connectionEventController.add(
-      ConnectionStateEvent(
-        type: ConnectionStateType.error,
-        message: detail,
-      ),
+      ConnectionStateEvent(type: ConnectionStateType.error, message: detail),
     );
     connectionEventController.add(
       const ConnectionStateEvent(type: ConnectionStateType.disconnected),
@@ -114,10 +115,7 @@ class _E2EFakeEngine extends FakeGrpcConnection {
   /// 模拟 fatal 终态失败(连接彻底失败,需要重新登录)。
   void simulateFatalFailure({String message = 'protocol broken'}) {
     connectionEventController.add(
-      ConnectionStateEvent(
-        type: ConnectionStateType.fatal,
-        message: message,
-      ),
+      ConnectionStateEvent(type: ConnectionStateType.fatal, message: message),
     );
   }
 
@@ -184,8 +182,9 @@ void main() {
 
   // ──────────── 6 lifecycle scenarios ────────────
 
-  testWidgets('lifecycle 1: App 启动 → ConnectionHealthMonitor 创建 → 初始 state',
-      (tester) async {
+  testWidgets('lifecycle 1: App 启动 → ConnectionHealthMonitor 创建 → 初始 state', (
+    tester,
+  ) async {
     // 1. 验证 ProviderScope 已正确注入 monitor 实例
     expect(monitor, isNotNull);
     expect(monitor.currentHealth, ConnectionHealth.initial);
@@ -202,8 +201,9 @@ void main() {
     // 重新读 Provider 应触发重建(下一次 read)
   });
 
-  testWidgets('lifecycle 2: 连接建立 → AuthInProgress → AuthDone → Connected',
-      (tester) async {
+  testWidgets('lifecycle 2: 连接建立 → AuthInProgress → AuthDone → Connected', (
+    tester,
+  ) async {
     // 模拟 Engine 状态机:connecting → connected
     engine.simulateConnection();
     await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -223,39 +223,41 @@ void main() {
     expect(lastSnapshot.uptime, Duration.zero);
   });
 
-  testWidgets('lifecycle 3: 网络断开 → Disconnected(networkLost) → TopNotification',
-      (tester) async {
-    // 先连上拿到 connectedAt
-    engine.simulateConnection();
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    expect(monitor.connectedAt, isNotNull);
+  testWidgets(
+    'lifecycle 3: 网络断开 → Disconnected(networkLost) → TopNotification',
+    (tester) async {
+      // 先连上拿到 connectedAt
+      engine.simulateConnection();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(monitor.connectedAt, isNotNull);
 
-    // 模拟网络断开:error + disconnected
-    engine.simulateNetworkLost(detail: 'DNS timeout');
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+      // 模拟网络断开:error + disconnected
+      engine.simulateNetworkLost(detail: 'DNS timeout');
+      await Future<void>.delayed(const Duration(milliseconds: 200));
 
-    // 验证 Disconnected(networkLost) + FailedNetwork 都已 emit
-    final disconnectedEvents =
-        recorder.events.whereType<Disconnected>().toList();
-    expect(disconnectedEvents, isNotEmpty);
-    expect(
-      disconnectedEvents.first.reason,
-      DisconnectReason.networkLost,
-    );
+      // 验证 Disconnected(networkLost) + FailedNetwork 都已 emit
+      final disconnectedEvents = recorder.events
+          .whereType<Disconnected>()
+          .toList();
+      expect(disconnectedEvents, isNotEmpty);
+      expect(disconnectedEvents.first.reason, DisconnectReason.networkLost);
 
-    final failedNetworkEvents =
-        recorder.events.whereType<FailedNetwork>().toList();
-    expect(failedNetworkEvents, isNotEmpty);
-    expect(failedNetworkEvents.first.detail, 'DNS timeout');
+      final failedNetworkEvents = recorder.events
+          .whereType<FailedNetwork>()
+          .toList();
+      expect(failedNetworkEvents, isNotEmpty);
+      expect(failedNetworkEvents.first.detail, 'DNS timeout');
 
-    // 验证 connectedAt 清空 + health 字段反映失败
-    expect(monitor.connectedAt, isNull);
-    expect(monitor.currentHealth.consecutiveFailures, 1);
-    expect(monitor.currentHealth.lastError?.message, 'DNS timeout');
-  });
+      // 验证 connectedAt 清空 + health 字段反映失败
+      expect(monitor.connectedAt, isNull);
+      expect(monitor.currentHealth.consecutiveFailures, 1);
+      expect(monitor.currentHealth.lastError?.message, 'DNS timeout');
+    },
+  );
 
-  testWidgets('lifecycle 4: 网络恢复 → Recovered → TopNotification 清除',
-      (tester) async {
+  testWidgets('lifecycle 4: 网络恢复 → Recovered → TopNotification 清除', (
+    tester,
+  ) async {
     // 先断开
     engine.simulateNetworkLost();
     await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -277,8 +279,9 @@ void main() {
     expect(monitor.currentHealth.lastHeartbeat, isNotNull);
   });
 
-  testWidgets('lifecycle 5: 重连失败 → Failed() + TopNotification "连接失败"',
-      (tester) async {
+  testWidgets('lifecycle 5: 重连失败 → Failed() + TopNotification "连接失败"', (
+    tester,
+  ) async {
     // Engine 推送 fatal 终态失败
     engine.simulateFatalFailure(message: 'connection refused');
     await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -292,23 +295,25 @@ void main() {
     expect(monitor.currentHealth.lastError?.message, 'connection refused');
   });
 
-  testWidgets('lifecycle 6: Token 过期 → FailedAuth(code) + TopNotification "鉴权失败"',
-      (tester) async {
-    // 模拟 Auth 失败(401/1101):通过 handleEvent 触发 FailedAuth
-    monitor.handleEvent(const FailedAuth(code: 1101));
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+  testWidgets(
+    'lifecycle 6: Token 过期 → FailedAuth(code) + TopNotification "鉴权失败"',
+    (tester) async {
+      // 模拟 Auth 失败(401/1101):通过 handleEvent 触发 FailedAuth
+      monitor.handleEvent(const FailedAuth(code: 1101));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
 
-    // 验证 FailedAuth 已 emit + markAuthExpired
-    final failedAuthEvents = recorder.events.whereType<FailedAuth>().toList();
-    expect(failedAuthEvents, isNotEmpty);
-    expect(failedAuthEvents.first.code, 1101);
+      // 验证 FailedAuth 已 emit + markAuthExpired
+      final failedAuthEvents = recorder.events.whereType<FailedAuth>().toList();
+      expect(failedAuthEvents, isNotEmpty);
+      expect(failedAuthEvents.first.code, 1101);
 
-    expect(monitor.currentHealth.isAuthExpired, isTrue);
+      expect(monitor.currentHealth.isAuthExpired, isTrue);
 
-    // 重新鉴权成功:AuthDone(token) → markAuthValid
-    monitor.handleEvent(const AuthDone(token: 'eyJhbGc.test'));
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+      // 重新鉴权成功:AuthDone(token) → markAuthValid
+      monitor.handleEvent(const AuthDone(token: 'eyJhbGc.test'));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
 
-    expect(monitor.currentHealth.isAuthExpired, isFalse);
-  });
+      expect(monitor.currentHealth.isAuthExpired, isFalse);
+    },
+  );
 }

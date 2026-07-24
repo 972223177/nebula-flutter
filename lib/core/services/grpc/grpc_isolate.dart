@@ -147,13 +147,13 @@ class GrpcIsolate {
     _channel = ClientChannel(
       cmd.host,
       port: cmd.port,
-      options: ChannelOptions(
+      options: const ChannelOptions(
         credentials: kReleaseMode
-            ? const ChannelCredentials.secure()
-            : const ChannelCredentials.insecure(),
+            ? ChannelCredentials.secure()
+            : ChannelCredentials.insecure(),
         keepAlive: ClientKeepAliveOptions(
-          pingInterval: const Duration(seconds: 30),
-          timeout: const Duration(seconds: 10),
+          pingInterval: Duration(seconds: 30),
+          timeout: Duration(seconds: 10),
           permitWithoutCalls: true,
         ),
       ),
@@ -389,7 +389,7 @@ class GrpcIsolate {
             message: '$error',
           ),
         );
-        // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳
+      // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳
       case _HandshakeState.failed:
         _log.warning('failed 态再次收到流错误，忽略');
     }
@@ -422,7 +422,7 @@ class GrpcIsolate {
         _emit(
           const ConnectionStateEvent(type: ConnectionStateType.disconnected),
         );
-        // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳
+      // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳
       case _HandshakeState.failed:
         _log.debug('failed 态收到 onDone，忽略');
     }
