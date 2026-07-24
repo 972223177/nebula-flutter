@@ -4,6 +4,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
@@ -46,6 +47,8 @@ class FakeGrpcCodec implements GrpcCodec {
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     throw UnimplementedError('FakeGrpcCodec.sendRequest 不被测试使用');
   }
@@ -57,6 +60,8 @@ class FakeGrpcCodec implements GrpcCodec {
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     throw UnimplementedError('FakeGrpcCodec.send 不被测试使用');
   }

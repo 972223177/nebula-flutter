@@ -3,6 +3,7 @@ import 'package:nebula_flutter/core/error/error_mapper.dart';
 
 import 'cancel_token.dart';
 import 'grpc_caller.dart';
+import 'buffered_request.dart';
 import 'grpc_response.dart';
 
 /// 授权失效统一拦截器（interceptor）。
@@ -42,12 +43,16 @@ class GrpcUnauthorizedHandler {
     required Map<String, String> metadata,
     required bool requiresAuth,
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     var response = await caller.send(
       method,
       requestBytes,
       metadata: metadata,
       cancelToken: cancelToken,
+      priority: priority,
+      idempotent: idempotent,
     );
     if (_isUnauthorizedCode(response.code)) {
       await refresh();

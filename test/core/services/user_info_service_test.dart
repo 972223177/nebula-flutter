@@ -3,6 +3,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
+import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'grpc/fakes/fake_grpc_caller.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
@@ -37,6 +38,8 @@ class _FakeCodec extends GrpcCodec {
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     if (method == ApiMethods.userBatchGet) {
       userBatchGetCalls++;

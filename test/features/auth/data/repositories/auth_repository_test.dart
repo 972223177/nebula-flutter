@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/utils/device_manager.dart';
@@ -33,6 +34,8 @@ class FakeGrpcCodec implements GrpcCodec {
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     if (_shouldThrow) throw Exception('登录失败');
     final resp = _responses[method] as R?;
@@ -47,6 +50,8 @@ class FakeGrpcCodec implements GrpcCodec {
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     throw UnimplementedError('FakeGrpcCodec.send 不被测试使用');
   }

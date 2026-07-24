@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/features/ai/data/repositories/sensitive_word_repository.dart';
 import 'package:protobuf/protobuf.dart';
 
@@ -24,6 +25,8 @@ class _FakeGrpcCodec implements GrpcCodec {
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     sendRequestCount++;
     if (method == ApiMethods.sensitiveWordReload) {
@@ -41,6 +44,8 @@ class _FakeGrpcCodec implements GrpcCodec {
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     reloadCalled = true;
   }

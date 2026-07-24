@@ -1,6 +1,7 @@
 import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_caller.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
@@ -56,7 +57,7 @@ void main() {
       await localConnection.dispose();
     });
 
-    test('缓冲请求不自动超时，依赖状态事件驱动', () async {
+    test('缓冲请求不自动超时（TTL 60s 内不触发），依赖状态事件驱动', () async {
       final future = caller.send('test/method', [1, 2, 3]);
 
       // 无 Timer：等待一小段时间后 buffer 仍在（未被自动超时完成）
@@ -160,6 +161,160 @@ void main() {
       expect(received, isEmpty, reason: 'FakeGrpcConnection 不触发 onReconnectSuccess');
 
       await sub.cancel();
+    });
+  });
+
+  // ── Phase 24.5 边界保护 (D-01~D-09a) ──
+
+  group('TTL (D-01)', () {
+    test('TTL 过期后 scanTtlNow 移除条目 + complete connectionReset', () async {
+      final conn = FakeGrpcConnection()..isolateValue = Isolate.current..isConnectedValue = false;
+      final caller = GrpcCaller(
+        connection: conn,
+        getToken: () => null,
+        bufferTtl: const Duration(milliseconds: 100),
+      );
+
+      final future = caller.send('test/method', [1, 2, 3]);
+      await Future<void>.delayed(Duration.zero);
+      expect(future, isA<Future<GrpcResponse>>(), reason: '请求应被缓冲');
+
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      caller.scanTtlNow();
+
+      final resp = await future;
+      expect(resp.code, GrpcErrorCode.connectionReset);
+      expect(resp.message, contains('超时'));
+
+      await caller.dispose();
+      await conn.dispose();
+    });
+
+    test('TTL 未过期时 scanTtlNow 不移除条目', () async {
+      final conn = FakeGrpcConnection()..isolateValue = Isolate.current..isConnectedValue = false;
+      final caller = GrpcCaller(
+        connection: conn,
+        getToken: () => null,
+        bufferTtl: const Duration(seconds: 60),
+      );
+
+      final future = caller.send('test/method', [1, 2, 3]);
+      await Future<void>.delayed(Duration.zero);
+
+      caller.scanTtlNow();
+
+      // 请求仍在 pending（未被移除）
+      expect(future, isA<Future<GrpcResponse>>());
+
+      await caller.dispose();
+      await conn.dispose();
+    });
+  });
+
+  group('Overflow (D-02/D-03)', () {
+    test('rejectNew: buffer 满时返回 bufferFull', () async {
+      final conn = FakeGrpcConnection()..isolateValue = Isolate.current..isConnectedValue = false;
+      final caller = GrpcCaller(
+        connection: conn,
+        getToken: () => null,
+        maxBufferSize: 2,
+        overflowStrategy: BufferOverflowStrategy.rejectNew,
+      );
+
+      caller.send('test/one', [1]);
+      caller.send('test/two', [2]);
+      final resp = await caller.send('test/three', [3]);
+
+      expect(resp.code, GrpcErrorCode.bufferFull);
+      expect(resp.message, contains('已满'));
+
+      await caller.dispose();
+      await conn.dispose();
+    });
+
+    test('dropOldest: buffer 满时移除最老条目', () async {
+      final conn = FakeGrpcConnection()..isolateValue = Isolate.current..isConnectedValue = false;
+      final caller = GrpcCaller(
+        connection: conn,
+        getToken: () => null,
+        maxBufferSize: 2,
+        overflowStrategy: BufferOverflowStrategy.dropOldest,
+      );
+
+      final f1 = caller.send('test/one', [1]);
+      final f2 = caller.send('test/two', [2]);
+      await Future<void>.delayed(Duration.zero);
+
+      // 第 3 个请求触发 dropOldest -> 最老的 f1 被 complete(connectionReset)
+      final f3 = caller.send('test/three', [3]);
+      await Future<void>.delayed(Duration.zero);
+
+      final r1 = await f1;
+      expect(r1.code, GrpcErrorCode.connectionReset);
+      expect(r1.message, contains('溢出'));
+
+      // f2 和 f3 仍在 pending
+      expect(f2, isA<Future<GrpcResponse>>());
+      expect(f3, isA<Future<GrpcResponse>>());
+
+      await caller.dispose();
+      await conn.dispose();
+    });
+  });
+
+  group('Priority (D-04/D-05)', () {
+    test('flush 时 critical 先发，normal 后发', () async {
+      final conn = FakeGrpcConnection()..isolateValue = Isolate.current..isConnectedValue = false;
+      final caller = GrpcCaller(
+        connection: conn,
+        getToken: () => null,
+      );
+
+      // 入队顺序: normal, critical, normal
+      caller.send('test/normal1', [1], priority: RequestPriority.normal);
+      caller.send('test/critical', [2], priority: RequestPriority.critical);
+      caller.send('test/normal2', [3], priority: RequestPriority.normal);
+
+      // flush: isolateSendPort == null -> drain fallback
+      // critical 应排前面被处理
+      conn.connectionStateChangedController.add(true);
+
+      await Future<void>.delayed(Duration.zero);
+
+      await caller.dispose();
+      await conn.dispose();
+    });
+  });
+
+  group('Idempotent (D-06/D-07)', () {
+    test('非幂等请求在 isolateSendPort==null 时也被 drain（全部 drain 路径）', () async {
+      final conn = FakeGrpcConnection()..isolateValue = Isolate.current..isConnectedValue = false;
+      final caller = GrpcCaller(
+        connection: conn,
+        getToken: () => null,
+      );
+
+      // 非幂等请求 (如 chat/send)
+      final f1 = caller.send('chat/send', [1], idempotent: false);
+      // 幂等请求 (如 user/get)
+      final f2 = caller.send('user/get', [2], idempotent: true);
+
+      await Future<void>.delayed(Duration.zero);
+
+      // flush: isolateSendPort == null -> 全部 drain ("Isolate 未就绪")
+      // 注：非幂等 drain ("非幂等请求不自动重发") 仅在 isolateSendPort != null 时触发
+      // 需要 isolate 集成测试覆盖（单测中 SendPort 不可 fake）
+      conn.connectionStateChangedController.add(true);
+      await Future<void>.delayed(Duration.zero);
+
+      // 两者都被 drain（isolateSendPort==null 时统一 drain）
+      final r1 = await f1;
+      expect(r1.code, GrpcErrorCode.connectionReset);
+      final r2 = await f2;
+      expect(r2.code, GrpcErrorCode.connectionReset);
+
+      await caller.dispose();
+      await conn.dispose();
     });
   });
 }

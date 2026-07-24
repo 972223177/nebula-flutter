@@ -139,8 +139,8 @@ class GrpcCaller {
       // 全部成功: 清空追踪列表
       subs.clear();
 
-      // D-09a: 启动 TTL 周期扫描 Timer (5s)
-      _ttlTimer = Timer.periodic(const Duration(seconds: 5), _scanTtl);
+      // D-09a: TTL Timer 延迟到首次 buffer 请求时启动（_ensureTtlTimer）
+      // 避免构造时即启动 Timer 在测试中泄漏（widget_test 不调 dispose）
     } catch (e, st) {
       _log.error('GrpcCaller 构造失败: $e', error: e, stackTrace: st);
       // 不需要显式 cancel: 构造失败时本对象无引用, Stream 持有者消失后
@@ -234,6 +234,7 @@ class GrpcCaller {
         }
       }
 
+      _ensureTtlTimer(); // D-09a: 懒启动 TTL Timer
       _sendBuffer.add(
         BufferedRequest(
           completer: completer,
@@ -347,6 +348,12 @@ class GrpcCaller {
         }
       }
     }
+  }
+
+  /// 懒启动 TTL Timer（首次 buffer 请求时启动，避免构造时泄漏）。
+  void _ensureTtlTimer() {
+    if (_ttlTimer != null) return;
+    _ttlTimer = Timer.periodic(const Duration(seconds: 5), _scanTtl);
   }
 
   /// 手动触发 TTL 扫描（W1: 测试用，避免 6s 等待）。

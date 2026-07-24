@@ -9,6 +9,7 @@ import '../../utils/nebula_logger.dart';
 import 'cancel_token.dart';
 import 'grpc_caller.dart';
 import 'grpc_error_code.dart';
+import 'buffered_request.dart';
 import 'grpc_response.dart';
 import 'grpc_unauthorized_handler.dart';
 
@@ -52,6 +53,8 @@ class GrpcCodec {
     required Map<String, String> metadata,
     required bool requiresAuth,
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     final seq = ++_seq;
     // 仅非 Release 模式打印 Proto 请求体（debug 级别，写入 LogBuffer 供日志页查看）
@@ -73,6 +76,8 @@ class GrpcCodec {
       metadata: metadata,
       requiresAuth: requiresAuth,
       cancelToken: cancelToken,
+      priority: priority,
+      idempotent: idempotent,
     );
     if (!response.isSuccess) {
       _log.warning(
@@ -103,6 +108,8 @@ class GrpcCodec {
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     final (seq, response) = await _prepareAndSend(
       method: method,
@@ -110,6 +117,8 @@ class GrpcCodec {
       metadata: metadata,
       requiresAuth: requiresAuth,
       cancelToken: cancelToken,
+      priority: priority,
+      idempotent: idempotent,
     );
 
     final result = response.resultBytes ?? <int>[];
@@ -139,6 +148,8 @@ class GrpcCodec {
     Map<String, String> metadata = const {},
     bool requiresAuth = true,
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     final (seq, response) = await _prepareAndSend(
       method: method,
@@ -146,6 +157,8 @@ class GrpcCodec {
       metadata: metadata,
       requiresAuth: requiresAuth,
       cancelToken: cancelToken,
+      priority: priority,
+      idempotent: idempotent,
     );
     // 无响应体的 RPC，仅打印 code 和 msg
     _log.debug(
