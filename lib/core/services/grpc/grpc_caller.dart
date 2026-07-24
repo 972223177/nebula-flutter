@@ -204,6 +204,20 @@ class GrpcCaller {
 
       final completer = Completer<GrpcResponse>();
 
+      // D-02/D-03: 溢出检查（在 cancelToken 注册前，避免 rejectNew 时无效回调）
+      if (_sendBuffer.length >= _maxBufferSize) {
+        if (_overflowStrategy == BufferOverflowStrategy.rejectNew) {
+          _log.warning('send() 缓冲区已满 ($_maxBufferSize) -> rejectNew');
+          return const GrpcResponse(code: GrpcErrorCode.bufferFull, message: '缓冲区已满');
+        } else {
+          final oldest = _sendBuffer.removeAt(0);
+          if (!oldest.completer.isCompleted) {
+            oldest.completer.complete(GrpcResponse(code: GrpcErrorCode.connectionReset, message: '缓冲区溢出，丢弃最老请求'));
+          }
+          _log.info('send() 缓冲区已满 -> dropOldest, 丢弃: ${oldest.method}');
+        }
+      }
+
       // 挂载取消回调：cancel 时不 complete（与 PendingPool 行为一致），
       // 仅从 _sendBuffer 移除，让 completer 永远 pending。
       if (cancelToken != null) {
@@ -220,20 +234,6 @@ class GrpcCaller {
             });
       }
 
-      // D-02/D-03: 溢出检查
-      if (_sendBuffer.length >= _maxBufferSize) {
-        if (_overflowStrategy == BufferOverflowStrategy.rejectNew) {
-          _log.warning('send() 缓冲区已满 ($_maxBufferSize) -> rejectNew');
-          return const GrpcResponse(code: GrpcErrorCode.bufferFull, message: '缓冲区已满');
-        } else {
-          final oldest = _sendBuffer.removeAt(0);
-          if (!oldest.completer.isCompleted) {
-            oldest.completer.complete(GrpcResponse(code: GrpcErrorCode.connectionReset, message: '缓冲区溢出，丢弃最老请求'));
-          }
-          _log.info('send() 缓冲区已满 -> dropOldest, 丢弃: ${oldest.method}');
-        }
-      }
-
       _ensureTtlTimer(); // D-09a: 懒启动 TTL Timer
       _sendBuffer.add(
         BufferedRequest(
@@ -242,6 +242,8 @@ class GrpcCaller {
           requestBytes: requestBytes,
           metadata: metadata,
           cancelToken: cancelToken,
+          priority: priority,
+          idempotent: idempotent,
         ),
       );
       return completer.future;
@@ -330,7 +332,12 @@ class GrpcCaller {
   /// TTL 周期扫描 (D-01): 移除 bufferedAt + bufferTtl 已过期的条目。
   /// 每 5s 由 Timer.periodic 调用。过期条目 complete connectionReset。
   void _scanTtl(Timer timer) {
-    if (_sendBuffer.isEmpty) return;
+    if (_sendBuffer.isEmpty) {
+      // buffer 已空（flush/drain 后），取消 Timer 避免空转
+      _ttlTimer?.cancel();
+      _ttlTimer = null;
+      return;
+    }
     final now = DateTime.now();
     final expired = <BufferedRequest>[];
     _sendBuffer.removeWhere((req) {
@@ -359,7 +366,7 @@ class GrpcCaller {
   /// 手动触发 TTL 扫描（W1: 测试用，避免 6s 等待）。
   @visibleForTesting
   void scanTtlNow() {
-    _scanTtl(_ttlTimer ?? Timer(const Duration(seconds: 0), () {}));
+    _scanTtl(_ttlTimer ?? Timer(const Duration(seconds: 0), () {})..cancel());
   }
 
   Future<void> dispose() async {
