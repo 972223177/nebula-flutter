@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
@@ -35,6 +36,8 @@ class FakeGrpcEngine extends FakeGrpcCaller {
     List<int> requestBytes, {
     Map<String, String> metadata = const {},
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     if (_sendQueue.isNotEmpty) return _sendQueue.removeAt(0);
     if (_sendResponse != null) return _sendResponse!;

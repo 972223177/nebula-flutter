@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../../constants/api_methods.dart';
 import '../../utils/nebula_logger.dart';
 import 'buffered_request.dart';
@@ -98,11 +100,25 @@ class GrpcCaller {
   /// 幂等 dispose 守卫 (D-18)。
   bool _disposed = false;
 
+  // ── Phase 24.5 边界保护 (D-01~D-09a) ──
+  final int _maxBufferSize;
+  final Duration _bufferTtl;
+  final BufferOverflowStrategy _overflowStrategy;
+  Timer? _ttlTimer;
+
   // ════════════════════════════════════════════════════════════════
   // 构造
   // ════════════════════════════════════════════════════════════════
 
-  GrpcCaller({required this._connection, required this._getToken}) {
+  GrpcCaller({
+    required this._connection,
+    required this._getToken,
+    int maxBufferSize = 1000,
+    Duration bufferTtl = const Duration(seconds: 60),
+    BufferOverflowStrategy overflowStrategy = BufferOverflowStrategy.rejectNew,
+  })  : _maxBufferSize = maxBufferSize,
+        _bufferTtl = bufferTtl,
+        _overflowStrategy = overflowStrategy {
     // 构造末尾同步启动 4 个订阅 (D-08/D-17/D-01)。
     // 失败时回滚已建 subscription 避免泄漏 (Pitfall #6)。
     // 注: Dart 自动剥离 `_` 前缀,外部调用仍用 `connection:` / `getToken:`。
@@ -122,6 +138,9 @@ class GrpcCaller {
       subs.add(_stateSub);
       // 全部成功: 清空追踪列表
       subs.clear();
+
+      // D-09a: 启动 TTL 周期扫描 Timer (5s)
+      _ttlTimer = Timer.periodic(const Duration(seconds: 5), _scanTtl);
     } catch (e, st) {
       _log.error('GrpcCaller 构造失败: $e', error: e, stackTrace: st);
       // 不需要显式 cancel: 构造失败时本对象无引用, Stream 持有者消失后
@@ -148,6 +167,8 @@ class GrpcCaller {
     List<int> requestBytes, {
     Map<String, String> metadata = const {},
     CancelToken? cancelToken,
+    RequestPriority priority = RequestPriority.normal,
+    bool idempotent = false,
   }) async {
     // ── 边界校验 ──
     if (!_methodPattern.hasMatch(method)) {
@@ -197,6 +218,20 @@ class GrpcCaller {
                 stackTrace: st,
               );
             });
+      }
+
+      // D-02/D-03: 溢出检查
+      if (_sendBuffer.length >= _maxBufferSize) {
+        if (_overflowStrategy == BufferOverflowStrategy.rejectNew) {
+          _log.warning('send() 缓冲区已满 ($_maxBufferSize) -> rejectNew');
+          return const GrpcResponse(code: GrpcErrorCode.bufferFull, message: '缓冲区已满');
+        } else {
+          final oldest = _sendBuffer.removeAt(0);
+          if (!oldest.completer.isCompleted) {
+            oldest.completer.complete(GrpcResponse(code: GrpcErrorCode.connectionReset, message: '缓冲区溢出，丢弃最老请求'));
+          }
+          _log.info('send() 缓冲区已满 -> dropOldest, 丢弃: ${oldest.method}');
+        }
       }
 
       _sendBuffer.add(
@@ -291,9 +326,40 @@ class GrpcCaller {
   /// 自己的 `ref.onDispose` 处理 (D-18 反向构造顺序, Riverpod 自动保证 Caller 先 dispose)。
   ///
   /// 幂等: `_disposed` 守卫重复调用直接 return。
+  /// TTL 周期扫描 (D-01): 移除 bufferedAt + bufferTtl 已过期的条目。
+  /// 每 5s 由 Timer.periodic 调用。过期条目 complete connectionReset。
+  void _scanTtl(Timer timer) {
+    if (_sendBuffer.isEmpty) return;
+    final now = DateTime.now();
+    final expired = <BufferedRequest>[];
+    _sendBuffer.removeWhere((req) {
+      if (now.difference(req.bufferedAt) >= _bufferTtl) {
+        expired.add(req);
+        return true;
+      }
+      return false;
+    });
+    if (expired.isNotEmpty) {
+      _log.info('TTL 扫描: 移除 ${expired.length} 个过期缓冲请求 (${_bufferTtl.inSeconds}s)');
+      for (final req in expired) {
+        if (!req.completer.isCompleted) {
+          req.completer.complete(GrpcResponse(code: GrpcErrorCode.connectionReset, message: '缓冲请求超时(${_bufferTtl.inSeconds}s)'));
+        }
+      }
+    }
+  }
+
+  /// 手动触发 TTL 扫描（W1: 测试用，避免 6s 等待）。
+  @visibleForTesting
+  void scanTtlNow() {
+    _scanTtl(_ttlTimer ?? Timer(const Duration(seconds: 0), () {}));
+  }
+
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _ttlTimer?.cancel();
+    _ttlTimer = null;
 
     // 步骤 1: cancel _stateSub (StreamSubscription on connection.onConnectionStateChanged)
     await _stateSub.cancel();
@@ -388,13 +454,26 @@ class GrpcCaller {
       _drainSendBuffer('Isolate 未就绪');
       return;
     }
-    _log.info('flushSendBuffer: 冲刷 ${_sendBuffer.length} 个缓冲请求');
+    // D-05: 优先级排序 (critical 先, 同优先级 FIFO)
+    final critical = _sendBuffer.where((r) => r.priority == RequestPriority.critical).toList();
+    final normal = _sendBuffer.where((r) => r.priority == RequestPriority.normal).toList();
+    _sendBuffer..clear()..addAll(critical)..addAll(normal);
+    _log.info('flushSendBuffer: 冲刷 ${_sendBuffer.length} 个缓冲请求 (critical: ${critical.length}, normal: ${normal.length})');
     while (_sendBuffer.isNotEmpty) {
       final req = _sendBuffer.removeAt(0);
 
       // 缓冲期间 cancelToken 已取消 → 跳过，不注册不 dispatch。
       if (req.cancelToken?.isCancelled == true) {
         _log.info('flushSendBuffer: 跳过已取消的缓冲请求: ${req.method}');
+        continue;
+      }
+
+      // D-07: 非幂等请求 drain 不重发（防止重复消息）
+      if (!req.idempotent) {
+        _log.info('flushSendBuffer: 非幂等请求不自动重发，drain: ${req.method}');
+        if (!req.completer.isCompleted) {
+          req.completer.complete(GrpcResponse(code: GrpcErrorCode.connectionReset, message: '非幂等请求不自动重发'));
+        }
         continue;
       }
 

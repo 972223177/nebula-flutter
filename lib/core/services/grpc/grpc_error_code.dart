@@ -54,4 +54,9 @@ class GrpcErrorCode {
   /// 由 [ConnectionHealthMonitor] 检测并通过
   /// `GrpcConnection.markHeartbeatFailure` 触发 fatal 重连路径。
   static const int heartbeatTimeout = 1013;
+
+  /// 缓冲区已满（Phase 24.5 D-03a）。
+  /// overflow rejectNew 策略时返回。走 ErrorMapper default 路径
+  /// （同 connectionReset），不新增异常类型。
+  static const int bufferFull = 1014;
 }
