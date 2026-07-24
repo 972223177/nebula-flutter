@@ -17,7 +17,9 @@ import 'grpc_connection.dart';
 /// - **两层心跳**（D-01/D-02 + D-05）：
 ///   - Transport keepalive：HTTP/2 PING 帧，由 `GrpcIsolate._createChannel`
 ///     的 `ChannelOptions.keepAlive` 配置（**固定 30s**，无 jitter）。
-///   - Application heartbeat：本服务负责，`system/ping` RPC（**30~60s jitter**）。
+///   - Application heartbeat：本服务负责，`Direction.PING` envelope
+///     （经 `GrpcConnection.sendPing` 绕过 Dispatcher，**30~60s jitter**），
+///     服务端收到会续保 Presence TTL（避免静默过期）。
 ///
 /// - **回调通知**：本服务只负责心跳调度 + RTT 计算 + 超时检测，
 ///   health 字段更新与 fatal 重连通过回调通知 [ConnectionHealthMonitor]：
