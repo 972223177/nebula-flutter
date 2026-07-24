@@ -16,6 +16,7 @@ import 'package:nebula_flutter/core/theme/app_motion.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/widgets/aurora_orbit_glyph.dart';
+import 'package:nebula_flutter/core/widgets/connection_status_banner.dart';
 import 'package:nebula_flutter/core/widgets/debug_tool_fab.dart';
 import 'package:nebula_flutter/core/widgets/nebula_background.dart';
 import 'package:nebula_flutter/core/widgets/operation_loading.dart';
@@ -177,7 +178,7 @@ class NebulaAppState extends ConsumerState<NebulaApp> {
         return Stack(
           children: [
             if (isDark) NebulaBackground(child: child!) else child!,
-            // 仅非 Release 模式显示调试工具悬浮按钮
+            const ConnectionStatusBanner(), // Phase 27: 持久连接状态 banner
             if (!kReleaseMode) const DebugToolFab(),
             const LoadingBarrier(),
           ],
