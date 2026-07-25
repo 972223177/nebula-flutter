@@ -52,11 +52,6 @@ class _FakeEngine extends FakeGrpcConnection {
   Stream<void> get onPongEvent => _pongEventCtrl.stream;
 
   @override
-  void forceReconnect() {
-    forceReconnectCount++;
-  }
-
-  @override
   void sendImmediately({
     required String method,
     required String requestId,

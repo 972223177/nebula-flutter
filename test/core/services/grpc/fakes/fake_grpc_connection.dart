@@ -97,7 +97,7 @@ class FakeGrpcConnection extends GrpcConnection {
   }
 
   @override
-  void forceReconnect() {
+  void forceReconnect({required ReconnectReason reason}) {
     forceReconnectCount++;
   }
 

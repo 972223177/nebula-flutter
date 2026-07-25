@@ -121,7 +121,7 @@ class ConnectionGuardService {
       );
     } else {
       _log.info('前台恢复: 未连接，触发 forceReconnect');
-      connection.forceReconnect();
+      connection.forceReconnect(reason: ReconnectReason.recovery);
     }
 
     // auth 重新校验（连接活 ≠ token 有效）

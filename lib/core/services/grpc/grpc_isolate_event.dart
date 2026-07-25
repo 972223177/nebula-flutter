@@ -98,8 +98,12 @@ class ErrorEvent extends CallerInboundEvent {
 
 /// 重连成功事件（CONN-06 断连补偿 5 步触发点）。
 ///
-/// 仅当 GrpcConnection 从"重连中"状态（`_retryCount > 0`）恢复到 connected
-/// 时才会发出；首次连接不会发出，避免误触发补偿流程。
+/// 当且仅当 GrpcConnection 此前已建立过连接、且本次 `connected` 属于"断连恢复"
+/// （非首次连接、非 hard-reset）时才会发出：
+/// - 断网恢复 / 服务端 GOAWAY / 前台恢复 / 手动重试后的重连 → 发出
+/// - 首次连接（冷启动）→ 不发出
+/// - 硬重置（switchHost / 登出吊销，[GrpcConnection.forceReconnect(reason: ReconnectReason.hardReset)]）
+///   → 不发出，避免误触发补偿流程 / 跨 host 串数据
 ///
 /// 不携带 userId —— GrpcConnection 是纯传输层，不感知业务身份。
 /// 需要 userId 的消费者（如 [ReconnectCompensationService]）自行从 [TokenManager] 获取。

@@ -266,7 +266,7 @@ class _ConnectionStatusBannerState extends ConsumerState<ConnectionStatusBanner>
   Widget _buildRetryButton(Color fg) {
     return TextButton(
       onPressed: () {
-        ref.read(grpcConnectionProvider).forceReconnect();
+        ref.read(grpcConnectionProvider).forceReconnect(reason: ReconnectReason.recovery);
       },
       child: Text('重试', style: TextStyle(color: fg, fontSize: 14)),
     );

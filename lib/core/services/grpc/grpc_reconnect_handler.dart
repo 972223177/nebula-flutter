@@ -13,7 +13,7 @@ import 'reconnect_strategy.dart';
 /// gRPC 重连编排器。
 ///
 /// 从 [GrpcConnection] 拆分出的重连策略组，负责退避调度、Isolate 重建、
-/// 缓冲队列排空。不管理 `_connected` 标志位——由 engine 在调用前后自行维护。
+/// 缓冲队列排空。不管理连接状态标志位——由 engine 在调用前后自行维护。
 class GrpcReconnectHandler {
   final NebulaLogger _log;
 
@@ -59,7 +59,7 @@ class GrpcReconnectHandler {
 
   // ── 重连入口 ──
 
-  /// 执行重连操作（不修改 `_connected` 和连接状态广播，
+  /// 执行重连操作（不修改连接状态和连接状态广播，
   /// 由调用方 [GrpcConnection.forceReconnect] 统一管理）。
   void forceReconnect() {
     cancelReconnect();

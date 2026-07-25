@@ -155,8 +155,9 @@ class TokenService extends Notifier<void> {
     // 清 token 后 engine 实时拉取得到 null，无需主动 push 空串。
     ref.read(authNotifierProvider.notifier).authFailed();
     // 主动断开旧 session 的流并立即重连（跳过 60s 宽限期），
-    // 避免下次登录请求跑在已吊销的流上被服务端 DISCONNECT → 超时
-    ref.read(grpcConnectionProvider).forceReconnect();
+    // 避免下次登录请求跑在已吊销的流上被服务端 DISCONNECT → 超时。
+    // 硬重置（ReconnectReason.hardReset）：登出后不触发离线补偿。
+    ref.read(grpcConnectionProvider).forceReconnect(reason: ReconnectReason.hardReset);
   }
 
   // ════════════════════════════════════════════════════════════════

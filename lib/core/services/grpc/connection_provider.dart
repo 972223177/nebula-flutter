@@ -7,6 +7,7 @@ import 'grpc_isolate_event.dart';
 // 不属于某个具体 Feature（feature-first 要求跨 Feature 通信经由 core/services/）。
 export 'grpc_caller_provider.dart' show grpcCallerProvider;
 export 'grpc_connection_provider.dart' show grpcConnectionProvider;
+export 'grpc_connection.dart' show ReconnectReason;
 import 'grpc_connection_provider.dart';
 
 /// 连接状态 Provider（bool：true=已连接）。

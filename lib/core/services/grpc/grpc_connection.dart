@@ -17,6 +17,27 @@ import 'grpc_reconnect_handler.dart';
 import 'pending_pool.dart';
 import 'reconnect_strategy.dart';
 
+/// 重连意图：决定 [GrpcConnection.forceReconnect] 是否复位连接生命周期。
+///
+/// - [recovery]：断连恢复（GOAWAY / 前台恢复 / 手动重试 / 自动退避）—— 连接成功后
+///   视为"断连恢复"，触发离线补偿。
+/// - [hardReset]：硬重置（switchHost / 登出吊销）—— 随后的连接视为"首次连接"，
+///   不触发离线补偿（无离线窗口，避免跨 host 串数据 / 登出后无谓重同步）。
+///
+/// 无默认值，强制调用方显式声明意图，杜绝"忘记传 false 静默跨 host 补偿"类 P0 bug。
+enum ReconnectReason { recovery, hardReset }
+
+/// 连接生命周期状态机（取代旧 `_connected` + `_hadEstablishedConnection` 两布尔）。
+///
+/// - [initial]：从未建立过连接（== 旧 `_hadEstablishedConnection == false`）
+/// - [connected]：当前 channel 已 up（== 旧 `_connected == true`）
+/// - [dropped]：曾连上后掉线（== 旧 `_connected == false && _hadEstablishedConnection == true`）
+enum _Lifecycle {
+  initial,
+  connected,
+  dropped,
+}
+
 /// gRPC 连接层（Phase 23 ENGINE-SPLIT — Plan-2）。
 ///
 /// ## 双层职责
@@ -68,9 +89,12 @@ class GrpcConnection {
   /// [_getToken] 必须是**回调**（`() => TokenManager.getToken()`），而非具体 token 字符串。
   GrpcConnection({required this._getToken});
 
-  // ── 连接状态 ──
+  // ── 连接状态（生命周期状态机，单一事实源） ──
 
-  bool _connected = false;
+  /// 连接生命周期状态：[_Lifecycle] 为文件级私有枚举（见文件顶部定义）。
+  ///
+  /// "是否补偿" / "是否连上"全部派生自 [_Lifecycle] 的状态转移，不再有散落的 flag 复位。
+  _Lifecycle _lifecycle = _Lifecycle.initial;
 
   // ── Isolate ──
 
@@ -87,7 +111,7 @@ class GrpcConnection {
   final PendingPool _pool = PendingPool();
   late final ReconnectStrategy _strategy = ReconnectStrategy();
 
-  /// 连接未就绪时的请求缓冲队列：_connected=false 时 send() 不立即拒绝，
+  /// 连接未就绪时的请求缓冲队列：未连接（_lifecycle != connected）时 send() 不立即拒绝，
   /// 入队等待，连接恢复后 flush 到 Isolate 侧发送。
   final List<BufferedRequest> _sendBuffer = <BufferedRequest>[];
 
@@ -138,7 +162,8 @@ class GrpcConnection {
   final StreamController<ConnectionStateEvent> _connectionEventController =
       StreamController.broadcast();
 
-  /// 仅在从"重连中"恢复到 connected 时发出事件（首次连接不触发）。
+  /// 当且仅当本次 `connected` 属于"断连恢复"（此前已建立过连接，且非 hard-reset）
+  /// 时发出事件；首次连接与硬重置（switchHost / 登出）不触发。
   final StreamController<ReconnectSuccessEvent> _reconnectEventController =
       StreamController.broadcast();
 
@@ -197,7 +222,7 @@ class GrpcConnection {
   /// Caller 订阅后用于完成 [PendingPool] 条目（带错误码）。
   Stream<ErrorEvent> get onErrorEvent => _errorEventController.stream;
 
-  bool get isConnected => _connected;
+  bool get isConnected => _lifecycle == _Lifecycle.connected;
 
   /// 退避预算是否耗尽（D-09: 供 Monitor emit BudgetExceeded）。
   bool get isReconnectBlocked => _strategy.isBlocked;
@@ -241,7 +266,8 @@ class GrpcConnection {
     _host = host;
     _port = port;
     _reconnectHandler.updateHost(host, port);
-    forceReconnect();
+    // 硬重置（全新会话）：随后的连接视为"首次连接"，不触发离线补偿。
+    forceReconnect(reason: ReconnectReason.hardReset);
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -257,10 +283,10 @@ class GrpcConnection {
     _strategy.reset();
     _log.info(
       'connect() 启动: host=$_host, port=$_port, '
-      'token=${_getToken() != null ? "已配置" : "未配置"}, connected=$_connected',
+      'token=${_getToken() != null ? "已配置" : "未配置"}, connected=$isConnected',
     );
     await _startIsolate();
-    if (waitConnected && !_connected) {
+    if (waitConnected && !isConnected) {
       _log.info('connect() waitConnected: 等待 connected 或致命事件...');
       final event = await onConnectionEvent
           .firstWhere(
@@ -315,13 +341,24 @@ class GrpcConnection {
   // 重连
   // ════════════════════════════════════════════════════════════════
 
-  /// 登出/吊销 session 后主动丢弃旧流并重连。
+  /// 主动重建 ClientChannel（不销毁 isolate），委托 [GrpcReconnectHandler] 执行。
   ///
-  /// 不销毁 isolate —— 仅重建 ClientChannel。
-  /// 委托 [GrpcReconnectHandler] 执行实际重连操作。
-  void forceReconnect() {
-    _connected = false;
-    _connectionStateController.add(false);
+  /// [reason] 声明本次重建的意图，决定重连成功后是否派发 [ReconnectSuccessEvent]
+  /// 触发 [ReconnectCompensationService] 离线补偿：
+  /// - [ReconnectReason.recovery]：断网恢复 / 服务端 GOAWAY / 前台恢复 / 手动重试 /
+  ///   自动退避——视为恢复，连接成功后触发补偿，重同步离线期间丢失的数据。
+  /// - [ReconnectReason.hardReset]：switchHost / 登出吊销——视为硬重置（全新会话），
+  ///   随后的 `connected` 被当作"首次连接"（[initial]），**不**触发补偿
+  ///   （无离线窗口可言，且避免跨 host 串数据 / 登出后无谓重同步）。
+  ///
+  /// 意图强制声明（无默认值），新增硬重置路径若忘记传 [ReconnectReason.hardReset]
+  /// 会在编译期报错，避免静默跨 host 误补偿。
+  void forceReconnect({required ReconnectReason reason}) {
+    _markDisconnected(); // 广播 false（connected→dropped；initial/dropped 不动）
+    if (reason == ReconnectReason.hardReset) {
+      // 硬重置：让随后的连接被当作"首次连接"（initial），不触发离线补偿。
+      _lifecycle = _Lifecycle.initial;
+    }
     _reconnectHandler.forceReconnect();
   }
 
@@ -423,11 +460,9 @@ class GrpcConnection {
     // _cleanupIsolate 内部统一处理 _sendBuffer + PendingPool 清理
     _isolateSendPort?.send(const DisconnectCommand());
     await _cleanupIsolate();
-    _connected = false;
-    // 可能已被 dispose() 后的 close() 关闭（如测试 tearDown 二次调用），需守卫
-    if (!_connectionStateController.isClosed) {
-      _connectionStateController.add(false);
-    }
+    // 标记断开并广播 false（_markDisconnected 内部已守卫 isClosed，
+    // 避免 dispose() 后的 close() 二次调用抛错）。
+    _markDisconnected();
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -490,8 +525,7 @@ class GrpcConnection {
     } catch (e) {
       // spawn / 握手 / send 任何一步失败都回退到未连接态，调度重连下次再试
       _log.error('启动 GrpcIsolate 失败: $e', error: e);
-      _connected = false;
-      _connectionStateController.add(false);
+      _markDisconnected();
       // 通知等待方（如 connect(waitConnected: true)）连接失败
       _connectionEventController.add(
         ConnectionStateEvent(type: ConnectionStateType.error, message: '$e'),
@@ -541,6 +575,41 @@ class GrpcConnection {
   // 连接状态处理
   // ════════════════════════════════════════════════════════════════
 
+  /// 标记连接已建立：派生补偿决策并广播 `true`。
+  ///
+  /// 仅当此前处于 [_Lifecycle.dropped]（曾连上后掉线）才派生 [ReconnectSuccessEvent]
+  /// 触发离线补偿；[_Lifecycle.initial]（首次连接）/ 已是 [_Lifecycle.connected]
+  /// （重复 connected 事件）不触发。
+  void _markConnected() {
+    final isRecovery = _lifecycle == _Lifecycle.dropped;
+    _lifecycle = _Lifecycle.connected;
+    _strategy.onConnected(); // 重置退避计数
+    if (isRecovery) {
+      _reconnectEventController.add(
+        // 用 serverClock.now() 记录重连成功时间:补偿服务据此计算
+        // 离线时长(配合服务端时间锚点),客户端时间错会算错。
+        ReconnectSuccessEvent(reconnectedAt: serverClock.now()),
+      );
+    }
+    if (!_connectionStateController.isClosed) {
+      _connectionStateController.add(true);
+    }
+    _pool.startLateWindow(); // 旧 pending 晚到响应清理窗口
+    _flushSendBuffer();
+  }
+
+  /// 标记连接断开：更新生命周期并广播 `false`。
+  ///
+  /// 仅"已连上又掉"（[_Lifecycle.connected] → [_Lifecycle.dropped]）才转移状态；
+  /// [_Lifecycle.initial] / [_Lifecycle.dropped] 下的掉线忽略（状态已是非连接，
+  /// 避免重复转移）。
+  void _markDisconnected() {
+    if (_lifecycle == _Lifecycle.connected) _lifecycle = _Lifecycle.dropped;
+    if (!_connectionStateController.isClosed) {
+      _connectionStateController.add(false);
+    }
+  }
+
   void _handleConnectionState(ConnectionStateEvent event) {
     _log.info(
       'Connection 收到连接状态事件: ${event.type.name}'
@@ -553,19 +622,7 @@ class GrpcConnection {
         break; // 仅记日志
 
       case ConnectionStateType.connected:
-        final wasRetrying = _strategy.wasRetrying;
-        _connected = true;
-        _strategy.onConnected(); // wasRetrying 时清零计数
-        if (wasRetrying) {
-          _reconnectEventController.add(
-            // 用 serverClock.now() 记录重连成功时间:补偿服务据此计算
-            // 离线时长(配合服务端时间锚点),客户端时间错会算错。
-            ReconnectSuccessEvent(reconnectedAt: serverClock.now()),
-          );
-        }
-        _connectionStateController.add(true);
-        _pool.startLateWindow(); // 旧 pending 晚到响应清理窗口
-        _flushSendBuffer();
+        _markConnected();
 
       case ConnectionStateType.disconnected:
       case ConnectionStateType.error:
@@ -573,8 +630,7 @@ class GrpcConnection {
           '连接断开/出错: ${event.type.name}, '
           'message=${event.message}, ${_strategy.detail}',
         );
-        _connected = false;
-        _connectionStateController.add(false);
+        _markDisconnected();
         // 流已死，排空 pending 避免傻等 30s
         _pool.drain('连接已断开');
         _reconnectHandler.drainBuffer('连接断开');
@@ -582,15 +638,14 @@ class GrpcConnection {
         // 服务端明确要断开 → 立即重连，节省 5s 宽限期。
         if (event.isGoAway) {
           _log.info('GOAWAY 触发的 error，跳过 5s 宽限期，立即 forceReconnect');
-          forceReconnect();
+          forceReconnect(reason: ReconnectReason.recovery);
         } else if (!_strategy.startGrace(_reconnectHandler.scheduleReconnect)) {
           // 已进入宽限期，等待到期
         }
 
       case ConnectionStateType.fatal:
         _log.error('收到 FATAL 事件: ${event.message}');
-        _connected = false;
-        _connectionStateController.add(false);
+        _markDisconnected();
         _reconnectHandler.drainBuffer('致命错误');
         _pool.drain('致命错误');
     }

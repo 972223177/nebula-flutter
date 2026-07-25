@@ -25,7 +25,7 @@ class _FakeGrpcConnectionWithSendPort extends FakeGrpcConnection {
 
 /// C-1 Caller 侧请求缓冲机制单元测试（Phase 23 Plan-3b Task 7）。
 ///
-/// 验证 `_connected=false` 时 send() 缓冲请求、断开排空、forceReconnect 排空等行为。
+/// 验证未连接（`_lifecycle != connected`）时 send() 缓冲请求、断开排空、forceReconnect 排空等行为。
 /// 超时由 PendingPool 统一管理，caller buffer 不自设 Timer。
 void main() {
   group('GrpcCaller 缓冲', () {
