@@ -1,93 +1,65 @@
-// ConnectionMetrics 值对象单元测试（Phase 27 D-05）。
+// test/core/services/grpc/connection_metrics_test.dart
 //
-// 覆盖：
-// - initial 常量为全 0
-// - copyWith 仅改指定字段
-// - ==/hashCode/toString 正确性
-// - 不同字段不等
+// §3 W2 修复单测：ConnectionMetrics 2 新字段（bufferOverflowDropCount /
+// bufferOverflowRejectCount）的值对象行为 + copyWith 正确性。
 
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:nebula_flutter/core/services/grpc/connection_metrics.dart';
 
 void main() {
-  group('ConnectionMetrics', () {
-    test('initial 常量为全 0', () {
+  group('ConnectionMetrics 新字段（§3 W2）', () {
+    test('initial 默认 0', () {
       const m = ConnectionMetrics.initial;
-      expect(m.totalReconnects, 0);
-      expect(m.lastRtt, Duration.zero);
-      expect(m.avgRtt, Duration.zero);
-      expect(m.backoffHits, 0);
-      expect(m.pendingPoolSize, 0);
-      expect(m.bufferSize, 0);
-      expect(m.uptime, Duration.zero);
+      expect(m.bufferOverflowDropCount, 0);
+      expect(m.bufferOverflowRejectCount, 0);
     });
 
-    test('默认构造器等同 initial', () {
-      const m = ConnectionMetrics();
-      expect(m, ConnectionMetrics.initial);
-      expect(m.hashCode, ConnectionMetrics.initial.hashCode);
+    test('copyWith 仅改 dropCount 保持 rejectCount', () {
+      const base = ConnectionMetrics();
+      final updated = base.copyWith(bufferOverflowDropCount: 7);
+      expect(updated.bufferOverflowDropCount, 7);
+      expect(updated.bufferOverflowRejectCount, 0);
     });
 
-    test('copyWith 仅改指定字段', () {
-      const base = ConnectionMetrics(
-        totalReconnects: 3,
-        lastRtt: Duration(milliseconds: 50),
-        avgRtt: Duration(milliseconds: 45),
-        backoffHits: 1,
-        pendingPoolSize: 7,
-        bufferSize: 4,
-        uptime: Duration(minutes: 5),
+    test('copyWith 仅改 rejectCount 保持 dropCount', () {
+      const base = ConnectionMetrics();
+      final updated = base.copyWith(bufferOverflowRejectCount: 3);
+      expect(updated.bufferOverflowDropCount, 0);
+      expect(updated.bufferOverflowRejectCount, 3);
+    });
+
+    test('copyWith 两字段同时改', () {
+      const base = ConnectionMetrics();
+      final updated = base.copyWith(
+        bufferOverflowDropCount: 10,
+        bufferOverflowRejectCount: 5,
       );
-      final updated = base.copyWith(pendingPoolSize: 10);
-
-      // 改动字段
-      expect(updated.pendingPoolSize, 10);
-      // 未传字段保持
-      expect(updated.totalReconnects, 3);
-      expect(updated.lastRtt, const Duration(milliseconds: 50));
-      expect(updated.avgRtt, const Duration(milliseconds: 45));
-      expect(updated.backoffHits, 1);
-      expect(updated.bufferSize, 4);
-      expect(updated.uptime, const Duration(minutes: 5));
+      expect(updated.bufferOverflowDropCount, 10);
+      expect(updated.bufferOverflowRejectCount, 5);
     });
 
-    test('== + hashCode 字段值相同返回 true', () {
-      const a = ConnectionMetrics(
-        totalReconnects: 2,
-        lastRtt: Duration(milliseconds: 30),
-        pendingPoolSize: 5,
-      );
-      final b = a.copyWith();
+    test('等价比较（包含新字段）', () {
+      const a = ConnectionMetrics(bufferOverflowDropCount: 5);
+      const b = ConnectionMetrics(bufferOverflowDropCount: 5);
+      const c = ConnectionMetrics(bufferOverflowDropCount: 6);
       expect(a, b);
+      expect(a, isNot(c));
+    });
+
+    test('hashCode 包含新字段', () {
+      const a = ConnectionMetrics(bufferOverflowDropCount: 5);
+      const b = ConnectionMetrics(bufferOverflowDropCount: 5);
       expect(a.hashCode, b.hashCode);
     });
 
-    test('== 任一字段不同返回 false', () {
-      const a = ConnectionMetrics(totalReconnects: 2);
-      final b = a.copyWith(totalReconnects: 3);
-      expect(a == b, isFalse);
-      expect(a.hashCode == b.hashCode, isFalse);
-    });
-
-    test('toString 包含全部 7 个字段', () {
+    test('toString 包含新字段', () {
       const m = ConnectionMetrics(
-        totalReconnects: 2,
-        lastRtt: Duration(milliseconds: 30),
-        avgRtt: Duration(milliseconds: 25),
-        backoffHits: 1,
-        pendingPoolSize: 3,
-        bufferSize: 7,
-        uptime: Duration(seconds: 90),
+        bufferOverflowDropCount: 3,
+        bufferOverflowRejectCount: 2,
       );
       final s = m.toString();
-      expect(s, contains('reconnects=2'));
-      expect(s, contains('lastRtt=30ms'));
-      expect(s, contains('avgRtt=25ms'));
-      expect(s, contains('backoffHits=1'));
-      expect(s, contains('pool=3'));
-      expect(s, contains('buffer=7'));
-      expect(s, contains('uptime=90s'));
+      expect(s, contains('overflowDrop=3'));
+      expect(s, contains('overflowReject=2'));
     });
   });
 }

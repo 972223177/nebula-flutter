@@ -1,9 +1,9 @@
-/// 连接指标快照值对象（Phase 27 D-05）。
+/// 连接指标快照值对象（Phase 27 D-05 + §3 W2 修复）。
 ///
 /// 与 [ConnectionHealth] 模式一致：所有字段 `final`，`const` 构造器，
 /// `copyWith` / `==` / `hashCode` / `toString` 完整实现。
 ///
-/// 7 个字段供 DebugToolFab 连接状态面板 + LogViewer 展示：
+/// 9 个字段供 DebugToolFab 连接状态面板 + LogViewer 展示：
 ///
 /// | 字段 | 类型 | 来源 |
 /// |------|------|------|
@@ -13,6 +13,8 @@
 /// | [backoffHits] | `int` | events 流 BudgetExceeded 事件计数 |
 /// | [pendingPoolSize] | `int` | GrpcCaller.pendingPoolSize |
 /// | [bufferSize] | `int` | GrpcCaller.bufferSize |
+/// | [bufferOverflowDropCount] | `int` | SendBuffer dropOldest 触发次数（§3 W2 修复）|
+/// | [bufferOverflowRejectCount] | `int` | SendBuffer rejectNew 触发次数（§3 W2 修复）|
 /// | [uptime] | `Duration` | ConnectionHealthMonitor.currentUptime |
 class ConnectionMetrics {
   /// 累计重连次数（从启动开始计数）。
@@ -33,6 +35,14 @@ class ConnectionMetrics {
   /// sendBuffer 当前大小。
   final int bufferSize;
 
+  /// §3 W2 修复：SendBuffer dropOldest 策略触发次数（累计）。
+  /// 反映"持续离线期间缓冲溢出"的频率，是连接健康度关键指标。
+  final int bufferOverflowDropCount;
+
+  /// §3 W2 修复：SendBuffer rejectNew 策略触发次数（累计）。
+  /// 反映"缓冲已满新请求被拒"的频率。
+  final int bufferOverflowRejectCount;
+
   /// 当前会话持续时间。
   final Duration uptime;
 
@@ -43,6 +53,8 @@ class ConnectionMetrics {
     this.backoffHits = 0,
     this.pendingPoolSize = 0,
     this.bufferSize = 0,
+    this.bufferOverflowDropCount = 0,
+    this.bufferOverflowRejectCount = 0,
     this.uptime = Duration.zero,
   });
 
@@ -56,6 +68,8 @@ class ConnectionMetrics {
     int? backoffHits,
     int? pendingPoolSize,
     int? bufferSize,
+    int? bufferOverflowDropCount,
+    int? bufferOverflowRejectCount,
     Duration? uptime,
   }) {
     return ConnectionMetrics(
@@ -65,6 +79,10 @@ class ConnectionMetrics {
       backoffHits: backoffHits ?? this.backoffHits,
       pendingPoolSize: pendingPoolSize ?? this.pendingPoolSize,
       bufferSize: bufferSize ?? this.bufferSize,
+      bufferOverflowDropCount:
+          bufferOverflowDropCount ?? this.bufferOverflowDropCount,
+      bufferOverflowRejectCount:
+          bufferOverflowRejectCount ?? this.bufferOverflowRejectCount,
       uptime: uptime ?? this.uptime,
     );
   }
@@ -79,6 +97,8 @@ class ConnectionMetrics {
           backoffHits == other.backoffHits &&
           pendingPoolSize == other.pendingPoolSize &&
           bufferSize == other.bufferSize &&
+          bufferOverflowDropCount == other.bufferOverflowDropCount &&
+          bufferOverflowRejectCount == other.bufferOverflowRejectCount &&
           uptime == other.uptime;
 
   @override
@@ -89,6 +109,8 @@ class ConnectionMetrics {
         backoffHits,
         pendingPoolSize,
         bufferSize,
+        bufferOverflowDropCount,
+        bufferOverflowRejectCount,
         uptime,
       );
 
@@ -99,6 +121,8 @@ class ConnectionMetrics {
         'avgRtt=${avgRtt.inMilliseconds}ms, '
         'backoffHits=$backoffHits, '
         'pool=$pendingPoolSize, buffer=$bufferSize, '
+        'overflowDrop=$bufferOverflowDropCount, '
+        'overflowReject=$bufferOverflowRejectCount, '
         'uptime=${uptime.inSeconds}s)';
   }
 }

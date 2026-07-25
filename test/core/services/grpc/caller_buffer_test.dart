@@ -1,6 +1,7 @@
 import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nebula_flutter/core/services/grpc/buffer_overflow_bus.dart';
 import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_caller.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
@@ -257,6 +258,79 @@ void main() {
       expect(f2, isA<Future<GrpcResponse>>());
       expect(f3, isA<Future<GrpcResponse>>());
 
+      await caller.dispose();
+      await conn.dispose();
+    });
+
+    // ── §3 W2 修复单测：BufferOverflowBus emit 行为 ──────────────────────
+    test('rejectNew: 触发 BufferOverflowBus.emit(rejectNew)', () async {
+      final conn = FakeGrpcConnection()..isolateValue = Isolate.current..isConnectedValue = false;
+      final caller = GrpcCaller(
+        connection: conn,
+        getToken: () => null,
+        maxBufferSize: 1,
+        overflowStrategy: BufferOverflowStrategy.rejectNew,
+      );
+
+      final received = <BufferOverflowKind>[];
+      final sub = BufferOverflowBus.instance.stream.listen(received.add);
+
+      caller.send('test/one', [1]);
+      await Future<void>.delayed(Duration.zero);
+      // 第二个请求触发 rejectNew
+      await caller.send('test/two', [2]);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(received, [BufferOverflowKind.rejectNew]);
+      await sub.cancel();
+      await caller.dispose();
+      await conn.dispose();
+    });
+
+    test('dropOldest: 触发 BufferOverflowBus.emit(dropOldest)', () async {
+      final conn = FakeGrpcConnection()..isolateValue = Isolate.current..isConnectedValue = false;
+      final caller = GrpcCaller(
+        connection: conn,
+        getToken: () => null,
+        maxBufferSize: 2,
+        overflowStrategy: BufferOverflowStrategy.dropOldest,
+      );
+
+      final received = <BufferOverflowKind>[];
+      final sub = BufferOverflowBus.instance.stream.listen(received.add);
+
+      caller.send('test/one', [1]);
+      caller.send('test/two', [2]);
+      await Future<void>.delayed(Duration.zero);
+      // 第 3 个触发 dropOldest
+      caller.send('test/three', [3]);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(received, [BufferOverflowKind.dropOldest]);
+      await sub.cancel();
+      await caller.dispose();
+      await conn.dispose();
+    });
+
+    test('缓冲未满时 不触发 emit（不污染 metrics）', () async {
+      final conn = FakeGrpcConnection()..isolateValue = Isolate.current..isConnectedValue = false;
+      final caller = GrpcCaller(
+        connection: conn,
+        getToken: () => null,
+        maxBufferSize: 100, // 远大于实际请求数
+        overflowStrategy: BufferOverflowStrategy.dropOldest,
+      );
+
+      final received = <BufferOverflowKind>[];
+      final sub = BufferOverflowBus.instance.stream.listen(received.add);
+
+      caller.send('test/one', [1]);
+      caller.send('test/two', [2]);
+      await Future<void>.delayed(Duration.zero);
+
+      // 缓冲未满，0 个 emit
+      expect(received, isEmpty);
+      await sub.cancel();
       await caller.dispose();
       await conn.dispose();
     });

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../constants/api_methods.dart';
 import '../../utils/nebula_logger.dart';
+import 'buffer_overflow_bus.dart';
 import 'buffered_request.dart';
 import 'cancel_token.dart';
 import 'grpc_connection.dart';
@@ -212,6 +213,9 @@ class GrpcCaller {
       if (_sendBuffer.length >= _maxBufferSize) {
         if (_overflowStrategy == BufferOverflowStrategy.rejectNew) {
           _log.warning('send() 缓冲区已满 ($_maxBufferSize) -> rejectNew');
+          // §3 W2 修复：emit 到 BufferOverflowBus，让 ConnectionMetricsNotifier
+          // 累加 bufferOverflowRejectCount（DebugToolFab 展示 + 业务可观测性）。
+          BufferOverflowBus.emit(BufferOverflowKind.rejectNew);
           return const GrpcResponse(
             code: GrpcErrorCode.bufferFull,
             message: '缓冲区已满',
@@ -227,6 +231,8 @@ class GrpcCaller {
             );
           }
           _log.info('send() 缓冲区已满 -> dropOldest, 丢弃: ${oldest.method}');
+          // §3 W2 修复：emit dropOldest 到 metrics 总线。
+          BufferOverflowBus.emit(BufferOverflowKind.dropOldest);
         }
       }
 

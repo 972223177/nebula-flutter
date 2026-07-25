@@ -77,6 +77,8 @@ class ConnectionDebugPage extends ConsumerWidget {
             _row('backoffHits', '${metrics.backoffHits}', fg, labelFg),
             _row('pendingPoolSize', '${metrics.pendingPoolSize}', fg, labelFg),
             _row('bufferSize', '${metrics.bufferSize}', fg, labelFg),
+            _row('bufferOverflowDropCount', '${metrics.bufferOverflowDropCount}', fg, labelFg),
+            _row('bufferOverflowRejectCount', '${metrics.bufferOverflowRejectCount}', fg, labelFg),
             _row('uptime', _fmtDuration(metrics.uptime), fg, labelFg),
           ]),
           const SizedBox(height: AppSpacing.md),

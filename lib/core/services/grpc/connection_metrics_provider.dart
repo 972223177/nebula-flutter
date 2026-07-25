@@ -3,13 +3,14 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'buffer_overflow_bus.dart';
 import 'connection_event.dart';
 import 'connection_health_provider.dart';
 import 'connection_metrics.dart';
 import 'connection_provider.dart';
 import 'grpc_caller_provider.dart';
 
-/// Debug-only 连接指标 Notifier（Phase 27 D-04）。
+/// Debug-only 连接指标 Notifier（Phase 27 D-04 + §3 W2 修复）。
 ///
 /// **kReleaseMode 下不初始化**：直接返回 [ConnectionMetrics.initial]，
 /// 不订阅任何流、不启动 Timer，生产环境无开销。
@@ -18,12 +19,16 @@ import 'grpc_caller_provider.dart';
 /// - 订阅 [connectionHealthMonitorProvider.events] 流
 ///   - Reconnecting 事件 -> totalReconnects +1
 ///   - BudgetExceeded 事件 -> backoffHits +1
+/// - 订阅 [BufferOverflowBus]（§3 W2 修复）：
+///   - dropOldest 事件 -> bufferOverflowDropCount +1
+///   - rejectNew 事件 -> bufferOverflowRejectCount +1
 /// - Timer.periodic(5s) 轮询：
 ///   - lastRtt / avgRtt 从 monitor.currentHealth.latency
 ///   - pendingPoolSize / bufferSize 从 caller getter
 ///   - uptime 从 monitor.currentUptime
 class ConnectionMetricsNotifier extends Notifier<ConnectionMetrics> {
   StreamSubscription<ConnectionEvent>? _eventSub;
+  StreamSubscription<BufferOverflowKind>? _overflowSub;
   Timer? _pollTimer;
   final List<Duration> _rttHistory = [];
 
@@ -49,6 +54,21 @@ class ConnectionMetricsNotifier extends Notifier<ConnectionMetrics> {
       }
     });
 
+    // §3 W2 修复：订阅 SendBuffer 溢出事件总线。
+    // 单例 broadcast Stream 避免循环依赖（GrpcCaller 不注入 callback）。
+    _overflowSub = BufferOverflowBus.instance.stream.listen((kind) {
+      switch (kind) {
+        case BufferOverflowKind.dropOldest:
+          state = state.copyWith(
+            bufferOverflowDropCount: state.bufferOverflowDropCount + 1,
+          );
+        case BufferOverflowKind.rejectNew:
+          state = state.copyWith(
+            bufferOverflowRejectCount: state.bufferOverflowRejectCount + 1,
+          );
+      }
+    });
+
     _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       final health = monitor.currentHealth;
       final rtt = health.latency;
@@ -71,6 +91,7 @@ class ConnectionMetricsNotifier extends Notifier<ConnectionMetrics> {
 
     ref.onDispose(() {
       _eventSub?.cancel();
+      _overflowSub?.cancel();
       _pollTimer?.cancel();
       _rttHistory.clear();
     });

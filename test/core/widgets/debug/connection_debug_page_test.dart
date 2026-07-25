@@ -15,7 +15,6 @@ import 'package:nebula_flutter/core/services/grpc/connection_health_provider.dar
 import 'package:nebula_flutter/core/services/grpc/connection_metrics.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_metrics_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
-import 'package:nebula_flutter/core/services/grpc/grpc_caller_provider.dart';
 import 'package:nebula_flutter/core/widgets/debug/connection_debug_page.dart';
 
 import '../../services/grpc/fakes/fake_grpc_caller.dart';
@@ -89,6 +88,10 @@ void main() {
       expect(find.text('lastRtt'), findsOneWidget);
       expect(find.text('avgRtt'), findsOneWidget);
       expect(find.text('backoffHits'), findsOneWidget);
+
+      // §3 W2 修复：SendBuffer 溢出计数器
+      expect(find.text('bufferOverflowDropCount'), findsOneWidget);
+      expect(find.text('bufferOverflowRejectCount'), findsOneWidget);
 
       // Pool / Buffer 区段
       expect(find.text('pendingPoolSize (live)'), findsOneWidget);
