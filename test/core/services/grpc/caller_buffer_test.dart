@@ -9,6 +9,20 @@ import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 
 import 'fakes/fake_grpc_connection.dart';
 
+/// 带可用 SendPort 的 FakeGrpcConnection，用于覆盖 flush 重发路径（T1 修复）。
+class _FakeGrpcConnectionWithSendPort extends FakeGrpcConnection {
+  final ReceivePort _receivePort = ReceivePort();
+
+  @override
+  SendPort? get isolateSendPort => _receivePort.sendPort;
+
+  @override
+  Future<void> dispose() async {
+    _receivePort.close();
+    await super.dispose();
+  }
+}
+
 /// C-1 Caller 侧请求缓冲机制单元测试（Phase 23 Plan-3b Task 7）。
 ///
 /// 验证 `_connected=false` 时 send() 缓冲请求、断开排空、forceReconnect 排空等行为。
@@ -376,8 +390,9 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       // flush: isolateSendPort == null -> 全部 drain ("Isolate 未就绪")
-      // 注：非幂等 drain ("非幂等请求不自动重发") 仅在 isolateSendPort != null 时触发
-      // 需要 isolate 集成测试覆盖（单测中 SendPort 不可 fake）
+      // 注：sendPort==null 时统一 drain（Isolate 未就绪）；缓冲请求在 sendPort
+      // 可用时的重发路径由下方「connected 时缓冲请求被重发」测试覆盖。
+      // idempotent 标志已不再门控 buffer flush（保留给 T2 PendingPool 重试）。
       conn.connectionStateChangedController.add(true);
       await Future<void>.delayed(Duration.zero);
 
@@ -386,6 +401,29 @@ void main() {
       expect(r1.code, GrpcErrorCode.connectionReset);
       final r2 = await f2;
       expect(r2.code, GrpcErrorCode.connectionReset);
+
+      await caller.dispose();
+      await conn.dispose();
+    });
+
+    test('connected 时缓冲请求被重发（sendPort 可用，覆盖 T1 修复）', () async {
+      final conn = _FakeGrpcConnectionWithSendPort()
+        ..isolateValue = Isolate.current
+        ..isConnectedValue = false;
+      final caller = GrpcCaller(connection: conn, getToken: () => null);
+
+      // 默认 idempotent=false 的请求也应在 connected 后重发（T1 修复前会被 drain 丢弃）
+      caller.send('test/method', [1, 2, 3]);
+      await Future<void>.delayed(Duration.zero);
+      expect(conn.sendImmediatelyCount, 0, reason: '未连接前应缓冲，不发送');
+
+      conn.connectionStateChangedController.add(true); // connected -> flush
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        conn.sendImmediatelyCount,
+        1,
+        reason: 'connected 后应重发缓冲请求（never-sent 恰好一次）',
+      );
 
       await caller.dispose();
       await conn.dispose();

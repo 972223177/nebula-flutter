@@ -165,6 +165,9 @@ class GrpcCaller {
   ///
   /// 用户主动操作会重置退避链路 + 触发重连调度。
   /// 仅当 metadata 已包含 `authorization` 时才刷新为最新 token (D-04)。
+  ///
+  /// [idempotent] 当前不门控缓冲 flush（缓冲请求 never-sent，重连一律重发即恰好一次）；
+  /// 保留给 PendingPool「已发送但响应丢失」的重试路径（T2）使用。
   Future<GrpcResponse> send(
     String method,
     List<int> requestBytes, {
@@ -541,19 +544,10 @@ class GrpcCaller {
         continue;
       }
 
-      // D-07: 非幂等请求 drain 不重发（防止重复消息）
-      if (!req.idempotent) {
-        _log.info('flushSendBuffer: 非幂等请求不自动重发，drain: ${req.method}');
-        if (!req.completer.isCompleted) {
-          req.completer.complete(
-            const GrpcResponse(
-              code: GrpcErrorCode.connectionReset,
-              message: '非幂等请求不自动重发',
-            ),
-          );
-        }
-        continue;
-      }
+      // 缓冲请求从未真正发出（never-sent），flush 时一律重发即为「恰好一次」，
+      // 与是否幂等无关 —— 不再按 idempotent 门控 drain。
+      // idempotent 标志保留给 PendingPool「已发送但响应丢失」的重试路径（T2）使用。
+      // 参见 code_review_phase22-27_connection_analysis.md §5 统一设计。
 
       // 刷新 token（仅当原请求已携带 authorization 时才更新）
       final metadata = <String, String>{...req.metadata};

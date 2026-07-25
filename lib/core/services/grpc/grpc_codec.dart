@@ -101,6 +101,8 @@ class GrpcCodec {
   /// [metadata] 为 gRPC 元数据，如 {"authorization": "token"}。
   /// [requiresAuth] 是否需要登录态，默认 true。为 true 时自动
   ///   从 GrpcCaller.connection 注入当前 token 到 metadata 的 authorization header。
+  /// [idempotent] 不门控缓冲 flush（缓冲请求 never-sent，重连一律重发即恰好一次）；
+  ///   保留给 PendingPool「已发送但响应丢失」的重试路径（T2）使用。
   Future<R> sendRequest<T extends GeneratedMessage, R extends GeneratedMessage>({
     required String method,
     required T request,
