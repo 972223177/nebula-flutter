@@ -25,6 +25,7 @@ enum _BannerState {
 /// 极光主题：seedDeep 背景 / aurora 强调 / onDeep@0.8 文字 / 弹性滑入动画。
 /// 不替代 TopNotification（banner 专注连接状态，TopNotification 用于瞬时操作提示）。
 ///
+// ignore: unintended_html_in_doc_comment
 /// 数据源：`connectionEventProvider`（StreamProvider<ConnectionStateEvent>）+
 /// `connectionNotifierProvider`（bool）。
 class ConnectionStatusBanner extends ConsumerStatefulWidget {
@@ -172,10 +173,7 @@ class _ConnectionStatusBannerState extends ConsumerState<ConnectionStatusBanner>
           borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
           color: bg,
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 12,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Row(
               children: [
                 _buildLeading(accent),
@@ -205,18 +203,13 @@ class _ConnectionStatusBannerState extends ConsumerState<ConnectionStatusBanner>
         ? auroraColors.onDeep.withValues(alpha: 0.8)
         : scheme.onSurface;
     final accent = switch (_state) {
-      _BannerState.connecting ||
-      _BannerState.reconnecting =>
+      _BannerState.connecting || _BannerState.reconnecting =>
         isDark && auroraColors != null
             ? auroraColors.aurora.withValues(alpha: 0.8)
             : scheme.tertiary,
-      _BannerState.connected ||
-      _BannerState.recovered =>
-        isDark && auroraColors != null
-            ? auroraColors.aurora
-            : scheme.primary,
-      _BannerState.disconnected ||
-      _BannerState.fatal => scheme.error,
+      _BannerState.connected || _BannerState.recovered =>
+        isDark && auroraColors != null ? auroraColors.aurora : scheme.primary,
+      _BannerState.disconnected || _BannerState.fatal => scheme.error,
       _BannerState.idle => scheme.outline,
     };
     return (bg, accent, fg);
@@ -232,10 +225,7 @@ class _ConnectionStatusBannerState extends ConsumerState<ConnectionStatusBanner>
       return SizedBox(
         width: 20,
         height: 20,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          color: accent,
-        ),
+        child: CircularProgressIndicator(strokeWidth: 2, color: accent),
       );
     }
     return Container(
@@ -249,8 +239,8 @@ class _ConnectionStatusBannerState extends ConsumerState<ConnectionStatusBanner>
         _state == _BannerState.connected || _state == _BannerState.recovered
             ? Icons.check_rounded
             : _state == _BannerState.disconnected
-                ? Icons.cloud_off_rounded
-                : Icons.error_outline_rounded,
+            ? Icons.cloud_off_rounded
+            : Icons.error_outline_rounded,
         color: accent,
         size: 18,
       ),
@@ -269,11 +259,7 @@ class _ConnectionStatusBannerState extends ConsumerState<ConnectionStatusBanner>
     };
     return Text(
       text,
-      style: TextStyle(
-        color: fg,
-        fontSize: 14,
-        fontWeight: FontWeight.w500,
-      ),
+      style: TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w500),
     );
   }
 
@@ -282,10 +268,7 @@ class _ConnectionStatusBannerState extends ConsumerState<ConnectionStatusBanner>
       onPressed: () {
         ref.read(grpcConnectionProvider).forceReconnect();
       },
-      child: Text(
-        '重试',
-        style: TextStyle(color: fg, fontSize: 14),
-      ),
+      child: Text('重试', style: TextStyle(color: fg, fontSize: 14)),
     );
   }
 }

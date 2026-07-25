@@ -54,22 +54,33 @@ class ConnectionEventLogger {
     return switch (event) {
       Connecting() => ('connecting', ''),
       Connected(:final at) => ('connected', ', at: $at'),
-      Reconnecting(:final attempt, :final nextBackoff) =>
-        ('reconnecting', ', attempt: $attempt, nextBackoff: ${nextBackoff}s'),
-      Disconnected(:final reason) =>
-        ('disconnected', ', reason: $reason'),
-      Failed(:final code, :final message) =>
-        ('failed', ', code: $code, message: $message'),
+      Reconnecting(:final attempt, :final nextBackoff) => (
+        'reconnecting',
+        ', attempt: $attempt, nextBackoff: ${nextBackoff}s',
+      ),
+      Disconnected(:final reason) => ('disconnected', ', reason: $reason'),
+      Failed(:final code, :final message) => (
+        'failed',
+        ', code: $code, message: $message',
+      ),
       AuthInProgress() => ('authInProgress', ''),
-      AuthDone(:final token) => ('authDone', ', token: ${token.isEmpty ? "(empty)" : "***"}'),
+      AuthDone(:final token) => (
+        'authDone',
+        ', token: ${token.isEmpty ? "(empty)" : "***"}',
+      ),
       FailedAuth(:final code) => ('failedAuth', ', code: $code'),
-      FailedNetwork(:final detail) =>
-        ('failedNetwork', ', detail: $detail'),
+      FailedNetwork(:final detail) => ('failedNetwork', ', detail: $detail'),
       HandshakeProbing() => ('handshakeProbing', ''),
       InGracePeriod() => ('inGracePeriod', ''),
-      BudgetExceeded(:final retryCount, :final hourlyRetryCount, :final reason) =>
-        ('budgetExceeded',
-            ', retryCount: $retryCount, hourly: $hourlyRetryCount, reason: $reason'),
+      BudgetExceeded(
+        :final retryCount,
+        :final hourlyRetryCount,
+        :final reason,
+      ) =>
+        (
+          'budgetExceeded',
+          ', retryCount: $retryCount, hourly: $hourlyRetryCount, reason: $reason',
+        ),
       Recovered(:final at) => ('recovered', ', at: $at'),
     };
   }
@@ -81,6 +92,7 @@ class ConnectionEventLogger {
   }
 }
 
+// ignore: unintended_html_in_doc_comment
 /// 触发 [ConnectionEventLogger] 启动的副作用 Provider（D-07: Provider<void>）。
 ///
 /// 在 `app_init.dart` 中 eager-read：
