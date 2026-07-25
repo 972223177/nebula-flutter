@@ -9,6 +9,7 @@ import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 import '../../utils/nebula_logger.dart';
 import 'grpc_isolate_command.dart';
 import 'grpc_isolate_event.dart';
+import 'http2_error_codes.dart';
 
 /// gRPC Isolate 入口函数。
 void grpcIsolateMain(SendPort mainSendPort) {
@@ -369,6 +370,12 @@ class GrpcIsolate {
   void _onError(Object error) {
     if (_disposed) return;
     _log.error('流错误: ${error.runtimeType}: $error');
+    // P0-G1: HTTP/2 GOAWAY 错误码语义化包装。原始 `gRPC Error (code: 2, codeName:
+    // UNKNOWN, message: HTTP/2 error: ... (errorCode: 10) ...)` 晦涩难懂，
+    // 包装为"服务端主动断开连接（HTTP/2 GOAWAY CONNECT_ERROR）"等可读信息。
+    final friendly = Http2ErrorCode.toFriendlyMessage(error);
+    final message = friendly ?? '$error';
+    final isGoAway = friendly != null;
     switch (_handshakeState) {
       case _HandshakeState.probing:
         _handshakeState = _HandshakeState.failed;
@@ -377,7 +384,8 @@ class GrpcIsolate {
         _emit(
           ConnectionStateEvent(
             type: ConnectionStateType.error,
-            message: '$error',
+            message: message,
+            isGoAway: isGoAway,
           ),
         );
       case _HandshakeState.established:
@@ -386,7 +394,8 @@ class GrpcIsolate {
         _emit(
           ConnectionStateEvent(
             type: ConnectionStateType.error,
-            message: '$error',
+            message: message,
+            isGoAway: isGoAway,
           ),
         );
       // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳

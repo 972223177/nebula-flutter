@@ -73,10 +73,19 @@ class PongEvent extends IsolateEvent {
 enum ConnectionStateType { connecting, connected, disconnected, error, fatal }
 
 /// 连接状态变化
+///
+/// P0-G1 新增 [isGoAway]：true 表示此 error 来自 HTTP/2 GOAWAY frame（服务端
+/// 协议层主动断开）。下游 [GrpcConnection._handleConnectionState] 据此决定走
+/// `forceReconnect`（立即重连）还是走 `scheduleReconnect`（宽限期后重连）。
 class ConnectionStateEvent extends IsolateEvent {
   final ConnectionStateType type;
   final String? message;
-  const ConnectionStateEvent({required this.type, this.message});
+  final bool isGoAway;
+  const ConnectionStateEvent({
+    required this.type,
+    this.message,
+    this.isGoAway = false,
+  });
 }
 
 /// 错误

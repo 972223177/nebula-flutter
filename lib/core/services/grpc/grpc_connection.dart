@@ -578,8 +578,12 @@ class GrpcConnection {
         // 流已死，排空 pending 避免傻等 30s
         _pool.drain('连接已断开');
         _reconnectHandler.drainBuffer('连接断开');
-        // 宽限期合并短时间断连
-        if (!_strategy.startGrace(_reconnectHandler.scheduleReconnect)) {
+        // P0-G2: HTTP/2 GOAWAY (服务端协议层主动断开) 不走宽限期，
+        // 服务端明确要断开 → 立即重连，节省 5s 宽限期。
+        if (event.isGoAway) {
+          _log.info('GOAWAY 触发的 error，跳过 5s 宽限期，立即 forceReconnect');
+          forceReconnect();
+        } else if (!_strategy.startGrace(_reconnectHandler.scheduleReconnect)) {
           // 已进入宽限期，等待到期
         }
 

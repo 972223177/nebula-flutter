@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/services/conversation_touchpoint.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
+import 'package:nebula_flutter/core/services/grpc/http2_error_codes.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/core/services/user_info_service.dart';
@@ -145,8 +146,29 @@ class ChatMessageSender {
         }
       }
       if (token.isCancelled) return;
-      onError(e is TimeoutException ? '发送超时' : '发送失败');
+      // P0-G4: 错误信息区分。原始 gRPC 错误（"gRPC Error (code: 2, codeName:
+      // UNKNOWN, message: HTTP/2 error: ...)"）晦涩难懂，包装为业务可读文案。
+      onError(_mapSendError(e));
     }
+  }
+
+  /// 把 sendModel 抛出的 [error] 包装为业务可读文案。
+  ///
+  /// 优先级：
+  /// 1. 取消（cancelled by user）→ '已取消'
+  /// 2. HTTP/2 GOAWAY 错误码 → `Http2ErrorCode.toFriendlyMessage`
+  /// 3. TimeoutException → '发送超时（30s 内未收到响应）'
+  /// 4. 其他 → '发送失败'
+  String _mapSendError(Object error) {
+    if (error is TimeoutException) {
+      return '发送超时（30s 内未收到响应）';
+    }
+    final goAway = Http2ErrorCode.toFriendlyMessage(error);
+    if (goAway != null) {
+      // GOAWAY 不一定是"发送失败"，更准确的措辞是"连接被服务端主动断开"
+      return '$goAway，发送未完成';
+    }
+    return '发送失败';
   }
 
   /// 处理服务端返回的新/恢复会话：写本地会话表 + 查询对方显示名。
