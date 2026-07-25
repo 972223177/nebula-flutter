@@ -116,7 +116,6 @@ class FakeMessageRepository implements MessageRepository {
     int? clientTs,
     int? targetUid,
     CancelToken? cancelToken,
-    bool idempotent = true,
     RequestPriority priority = RequestPriority.critical,
   }) async =>
       SendMessageResp();

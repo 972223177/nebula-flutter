@@ -48,7 +48,7 @@ class FakeGrpcCodec implements GrpcCodec {
     bool requiresAuth = true,
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-    bool idempotent = false,
+
   }) async {
     throw UnimplementedError('FakeGrpcCodec.sendRequest 不被测试使用');
   }
@@ -61,7 +61,7 @@ class FakeGrpcCodec implements GrpcCodec {
     bool requiresAuth = true,
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-    bool idempotent = false,
+
   }) async {
     throw UnimplementedError('FakeGrpcCodec.send 不被测试使用');
   }

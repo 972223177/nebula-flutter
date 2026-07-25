@@ -79,10 +79,9 @@ class ChatMessageSender {
       }
 
       final sentAt = DateTime.now().millisecondsSinceEpoch;
-      // chat/send 显式标注 idempotent=true + priority=critical：
-      // 服务端 SETNX(clientMessageId) 天然幂等，连接断开缓冲期间发送的消息在
-      // 重连时会被 GrpcCaller.flushSendBuffer 重新发送（而非 drain 丢弃）。
-      // critical 优先级保证 flush 时优先于 normal 请求发送。
+      // chat/send 依赖服务端 SETNX(clientMessageId) 去重，离线缓冲的消息在重连后
+      // 由 Caller 重发（而非 drain 丢弃），重复发送不会生成两条消息。
+      // priority=critical 保证 flush 时优先于 normal 请求发送。
       final resp = await repo
           .send(
             conversationId: model.conversationId,
@@ -91,7 +90,6 @@ class ChatMessageSender {
             clientTs: model.clientTs,
             targetUid: targetUid,
             cancelToken: token,
-            idempotent: true,
             priority: RequestPriority.critical,
           )
           .timeout(const Duration(seconds: 15));

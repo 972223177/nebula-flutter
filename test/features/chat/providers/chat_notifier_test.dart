@@ -67,9 +67,8 @@ class _FakeMessageRepository extends MessageRepository {
   bool shouldThrow = false;
   bool callSend = false;
 
-  /// 记录最后一次 send() 收到的 idempotent / priority / clientMessageId，
-  /// 用于断言 chat/send 链路正确透传幂等性参数（B1 修复回归）。
-  bool? capturedIdempotent;
+  /// 记录最后一次 send() 收到的 priority / clientMessageId，
+  /// 用于断言 chat/send 链路正确透传服务端去重键与优先级（B1 回归）。
   RequestPriority? capturedPriority;
   String? capturedClientMessageId;
 
@@ -92,11 +91,9 @@ class _FakeMessageRepository extends MessageRepository {
     int? clientTs,
     int? targetUid,
     CancelToken? cancelToken,
-    bool idempotent = true,
     RequestPriority priority = RequestPriority.critical,
   }) async {
     callSend = true;
-    capturedIdempotent = idempotent;
     capturedPriority = priority;
     capturedClientMessageId = clientMessageId;
     if (shouldThrow) throw Exception('发送失败');
@@ -407,25 +404,28 @@ void main() {
     });
 
     // ── B1 回归 ─────────────────────────────────────────────────────────
-    // B1: chat/send 必须透传 idempotent=true + priority=critical，
-    // 否则离线期间缓冲的消息在重连后会被 GrpcCaller.flushSendBuffer drain 而非重发。
-    test('B1 sendMessage 应向 repo.send 透传 idempotent=true + priority=critical', () async {
+    // B1: chat/send 必须向 repo.send 透传 clientMessageId（服务端 SETNX 去重键）
+    // + priority=critical。离线缓冲的消息在重连后由 Caller 重发，
+    // 重复发送不会生成两条消息（去重由服务端保证，非客户端 idempotent 标志）。
+    test('B1 sendMessage 应向 repo.send 透传 clientMessageId + priority=critical', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
       c.read(chatNotifierProvider(testConvId));
       await _waitForLoaded(c);
 
       repo.callSend = false;
-      repo.capturedIdempotent = null;
       repo.capturedPriority = null;
+      repo.capturedClientMessageId = null;
       await c
           .read(chatNotifierProvider(testConvId).notifier)
           .sendMessage('hello');
       await _waitUntil(() => repo.callSend);
 
       expect(repo.callSend, isTrue);
-      expect(repo.capturedIdempotent, isTrue,
-          reason: 'chat/send 必须显式传 idempotent=true 才能在重连时 flush 而非 drain');
+      expect(repo.capturedClientMessageId, isNotNull,
+          reason: 'chat/send 必须透传 clientMessageId，服务端据此 SETNX 去重');
+      expect(repo.capturedClientMessageId, isNotEmpty,
+          reason: 'clientMessageId 应为非空 UUID，否则去重键无效');
       expect(repo.capturedPriority, equals(RequestPriority.critical),
           reason: 'chat/send 是用户感知操作，必须 critical 优先级');
     });

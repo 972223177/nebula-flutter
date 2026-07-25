@@ -26,7 +26,7 @@ class _FakeGrpcCodec implements GrpcCodec {
     bool requiresAuth = true,
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-    bool idempotent = false,
+
   }) async {
     sendRequestCount++;
     if (method == ApiMethods.sensitiveWordReload) {
@@ -45,7 +45,7 @@ class _FakeGrpcCodec implements GrpcCodec {
     bool requiresAuth = true,
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-    bool idempotent = false,
+
   }) async {
     reloadCalled = true;
   }

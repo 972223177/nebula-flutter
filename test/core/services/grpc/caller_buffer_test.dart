@@ -374,25 +374,21 @@ void main() {
     });
   });
 
-  group('Idempotent (D-06/D-07)', () {
-    test('非幂等请求在 isolateSendPort==null 时也被 drain（全部 drain 路径）', () async {
+  group('Buffer flush (D-06/D-07)', () {
+    test('isolateSendPort==null 时缓冲请求被全部 drain', () async {
       final conn = FakeGrpcConnection()..isolateValue = Isolate.current..isConnectedValue = false;
       final caller = GrpcCaller(
         connection: conn,
         getToken: () => null,
       );
 
-      // 非幂等请求 (如 chat/send)
-      final f1 = caller.send('chat/send', [1], idempotent: false);
-      // 幂等请求 (如 user/get)
-      final f2 = caller.send('user/get', [2], idempotent: true);
+      // 缓冲两个请求（chat/send 与 user/get），均因 Isolate 未就绪而排队
+      final f1 = caller.send('chat/send', [1]);
+      final f2 = caller.send('user/get', [2]);
 
       await Future<void>.delayed(Duration.zero);
 
       // flush: isolateSendPort == null -> 全部 drain ("Isolate 未就绪")
-      // 注：sendPort==null 时统一 drain（Isolate 未就绪）；缓冲请求在 sendPort
-      // 可用时的重发路径由下方「connected 时缓冲请求被重发」测试覆盖。
-      // idempotent 标志已不再门控 buffer flush（保留给 T2 PendingPool 重试）。
       conn.connectionStateChangedController.add(true);
       await Future<void>.delayed(Duration.zero);
 
@@ -412,7 +408,7 @@ void main() {
         ..isConnectedValue = false;
       final caller = GrpcCaller(connection: conn, getToken: () => null);
 
-      // 默认 idempotent=false 的请求也应在 connected 后重发（T1 修复前会被 drain 丢弃）
+      // 缓冲请求应在 connected 后重发（T1：never-sent 一律重发，而非 drain 丢弃）
       caller.send('test/method', [1, 2, 3]);
       await Future<void>.delayed(Duration.zero);
       expect(conn.sendImmediatelyCount, 0, reason: '未连接前应缓冲，不发送');

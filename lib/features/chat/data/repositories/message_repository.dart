@@ -38,11 +38,12 @@ class MessageRepository {
   /// [clientMessageId] 幂等 ID（UUID v4），由 ChatNotifier 生成并传入。
   /// [messageType] 消息类型，默认 TEXT。
   /// [clientTs] 客户端时间戳，默认当前时间。
-  /// [idempotent] 是否幂等（默认 true）。chat/send 依赖服务端 SETNX(clientMessageId)
-  /// 去重，重发安全。设为 true 后，连接断开缓冲期间发送的消息在重连时会被 flush
-  /// 重新发送（而非 drain 丢弃），从而保证离线期间的消息不丢失。
   /// [priority] 请求优先级（默认 critical）。chat/send 是用户感知操作，
   /// flush 时优先于 normal 优先级发送。
+  ///
+  /// 离线重发安全由服务端保证：请求携带 [clientMessageId]，服务端以
+  /// SETNX(clientMessageId) 去重，缓冲期间发送的消息在重连后由 Caller 重发
+  /// （而非 drain 丢弃），重复发送不会生成两条消息。
   Future<SendMessageResp> send({
     required String conversationId,
     required String content,
@@ -51,7 +52,6 @@ class MessageRepository {
     int? clientTs,
     int? targetUid,
     CancelToken? cancelToken,
-    bool idempotent = true,
     RequestPriority priority = RequestPriority.critical,
   }) {
     final request = SendMessageReq(
@@ -67,7 +67,6 @@ class MessageRepository {
       request: request,
       fromBuffer: SendMessageResp.fromBuffer,
       cancelToken: cancelToken,
-      idempotent: idempotent,
       priority: priority,
     );
   }

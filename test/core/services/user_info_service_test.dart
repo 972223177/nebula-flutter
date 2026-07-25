@@ -39,7 +39,7 @@ class _FakeCodec extends GrpcCodec {
     bool requiresAuth = true,
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-    bool idempotent = false,
+
   }) async {
     if (method == ApiMethods.userBatchGet) {
       userBatchGetCalls++;

@@ -26,7 +26,6 @@ enum BufferOverflowStrategy { rejectNew, dropOldest }
 /// Phase 24.5 边界保护（D-01~D-09a）：
 /// - [bufferedAt] 记录入队时间，TTL Timer（60s）定期扫描过期条目
 /// - [priority] 标记优先级，flush 时 critical 先发
-/// - [idempotent] 标记幂等性。缓冲(flush)路径不再门控；保留给 PendingPool「已发送丢失响应」重试(T2)
 class BufferedRequest {
   final Completer<GrpcResponse> completer;
   final String method;
@@ -36,13 +35,6 @@ class BufferedRequest {
 
   /// 请求优先级（D-04）。默认 [RequestPriority.normal]。
   final RequestPriority priority;
-
-  /// 是否幂等（D-06）。默认 false。
-  /// 注意：缓冲(flush)路径已改为「never-sent 一律重发」，不再按此标志门控——
-  /// 缓冲请求从未真正发出，重发即恰好一次，与幂等无关。
-  /// 该标志保留给 PendingPool「已发送但响应丢失」的重试路径（T2）使用：
-  /// 已发送的非幂等请求在连接断开 drain 时不应重发，避免双执行。
-  final bool idempotent;
 
   /// 入队时间（D-08）。TTL Timer 据此判断是否过期（默认 60s）。
   final DateTime bufferedAt;
@@ -54,7 +46,6 @@ class BufferedRequest {
     required this.metadata,
     this.cancelToken,
     this.priority = RequestPriority.normal,
-    this.idempotent = false,
     DateTime? bufferedAt,
   }) : bufferedAt = bufferedAt ?? DateTime.now();
 }

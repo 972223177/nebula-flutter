@@ -37,7 +37,7 @@ class FakeGrpcEngine extends FakeGrpcCaller {
     Map<String, String> metadata = const {},
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-    bool idempotent = false,
+
   }) async {
     if (_sendQueue.isNotEmpty) return _sendQueue.removeAt(0);
     if (_sendResponse != null) return _sendResponse!;

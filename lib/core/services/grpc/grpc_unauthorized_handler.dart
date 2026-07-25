@@ -44,7 +44,6 @@ class GrpcUnauthorizedHandler {
     required bool requiresAuth,
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-    bool idempotent = false,
   }) async {
     var response = await caller.send(
       method,
@@ -52,7 +51,6 @@ class GrpcUnauthorizedHandler {
       metadata: metadata,
       cancelToken: cancelToken,
       priority: priority,
-      idempotent: idempotent,
     );
     if (_isUnauthorizedCode(response.code)) {
       await refresh();

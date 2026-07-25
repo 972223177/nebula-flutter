@@ -54,7 +54,6 @@ class GrpcCodec {
     required bool requiresAuth,
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-    bool idempotent = false,
   }) async {
     final seq = ++_seq;
     // 仅非 Release 模式打印 Proto 请求体（debug 级别，写入 LogBuffer 供日志页查看）
@@ -77,7 +76,6 @@ class GrpcCodec {
       requiresAuth: requiresAuth,
       cancelToken: cancelToken,
       priority: priority,
-      idempotent: idempotent,
     );
     if (!response.isSuccess) {
       _log.warning(
@@ -101,8 +99,6 @@ class GrpcCodec {
   /// [metadata] 为 gRPC 元数据，如 {"authorization": "token"}。
   /// [requiresAuth] 是否需要登录态，默认 true。为 true 时自动
   ///   从 GrpcCaller.connection 注入当前 token 到 metadata 的 authorization header。
-  /// [idempotent] 不门控缓冲 flush（缓冲请求 never-sent，重连一律重发即恰好一次）；
-  ///   保留给 PendingPool「已发送但响应丢失」的重试路径（T2）使用。
   Future<R> sendRequest<T extends GeneratedMessage, R extends GeneratedMessage>({
     required String method,
     required T request,
@@ -111,7 +107,6 @@ class GrpcCodec {
     bool requiresAuth = true,
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-    bool idempotent = false,
   }) async {
     final (seq, response) = await _prepareAndSend(
       method: method,
@@ -120,7 +115,6 @@ class GrpcCodec {
       requiresAuth: requiresAuth,
       cancelToken: cancelToken,
       priority: priority,
-      idempotent: idempotent,
     );
 
     final result = response.resultBytes ?? <int>[];
@@ -151,7 +145,6 @@ class GrpcCodec {
     bool requiresAuth = true,
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-    bool idempotent = false,
   }) async {
     final (seq, response) = await _prepareAndSend(
       method: method,
@@ -160,7 +153,6 @@ class GrpcCodec {
       requiresAuth: requiresAuth,
       cancelToken: cancelToken,
       priority: priority,
-      idempotent: idempotent,
     );
     // 无响应体的 RPC，仅打印 code 和 msg
     _log.debug(

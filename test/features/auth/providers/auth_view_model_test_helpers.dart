@@ -28,7 +28,7 @@ class FakeGrpcCodec implements GrpcCodec {
     bool requiresAuth = true,
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-    bool idempotent = false,
+
   }) async =>
       throw UnimplementedError('FakeGrpcCodec 在 ViewModel 测试中不被使用');
 
@@ -40,7 +40,7 @@ class FakeGrpcCodec implements GrpcCodec {
     bool requiresAuth = true,
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-    bool idempotent = false,
+
   }) async =>
       throw UnimplementedError();
 
