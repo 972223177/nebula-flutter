@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service.dart';
@@ -115,6 +116,8 @@ class FakeMessageRepository implements MessageRepository {
     int? clientTs,
     int? targetUid,
     CancelToken? cancelToken,
+    bool idempotent = true,
+    RequestPriority priority = RequestPriority.critical,
   }) async =>
       SendMessageResp();
 

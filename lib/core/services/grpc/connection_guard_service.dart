@@ -152,7 +152,8 @@ class ConnectionGuardService {
       case Recovered():
         TopNotification.showSuccess('连接已恢复');
       case BudgetExceeded():
-        TopNotification.showError('连接已停止重连（重试 ${event.hourlyRetryCount}，原因：${event.reason} 次/小时，原因：${event.reason}），请稍后重试');
+        // B3 fix: 文案去掉重复的"原因"和缺单位的"重试 X"，并加上引导文案
+        TopNotification.showError('连接已停止重连（重试 ${event.hourlyRetryCount} 次/小时，原因：${event.reason}），请稍后手动重试');
       case Connecting():
       case Connected():
       case AuthInProgress():

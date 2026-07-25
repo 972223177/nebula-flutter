@@ -561,15 +561,43 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
   });
 
   /// 重试发送失败/中断的消息。
+  ///
+  /// B2 修复：重试时生成新的 [localId]（UUID v4），删除旧记录并以新 localId 重新
+  /// 落库。原因：服务端 SETNX(clientMessageId) 把 clientMessageId 作为幂等键去重，
+  /// 若复用原 localId 重发，服务端会返回 `requestRejected (1108)`。生成新 localId
+  /// 是绕过 SETNX 唯一可靠的方式——已部署服务端不支持"SETNX 命中返回原 ack"语义。
   Future<void> retryMessage(String localId) => withCancel((token) async {
     final dao = ref.read(messagesDaoProvider);
     final msg = await dao.findByClientId(localId);
     if (msg == null || msg.conversationId != conversationId) return;
+    if (msg.status == MessageStatus.sent ||
+        msg.status == MessageStatus.delivered ||
+        msg.status == MessageStatus.read) {
+      // 已成功，无需重试
+      return;
+    }
 
-    // 更新时间戳到当前时刻，重置为 sending
+    // 生成新 localId 绕过 SETNX dedupe
+    // 注意：MessageModel.copyWith 不支持改 localId（PK 字段保持稳定），必须构造新对象。
+    final newLocalId = _uuid.v4();
     final now = serverClock.nowMs();
-    await dao.upsert(msg.copyWith(status: MessageStatus.sending, clientTs: now));
-    await _sendModel(msg.copyWith(status: MessageStatus.sending, clientTs: now), token);
+    final retried = MessageModel(
+      localId: newLocalId,
+      msgId: msg.msgId,
+      conversationId: msg.conversationId,
+      senderUid: msg.senderUid,
+      content: msg.content,
+      messageType: msg.messageType,
+      status: MessageStatus.sending,
+      clientTs: now,
+      serverTs: msg.serverTs,
+      receiverUid: msg.receiverUid,
+      seq: msg.seq,
+    );
+    // 删旧 localId 记录，避免 PK 冲突；插新 localId 记录
+    await dao.deleteById(localId);
+    await dao.upsert(retried);
+    await _sendModel(retried, token);
   });
 
   Future<void> _sendModel(MessageModel model, CancelToken token) async {

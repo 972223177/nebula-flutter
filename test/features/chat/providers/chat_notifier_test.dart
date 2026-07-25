@@ -3,6 +3,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
@@ -10,6 +11,7 @@ import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import '../../../core/services/grpc/fakes/fake_grpc_caller.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
@@ -21,6 +23,7 @@ import 'package:nebula_flutter/generated/nebula/chat/chat.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
+import 'package:uuid/uuid.dart';
 
 const testConvId = 'conv-chat-1';
 
@@ -64,6 +67,12 @@ class _FakeMessageRepository extends MessageRepository {
   bool shouldThrow = false;
   bool callSend = false;
 
+  /// 记录最后一次 send() 收到的 idempotent / priority / clientMessageId，
+  /// 用于断言 chat/send 链路正确透传幂等性参数（B1 修复回归）。
+  bool? capturedIdempotent;
+  RequestPriority? capturedPriority;
+  String? capturedClientMessageId;
+
   /// 首屏同步(初始 pull, cursor==0)是否抛错，用于验证「同步失败非破坏性」。
   /// 抛错前延迟，确保 Drift watch 已先 emit 出 ChatLoaded（本地消息）。
   bool initialPullThrows = false;
@@ -83,8 +92,13 @@ class _FakeMessageRepository extends MessageRepository {
     int? clientTs,
     int? targetUid,
     CancelToken? cancelToken,
+    bool idempotent = true,
+    RequestPriority priority = RequestPriority.critical,
   }) async {
     callSend = true;
+    capturedIdempotent = idempotent;
+    capturedPriority = priority;
+    capturedClientMessageId = clientMessageId;
     if (shouldThrow) throw Exception('发送失败');
     return SendMessageResp(
       msgId: Int64(200),
@@ -166,6 +180,19 @@ Future<ChatLoaded> _waitForLoaded(
     await Future<void>.delayed(const Duration(milliseconds: 25));
   }
   fail('ChatNotifier 在 ${maxIterations * 25}ms 内未到 ChatLoaded');
+}
+
+/// 等待条件变为 true（轮询驱动异步事件，如 notifier 内部 microtask 完成）。
+Future<void> _waitUntil(
+  bool Function() condition, {
+  int maxIterations = 40,
+  Duration step = const Duration(milliseconds: 25),
+}) async {
+  for (int i = 0; i < maxIterations; i++) {
+    if (condition()) return;
+    await Future<void>.delayed(step);
+  }
+  fail('condition 在 ${maxIterations * step.inMilliseconds}ms 内未满足');
 }
 
 /// 等待消息数达到 [count]（分页加载后 Stream 异步推 state）。
@@ -377,6 +404,98 @@ void main() {
       expect(repo.callSend, isFalse);
       final s = c.read(chatNotifierProvider(testConvId)) as ChatLoaded;
       expect(s.messages, isEmpty);
+    });
+
+    // ── B1 回归 ─────────────────────────────────────────────────────────
+    // B1: chat/send 必须透传 idempotent=true + priority=critical，
+    // 否则离线期间缓冲的消息在重连后会被 GrpcCaller.flushSendBuffer drain 而非重发。
+    test('B1 sendMessage 应向 repo.send 透传 idempotent=true + priority=critical', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(chatNotifierProvider(testConvId));
+      await _waitForLoaded(c);
+
+      repo.callSend = false;
+      repo.capturedIdempotent = null;
+      repo.capturedPriority = null;
+      await c
+          .read(chatNotifierProvider(testConvId).notifier)
+          .sendMessage('hello');
+      await _waitUntil(() => repo.callSend);
+
+      expect(repo.callSend, isTrue);
+      expect(repo.capturedIdempotent, isTrue,
+          reason: 'chat/send 必须显式传 idempotent=true 才能在重连时 flush 而非 drain');
+      expect(repo.capturedPriority, equals(RequestPriority.critical),
+          reason: 'chat/send 是用户感知操作，必须 critical 优先级');
+    });
+
+    // ── B2 回归 ─────────────────────────────────────────────────────────
+    // B2: retryMessage 必须生成新的 localId，否则服务端 SETNX dedupe 会拒。
+    test('B2 retryMessage 失败重试 应生成新 localId 并删除旧记录', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      final notifier = c.read(chatNotifierProvider(testConvId).notifier);
+
+      // 模拟"用户先发消息，服务端 ack 丢失"场景：直接写一条 status=failed 的消息
+      // （sendMessage 成功后会变成 sent，B2 修复会跳过）
+      final oldLocalId = const Uuid().v4();
+      await db.messagesDao.upsert(MessageModel(
+        localId: oldLocalId,
+        conversationId: testConvId,
+        senderUid: 0,
+        content: 'first',
+        messageType: 'TEXT',
+        status: MessageStatus.failed,
+        clientTs: serverClock.nowMs(),
+      ));
+
+      // 触发重试
+      repo.callSend = false;
+      repo.capturedClientMessageId = null;
+      await notifier.retryMessage(oldLocalId);
+      await _waitUntil(() => repo.callSend);
+
+      final newLocalId = repo.capturedClientMessageId;
+      expect(newLocalId, isNotNull);
+      expect(newLocalId, isNot(equals(oldLocalId)),
+          reason: 'B2 修复：retry 必须生成新 localId 绕过 SETNX dedupe');
+
+      // 旧 localId 记录应已被删除
+      final oldMsg = await db.messagesDao.findByClientId(oldLocalId);
+      expect(oldMsg, isNull, reason: '旧 localId 记录应被 deleteById 清除');
+
+      // 新 localId 记录应已存在
+      final newMsg = await db.messagesDao.findByClientId(newLocalId!);
+      expect(newMsg, isNotNull);
+      expect(newMsg!.content, equals('first'));
+      // FakeMessageRepository 返回成功，_sendModel 完成后 status 流转为 sent
+      expect(newMsg.status, equals(MessageStatus.sent),
+          reason: '新 localId 走完整 SENDING → SENT 流转，证明 retry 真的重发了');
+    });
+
+    test('B2 retryMessage 已 sent/delivered/read 状态 应跳过重试', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      final notifier = c.read(chatNotifierProvider(testConvId).notifier);
+
+      // 已发送消息：直接 dao.upsert 模拟"ack 收到"的状态
+      final sentLocalId = const Uuid().v4();
+      await db.messagesDao.upsert(MessageModel(
+        localId: sentLocalId,
+        conversationId: testConvId,
+        senderUid: 0,
+        content: 'ok',
+        messageType: 'TEXT',
+        status: MessageStatus.sent,
+        clientTs: serverClock.nowMs(),
+      ));
+
+      repo.callSend = false;
+      await notifier.retryMessage(sentLocalId);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(repo.callSend, isFalse,
+          reason: '已 sent 状态的消息不应触发重试');
     });
 
     test('loadMore hasMore=false 应不追加消息', () async {
