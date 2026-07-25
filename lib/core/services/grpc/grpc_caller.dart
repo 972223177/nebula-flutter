@@ -129,9 +129,7 @@ class GrpcCaller {
     // 注: Dart 自动剥离 `_` 前缀,外部调用仍用 `connection:` / `getToken:`。
     try {
       final subs = <StreamSubscription<dynamic>>[];
-      _responseSub = _connection.onResponseEvent.listen(
-        _responseEventController.add,
-      );
+      _responseSub = _connection.onResponseEvent.listen(_onResponseEvent);
       subs.add(_responseSub);
       _pushSub = _connection.onDecodedPushEvent.listen(_onPushEvent);
       subs.add(_pushSub);
@@ -447,6 +445,28 @@ class GrpcCaller {
     // 同时转发到 Caller 的 pushEventController, 供外部 listen (e.g. Codec)。
     if (!_pushEventController.isClosed) {
       _pushEventController.add(event);
+    }
+  }
+
+  /// 收到 [ResponseEvent]: 用 [ResponseEvent.requestId] 匹配自有 [PendingPool]
+  /// 中登记的 completer,完成这次直接发送的请求。
+  ///
+  /// Plan-2 将 [PendingPool] 迁入 Caller 后,此响应消费链路在重构中遗漏 ——
+  /// 此前事件只被转发到 [_responseEventController] 却无消费方去 complete 池,
+  /// 导致所有经 [send] (login 等 GrpcCodec 流量) 的请求永远等不到匹配,
+  /// 30s 后超时 (code=1008),而服务端已成功处理并返回。
+  void _onResponseEvent(ResponseEvent event) {
+    _pool.complete(
+      event.requestId,
+      GrpcResponse(
+        code: event.code,
+        message: event.message,
+        resultBytes: event.resultBytes,
+      ),
+    );
+    // 保持 onResponseEvent 公开流可用 (向后兼容潜在订阅者)。
+    if (!_responseEventController.isClosed) {
+      _responseEventController.add(event);
     }
   }
 

@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_caller.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 
 import 'fakes/fake_grpc_connection.dart';
@@ -16,6 +17,43 @@ import 'fakes/fake_grpc_connection.dart';
 /// - 3 inbound Stream（onResponseEvent / onPushEvent / onErrorEvent）
 /// - disconnect → reconnect buffer 行为
 /// - dispose 顺序
+
+/// 可控响应的 Fake: 覆盖 onResponseEvent 为可发射流,并用 RawReceivePort 提供
+/// 非 null 的 isolateSendPort 以通过 send() 的 guard;同时捕获 sendImmediately
+/// 的 requestId 供响应匹配。
+class _EmittingConnection extends FakeGrpcConnection {
+  final StreamController<ResponseEvent> _responseController =
+      StreamController<ResponseEvent>.broadcast();
+  final RawReceivePort _rp = RawReceivePort();
+  String? lastRequestId;
+
+  @override
+  Stream<ResponseEvent> get onResponseEvent => _responseController.stream;
+
+  @override
+  SendPort? get isolateSendPort => _rp.sendPort;
+
+  @override
+  void sendImmediately({
+    required String method,
+    required String requestId,
+    required List<int> requestBytes,
+    required Map<String, String> metadata,
+  }) {
+    lastRequestId = requestId;
+    sendImmediatelyCount++;
+  }
+
+  void emit(ResponseEvent event) => _responseController.add(event);
+
+  @override
+  Future<void> dispose() async {
+    await _responseController.close();
+    _rp.close();
+    await super.dispose();
+  }
+}
+
 void main() {
   group('GrpcCaller', () {
     late FakeGrpcConnection connection;
@@ -228,6 +266,85 @@ void main() {
         expect(resp.code, GrpcErrorCode.connectionReset);
         expect(resp.message, '连接重置');
       });
+    });
+  });
+
+  // ── 响应完成链路回归 (Phase 22-27 审查遗漏: code=1008 超时根因) ──
+  //
+  // 此前 GrpcCaller 订阅 onResponseEvent 后只转发到自有 controller,却无消费方
+  // 去 complete 自有 PendingPool,导致所有经 send() (login 等) 的请求永远等不到
+  // 匹配,30s 后超时。本组验证: 收到匹配 requestId 的 ResponseEvent 后 future 必须
+  // 立即完成 (2s 超时即视为回归)。
+
+  group('response 完成 (regression: code=1008 超时)', () {
+    late _EmittingConnection conn;
+    late GrpcCaller caller;
+
+    setUp(() {
+      conn = _EmittingConnection();
+      caller = GrpcCaller(connection: conn, getToken: () => null);
+    });
+
+    tearDown(() async {
+      await caller.dispose();
+      await conn.dispose();
+    });
+
+    test('send 后收到匹配 ResponseEvent 应 complete future (不再 30s 超时)', () async {
+      conn.isConnectedValue = true;
+
+      final future = caller.send('test/login', [1, 2, 3]);
+      // 等待 send() 完成 register + sendImmediately,拿到 requestId
+      await Future<void>.delayed(Duration.zero);
+      expect(conn.lastRequestId, isNotNull);
+
+      conn.emit(
+        ResponseEvent(
+          requestId: conn.lastRequestId!,
+          code: 200,
+          message: '',
+          resultBytes: [9, 9, 9],
+        ),
+      );
+
+      final resp = await future.timeout(const Duration(seconds: 2));
+      expect(resp.code, 200);
+      expect(resp.resultBytes, [9, 9, 9]);
+    });
+
+    test('未注册的 requestId 不应 complete 已注册请求 (requestId 匹配正确)', () async {
+      conn.isConnectedValue = true;
+
+      final future = caller.send('test/login', [1, 2, 3]);
+      await Future<void>.delayed(Duration.zero);
+
+      // 用一个不同的 requestId 发射,不应完成上面的 future
+      conn.emit(
+        const ResponseEvent(
+          requestId: 'wrong-id',
+          code: 200,
+          message: '',
+          resultBytes: [],
+        ),
+      );
+      // 上面的 future 仍应 pending: 短等待后确认未完成
+      var completed = false;
+      future.then((_) => completed = true);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(completed, isFalse);
+
+      // 用正确 id 发射后才完成
+      conn.emit(
+        ResponseEvent(
+          requestId: conn.lastRequestId!,
+          code: 401,
+          message: 'unauthorized',
+          resultBytes: [],
+        ),
+      );
+      final resp = await future.timeout(const Duration(seconds: 2));
+      expect(resp.code, 401);
+      expect(resp.message, 'unauthorized');
     });
   });
 }
