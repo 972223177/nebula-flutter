@@ -2,20 +2,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../services/grpc/connection_health_provider.dart';
-import '../../services/grpc/connection_metrics_provider.dart';
-import '../../services/grpc/connection_provider.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/aurora_colors.dart';
 import '../nebula_scaffold.dart';
 import '../nebula_app_bar.dart';
+import 'connection_debug_state.dart';
 
-/// 连接状态调试页面（Phase 27 D-03）。
+/// 连接状态调试页面（Phase 27 D-03 · A3 修复）。
 ///
 /// Debug-only 页面，展示 ConnectionHealth 10 字段 + ReconnectStrategy detail
 /// + ConnectionMetrics 7 字段 + PendingPool / Buffer size。
 ///
 /// 极光主题：暗色下 onDeep@0.06 debug Card 底色（与 server_clock_debug_section 一致）。
+///
+/// A3 修复：原 page 用 4 个普通 `Provider<T>`，Riverpod 不在 T 内部字段变化时
+/// rebuild。改为 `ref.watch(connectionDebugStateProvider)` 一次拿到全部状态。
 class ConnectionDebugPage extends ConsumerWidget {
   const ConnectionDebugPage({super.key});
 
@@ -40,12 +41,10 @@ class ConnectionDebugPage extends ConsumerWidget {
         ? auroraColors.onDeep.withValues(alpha: 0.5)
         : scheme.onSurfaceVariant;
 
-    // 数据源
-    final monitor = ref.watch(connectionHealthMonitorProvider);
-    final health = monitor.currentHealth;
-    final connection = ref.watch(grpcConnectionProvider);
-    final caller = ref.watch(grpcCallerProvider);
-    final metrics = ref.watch(connectionMetricsProvider);
+    // A3 fix: 1s 轮询 + 事件订阅的 Notifier 包装，1 个 ref.watch 拿到全部状态
+    final state = ref.watch(connectionDebugStateProvider);
+    final health = state.health;
+    final metrics = state.metrics;
 
     return NebulaScaffold(
       appBar: const NebulaAppBar(title: Text('连接状态')),
@@ -67,8 +66,8 @@ class ConnectionDebugPage extends ConsumerWidget {
           ]),
           const SizedBox(height: AppSpacing.md),
           _section(context, 'ReconnectStrategy', cardColor, fg, labelFg, [
-            _row('detail', connection.strategy.detail, fg, labelFg),
-            _row('isBlocked', connection.isReconnectBlocked ? '是' : '否', fg, labelFg),
+            _row('detail', state.strategyDetail, fg, labelFg),
+            _row('isBlocked', state.isReconnectBlocked ? '是' : '否', fg, labelFg),
           ]),
           const SizedBox(height: AppSpacing.md),
           _section(context, 'ConnectionMetrics', cardColor, fg, labelFg, [
@@ -82,8 +81,8 @@ class ConnectionDebugPage extends ConsumerWidget {
           ]),
           const SizedBox(height: AppSpacing.md),
           _section(context, 'Pool / Buffer', cardColor, fg, labelFg, [
-            _row('pendingPoolSize (live)', '${caller.pendingPoolSize}', fg, labelFg),
-            _row('bufferSize (live)', '${caller.bufferSize}', fg, labelFg),
+            _row('pendingPoolSize (live)', '${state.pendingPoolSize}', fg, labelFg),
+            _row('bufferSize (live)', '${state.bufferSize}', fg, labelFg),
           ]),
         ],
       ),
