@@ -96,3 +96,7 @@ test/**/*.png
 
 # All Markdown docs are local personal resources — never tracked or committed
 *.md
+
+# Local planning workspace (GSD / planning notes) — local-only, never tracked
+# (same intent as /notes/ above; covers .md + config.json + future artifacts)
+.planning/
