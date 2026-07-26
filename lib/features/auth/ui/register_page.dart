@@ -92,6 +92,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                   slideBegin: const Offset(0, 0.06),
                   child: Form(
                     key: _formKey,
+                    // onUserInteraction：字段被交互后实时校验，输入改正为合法时
+                    // 错误提示立即消失（无需再次提交）；默认 disabled 会在首次
+                    // 提交失败后将错误一直保留到下次提交。
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.stretch,

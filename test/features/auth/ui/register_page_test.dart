@@ -69,4 +69,58 @@ void main() {
       );
     });
   });
+
+  group('注册页表单校验（onUserInteraction 错误及时清除回归）', () {
+    testWidgets('用户名第一次输入非法、改回合法 应 错误提示在改正后自动消失（无需再次提交）',
+        (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            registerViewModelProvider.overrideWith(() => _FakeRegisterNotifier()),
+          ],
+          child: const MaterialApp(home: RegisterPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final usernameField = find.byType(TextFormField).at(0);
+
+      await tester.enterText(usernameField, 'ab');
+      await tester.pumpAndSettle();
+      expect(find.text('用户名长度需为 3-32 位'), findsOneWidget,
+          reason: '非法输入应显示错误');
+
+      await tester.enterText(usernameField, 'validuser');
+      await tester.pumpAndSettle();
+      expect(find.text('用户名长度需为 3-32 位'), findsNothing,
+          reason: '输入改正为合法后错误提示应自动清除，无需再次提交');
+    });
+
+    testWidgets('确认密码不一致、改正为一致 应 跨字段错误提示在改正后自动消失',
+        (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            registerViewModelProvider.overrideWith(() => _FakeRegisterNotifier()),
+          ],
+          child: const MaterialApp(home: RegisterPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final passwordField = find.byType(TextFormField).at(2);
+      final confirmField = find.byType(TextFormField).at(3);
+
+      await tester.enterText(passwordField, 'secret1');
+      await tester.enterText(confirmField, 'secret2');
+      await tester.pumpAndSettle();
+      expect(find.text('两次密码不一致'), findsOneWidget,
+          reason: '确认密码与密码不一致应显示错误');
+
+      await tester.enterText(confirmField, 'secret1');
+      await tester.pumpAndSettle();
+      expect(find.text('两次密码不一致'), findsNothing,
+          reason: '改为一致后跨字段错误提示应自动清除');
+    });
+  });
 }

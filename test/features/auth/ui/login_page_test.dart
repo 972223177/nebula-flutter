@@ -186,4 +186,33 @@ void main() {
       expect(find.text('登录'), findsOneWidget);
     });
   });
+
+  group('登录页表单校验（onUserInteraction 错误及时清除回归）', () {
+    testWidgets('第一次输入非法、改回合法 应 错误提示在改正后自动消失（无需再次提交）',
+        (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            loginViewModelProvider.overrideWith(() => _FakeLoginNotifier()),
+          ],
+          child: MaterialApp(theme: AppTheme.dark, home: const LoginPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final usernameField = find.byType(TextFormField).at(0);
+
+      // 第一次输入非法（长度 < 3）。
+      await tester.enterText(usernameField, 'ab');
+      await tester.pumpAndSettle();
+      expect(find.text('用户名长度需为 3-32 位'), findsOneWidget,
+          reason: '非法输入应显示错误');
+
+      // 改正为合法值，未提交。
+      await tester.enterText(usernameField, 'validuser');
+      await tester.pumpAndSettle();
+      expect(find.text('用户名长度需为 3-32 位'), findsNothing,
+          reason: '输入改正为合法后错误提示应自动清除，无需再次提交');
+    });
+  });
 }
