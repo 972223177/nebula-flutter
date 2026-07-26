@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/grpc/cancel_scope.dart';
 import '../../../core/services/server_clock.dart';
 import '../../../features/auth/providers/auth_provider.dart';
+import '../../../generated/nebula/friend/friend.pb.dart';
 import '../data/models/friend_model.dart';
 import '../data/repositories/friend_repository_provider.dart';
 import 'contact_notifier.dart';
@@ -69,7 +70,10 @@ class FriendRequestNotifier extends Notifier<FriendRequestPageState> with Cancel
       // 进入页面即标记已读，清除红点
       ref.read(contactNotifierProvider.notifier).markRequestsRead();
       final repo = ref.read(friendRepositoryProvider);
-      final resp = await repo.requests(cancelToken: cancelToken);
+      final resp = await repo.requests(
+        cancelToken: cancelToken,
+        direction: FriendRequestDirection.INCOMING,
+      );
       final currentUserId = ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
       final requests = resp.requests.map((r) => FriendRequestModel(
             requestId: r.requestId.toInt(),

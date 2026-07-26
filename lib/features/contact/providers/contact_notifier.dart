@@ -211,7 +211,7 @@ class ContactNotifier extends Notifier<ContactState> with CancelScope<ContactSta
       final repo = ref.read(friendRepositoryProvider);
       final reqResp = await repo.requests(
         cancelToken: token,
-        direction: FriendRequestDirection.BOTH,
+        direction: FriendRequestDirection.INCOMING,
       );
       final friendsResp = await repo.list(cancelToken: token);
       await _writeFriendsToDb(reqResp, friendsResp, userId);

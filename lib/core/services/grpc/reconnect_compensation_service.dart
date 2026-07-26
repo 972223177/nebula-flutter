@@ -15,6 +15,7 @@ import '../../../features/conversation/data/repositories/conversation_repository
 import '../../../features/conversation/providers/conversation_list_provider.dart';
 import '../../../features/group/providers/group_notifier.dart';
 import '../../../generated/nebula/conversation/conversation.pb.dart';
+import '../../../generated/nebula/friend/friend.pb.dart';
 import '../../utils/nebula_logger.dart';
 import '../active_chat_registry.dart';
 import '../local/database_provider.dart';
@@ -173,7 +174,9 @@ class ReconnectCompensationService {
     // 步骤 3: 好友
     try {
       final friendRepo = _container.read(friendRepositoryProvider);
-      final reqs = await friendRepo.requests().timeout(_stepTimeout);
+      final reqs = await friendRepo
+          .requests(direction: FriendRequestDirection.INCOMING)
+          .timeout(_stepTimeout);
       final list = await friendRepo.list().timeout(_stepTimeout);
       _container
           .read(contactNotifierProvider.notifier)
