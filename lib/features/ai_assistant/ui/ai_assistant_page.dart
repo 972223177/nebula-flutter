@@ -50,6 +50,8 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   }
 
   void _scrollToBottom() {
+    if (!_scrollController.hasClients) return;
+    // reverse 列表：offset 0 = 视觉底部（最新消息），animateTo(0) 即滚动到最新。
     _scrollController.animateTo(
       0,
       duration: const Duration(milliseconds: 300),

@@ -49,8 +49,10 @@ class _ScrollToBottomButtonState extends State<ScrollToBottomButton> {
 
   void _onScroll() {
     if (!widget.controller.hasClients) return;
-    final show = widget.controller.offset <
-        widget.controller.position.maxScrollExtent - _followThreshold;
+    // reverse 列表语义：offset 0 = 视觉底部（最新消息），offset 越大越靠近顶部
+    // （历史）。只有距底部超过阈值（offset > _followThreshold）才显示「回到底部」
+    // 按钮；贴近底部时隐藏。
+    final show = widget.controller.offset > _followThreshold;
     if (show != _visible) {
       setState(() => _visible = show);
     }
