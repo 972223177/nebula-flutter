@@ -75,8 +75,10 @@ class MessageBubble extends StatelessWidget {
                   ),
                   decoration: isMine
                       ? BoxDecoration(
-                          // 自己发出的气泡：极光渐变 + 光晕，呼应品牌语言。
-                          gradient: auroraColors!.auroraGradient,
+                          // 自己发出的气泡：气泡专用渐变（seed → 亮紫派生）+ 光晕，
+                          // 呼应品牌语言。bubbleGradient 两端均亮于 seedDeep 背景，
+                          // 避免 auroraGradient 在右对齐气泡右下角融入背景、白字清晰。
+                          gradient: auroraColors!.bubbleGradient,
                           borderRadius: const BorderRadius.only(
                             topLeft: Radius.circular(AppSpacing.radiusLg),
                             topRight: Radius.circular(AppSpacing.radiusLg),

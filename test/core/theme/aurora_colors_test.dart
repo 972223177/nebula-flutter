@@ -1,9 +1,32 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nebula_flutter/core/theme/app_colors.dart';
 import 'package:nebula_flutter/core/theme/app_palette.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+
+/// WCAG 相对亮度。
+double _relativeLuminance(Color c) {
+  final argb = c.toARGB32();
+  double f(int v) {
+    final s = v / 255.0;
+    return s <= 0.03928 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4).toDouble();
+  }
+
+  final r = (argb >> 16) & 0xFF;
+  final g = (argb >> 8) & 0xFF;
+  final b = argb & 0xFF;
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+
+/// 两色对比度（WCAG）。
+double _contrast(Color a, Color b) {
+  final la = _relativeLuminance(a);
+  final lb = _relativeLuminance(b);
+  return (max(la, lb) + 0.05) / (min(la, lb) + 0.05);
+}
 
 void main() {
   group('AuroraColors', () {
@@ -46,6 +69,28 @@ void main() {
       final gradient = AuroraColors.dark.auroraGradient as LinearGradient;
       expect(gradient.colors.first, AppColors.aurora);
       expect(gradient.colors.last, AppColors.seedDeep);
+    });
+
+    test('bubbleGradient 两端为 seed 系派生 且白字可达标（不融入深底）', () {
+      final gradient = AuroraColors.dark.bubbleGradient as LinearGradient;
+      expect(gradient.colors.length, 2);
+      // 起点为品牌主色（靛蓝紫）
+      expect(gradient.colors.first, AppColors.seed);
+      // 终点为 seed 向极光青绿 accent 插值 0.2 的亮紫派生，
+      // 而非 seedDeep（否则在右对齐气泡右下角融入背景）
+      expect(gradient.colors.last, isNot(AppColors.seedDeep));
+      expect(
+        gradient.colors.last,
+        Color.lerp(AppColors.seed, AppColors.aurora, 0.2),
+      );
+      // 两端白字对比度均 ≥ 4.5:1（WCAG AA），气泡文字固定 onPrimary（白）
+      for (final c in gradient.colors) {
+        expect(
+          _contrast(c, const Color(0xFFFFFFFF)),
+          greaterThanOrEqualTo(4.5),
+          reason: '气泡端点色相对白字对比度应达 WCAG AA',
+        );
+      }
     });
 
     test('copyWith 仅覆写给定字段', () {

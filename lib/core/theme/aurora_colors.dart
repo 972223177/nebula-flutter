@@ -23,6 +23,16 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
   /// 极光渐变（aurora → seedDeep），用于 hero / 选中 pill / 顶栏下边线等。
   final Gradient auroraGradient;
 
+  /// 聊天气泡专用渐变（己方消息）。
+  ///
+  /// 与 [auroraGradient]（accent → seedDeep）不同：气泡右对齐且沿
+  /// topLeft→bottomRight 渐变，[auroraGradient] 的终点 seedDeep 与 Scaffold
+  /// 深底同色，导致右下角融入背景、白字在亮青绿起点对比度崩塌（~2:1）。
+  /// 本 token 取「靛蓝紫 seed → 略偏极光青绿的亮紫派生」，两端均明显亮于
+  /// seedDeep 背景、白字全程 WCAG 达标，配合青绿 [AuroraColors.aurora] 光晕
+  /// 保留极光品牌感。明暗两态复用同一紫系渐变（己方气泡始终深底 + 白字）。
+  final Gradient bubbleGradient;
+
   /// 深底上的主前景色（标题 / 正文）。
   final Color onDeep;
 
@@ -60,6 +70,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
     required this.seedDeep,
     required this.aurora,
     required this.auroraGradient,
+    required this.bubbleGradient,
     required this.onDeep,
     required this.onDeepMuted,
     required this.barrier,
@@ -79,6 +90,17 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
   /// 深青绿前景、[barrier] 取 [AppPalette.barrierDark]。
   factory AuroraColors.fromPalette(AppPalette palette, Brightness brightness) {
     final isDark = brightness == Brightness.dark;
+    // 气泡渐变：起点 seed（靛蓝紫），终点 seed 向极光青绿 accent 插值 0.2 的亮紫
+    // 派生。两端均显著亮于 seedDeep 背景、白字全程清晰，避免 auroraGradient
+    // （accent→seedDeep）在右对齐气泡上「右下融入背景 + 亮青绿起点糊字」。
+    final bubbleGradient = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: <Color>[
+        palette.seed,
+        Color.lerp(palette.seed, palette.accent, 0.2)!,
+      ],
+    );
     return AuroraColors(
       seedDeep: isDark ? palette.seedDeep : palette.seed,
       aurora: palette.accent,
@@ -90,6 +112,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
           isDark ? palette.seedDeep : palette.seed,
         ],
       ),
+      bubbleGradient: bubbleGradient,
       onDeep: isDark ? palette.onDeep : palette.onAccent,
       onDeepMuted: isDark
           ? palette.onDeepMuted
@@ -125,6 +148,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
     Color? seedDeep,
     Color? aurora,
     Gradient? auroraGradient,
+    Gradient? bubbleGradient,
     Color? onDeep,
     Color? onDeepMuted,
     Color? barrier,
@@ -140,6 +164,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
         seedDeep: seedDeep ?? this.seedDeep,
         aurora: aurora ?? this.aurora,
         auroraGradient: auroraGradient ?? this.auroraGradient,
+        bubbleGradient: bubbleGradient ?? this.bubbleGradient,
         onDeep: onDeep ?? this.onDeep,
         onDeepMuted: onDeepMuted ?? this.onDeepMuted,
         barrier: barrier ?? this.barrier,
@@ -159,6 +184,8 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
       seedDeep: Color.lerp(seedDeep, other.seedDeep, t)!,
       aurora: Color.lerp(aurora, other.aurora, t)!,
       auroraGradient: Gradient.lerp(auroraGradient, other.auroraGradient, t)
+          as LinearGradient,
+      bubbleGradient: Gradient.lerp(bubbleGradient, other.bubbleGradient, t)
           as LinearGradient,
       onDeep: Color.lerp(onDeep, other.onDeep, t)!,
       onDeepMuted: Color.lerp(onDeepMuted, other.onDeepMuted, t)!,
