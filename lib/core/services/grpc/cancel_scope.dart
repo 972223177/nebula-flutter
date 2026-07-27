@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../error/app_exceptions.dart';
@@ -96,6 +97,16 @@ mixin CancelScope<T> on Notifier<T> {
   /// 若在 build() 之前访问（不应发生但防御），返回永不被取消的 dummy token。
   static final _dummyToken = CancelToken();
   CancelToken get cancelToken => _cancelToken ?? _dummyToken;
+
+  /// 同步 dispose 守卫：onDispose 中同步置 true，build 中同步重置 false。
+  ///
+  /// 比 [cancelToken.isCancelled] 更早感知 dispose（后者需等 microtask 延迟置位）。
+  /// 用于在 stream listener / microtask / 非 gRPC 异步操作（Drift/SP）中
+  /// 拦截 dispose 后的状态变更。
+  ///
+  /// 替代各 Notifier 自定义的 `_disposed` 布尔守卫。
+  @protected
+  bool get isDisposing => _isDisposing;
 
   /// 在当前生命周期内执行 [block]，[CancelledException] 在 scope 边界自动捕获。
   ///

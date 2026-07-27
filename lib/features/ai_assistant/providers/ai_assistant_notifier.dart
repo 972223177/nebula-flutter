@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/utils/ai_assistant_log.dart';
 import '../../../core/widgets/top_notification.dart';
 
+import '../../../core/services/grpc/cancel_scope.dart';
 import '../../../core/services/grpc/grpc_codec_provider.dart';
 import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
@@ -36,10 +37,10 @@ final _searchMarkerRegExp = RegExp(r'^\[SEARCH:([^\]]+)\]');
 /// ## 生命周期管理
 ///
 /// `autoDispose` Provider 在页面销毁时触发 `onDispose`，本 Notifier 通过
-/// `_disposed` flag 守卫所有后续状态变更与持久化写入：
+/// `isDisposing` flag 守卫所有后续状态变更与持久化写入：
 ///
 /// - `_setState(s)`：state 设置的安全包装（dispose 后 no-op）
-/// - `if (_disposed) return`：每个 await 之后的关键守卫点
+/// - `if (isDisposing) return`：每个 await 之后的关键守卫点
 ///
 /// 关键设计取舍：**接受部分写入**
 /// - dispose 期间已 append 的 user message 不会被撤销，下次打开页面能看到
@@ -107,7 +108,8 @@ Future<ModelInfo> resolveChatModelInfo(Ref ref, String id) async {
   );
 }
 
-class AiAssistantNotifier extends Notifier<AiChatState> {
+class AiAssistantNotifier extends Notifier<AiChatState>
+    with CancelScope<AiChatState> {
   late final AiChatHistoryRepo _historyRepo;
   late final CharacterRoleRepo _characterRepo;
   late final LlmContextBuilder _contextBuilder;
@@ -116,7 +118,6 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   late final ExternalServiceRepository _externalService;
   late final ContextCompressor _compressor;
   final _lock = AsyncLock();
-  bool _disposed = false;
 
   /// 活跃生成代际 ID。每次进入推理前递增；中断操作（stop/selectCharacter/
   /// clearHistory）置 [_generationAborted] 标记当前代际被中止，使已取消的
@@ -125,7 +126,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   bool _generationAborted = false;
 
   @override
-  AiChatState build() {
+  AiChatState scopedBuild() {
     final prefs = ref.watch(sharedPreferencesProvider);
     final manager = ref.watch(modelManagerProvider);
 
@@ -142,7 +143,6 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     manager.status.addListener(_onChatStatusChanged);
 
     ref.onDispose(() {
-      _disposed = true;
       manager.status.removeListener(_onChatStatusChanged);
       // 注意：onDispose 属于 Riverpod life-cycle，内部禁止 ref.read；
       // 复用 build 中已 watch 的 manager 引用，避免违规断言。
@@ -158,12 +158,12 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   /// 安全 state setter：dispose 后 no-op，避免 Riverpod 抛
   /// "Cannot use ref after dispose"。
   void _setState(AiChatState newState) {
-    if (_disposed) return;
+    if (isDisposing) return;
     state = newState;
   }
 
   void _onChatStatusChanged() {
-    if (_disposed) return;
+    if (isDisposing) return;
     final manager = ref.read(modelManagerProvider);
     final s = manager.status.value;
     if (s is! ModelLoadStatusReady && state is AiReady) {
@@ -174,26 +174,26 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   // ── 初始化 ──
 
   Future<void> _init(SharedPreferences prefs, ModelManager manager) async {
-    if (_disposed) return;
+    if (isDisposing) return;
     try {
       // 历史消息已由 Drift 持久化（启动时 watchAll stream 自动填充 cache）。
       // 角色配置仍走 SharedPreferences，需 init。
       await _characterRepo.init(prefs);
-      if (_disposed) return;
+      if (isDisposing) return;
 
       final character = _characterRepo.getCurrent();
       final messages = await _historyRepo.loadAll();
-      if (_disposed) return;
+      if (isDisposing) return;
 
       if (!manager.isReady) {
         _setState(const AiModelLoading('正在装载模型...'));
-        if (_disposed) return;
+        if (isDisposing) return;
         await _ensureChatLoaded();
-        if (_disposed) return;
+        if (isDisposing) return;
         if (state is AiError) return;
       }
 
-      if (_disposed) return;
+      if (isDisposing) return;
       if (messages.isEmpty) {
         _setState(AiWelcome(
           characterName: character.name,
@@ -203,7 +203,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
         _setState(AiReady(messages: messages));
       }
     } on Object catch (e) {
-      if (!_disposed) {
+      if (!isDisposing) {
         _setState(AiError(messages: const [], errorMessage: '初始化失败: $e'));
       }
     }
@@ -237,27 +237,27 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     // 改为 LLM 通过 [WEATHER:城市名] 标记自主触发天气查询（Agent Skill）。
     var entered = false;
     await _lock.synchronized(() async {
-      if (_disposed) return;
+      if (isDisposing) return;
       if (state is AiGenerating || state is AiModelLoading) return;
       final text = _sanitizer.validate(rawText);
 
       await _ensureChatLoaded();
-      if (_disposed) return;
+      if (isDisposing) return;
       if (state is AiError) return;
 
       final userMsg = AiMessage.create(role: AiMessageRole.user, content: text);
       await _historyRepo.append(userMsg);
       _log.debug('sendMessage: userMsg 已持久化, id=${userMsg.id}');
       // 接受 userMsg 已持久化；dispose 期间不会进入推理
-      if (_disposed) return;
+      if (isDisposing) return;
 
       final messages = await _historyRepo.loadAll();
-      if (_disposed) return;
+      if (isDisposing) return;
       _setState(AiGenerating(messages: messages));
       _log.debug('sendMessage: 进入生成态');
       entered = true;
     });
-    if (!entered || _disposed) return;
+    if (!entered || isDisposing) return;
 
     // 开启新一轮生成代际（推理等待不持锁，允许中断插队）
     final myGen = ++_genSeq;
@@ -265,7 +265,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
 
     final character = _characterRepo.getCurrent();
     final messages = await _historyRepo.loadAll();
-    if (_disposed) return;
+    if (isDisposing) return;
     // 第一轮推理：不带注入数据，LLM 自行判断是否需要天气（Agent Skill）。
     final context = _contextBuilder.buildContext(
       messages: messages,
@@ -294,7 +294,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     // ── 临界区 B：落库 + 收尾（持锁） ──
     await _lock.synchronized(() async {
       // 代际已被外部中止（stop/selectCharacter/clearHistory 已落库）→ 跳过，避免重复
-      if (_generationAborted || myGen != _genSeq || _disposed) return;
+      if (_generationAborted || myGen != _genSeq || isDisposing) return;
 
       if (result != null && result.isNotEmpty) {
         final assistantMsg = AiMessage.create(
@@ -302,19 +302,19 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
           content: result,
         );
         await _historyRepo.append(assistantMsg);
-        if (_disposed) return;
+        if (isDisposing) return;
       } else {
         // U1 修复：推理结果为空（模型只吐空白 / 首个 chunk 前被 cancel）
         // 时不再静默——给出顶部轻提示，避免用户只看到自己的消息而误以为
         // 「卡住」，且无需为每条正常回复都弹提示（仅空结果触发）。
-        if (!_disposed) {
+        if (!isDisposing) {
           TopNotification.showInfo('助手暂时没有回复，请稍后重试');
         }
       }
       // 清空 partialText provider（流结束）
       ref.read(aiAssistantPartialTextProvider.notifier).set('');
       _setState(AiReady(messages: await _historyRepo.loadAll()));
-      if (_disposed) return;
+      if (isDisposing) return;
 
       // ── 压缩解耦（P2 修复） ──
       // 旧实现把「LLM 摘要（慢，数秒）+ saveAll」整体包在嵌套 _lock 内；
@@ -325,29 +325,29 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       // 读取的当前消息集合」与压缩快照比对一致才写回——避免并发清空/删除/
       // 重生成后把旧快照写回（等价原嵌套锁的互斥语义，但不阻塞下一条）。
       unawaited(() async {
-        if (_disposed) return;
+        if (isDisposing) return;
         final snapshot = await _historyRepo.loadAll();
-        if (_disposed) return;
+        if (isDisposing) return;
         final compressed = await _compressor.compressIfNeeded(
           messages: snapshot,
           maxTokens: character.maxTokens,
           systemPromptTokens:
               _contextBuilder.buildSystemPrompt(character).length ~/ 3,
         );
-        if (_disposed) return;
+        if (isDisposing) return;
         // 无需压缩：长度未变，直接结束（不进锁，零开销）。
         if (compressed.length == snapshot.length) return;
         await _lock.synchronized(() async {
-          if (_disposed) return;
+          if (isDisposing) return;
           final current = await _historyRepo.loadAll();
-          if (_disposed) return;
+          if (isDisposing) return;
           // race 防护：仅当「当前消息集合」与压缩快照一致时才写回；
           // 期间若被清空/删除/重生成，current 已变化，跳过写回避免覆盖。
           if (!_sameMessageSet(current, snapshot)) return;
           await _historyRepo.saveAll(compressed);
-          if (_disposed) return;
+          if (isDisposing) return;
           final updated = await _historyRepo.loadAll();
-          if (_disposed) return;
+          if (isDisposing) return;
           // 仅在仍在 AiReady 时刷新（避免覆盖 AiGenerating 等）
           if (state is AiReady) {
             _setState(AiReady(messages: updated));
@@ -367,7 +367,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       ref.read(modelManagerProvider).cancelChat();
     }
     await _lock.synchronized(() async {
-      if (_disposed) return;
+      if (isDisposing) return;
       if (state is! AiGenerating) return; // 已被自然结束或其他路径处理
       final partial = ref.read(aiAssistantPartialTextProvider);
       if (partial.isNotEmpty) {
@@ -392,7 +392,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       _generationAborted = true;
       ref.read(modelManagerProvider).cancelChat();
       await _lock.synchronized(() async {
-        if (_disposed) return;
+        if (isDisposing) return;
         // 丢弃正在生成的 partial
         ref.read(aiAssistantPartialTextProvider.notifier).state = '';
         _setState(AiReady(messages: await _historyRepo.loadAll()));
@@ -403,7 +403,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     // 重新 append——避免 regenerate 产生两条重复 user 消息。
     String? lastUserContent;
     await _lock.synchronized(() async {
-      if (_disposed) return;
+      if (isDisposing) return;
       final messages = await _historyRepo.loadAll();
       final idx =
           messages.lastIndexWhere((m) => m.role == AiMessageRole.user);
@@ -411,16 +411,16 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       final truncated = messages.sublist(0, idx);
 
       // 关键守卫：在做破坏性 truncate 之前再一次确认未 dispose。
-      if (_disposed) return;
+      if (isDisposing) return;
 
       await _historyRepo.saveAll(truncated);
       // ⚠️ 此处若 dispose：truncate 已发生但 inference 不会跑。
       // 接受此结果（下次打开看到 truncated 状态，user 可重新触发）。
-      if (_disposed) return;
+      if (isDisposing) return;
       // 重发「最后一条 user」的内容（该 user 已被截断移除，由 _sendMessageInternal 重新写入）
       lastUserContent = messages[idx].content;
     });
-    if (_disposed || lastUserContent == null) return;
+    if (isDisposing || lastUserContent == null) return;
 
     await _sendMessageInternal(lastUserContent!);
   }
@@ -434,13 +434,13 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       _generationAborted = true;
       ref.read(modelManagerProvider).cancelChat();
       await _lock.synchronized(() async {
-        if (_disposed) return;
+        if (isDisposing) return;
         ref.read(aiAssistantPartialTextProvider.notifier).state = '';
         _setState(AiReady(messages: await _historyRepo.loadAll()));
       });
     }
     await _lock.synchronized(() async {
-      if (_disposed) return;
+      if (isDisposing) return;
       final messages = await _historyRepo.loadAll();
       final idx = messages.indexWhere((m) => m.id == id);
       if (idx < 0) return;
@@ -451,9 +451,9 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       // 修正原 `sublist(0, idx)` 误删目标及之后所有消息的截断语义。
       final truncated = List<AiMessage>.from(messages)..removeAt(idx);
 
-      if (_disposed) return;
+      if (isDisposing) return;
       await _historyRepo.saveAll(truncated);
-      if (_disposed) return;
+      if (isDisposing) return;
 
       if (truncated.isEmpty) {
         final character = _characterRepo.getCurrent();
@@ -474,13 +474,13 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       ref.read(modelManagerProvider).cancelChat();
     }
     await _lock.synchronized(() async {
-      if (_disposed) return;
+      if (isDisposing) return;
       if (state is AiGenerating) {
         // 清空语义：丢弃正在生成的 partial
         ref.read(aiAssistantPartialTextProvider.notifier).state = '';
       }
       await _historyRepo.clear();
-      if (_disposed) return;
+      if (isDisposing) return;
 
       final character = _characterRepo.getCurrent();
       _setState(AiWelcome(
@@ -497,7 +497,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       ref.read(modelManagerProvider).cancelChat();
     }
     await _lock.synchronized(() async {
-      if (_disposed) return;
+      if (isDisposing) return;
       // M6 修复：若在生成中切换角色，先保存 partial 再换（避免丢失）
       if (state is AiGenerating) {
         final partial = ref.read(aiAssistantPartialTextProvider);
@@ -511,7 +511,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       }
       await _characterRepo.setCurrent(role.id);
       // setCurrent 已持久化；此后再 dispose 时角色不会回滚（接受）
-      if (_disposed) return;
+      if (isDisposing) return;
 
       final messages = await _historyRepo.loadAll();
       int totalTokens = 0;
@@ -520,17 +520,17 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
       }
 
       // 历史截断前的关键守卫
-      if (_disposed) return;
+      if (isDisposing) return;
       if (totalTokens > role.maxTokens * 0.8) {
         const keep = 6;
         if (messages.length > keep) {
           await _historyRepo.saveAll(messages.sublist(messages.length - keep));
           // truncate 已发生；接受该状态
-          if (_disposed) return;
+          if (isDisposing) return;
         }
       }
 
-      if (_disposed) return;
+      if (isDisposing) return;
       final current = await _historyRepo.loadAll();
       if (current.isEmpty) {
         _setState(AiWelcome(
@@ -546,27 +546,27 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
   // ── 私有 ──
 
   Future<void> _ensureChatLoaded() async {
-    if (_disposed) return;
+    if (isDisposing) return;
     final manager = ref.read(modelManagerProvider);
 
     // 其他模块正加载 chat 槽时，复用其加载过程（await 在途完成，
     // 取代原先 500ms×60 的轮询空转）。空闲态（默认 Loading，无在途）会立即返回，
     // 由下方自行 load，不再浪费 30s。
     await manager.whenChatReady();
-    if (_disposed) return;
+    if (isDisposing) return;
     if (manager.isReady) return;
 
     // 当前角色决定加载窗口（KV cache）与生成上限（X2：统一以 character.maxTokens
     // 为准，避免底层加载窗口仍是 2048 而与角色阈值语义不一致）。
     final character = _characterRepo.getCurrent();
     for (var attempt = 0; attempt < 2; attempt++) {
-      if (_disposed) return;
+      if (isDisposing) return;
       try {
         _setState(const AiModelLoading('正在装载模型...'));
-        if (_disposed) return;
+        if (isDisposing) return;
         final id =
             await ref.read(modelProviderProvider.notifier).getDefaultModelId();
-        if (_disposed) return;
+        if (isDisposing) return;
         // C1/X2：解析覆盖「预置 + 扫描自定义 GGUF + 文件名兜底」三层，
         // 不存在「自定义默认模型找不到」的死路（旧 _findModelById 仅查预置）。
         final model = await resolveChatModelInfo(ref, id);
@@ -577,7 +577,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
         );
         return;
       } on Object catch (e) {
-        if (attempt == 1 && !_disposed) {
+        if (attempt == 1 && !isDisposing) {
           _setState(
               AiError(messages: const [], errorMessage: '模型加载失败: $e'));
         }
@@ -641,9 +641,9 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     }
 
     // ── 有注入数据时重跑推理 ──
-    if (injectedData != null && injectedData.isNotEmpty && !_disposed) {
+    if (injectedData != null && injectedData.isNotEmpty && !isDisposing) {
       final newMessages = await _historyRepo.loadAll();
-      if (_disposed) return result;
+      if (isDisposing) return result;
       final newContext = _contextBuilder.buildContext(
         messages: newMessages,
         character: character,
@@ -655,7 +655,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
           maxTokens: character.maxTokens,
           streamToUI: true,
         );
-        if (newResult.isNotEmpty && !_disposed) {
+        if (newResult.isNotEmpty && !isDisposing) {
           _log.info('sendMessage: 外部服务推理完成, resultLen=${newResult.length}');
           return newResult;
         }
@@ -684,7 +684,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     required int maxTokens,
     bool streamToUI = true,
   }) async {
-    if (_disposed) return '';
+    if (isDisposing) return '';
     final manager = ref.read(modelManagerProvider);
     final buffer = StringBuffer();
     final startMs = DateTime.now().millisecondsSinceEpoch;
@@ -692,7 +692,7 @@ class AiAssistantNotifier extends Notifier<AiChatState> {
     try {
       await for (final chunk
           in manager.generateStream(context, maxTokens: maxTokens)) {
-        if (_disposed) break;
+        if (isDisposing) break;
         buffer.write(chunk);
         // 仅 [streamToUI] 时才推 partialText 到 UI。
         // 参数由调用方控制：首轮推理推 partialText（用户看到流式效果），
