@@ -51,8 +51,12 @@ class _FakeTokenManager implements TokenManager {
 /// 底层 groupNotifier 的替身：loadGroup 立即进入 GroupLoaded，
 /// updateGroup 直接抛出权限错误(模拟服务端 1404)。
 class _FakeGroupNotifier extends GroupNotifier {
+  /// 记录入口 loadGroup 是否被透传了 cancelToken(方案 A 修复后应为 false)。
+  bool loadGroupCalledWithToken = false;
+
   @override
   Future<void> loadGroup(String groupId, {CancelToken? cancelToken}) async {
+    loadGroupCalledWithToken = cancelToken != null;
     state = GroupLoaded(
       group: GroupModel(
         groupId: groupId,
@@ -95,11 +99,16 @@ void main() {
       final c = buildContainer();
       addTearDown(c.dispose);
       final vm = c.read(groupInfoViewModelProvider.notifier);
+      final fake = c.read(groupNotifierProvider.notifier) as _FakeGroupNotifier;
 
       await vm.loadGroup('g1');
       await Future<void>.value();
       // 进入可交互的 Ready 态
       expect(c.read(groupInfoViewModelProvider), isA<GroupInfoPageReady>());
+
+      // 方案 A 回归:入口 load 不应把页面级 cancelToken 透传给全局 notifier,
+      // 否则全局 notifier 置 GroupLoading 触发 VM rebuild 会误取消在途请求。
+      expect(fake.loadGroupCalledWithToken, isFalse);
 
       // 调用底层会抛 1404 的 updateGroup
       await vm.updateGroup('g1', name: 'new');

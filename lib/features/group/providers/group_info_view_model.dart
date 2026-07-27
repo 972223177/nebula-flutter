@@ -123,6 +123,12 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   // ─── 操作方法(委派给 groupNotifierProvider.notifier)───
 
   /// 加载群信息(进入页面时调用)。
+  ///
+  /// 注意：**不传页面级 [cancelToken]** 给全局 [groupNotifierProvider]。
+  /// 全局 notifier 拥有自身稳定的生命周期 token（仅在 app 退出时取消），
+  /// 入场加载由此 token 驱动，既不会被本 VM 因 `GroupLoading` 重建触发的
+  /// rebuild 误取消（Riverpod 3.x rebuild→onDispose 语义），离开页面也不会
+  /// 中断——群信息会落地到 `groupMembersDao` 缓存，符合预期。
   Future<void> loadGroup(String groupId) async {
     if (_currentGroupId != groupId) {
       _members = const [];
@@ -130,9 +136,7 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
       _membersSub = null;
     }
     _currentGroupId = groupId;
-    await ref
-        .read(groupNotifierProvider.notifier)
-        .loadGroup(groupId, cancelToken: cancelToken);
+    await ref.read(groupNotifierProvider.notifier).loadGroup(groupId);
   }
 
   /// 邀请成员。

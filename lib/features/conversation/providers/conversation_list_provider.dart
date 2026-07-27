@@ -77,6 +77,14 @@ class ConversationListNotifier extends Notifier<ConversationListState>
   final List<StreamSubscription> _pushSubs = [];
   static final _log = const NebulaLogger('ConversationListNotifier');
 
+  /// 同步 dispose 标志(与 [CancelScope] 的延迟取消解耦)。
+  ///
+  /// [CancelScope] 在 Riverpod 3.x 下为兼容 rebuild→onDispose 语义,把 token
+  /// 取消推迟到一个 microtask;因此 `build()` 内 `Future.microtask` 不能再依赖
+  /// `token.isCancelled` 在 dispose 后立即为 true。本标志在 `onDispose` 中
+  /// **同步**置位,供 build 内排程的异步任务判断 notifier 是否已销毁。
+  bool _disposed = false;
+
   /// 已上报过的最大 msgId（按会话），单调递增去重。
   final Map<String, int> _lastReportedRead = {};
 
@@ -87,6 +95,9 @@ class ConversationListNotifier extends Notifier<ConversationListState>
 
   @override
   ConversationListState scopedBuild() {
+    // rebuild 复用同一实例,onDispose 会在 rebuild 前同步置 _disposed=true,
+    // 故每次 build 开头重置,确保"非真正 dispose"时标志为 false。
+    _disposed = false;
     // 监听鉴权状态——切换用户/登录后触发 rebuild 重新加载数据
     final authStatus = ref.watch(authStatusProvider);
     // 捕获本轮 build 的 token：回调/microtask 用此而非 getter，避免
@@ -103,6 +114,7 @@ class ConversationListNotifier extends Notifier<ConversationListState>
     // 未登录：跳过数据加载,返回空列表
     if (authStatus != AuthStatus.authenticated) {
       ref.onDispose(() {
+        _disposed = true;
         _sub?.cancel();
         for (final s in _pushSubs) {
           s.cancel();
@@ -158,6 +170,7 @@ class ConversationListNotifier extends Notifier<ConversationListState>
     );
 
     ref.onDispose(() {
+      _disposed = true;
       _sub?.cancel();
       for (final s in _pushSubs) {
         s.cancel();
@@ -166,8 +179,11 @@ class ConversationListNotifier extends Notifier<ConversationListState>
     });
 
     // 初始拉取 — 经 fetchAndWrite 单一入口(含 inflight 守卫,Stream 自动推 UI)。
+    //
+    // 注意:`token.isCancelled` 在 CancelScope 下为**延迟**置位(rebuild→onDispose
+    // 语义),不足以在 dispose 后立即拦住本 microtask;改用同步的 [_disposed]。
     Future.microtask(() {
-      if (token.isCancelled) return;
+      if (_disposed || token.isCancelled) return;
       fetchAndWrite(
         onError: (msg) {
           if (!token.isCancelled) state = ConvListError(message: msg);
