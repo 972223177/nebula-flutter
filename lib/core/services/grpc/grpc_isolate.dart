@@ -139,7 +139,11 @@ class GrpcIsolate {
     } catch (e, st) {
       _log.error('连接失败: $e', error: e, stackTrace: st);
       _emit(
-        ConnectionStateEvent(type: ConnectionStateType.error, message: '$e'),
+        ConnectionStateEvent(
+          type: ConnectionStateType.error,
+          message: '$e',
+          grpcStatusCode: e is GrpcError ? e.code : null,
+        ),
       );
     }
   }
@@ -376,6 +380,8 @@ class GrpcIsolate {
     final friendly = Http2ErrorCode.toFriendlyMessage(error);
     final message = friendly ?? '$error';
     final isGoAway = friendly != null;
+    // F3: 提取 gRPC 状态码用于诊断（friendly 消息不含原始 code）
+    final grpcStatusCode = error is GrpcError ? error.code : null;
     switch (_handshakeState) {
       case _HandshakeState.probing:
         _handshakeState = _HandshakeState.failed;
@@ -386,6 +392,7 @@ class GrpcIsolate {
             type: ConnectionStateType.error,
             message: message,
             isGoAway: isGoAway,
+            grpcStatusCode: grpcStatusCode,
           ),
         );
       case _HandshakeState.established:
@@ -396,6 +403,7 @@ class GrpcIsolate {
             type: ConnectionStateType.error,
             message: message,
             isGoAway: isGoAway,
+            grpcStatusCode: grpcStatusCode,
           ),
         );
       // 业务心跳由 ConnectionHealthMonitor 管理，isolate 不再停止心跳

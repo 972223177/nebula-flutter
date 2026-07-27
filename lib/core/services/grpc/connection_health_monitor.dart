@@ -190,9 +190,13 @@ class ConnectionHealthMonitor {
       case ConnectionStateType.error:
         // 网络层错误（DNS/TCP/TLS），非 fatal → emit FailedNetwork + 增量计数
         final detail = event.message ?? 'unknown';
+        // F3: 健康记录附加 gRPC 状态码用于诊断（不影响对外 emit 的 message）
+        final healthMsg = event.grpcStatusCode != null
+            ? '$detail [gRPC ${event.grpcStatusCode}]'
+            : detail;
         _currentHealth = ConnectionHealthCalculator.recordFailure(
           _currentHealth,
-          (code: GrpcErrorCode.internalError, message: detail),
+          (code: GrpcErrorCode.internalError, message: healthMsg),
         );
         _heartbeatService.stop();
         // D-09: 退避预算耗尽时 emit BudgetExceeded
@@ -210,9 +214,13 @@ class ConnectionHealthMonitor {
       case ConnectionStateType.fatal:
         // 终态 fatal → emit Failed + 记录失败
         final message = event.message ?? 'fatal';
+        // F3: 健康记录附加 gRPC 状态码用于诊断
+        final healthMsg = event.grpcStatusCode != null
+            ? '$message [gRPC ${event.grpcStatusCode}]'
+            : message;
         _currentHealth = ConnectionHealthCalculator.recordFailure(
           _currentHealth,
-          (code: GrpcErrorCode.internalError, message: message),
+          (code: GrpcErrorCode.internalError, message: healthMsg),
         );
         _heartbeatService.stop();
         // D-09: 退避预算耗尽时 emit BudgetExceeded

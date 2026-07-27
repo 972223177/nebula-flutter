@@ -81,10 +81,18 @@ class ConnectionStateEvent extends IsolateEvent {
   final ConnectionStateType type;
   final String? message;
   final bool isGoAway;
+
+  /// gRPC 状态码（[GrpcError.code] 的 int 值），用于诊断区分错误类型。
+  ///
+  /// null 表示非 gRPC 异常（如 SocketException）或未提取（如握手超时、流损坏）。
+  /// 下游 [ConnectionHealthMonitor] 将其附加到健康记录的 message 用于诊断，
+  /// 但 **不替换** [GrpcErrorCode.internalError]（引擎层码与 gRPC StatusCode 是不同体系）。
+  final int? grpcStatusCode;
   const ConnectionStateEvent({
     required this.type,
     this.message,
     this.isGoAway = false,
+    this.grpcStatusCode,
   });
 }
 
