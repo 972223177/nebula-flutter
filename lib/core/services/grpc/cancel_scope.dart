@@ -7,7 +7,7 @@ import 'cancel_token.dart';
 
 /// 取消作用域 mixin，供 [Notifier] 使用。
 ///
-/// 自动接管 `build()`：创建新生命周期 token → 注册 dispose。
+/// 自动接管 `build()`：创建新生命周期 token -> 注册 dispose。
 /// 子类只需实现 [scopedBuild]，零样板代码。
 ///
 /// ```dart
@@ -23,8 +23,8 @@ import 'cancel_token.dart';
 ///
 /// ## 取消时机
 ///
-/// cancelToken **仅在 dispose 时取消**，rebuild（依赖变化触发的重建）时
-/// **不会**取消旧 token——这正是本 mixin 与朴素实现的关键差异。
+/// cancelToken **仅在 final dispose 时取消**，rebuild（依赖变化触发的重建）时
+/// **不会**取消旧 token--这正是本 mixin 与朴素实现的关键差异。
 ///
 /// ### 为什么不能简单地在 onDispose 里 cancel？
 ///
@@ -36,23 +36,39 @@ import 'cancel_token.dart';
 /// ref.onDispose(() => _cancelToken?.cancel()); // 闭包捕获字段
 /// ```
 ///
-/// 在 rebuild 的 tear-down 阶段，`_cancelToken` 仍是旧 token → 旧在途请求被
-/// 取消 → 表现为「加载中瞬间被取消、不报错」（`code=1012 请求已取消`）。
+/// 在 rebuild 的 tear-down 阶段，`_cancelToken` 仍是旧 token -> 旧在途请求被
+/// 取消 -> 表现为「加载中瞬间被取消、不报错」（`code=1012 请求已取消`）。
 /// 群信息页 `loadGroup` 同步置 `GroupLoading` 即触发此路径。
 ///
 /// ### 本 mixin 的做法
 ///
-/// 把取消**延迟一个 microtask**：rebuild 时新 `build()` 会撤销上一代际的延迟
-/// 取消（`_DeferredCancel.cancel()`），在途 token 得以保留；仅当不再有后续
-/// `build()`（真正 dispose）时 Timer(Duration.zero) 才执行取消。这与 .NET
-/// CancellationToken、Dio CancelToken 等行业标准一致——取消只关联生命周期
-/// （widget/notifier 销毁），不因 rebuild 中断在途请求。
+/// 用一个 `_isDisposing` 布尔 + microtask 延迟区分 rebuild 和 final dispose：
+///
+/// - `onDispose` 时设 `_isDisposing = true` + 排程 microtask 检查
+/// - 若紧接着 `build()`（rebuild），build 重置 `_isDisposing = false` ->
+///   microtask 检查时为 false -> 不取消，旧在途 token 保留
+/// - 若无后续 build（final dispose），microtask 检查时为 true -> 取消
+///
+/// 这与 .NET CancellationToken、Dio CancelToken 等行业标准一致--取消只关联
+/// 生命周期（widget/notifier 销毁），不因 rebuild 中断在途请求。
 ///
 /// rebuild 后旧请求正常完成，数据由新请求自然覆盖（或从 SSOT 层读取最新值）。
 /// 旧 token 对应的 completer 在 PendingPool 中等待响应正常到达后 complete，
 /// 不会永久挂起。
 ///
-/// ## withCancel — 自动处理取消
+/// ### 为什么用 `Future.microtask` 而非 `Timer(Duration.zero)`？
+///
+/// microtask 在当前事件循环末尾执行，确保 autoDispose 的 cancel 在
+/// scopedBuild 排程的后台 microtask（如 _syncFromServer）之前执行。
+/// Timer(Duration.zero) 推迟到下一个事件循环，会导致后台任务在
+/// cancel 之前执行到 mock DAO 报错（autoDispose 测试已验证）。
+///
+/// 竞态说明：Riverpod 3.x 的 rebuild 时序为同步（onDispose -> build
+/// 在同一方法中），microtask 在两者之后执行，build 的重置一定先于 microtask。
+/// 若 Riverpod 未来引入异步 rebuild（onDispose 和 build 之间有 await），
+/// 需重新评估。
+///
+/// ## withCancel - 自动处理取消
 ///
 /// 使用 [withCancel] 包裹异步操作，[CancelledException] 在 scope 边界自动捕获，
 /// 消除 `if (token.isCancelled) return` 和 `on CancelledException` 等样板代码：
@@ -65,56 +81,28 @@ import 'cancel_token.dart';
 ///
 /// 取消时 `withCancel` 返回 null（或静默结束），不向上抛异常，notifier 不会
 /// 因取消而误写 Error state。
-/// rebuild 与 final dispose 都会经过 `onDispose`，但只有 final dispose 应真正
-/// 取消 token。做法：onDispose 时把取消推迟到 microtask；若紧接着本代理再次
-/// `build()`（即 rebuild），新 build 会调用 [cancel] 撤销该 Timer(Duration.zero)，使上一
-/// 代际的在途 token 保留；若无后续 build（final dispose），Timer(Duration.zero) 执行取消。
-class _DeferredCancel {
-  final CancelToken _token;
-  bool _revoked = false;
-
-  _DeferredCancel(this._token);
-
-  /// 推迟到 microtask 取消；若此前已被 [revoke] 撤销则不取消。
-  ///
-  /// 使用 `Future.microtask` 而非 `Timer(Duration.zero)`：
-  /// microtask 在当前事件循环末尾执行，确保 autoDispose 的 cancel
-  /// 在 scopedBuild 排程的后台 microtask（如 _syncFromServer）之前执行。
-  /// Timer(Duration.zero) 推迟到下一个事件循环，会导致后台任务在
-  /// cancel 之前执行到 mock DAO 报错。
-  ///
-  /// 竞态说明：Riverpod 3.x 的 rebuild 时序为同步（onDispose -> build
-  /// 在同一方法中），microtask 在两者之后执行，revoke 一定先于 microtask。
-  /// 若 Riverpod 未来引入异步 rebuild（onDispose 和 build 之间有 await），
-  /// 需重新评估。
-  void schedule() {
-    Future.microtask(() {
-      if (!_revoked) _token.cancel();
-    });
-  }
-
-  /// 撤销已排程的取消（rebuild 时调用，保留在途 token）。
-  void revoke() => _revoked = true;
-}
-
 mixin CancelScope<T> on Notifier<T> {
   CancelToken? _cancelToken;
-  _DeferredCancel? _pendingCancel;
+
+  /// 标记是否正在 dispose（区分 rebuild vs final dispose）。
+  ///
+  /// - onDispose 设为 true
+  /// - build 重置为 false（rebuild 时撤销取消）
+  /// - microtask 检查：true -> final dispose -> cancel；false -> rebuild -> 保留
+  bool _isDisposing = false;
 
   /// 当前生命周期的 CancelToken。
   ///
-  /// 取消由本 mixin 在 dispose 时自动触发（延迟一个 microtask，以兼容
-  /// Riverpod 3.x 的 rebuild→onDispose 语义，避免误取消在途请求），一般无需
-  /// 外部调用 `cancel()`。如有特殊取消需求（如用户点击取消按钮），可直接调用。
+  /// 若在 build() 之前访问（不应发生但防御），返回永不被取消的 dummy token。
   static final _dummyToken = CancelToken();
   CancelToken get cancelToken => _cancelToken ?? _dummyToken;
 
   /// 在当前生命周期内执行 [block]，[CancelledException] 在 scope 边界自动捕获。
   ///
   /// [block] 的参数 [token] 与 [cancelToken] 相同，绑定的是同一个生命周期，
-  /// 无需手动捕获。取消时静默返回 null，不向上抛异常。
+  /// 无需手动捕获。取消时静默返回，不向上抛异常。
   ///
-  /// 等价于 Kotlin 的 `coroutineScope { ... }`——scope 内 throw 的取消异常
+  /// 等价于 Kotlin 的 `coroutineScope { ... }`--scope 内 throw 的取消异常
   /// 在边界被吞掉，业务层只需处理真实错误。
   ///
   /// ## 返回值的两个版本
@@ -154,25 +142,23 @@ mixin CancelScope<T> on Notifier<T> {
 
   /// mixin 接管 build()，自动完成 token 创建和 dispose 注册。
   ///
-  /// 每次 build 创建新 token；取消仅发生在**真正 dispose** 时，rebuild 不会
-  /// 取消在途 token（见文件头「取消时机」说明）。
-  ///
-  /// 机制：上一代理的 onDispose 会排程一个延迟取消，本 build() 先撤销它
-  /// （rebuild 场景，保留在途 token）；本 build 自己的 onDispose 也排程延迟
-  /// 取消，仅当没有后续 build（final dispose）时才会真正执行。
+  /// 每次 build 创建新 token + 重置 `_isDisposing`（撤销上一代际的延迟取消）。
+  /// onDispose 设 `_isDisposing = true` + 排程 microtask：
+  /// - rebuild：build 已重置 `_isDisposing` -> microtask 不取消
+  /// - final dispose：无后续 build -> microtask 取消
   @override
   T build() {
-    // 若本次是 rebuild：撤销上一代理在 onDispose 中排程的延迟取消，
-    // 使上一代际的在途请求 token 得以保留。
-    _pendingCancel?.revoke();
-    final token = CancelToken();
-    _cancelToken = token;
-    final pending = _DeferredCancel(token);
-    _pendingCancel = pending;
+    // rebuild 时撤销上一代理在 onDispose 中排程的取消，保留在途 token。
+    // final dispose 时此处不会被调用，_isDisposing 保持 true。
+    _isDisposing = false;
+    _cancelToken = CancelToken();
     ref.onDispose(() {
-      // rebuild 与 final dispose 都会进入此处。延迟到 microtask，若紧接着
-      // 本代理再次 build() 会撤销它（rebuild），否则执行取消（final dispose）。
-      pending.schedule();
+      _isDisposing = true;
+      Future.microtask(() {
+        if (_isDisposing) {
+          _cancelToken?.cancel();
+        }
+      });
     });
     return scopedBuild();
   }
