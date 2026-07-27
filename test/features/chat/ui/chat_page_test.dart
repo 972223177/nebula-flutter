@@ -79,7 +79,7 @@ class FakeSmartReplyNotifier extends SmartReplyNotifier {
   SmartReplyState build() => _forced;
 
   @override
-  void cancel() => cancelCalled = true;
+  void cancel({bool resetState = true}) => cancelCalled = true;
 }
 
 /// 已就绪的 ModelProvider（aiEnabled=true，已下载 chat 模型）。

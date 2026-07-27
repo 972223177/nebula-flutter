@@ -59,6 +59,13 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   String? _lastInput;
   final List<SmartReplyCandidate> _current = [];
 
+  /// 底层推理服务引用（[build] 中捕获，供 [cancel] / `onDispose` 使用）。
+  ///
+  /// 缓存而非在 `onDispose`/`cancel` 内 `ref.read`，是因为 Riverpod 3.x 禁止在
+  /// 生命周期回调（onDispose）中再通过 `ref` 访问其他 provider（会触发
+  /// `_debugCallbackStack == 0` 断言）；缓存字段即可规避。
+  SmartReplyService? _svc;
+
   /// 面板是否打开（b3/b6 门控）：仅 true 时允许生成。
   bool _panelOpen = false;
 
@@ -80,10 +87,20 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     // 模式回退：上下文回复不可用时回退到输入润色。
     _fallbackModeIfNeeded();
 
+    // 捕获底层推理服务引用（仅在 build 正常阶段用 ref，规避 onDispose 内
+    // 再用 ref 触发断言）。后续 [cancel] / onDispose 均直接操作缓存字段。
+    _svc = ref.read(smartReplyServiceProvider);
+
     ref.onDispose(() {
+      // 完整资源回收：除订阅/计时器外，显式取消底层推理流并清空候选，避免
+      // provider 被 dispose（如切换会话）后在途 AI 推理泄漏。此处**不**重置
+      // state——provider 即将销毁，状态会被丢弃；状态归零仅发生在 openPanel/
+      // refresh 等 UI 触发的 [cancel] 路径。
       _sub?.cancel();
+      _svc?.cancel();
       _debounce?.cancel();
       _timeout?.cancel();
+      _current.clear();
     });
 
     _log.debug('SmartReply 可用性: aiEnabled=$aiEnabled hasChatModel=$hasChatModel');
@@ -490,10 +507,16 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   }
 
   /// 唯一取消入口（UI-05）：取消流 + 取消底层推理 + 清空候选 + 归零耗时 → Idle（耗时隐藏）。
-  void cancel() {
+  ///
+  /// [resetState] 控制是否将状态归零为 [SmartReplyIdle]：UI 触发的取消（输入框
+  /// 清空 / 面板关闭）需要重置状态以驱动面板回到 Idle；但 widget `dispose` 阶段
+  /// **禁止**同步修改 provider 状态（Riverpod 在 `finalizeTree` 阶段会抛断言），
+  /// 故从 `dispose` 调用时传 `resetState: false`，仅做资源回收，状态重置交由
+  /// provider 自身的 [build] / `onDispose` 处理。
+  void cancel({bool resetState = true}) {
     if (!ref.mounted) return;
     _sub?.cancel();
-    ref.read(smartReplyServiceProvider).cancel();
+    _svc?.cancel();
     _debounce?.cancel();
     // L-1 超时保护计时器随取消一并清理，避免面板关闭后计时器泄漏（虽由
     // _panelOpen 门控不会误报，但应显式回收）。
@@ -501,7 +524,9 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _timeout = null;
     _genStart = null;
     _current.clear();
-    state = SmartReplyIdle(_mode, _polishStyle);
+    if (resetState) {
+      state = SmartReplyIdle(_mode, _polishStyle);
+    }
   }
 
   /// 重试：重新触发一次生成（仅面板打开时有效）。

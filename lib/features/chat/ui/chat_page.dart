@@ -117,7 +117,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _inputController = null;
     // ChatPage 销毁：取消在途 AI 流（UI-05，dispose 场景）。
     // 使用 initState 缓存的 notifier 引用，避免在 dispose 中经 ref 访问已 unmount 的 widget。
-    _smartReplyNotifier?.cancel();
+    // 传 resetState: false —— dispose 阶段禁止同步修改 provider 状态（Riverpod 在
+    // finalizeTree 抛断言），此处仅回收资源，状态重置交由 provider 自身的 onDispose/
+    // 重新 build 处理（见 SmartReplyNotifier.cancel）。
+    _smartReplyNotifier?.cancel(resetState: false);
     _scrollController.dispose();
     super.dispose();
   }
