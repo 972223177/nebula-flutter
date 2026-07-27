@@ -102,6 +102,29 @@ class GrpcReconnectHandler {
     _log.info('重连定时器已取消');
   }
 
+  /// 用户主动操作触发的重连：立即发起，**不重置退避预算**。
+  ///
+  /// 与 [scheduleReconnect] 的区别：
+  /// - 0 延迟立即发起（不走退避 timer）；
+  /// - **不调** `ReconnectStrategy.reset()`，保留 `consecutiveFailures` /
+  ///   `_timestamps`，使 `isBlocked`（连续 10 次 fatal / 每小时 10 次）
+  ///   熔断保护不被绕过（修复 F1：原 `send()` 断连分支调 `reset()` 清零计数
+  ///   导致退避预算被反复重置）；
+  /// - 显式调 `ReconnectStrategy.onAttempt()` 计数（`_reconnect()` 自身不调），
+  ///   与自动 timer 重连的计数语义一致。
+  ///
+  /// 若已达 `isBlocked` 阈值仍尝试一次（用户主动给一次机会），
+  /// 但绝不刷新预算。probing 态的重复 `ConnectCommand` 由 [GrpcIsolate] 守卫忽略。
+  void userPokeReconnect() {
+    cancelReconnect();
+    if (_isolate == null || _isolateSendPort == null) {
+      _log.warning('userPokeReconnect: isolate 未就绪，跳过');
+      return;
+    }
+    _strategy.onAttempt();
+    _reconnect();
+  }
+
   // ── D-10: 预算恢复轮询 ──
 
   Timer? _budgetRecoveryTimer;

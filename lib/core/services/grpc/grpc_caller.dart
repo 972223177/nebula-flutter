@@ -163,7 +163,7 @@ class GrpcCaller {
   ///   条目等响应。
   /// - 未连接 → `_sendBuffer.enqueue(BufferedRequest)`,等待连接恢复后 flush。
   ///
-  /// 用户主动操作会重置退避链路 + 触发重连调度。
+  /// 用户主动操作触发立即重连（不重置退避预算，见 userPokeReconnect）。
   /// 仅当 metadata 已包含 `authorization` 时才刷新为最新 token (D-04)。
   Future<GrpcResponse> send(
     String method,
@@ -200,9 +200,7 @@ class GrpcCaller {
         );
       }
       _log.warning('send() 连接未就绪: method=$method → 缓冲等待');
-      _connection.reconnectHandler.cancelReconnect();
-      _connection.strategy.reset(); // 用户主动操作：完整重置退避
-      _connection.reconnectHandler.scheduleReconnect();
+      _connection.reconnectHandler.userPokeReconnect();
 
       final completer = Completer<GrpcResponse>();
 
