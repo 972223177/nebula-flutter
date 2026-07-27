@@ -133,7 +133,15 @@ class GrpcCaller {
       subs.add(_responseSub);
       _pushSub = _connection.onDecodedPushEvent.listen(_onPushEvent);
       subs.add(_pushSub);
-      _errorSub = _connection.onErrorEvent.listen(_errorEventController.add);
+      _errorSub = _connection.onErrorEvent.listen((e) {
+        // ErrorEvent 携带 requestId（来自 SendRequestCommand），匹配 Caller 的
+        // PendingPool 并立即 complete 返回错误，避免用户等 30s 超时。
+        // 与 _onResponseEvent 的 complete 链路对称（此前 Plan-2 迁移遗漏）。
+        if (e.requestId != null) {
+          _pool.completeError(e.requestId!, e.message);
+        }
+        _errorEventController.add(e);
+      });
       subs.add(_errorSub);
       _stateSub = _connection.onConnectionStateChanged.listen(
         _handleConnectionState,
