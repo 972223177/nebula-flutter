@@ -62,13 +62,14 @@ class GroupModel {
     String? name,
     String? avatarUrl,
     int? memberCount,
+    int? ownerUid,
   }) {
     return GroupModel(
       groupId: groupId,
       name: name ?? this.name,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       memberCount: memberCount ?? this.memberCount,
-      ownerUid: ownerUid,
+      ownerUid: ownerUid ?? this.ownerUid,
       createdAt: createdAt,
     );
   }

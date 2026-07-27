@@ -139,33 +139,46 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   Future<void> inviteMember(String groupId, List<int> uids) =>
       withCancel((token) async {
         _setOperating('正在邀请...');
-        await ref
-            .read(groupNotifierProvider.notifier)
-            .inviteMember(groupId, uids, cancelToken: token);
-        await ref
-            .read(groupNotifierProvider.notifier)
-            .loadGroup(groupId, cancelToken: token);
-        _errorMessage = null;
+        try {
+          await ref
+              .read(groupNotifierProvider.notifier)
+              .inviteMember(groupId, uids, cancelToken: token);
+          await ref
+              .read(groupNotifierProvider.notifier)
+              .loadGroup(groupId, cancelToken: token);
+          _errorMessage = null;
+        } catch (e) {
+          // 失败：记录错误并清除 operating 态(避免卡 loading)，由页面 SnackBar 展示
+          _errorMessage = '$e';
+        }
         _emit();
       });
 
   /// 踢出成员。
   Future<void> kickMember(String groupId, int uid) => withCancel((token) async {
     _setOperating('正在踢出...');
-    await ref
-        .read(groupNotifierProvider.notifier)
-        .kickMember(groupId, uid, cancelToken: token);
-    _errorMessage = null;
+    try {
+      await ref
+          .read(groupNotifierProvider.notifier)
+          .kickMember(groupId, uid, cancelToken: token);
+      _errorMessage = null;
+    } catch (e) {
+      _errorMessage = '$e';
+    }
     _emit();
   });
 
   /// 退出群聊。
   Future<void> leaveGroup(String groupId) => withCancel((token) async {
     _setOperating('正在退出...');
-    await ref
-        .read(groupNotifierProvider.notifier)
-        .leaveGroup(groupId, cancelToken: token);
-    _errorMessage = null;
+    try {
+      await ref
+          .read(groupNotifierProvider.notifier)
+          .leaveGroup(groupId, cancelToken: token);
+      _errorMessage = null;
+    } catch (e) {
+      _errorMessage = '$e';
+    }
     _emit();
   });
 
@@ -173,10 +186,14 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   Future<void> updateGroup(String groupId, {String? name}) =>
       withCancel((token) async {
         _setOperating('正在保存...');
-        await ref
-            .read(groupNotifierProvider.notifier)
-            .updateGroup(groupId, name: name, cancelToken: token);
-        _errorMessage = null;
+        try {
+          await ref
+              .read(groupNotifierProvider.notifier)
+              .updateGroup(groupId, name: name, cancelToken: token);
+          _errorMessage = null;
+        } catch (e) {
+          _errorMessage = '$e';
+        }
         _emit();
       });
 

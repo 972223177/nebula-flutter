@@ -161,19 +161,34 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
             );
           }
 
-          // 群元数据(从 conversations 表取 — SSOT 化)
-          final currentState = state;
-          final group = currentState is GroupLoaded
-              ? currentState.group.copyWith(memberCount: resp.members.length)
-              : GroupModel(
-                  groupId: groupId,
-                  name: await _getConversationName(groupId),
-                  ownerUid: int.parse(_userId),
-                  createdAt: 0,
-                  memberCount: resp.members.length,
-                );
+    // 群元数据(从 conversations 表取 — SSOT 化)
+    // ownerUid 必须从成员列表中真实群主(role=='owner')推导；
+    // 绝不能取当前用户，否则所有成员都会被误判为群主、看到仅群主可见的
+    // 操作入口(编辑群信息/解散群等)，直到调用接口才暴露 1404 权限错误。
+    int? resolvedOwnerUid;
+    for (final m in resp.members) {
+      if (m.role == 'owner') {
+        resolvedOwnerUid = m.uid.toInt();
+        break;
+      }
+    }
+    final ownerUid = resolvedOwnerUid ?? int.parse(_userId);
+    final currentUserId = int.parse(_userId);
+    final currentState = state;
+    final group = currentState is GroupLoaded
+        ? currentState.group.copyWith(
+            memberCount: resp.members.length,
+            ownerUid: ownerUid,
+          )
+        : GroupModel(
+            groupId: groupId,
+            name: await _getConversationName(groupId),
+            ownerUid: ownerUid,
+            createdAt: 0,
+            memberCount: resp.members.length,
+          );
 
-          state = GroupLoaded(group: group, currentUserId: int.parse(_userId));
+    state = GroupLoaded(group: group, currentUserId: currentUserId);
         } catch (e) {
           state = GroupError(message: '$e');
         }
@@ -190,7 +205,13 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
           .read(groupRepositoryProvider)
           .invite(groupId, uids, cancelToken: t);
     } catch (e) {
-      state = GroupError(message: '$e');
+      // 局部写操作失败：保留全局 GroupLoaded（不污染），让群信息页的
+      // groupInfoViewModel 捕获异常、展示错误并清除 operating 态；
+      // 若当前本就不是 GroupLoaded（极少见），仍退化为全局错误态。
+      if (state is! GroupLoaded) {
+        state = GroupError(message: '$e');
+      }
+      rethrow;
     }
   });
 
@@ -207,7 +228,13 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
       // 踢人后立即删 db 行(不等 push),Stream 推 UI 反映
       await ref.read(groupMembersDaoProvider).deleteByGroupAndUid(groupId, uid);
     } catch (e) {
-      state = GroupError(message: '$e');
+      // 局部写操作失败：保留全局 GroupLoaded（不污染），让群信息页的
+      // groupInfoViewModel 捕获异常、展示错误并清除 operating 态；
+      // 若当前本就不是 GroupLoaded（极少见），仍退化为全局错误态。
+      if (state is! GroupLoaded) {
+        state = GroupError(message: '$e');
+      }
+      rethrow;
     }
   });
 
@@ -245,7 +272,13 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
         );
       }
     } catch (e) {
-      state = GroupError(message: '$e');
+      // 局部写操作失败：保留全局 GroupLoaded（不污染），让群信息页的
+      // groupInfoViewModel 捕获异常、展示错误并清除 operating 态；
+      // 若当前本就不是 GroupLoaded（极少见），仍退化为全局错误态。
+      if (state is! GroupLoaded) {
+        state = GroupError(message: '$e');
+      }
+      rethrow;
     }
   });
 

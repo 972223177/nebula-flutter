@@ -13,6 +13,7 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
+import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository_provider.dart';
 import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
@@ -83,6 +84,15 @@ class _FakeGroupRepositoryWithMembers extends _FakeGroupRepository {
   _FakeGroupRepositoryWithMembers(List<proto.GroupMember> members) : super(members: members);
 }
 
+/// update 必失败的 repo(用于验证局部写操作失败不污染全局 GroupLoaded)
+class _FailingUpdateRepo extends _FakeGroupRepository {
+  _FailingUpdateRepo() : super();
+  @override
+  Future<void> update(String groupId, {String? name, String? avatarUrl, CancelToken? cancelToken}) async {
+    throw const ServerException('仅群主可编辑群信息', code: 1404);
+  }
+}
+
 void main() {
   group('GroupNotifier SSOT (Phase 7)', () {
     late AppDatabase db;
@@ -124,6 +134,51 @@ void main() {
       addTearDown(c.dispose);
       await c.read(groupNotifierProvider.notifier).loadGroup('g1');
       expect(repo.loadCalled, isTrue);
+    });
+
+    test('loadGroup ownerUid 应从成员列表 role==owner 推导(非当前用户)', () async {
+      // 当前用户是 100，真实群主是 999。旧实现把 ownerUid 错写成当前用户，
+      // 导致所有成员都被误判为群主、看到仅群主可见的入口。
+      final members = [
+        proto.GroupMember(uid: Int64(100), username: 'u100', role: 'member'),
+        proto.GroupMember(uid: Int64(999), username: 'u999', role: 'owner'),
+      ];
+      final repoWithMembers = _FakeGroupRepository(members: members);
+      final c = ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        groupRepositoryProvider.overrideWithValue(repoWithMembers),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+        grpcCodecProvider.overrideWithValue(_FakeCodec()),
+      ]);
+      addTearDown(c.dispose);
+      await c.read(groupNotifierProvider.notifier).loadGroup('g1');
+      final st = c.read(groupNotifierProvider);
+      expect(st, isA<GroupLoaded>());
+      final loaded = st as GroupLoaded;
+      // 真实群主(999)优先，而非当前用户(100)
+      expect(loaded.group.ownerUid, equals(999));
+      expect(loaded.group.ownerUid, isNot(equals(100)));
+      expect(loaded.currentUserId, equals(100));
+    });
+
+    test('updateGroup 失败 应保持 GroupLoaded 并 rethrow(不污染全局错误态)', () async {
+      final c = ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        groupRepositoryProvider.overrideWithValue(_FailingUpdateRepo()),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+        grpcCodecProvider.overrideWithValue(_FakeCodec()),
+      ]);
+      addTearDown(c.dispose);
+      // 先加载成 GroupLoaded
+      await c.read(groupNotifierProvider.notifier).loadGroup('g1');
+      expect(c.read(groupNotifierProvider), isA<GroupLoaded>());
+      // 调用失败应上抛异常(由原调用方 groupInfoViewModel 捕获展示)
+      expect(
+        () => c.read(groupNotifierProvider.notifier).updateGroup('g1', name: 'x'),
+        throwsA(isA<AppException>()),
+      );
+      // 全局 state 仍未转 GroupError，群信息页得以重建 Ready 并清除 operating 态
+      expect(c.read(groupNotifierProvider), isA<GroupLoaded>());
     });
 
     test('inviteMember 调 repo.invite', () async {
