@@ -25,13 +25,23 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
 
   /// 聊天气泡专用渐变（己方消息）。
   ///
-  /// 与 [auroraGradient]（accent → seedDeep）不同：气泡右对齐且沿
-  /// topLeft→bottomRight 渐变，[auroraGradient] 的终点 seedDeep 与 Scaffold
-  /// 深底同色，导致右下角融入背景、白字在亮青绿起点对比度崩塌（~2:1）。
-  /// 本 token 取「靛蓝紫 seed → 略偏极光青绿的亮紫派生」，两端均明显亮于
-  /// seedDeep 背景、白字全程 WCAG 达标，配合青绿 [AuroraColors.aurora] 光晕
-  /// 保留极光品牌感。明暗两态复用同一紫系渐变（己方气泡始终深底 + 白字）。
+  /// 设计约束：① 端点不能融入 Scaffold 深底 [seedDeep]（否则右对齐气泡右下角
+  /// 边界消失）；② 两端白字（[bubbleText]）WCAG AA ≥ 4.5:1；③ 两端要有
+  /// **明显色相差**——早期 `seed → lerp(seed,accent,0.2)` 两端几乎同紫，肉眼
+  /// 看不出渐变，被判定为"纯紫平底"。
+  ///
+  /// 最终取「蓝紫（seed 向极光青绿 accent 插值 0.25）→ 靛紫 seed」：色相从
+  /// 蓝紫平滑过渡到靛紫，色相差肉眼可辨；两端亮度均低于 seedDeep 背景、白字
+  /// 全程达标；配合青绿 [aurora] 光晕保留极光品牌感。明暗两态复用同一渐变。
   final Gradient bubbleGradient;
+
+  /// 气泡文字色（己方消息）。
+  ///
+  /// **不能**用 [ColorScheme.onPrimary]：暗色主题下 `fromSeed(seed, dark)` 的
+  /// `onPrimary` 是深色（近黑），紫底上黑字对比崩塌（实测改造前即是黑字）。
+  /// 气泡是饱和品牌渐变，文字统一走深底白字语义 [AppColors.onDeep]（明暗两态
+  /// 同为白，气泡始终是品牌紫渐变 + 白字）。
+  final Color bubbleText;
 
   /// 深底上的主前景色（标题 / 正文）。
   final Color onDeep;
@@ -71,6 +81,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
     required this.aurora,
     required this.auroraGradient,
     required this.bubbleGradient,
+    required this.bubbleText,
     required this.onDeep,
     required this.onDeepMuted,
     required this.barrier,
@@ -90,15 +101,18 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
   /// 深青绿前景、[barrier] 取 [AppPalette.barrierDark]。
   factory AuroraColors.fromPalette(AppPalette palette, Brightness brightness) {
     final isDark = brightness == Brightness.dark;
-    // 气泡渐变：起点 seed（靛蓝紫），终点 seed 向极光青绿 accent 插值 0.2 的亮紫
-    // 派生。两端均显著亮于 seedDeep 背景、白字全程清晰，避免 auroraGradient
-    // （accent→seedDeep）在右对齐气泡上「右下融入背景 + 亮青绿起点糊字」。
+    // 气泡渐变：顶部 = seed 向极光青绿 accent 插值 0.25 的蓝紫（亮）；
+    // 底部（小圆角 tail）= seed 向 seedDeep 插值 0.2 的深靛紫（暗、但仍明显
+    // 亮于 seedDeep 背景，不融入）。同时具备「色相（蓝紫→靛紫）+ 亮度（上亮下暗）」
+    // 双重差，肉眼清晰可辨渐变；两端白字（bubbleText）全程 WCAG AA ≥ 4.5:1。
+    // 规避：auroraGradient（accent→seedDeep）右下融入背景 + 亮青绿起点糊字；
+    // 早期 lerp(seed,accent,0.2) 两端近乎同紫、看不出渐变。
     final bubbleGradient = LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
       colors: <Color>[
-        palette.seed,
-        Color.lerp(palette.seed, palette.accent, 0.2)!,
+        Color.lerp(palette.seed, palette.accent, 0.25)!,
+        Color.lerp(palette.seed, palette.seedDeep, 0.2)!,
       ],
     );
     return AuroraColors(
@@ -113,6 +127,9 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
         ],
       ),
       bubbleGradient: bubbleGradient,
+      // 气泡文字统一白字（深底语义），明暗两态同为白：气泡始终是品牌紫渐变 +
+      // 白字。不用 onPrimary（暗色下近黑）。
+      bubbleText: AppColors.onDeep,
       onDeep: isDark ? palette.onDeep : palette.onAccent,
       onDeepMuted: isDark
           ? palette.onDeepMuted
@@ -149,6 +166,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
     Color? aurora,
     Gradient? auroraGradient,
     Gradient? bubbleGradient,
+    Color? bubbleText,
     Color? onDeep,
     Color? onDeepMuted,
     Color? barrier,
@@ -165,6 +183,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
         aurora: aurora ?? this.aurora,
         auroraGradient: auroraGradient ?? this.auroraGradient,
         bubbleGradient: bubbleGradient ?? this.bubbleGradient,
+        bubbleText: bubbleText ?? this.bubbleText,
         onDeep: onDeep ?? this.onDeep,
         onDeepMuted: onDeepMuted ?? this.onDeepMuted,
         barrier: barrier ?? this.barrier,
@@ -187,6 +206,7 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
           as LinearGradient,
       bubbleGradient: Gradient.lerp(bubbleGradient, other.bubbleGradient, t)
           as LinearGradient,
+      bubbleText: Color.lerp(bubbleText, other.bubbleText, t)!,
       onDeep: Color.lerp(onDeep, other.onDeep, t)!,
       onDeepMuted: Color.lerp(onDeepMuted, other.onDeepMuted, t)!,
       barrier: Color.lerp(barrier, other.barrier, t)!,

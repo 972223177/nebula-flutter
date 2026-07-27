@@ -35,8 +35,10 @@ class MessageBubble extends StatelessWidget {
     final bgColor = isMine
         ? scheme.primaryContainer
         : scheme.surfaceContainerHigh;
-    // 自己发出的气泡改用极光渐变背景，文字以 onPrimary（白）保证对比度。
-    final textColor = isMine ? scheme.onPrimary : scheme.onSurface;
+    // 自己发出的气泡改用极光渐变背景，文字走 bubbleText（深底白字语义）。
+    // 注意：不能用 scheme.onPrimary —— 暗色主题下 onPrimary 是深色（近黑），
+    // 紫底上黑字对比崩塌（改造前即是黑字）。
+    final textColor = isMine ? auroraColors!.bubbleText : scheme.onSurface;
     final borderColor = isMine
         ? scheme.primaryContainer
         : scheme.outlineVariant.withValues(alpha: 0.3);

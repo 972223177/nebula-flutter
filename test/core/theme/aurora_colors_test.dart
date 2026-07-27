@@ -71,19 +71,29 @@ void main() {
       expect(gradient.colors.last, AppColors.seedDeep);
     });
 
-    test('bubbleGradient 两端为 seed 系派生 且白字可达标（不融入深底）', () {
+    test('bubbleGradient 两端有明显色相差且白字可达标（不融入深底）', () {
       final gradient = AuroraColors.dark.bubbleGradient as LinearGradient;
       expect(gradient.colors.length, 2);
-      // 起点为品牌主色（靛蓝紫）
-      expect(gradient.colors.first, AppColors.seed);
-      // 终点为 seed 向极光青绿 accent 插值 0.2 的亮紫派生，
-      // 而非 seedDeep（否则在右对齐气泡右下角融入背景）
-      expect(gradient.colors.last, isNot(AppColors.seedDeep));
+      // 起点为 seed 向极光青绿 accent 插值 0.25 的蓝紫（顶部，亮）
+      expect(
+        gradient.colors.first,
+        Color.lerp(AppColors.seed, AppColors.aurora, 0.25),
+      );
+      // 终点为 seed 向 seedDeep 插值 0.2 的深靛紫（底部 tail），明显亮于
+      // seedDeep 背景、不融入；而非 seedDeep 本身。
       expect(
         gradient.colors.last,
-        Color.lerp(AppColors.seed, AppColors.aurora, 0.2),
+        Color.lerp(AppColors.seed, AppColors.seedDeep, 0.2),
       );
-      // 两端白字对比度均 ≥ 4.5:1（WCAG AA），气泡文字固定 onPrimary（白）
+      expect(gradient.colors.last, isNot(AppColors.seedDeep));
+      // 两端须同时具备「色相（蓝紫→靛紫）+ 亮度（上亮下暗）」差，肉眼可辨；
+      // 早期 lerp(seed,accent,0.2) 两端近乎同紫、无亮度差被判定为「纯紫平底」。
+      expect(
+        _contrast(gradient.colors.first, gradient.colors.last),
+        greaterThanOrEqualTo(1.2),
+        reason: '气泡渐变两端色相+亮度差应肉眼可辨',
+      );
+      // 两端白字（bubbleText = onDeep 白）对比度均 ≥ 4.5:1（WCAG AA）
       for (final c in gradient.colors) {
         expect(
           _contrast(c, const Color(0xFFFFFFFF)),
@@ -91,6 +101,16 @@ void main() {
           reason: '气泡端点色相对白字对比度应达 WCAG AA',
         );
       }
+    });
+
+    test('bubbleText 为深底白字（明暗两态），非暗色近黑的 onPrimary', () {
+      expect(AuroraColors.dark.bubbleText, AppColors.onDeep);
+      expect(AuroraColors.light.bubbleText, AppColors.onDeep);
+      // 暗色 onPrimary 实为近黑，验证二者确实不同（这正是改用 bubbleText 的原因）
+      expect(
+        AuroraColors.dark.bubbleText,
+        isNot(AppColors.scheme(Brightness.dark).onPrimary),
+      );
     });
 
     test('copyWith 仅覆写给定字段', () {
