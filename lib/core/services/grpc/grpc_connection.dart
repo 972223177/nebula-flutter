@@ -116,20 +116,19 @@ class GrpcConnection {
   final List<BufferedRequest> _sendBuffer = <BufferedRequest>[];
 
   /// PendingPool 共享引用 — 供 GrpcCaller.send() 委托期间复用同一实例。
-  /// Plan-2 迁入 Caller 后此 getter 同步删除。
+  /// Plan-2 已完成（send 在 Caller），此 getter 为 GrpcCaller 委托桥接，当前架构下必需。
   PendingPool get pool => _pool;
 
   /// sendBuffer 共享引用 — 供 GrpcCaller.send() 委托期间复用同一列表实例。
-  /// Plan-2 迁入 Caller 后此 getter 同步删除。
+  /// Plan-2 已完成（send 在 Caller），此 getter 为 GrpcCaller 委托桥接，当前架构下必需。
   List<BufferedRequest> get sendBuffer => _sendBuffer;
 
   /// ReconnectStrategy 共享引用 — 供 GrpcCaller.send() 委托期间复用同一实例。
-  /// Plan-2 迁入 Caller 后此 getter 同步删除。
+  /// Plan-2 已完成（send 在 Caller），此 getter 为 GrpcCaller 委托桥接，当前架构下必需。
   ReconnectStrategy get strategy => _strategy;
 
-  /// 重连 handler 引用 — 供 GrpcConnection facade 复用 (Plan-2 迁入 Caller 后删除)。
-  /// 仅用于 send() 路径的 cancelReconnect / scheduleReconnect 调用;
-  /// Plan-2 后所有 caller 端代码应直接通过 Connection 公开方法触发重连。
+  /// 重连 handler 引用 - 供 GrpcCaller.send() 委托调用 userPokeReconnect。
+  /// Plan-2 已完成（send 在 Caller），此 getter 为委托桥接，当前架构下必需。
   GrpcReconnectHandler get reconnectHandler => _reconnectHandler;
 
   /// 当前 Isolate 句柄 — 供 GrpcCaller.send() 守卫 `_isolate == null` 路径使用。
