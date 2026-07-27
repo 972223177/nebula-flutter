@@ -31,6 +31,11 @@ import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 import 'package:nebula_flutter/core/services/active_chat_registry.dart';
+import 'package:nebula_flutter/features/chat/data/compensation/active_chat_message_step.dart';
+import 'package:nebula_flutter/features/contact/data/compensation/friend_step.dart';
+import 'package:nebula_flutter/features/conversation/data/compensation/compensation_complete_step.dart';
+import 'package:nebula_flutter/features/conversation/data/compensation/conversation_list_step.dart';
+import 'package:nebula_flutter/features/group/data/compensation/group_member_step.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 把 ConvListResp 里的会话全部注册为「活跃会话」(模拟用户已打开这些聊天页),
@@ -254,7 +259,17 @@ void main() {
       );
       // 手动构造 Service（不走 reconnectCompensationServiceProvider，
       // 这样可以注入可控 stream + 共享 container 的 override）
-      service = ReconnectCompensationService(container, eventController.stream);
+      service = ReconnectCompensationService(
+        container,
+        eventController.stream,
+        const [
+          ConversationListStep(),
+          ActiveChatMessageStep(),
+          FriendStep(),
+          GroupMemberStep(),
+          CompensationCompleteStep(),
+        ],
+      );
     });
 
     tearDown(() async {
