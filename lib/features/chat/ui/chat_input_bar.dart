@@ -19,6 +19,13 @@ class ChatInputBar extends StatefulWidget {
   /// dispose 由注入方负责；null 时内部创建并自管生命周期。
   final TextEditingController? controller;
 
+  /// 外部注入的 [FocusNode]（可选）。
+  ///
+  /// 非 null 时复用外部实例（如 [chatInputFocusProvider] 提升的焦点节点），
+  /// 由注入方负责 dispose；null 时 [TextField] 内部自管焦点。
+  /// AI 半屏面板「去输入」经此把焦点交回输入框、弹出键盘。
+  final FocusNode? focusNode;
+
   /// AI 图标是否可用（AI 已启用且已下载 chat 模型）。不可用时置灰。
   final bool aiAvailable;
 
@@ -33,6 +40,7 @@ class ChatInputBar extends StatefulWidget {
     super.key,
     required this.onSend,
     this.controller,
+    this.focusNode,
     this.aiAvailable = false,
     this.onAiTap,
     this.onAiUnavailableTap,
@@ -123,6 +131,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
           Expanded(
             child: TextField(
               controller: _controller,
+              focusNode: widget.focusNode,
               maxLines: 5,
               minLines: 1,
               // 回车=发送（IM 惯例），与 onSubmitted 语义一致，避免 newline 下

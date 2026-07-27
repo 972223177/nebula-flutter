@@ -10,6 +10,7 @@ import '../data/smart_reply_service.dart';
 import '../providers/smart_reply_provider.dart';
 import '../providers/smart_reply_state.dart';
 import 'smart_reply_bar.dart';
+import '../providers/chat_input_controller_provider.dart';
 
 /// 面板最大宽度（E6/UX3）：桌面/横屏下约束并水平居中，避免内容被拉伸、强化聚焦。
 const double kPanelMaxWidth = 560;
@@ -19,6 +20,10 @@ const double kPanelMaxWidth = 560;
 /// 收起键盘 → 通知 Notifier 打开（`openPanel` 懒加载 chat 模型 + 以当前输入为锚点生成）
 /// → 弹出 `NebulaSheet.draggableHalfPanel`；面板关闭（拖动到底/返回/关闭按钮）经
 /// `.then` 统一 `closePanel`（置 `_panelOpen=false`、清在途流与冻结标志）。
+///
+/// 关闭信号：来自「去输入」按钮时携带 `true`，由 `.then` 收尾后把焦点交回
+/// 聊天输入框、弹出键盘（方案 A，消除「在面板内输入」的误会）；其余关闭途径
+/// pop 无参（null），不抢焦点。
 void showSmartReplyPanel(BuildContext context,
     {required String conversationId}) {
   final container = ProviderScope.containerOf(context);
@@ -28,13 +33,18 @@ void showSmartReplyPanel(BuildContext context,
   // 打开即收起键盘（面板半屏遮挡输入框，无需键盘）。
   FocusScope.of(context).unfocus();
 
-  NebulaSheet.draggableHalfPanel<void>(
+  NebulaSheet.draggableHalfPanel<bool>(
     context: context,
     child: _SmartReplyPanelContent(conversationId: conversationId),
-  ).then((_) {
+  ).then((focusInput) {
     container
         .read(smartReplyProvider(conversationId).notifier)
         .closePanel();
+    // 方案 A：关闭面板（来自「去输入」按钮携带 true 信号）后把焦点交回
+    // 聊天输入框，弹出键盘，用户直接打字。
+    if (focusInput == true) {
+      container.read(chatInputFocusProvider(conversationId)).requestFocus();
+    }
   });
 }
 
@@ -144,40 +154,60 @@ class _SmartReplyPanelContentState
                 ],
               ),
             ),
-            // Idle Polish 提示
+            // Idle Polish 提示：输入框为空时，引导用户去下方聊天框输入，
+            // 而非误以为要在面板内输入。整行可点 → 关闭面板并把焦点交回
+            // 聊天输入框（方案 A）。
             if (isIdlePolish)
-              Container(
-                margin: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.lg,
-                  vertical: AppSpacing.sm,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                decoration: BoxDecoration(
-                  // Idle Polish 提示全栈级派生：暗色下走 onDeep@0.16
-                  // （与 _SourceBadge / LinearProgressIndicator bg / AI 徽标
-                  // 「已内置」chip 同源），light 保持 M3 规范 surfaceContainerHighest。
-                  color: idlePolishBg,
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.edit_note,
-                      size: 18,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                    AppSpacing.gapSm,
-                    Expanded(
-                      child: Text(
-                        '请先输入…',
-                        style: textTheme.bodyMedium
-                            ?.copyWith(color: scheme.onSurfaceVariant),
+              InkWell(
+                onTap: () {
+                  // 携带「需聚焦输入」信号关闭面板，由 showSmartReplyPanel
+                  // 的 .then 统一收尾并把焦点交回聊天输入框。
+                  Navigator.of(context).maybePop(true);
+                },
+                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                child: Container(
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg,
+                    vertical: AppSpacing.sm,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  decoration: BoxDecoration(
+                    // Idle Polish 提示全栈级派生：暗色下走 onDeep@0.16
+                    // （与 _SourceBadge / LinearProgressIndicator bg / AI 徽标
+                    // 「已内置」chip 同源），light 保持 M3 规范 surfaceContainerHighest。
+                    color: idlePolishBg,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.edit_note,
+                        size: 18,
+                        color: scheme.onSurfaceVariant,
                       ),
-                    ),
-                  ],
+                      AppSpacing.gapSm,
+                      Expanded(
+                        child: Text(
+                          '先在下方聊天框输入内容，AI 才能帮你润色',
+                          style: textTheme.bodyMedium
+                              ?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ),
+                      AppSpacing.gapSm,
+                      Text(
+                        '去输入 ›',
+                        style: textTheme.labelLarge?.copyWith(
+                          color: isDark && auroraColors != null
+                              ? auroraColors.aurora
+                              : scheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             // 内容区

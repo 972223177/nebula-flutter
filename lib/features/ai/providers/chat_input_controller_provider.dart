@@ -23,3 +23,17 @@ final chatInputControllerProvider =
   ref.onDispose(c.dispose);
   return c;
 });
+
+/// 提升的输入框焦点节点（方案 A 续）：配合 [chatInputControllerProvider]，
+/// 让 AI 半屏面板的「去输入」按钮在关闭面板后把焦点交回聊天输入框、
+/// 弹出键盘，用户直接打字（消除「在面板内输入」的误会）。
+///
+/// 由 ChatPage 注入 ChatInputBar；面板「去输入」经
+/// `container.read(chatInputFocusProvider(convId)).requestFocus()` 重新聚焦。
+/// 同样按 `conversationId` 隔离 + autoDispose，与控制器同生命周期形态。
+final chatInputFocusProvider =
+    Provider.family.autoDispose<FocusNode, String>((ref, conversationId) {
+  final node = FocusNode(debugLabel: 'chatInput:$conversationId');
+  ref.onDispose(node.dispose);
+  return node;
+});

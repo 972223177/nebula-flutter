@@ -316,6 +316,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
                   controller: ref.watch(
                     chatInputControllerProvider(widget.conversationId),
                   ),
+                  focusNode: ref.watch(
+                    chatInputFocusProvider(widget.conversationId),
+                  ),
                   aiAvailable: ref.watch(aiChatAvailableProvider),
                   onAiTap: () =>
                       showSmartReplyPanel(context, conversationId: convId),
