@@ -157,10 +157,10 @@ void main() {
       ), findsNothing);
     });
 
-    testWidgets('暗色模式 idle + 未勾选协议 应 按钮 onPressed 为 null（禁用）',
+    testWidgets('暗色模式 idle + 未勾选协议 应 点击提交弹出同意协议弹窗并可勾选后继续',
         (tester) async {
-      // 回归：未勾选协议时按钮仍应禁用（_agreed 守卫），不能因为本次
-      // 移除 isLoading 的 null 而连带破坏 _agreed 禁用守卫。
+      // 行为：未勾选协议时按钮保持可点击，点击后弹出「同意协议」确认弹窗，
+      // 点「同意并继续」即自动勾选协议（不再静默禁用 + 仅长按 Tooltip 提示）。
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -176,14 +176,65 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // 填好合法表单（否则 validate 会先拦截，不弹协议弹窗）。
+      await tester.enterText(find.byType(TextFormField).at(0), 'validuser');
+      await tester.enterText(find.byType(TextFormField).at(1), 'secret1');
+      await tester.pumpAndSettle();
+
+      // 按钮可点击（不再禁用）。
       final loginButton = tester.widget<FilledButton>(
         find.byType(FilledButton),
       );
-      expect(loginButton.onPressed, isNull,
-          reason: '未勾选协议时按钮应禁用（_agreed 守卫）');
-
-      // 仍渲染 "登录" 文字。
+      expect(loginButton.onPressed, isNotNull,
+          reason: '未勾选协议时按钮也应可点击，由弹窗引导同意');
       expect(find.text('登录'), findsOneWidget);
+
+      // 点击提交 → 弹出协议确认弹窗（标题为「同意用户协议与隐私政策」）。
+      await tester.tap(find.widgetWithText(FilledButton, '登录'));
+      await tester.pumpAndSettle();
+      expect(find.text('同意用户协议与隐私政策'), findsOneWidget);
+
+      // 点「同意并继续」→ 弹窗关闭且协议被自动勾选。
+      await tester.tap(find.text('同意并继续'));
+      await tester.pumpAndSettle();
+      expect(find.text('同意用户协议与隐私政策'), findsNothing,
+          reason: '点击同意并继续后弹窗应关闭');
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue,
+          reason: '同意并继续后应自动勾选协议');
+    });
+
+    testWidgets('暗色模式 idle + 未勾选协议 应 弹窗点取消不勾选、不提交',
+        (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            loginViewModelProvider.overrideWith(() => _FakeLoginNotifier()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: ThemeMode.dark,
+            home: const LoginPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 填好合法表单，确保 validate 通过、能触发协议弹窗。
+      await tester.enterText(find.byType(TextFormField).at(0), 'validuser');
+      await tester.enterText(find.byType(TextFormField).at(1), 'secret1');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, '登录'));
+      await tester.pumpAndSettle();
+      expect(find.text('同意用户协议与隐私政策'), findsOneWidget);
+
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text('同意用户协议与隐私政策'), findsNothing,
+          reason: '取消后弹窗应关闭');
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse,
+          reason: '取消后协议不应被勾选');
     });
   });
 

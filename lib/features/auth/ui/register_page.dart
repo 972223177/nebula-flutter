@@ -5,8 +5,10 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/route_paths.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/agreement_checkbox.dart';
+import '../../../core/widgets/agreement_dialog_content.dart';
 import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/nebula_app_bar.dart';
+import '../../../core/widgets/nebula_dialog.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
 import '../../../core/widgets/top_notification.dart';
 import '../providers/register_view_model.dart';
@@ -38,11 +40,13 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     super.dispose();
   }
 
-  void _onRegister() {
+  Future<void> _onRegister() async {
     if (!_formKey.currentState!.validate()) return;
     if (!_agreed) {
-      TopNotification.showInfo('请先阅读并同意《用户协议》与《隐私政策》');
-      return;
+      final agreed = await _showAgreementDialog(context);
+      if (!agreed) return;
+      if (!mounted) return;
+      setState(() => _agreed = true);
     }
     ref
         .read(registerViewModelProvider.notifier)
@@ -51,6 +55,23 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           password: _passwordController.text,
           nickname: _nicknameController.text.trim(),
         );
+  }
+
+  /// 未勾选协议时提交表单弹出确认弹窗：引导用户阅读并同意协议。
+  ///
+  /// 返回 true 表示用户点击「同意并继续」（调用方应勾选协议并继续提交）；
+  /// false 表示取消（不提交）。弹窗内容内链接可跳转到用户协议 / 隐私政策页。
+  Future<bool> _showAgreementDialog(BuildContext context) {
+    return NebulaDialog.show(
+      context,
+      title: '同意用户协议与隐私政策',
+      confirmText: '同意并继续',
+      cancelText: '取消',
+      contentSlot: (_) => AgreementDialogContent(
+        onTapUserAgreement: () => context.push(RoutePaths.userAgreement),
+        onTapPrivacyPolicy: () => context.push(RoutePaths.privacyPolicy),
+      ),
+    );
   }
 
   @override
@@ -189,44 +210,31 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                               context.push(RoutePaths.privacyPolicy),
                         ),
                         AppSpacing.gapMd,
-                        Builder(
-                          builder: (context) {
-                            // 未勾选协议时按钮禁用，用 Tooltip 提示禁用原因；
-                            // 本 SDK 的 Tooltip 无 enabled 参数，且断言要求
-                            // message/richMessage 二选一非空，故不能用 message:null
-                            // 「关闭」它（勾选切换时会触发断言崩溃）。这里改为：
-                            // 仅未勾选时用 Tooltip 包裹按钮，已勾选则直接返回按钮，
-                            // 交互效果与原来一致（禁用时长按提示、启用时无提示）。
-                            // isLoading 时**不**把按钮置为 disabled：见 login_page
-                            // 注释的同款根因（disabled 暗灰背景 + 深色 onPrimary =
-                            // 几乎不可见）。保持 active 视觉后 loading 用 onPrimary
-                            // 在 primary 背景上高对比度。防重入由 RegisterNotifier
-                            // 内部 `if (state is RegisterPageLoading) return;` 保障。
-                            final button = FilledButton(
-                              onPressed: !_agreed ? null : _onRegister,
-                              style: FilledButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 16,
-                                ),
-                              ),
-                              child: isLoading
-                                  ? SizedBox(
-                                      height: 20,
-                                      width: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: scheme.onPrimary,
-                                      ),
-                                    )
-                                  : const Text('注册'),
-                            );
-                            return _agreed
-                                ? button
-                                : Tooltip(
-                                    message: '请先阅读并同意《用户协议》与《隐私政策》',
-                                    child: button,
-                                  );
-                          },
+                        // 未勾选协议时按钮保持可点击：点击会弹出「同意协议」确认弹窗
+                        // （见 [_showAgreementDialog]），点「同意并继续」即勾选协议并
+                        // 继续提交，比直接禁用按钮 + Tooltip 更可发现。
+                        // isLoading 时**不**把按钮置为 disabled：见 login_page 注释的
+                        // 同款根因（disabled 暗灰背景 + 深色 onPrimary = 几乎不可见）。
+                        // 保持 active 视觉后 loading 用 onPrimary 在 primary 背景上高
+                        // 对比度。防重入由 RegisterNotifier 内部 `if (state is
+                        // RegisterPageLoading) return;` 保障。
+                        FilledButton(
+                          onPressed: _onRegister,
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 16,
+                            ),
+                          ),
+                          child: isLoading
+                              ? SizedBox(
+                                  height: 20,
+                                  width: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: scheme.onPrimary,
+                                  ),
+                                )
+                              : const Text('注册'),
                         ),
                         AppSpacing.gapLg,
                         TextButton(

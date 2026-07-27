@@ -123,4 +123,72 @@ void main() {
           reason: '改为一致后跨字段错误提示应自动清除');
     });
   });
+
+  group('注册页协议确认弹窗（与登录页对称）', () {
+    testWidgets('未勾选协议 应 点击提交弹出同意协议弹窗，同意并继续后勾选协议',
+        (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            registerViewModelProvider.overrideWith(() => _FakeRegisterNotifier()),
+          ],
+          child: const MaterialApp(home: RegisterPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 填好合法表单（否则 validate 会先拦截，不弹协议弹窗）。
+      await tester.enterText(find.byType(TextFormField).at(0), 'validuser');
+      await tester.enterText(find.byType(TextFormField).at(1), 'nick');
+      await tester.enterText(find.byType(TextFormField).at(2), 'secret1');
+      await tester.enterText(find.byType(TextFormField).at(3), 'secret1');
+      await tester.pumpAndSettle();
+
+      // 按钮可点击（不再禁用）。
+      expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+          isNotNull,
+          reason: '未勾选协议时按钮也应可点击，由弹窗引导同意');
+
+      // 点击提交 → 弹出协议确认弹窗（标题为「同意用户协议与隐私政策」）。
+      await tester.tap(find.widgetWithText(FilledButton, '注册'));
+      await tester.pumpAndSettle();
+      expect(find.text('同意用户协议与隐私政策'), findsOneWidget);
+
+      // 点「同意并继续」→ 弹窗关闭且协议被自动勾选。
+      await tester.tap(find.text('同意并继续'));
+      await tester.pumpAndSettle();
+      expect(find.text('同意用户协议与隐私政策'), findsNothing);
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue,
+          reason: '同意并继续后应自动勾选协议');
+    });
+
+    testWidgets('未勾选协议 应 弹窗点取消不勾选、不提交', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            registerViewModelProvider.overrideWith(() => _FakeRegisterNotifier()),
+          ],
+          child: const MaterialApp(home: RegisterPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 填好合法表单，确保 validate 通过、能触发协议弹窗。
+      await tester.enterText(find.byType(TextFormField).at(0), 'validuser');
+      await tester.enterText(find.byType(TextFormField).at(1), 'nick');
+      await tester.enterText(find.byType(TextFormField).at(2), 'secret1');
+      await tester.enterText(find.byType(TextFormField).at(3), 'secret1');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, '注册'));
+      await tester.pumpAndSettle();
+      expect(find.text('同意用户协议与隐私政策'), findsOneWidget);
+
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text('同意用户协议与隐私政策'), findsNothing);
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse,
+          reason: '取消后协议不应被勾选');
+    });
+  });
 }
