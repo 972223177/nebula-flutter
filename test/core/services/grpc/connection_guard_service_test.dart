@@ -171,7 +171,8 @@ void main() {
       notifier.didChangeAppLifecycleState(AppLifecycleState.paused);
       await tester.pump();
       notifier.didChangeAppLifecycleState(AppLifecycleState.resumed);
-      await tester.pump();
+      await tester.pump(); // 触发 ref.listen -> _handleForeground() -> 排程防抖 Timer
+      await tester.pump(const Duration(milliseconds: 600)); // 等 500ms 防抖 Timer 触发
     }
 
     group('AppLifecycle foreground handling', () {

@@ -56,13 +56,13 @@ class ConnectionGuardService {
   /// 订阅 monitor.events 的句柄（[dispose] 中取消）。
   StreamSubscription<ConnectionEvent>? _eventSub;
 
-  /// 前台恢复防重入时间戳：1s 内不重复触发 forceReconnect / sendImmediately。
+  /// 前台恢复防抖 Timer：500ms 内多次触发只执行最后一次。
   ///
-  /// Phase 22-03 重构时，重连/探活职责移交给 [ConnectionHealthMonitor]，但 AppLifecycle
-  /// 触发的"主动刺激"仍由本类负责。重构后删除原防重入逻辑导致快速前后台切换重复
-  /// 触发——这里重新加回"前后连接状态相同 + 1s 内"防重入。
-  DateTime? _lastForegroundAt;
-  bool? _lastConnectionState;
+  /// 替代原 前后连接状态相同 + 1s 内 防重入判断：
+  /// - 不需要状态跟踪字段（debounce 后实时读连接状态）
+  /// - 不存在边界漏判（变了又变回来）
+  /// - 多次快速前后台切换只执行一次探活/重连
+  Timer? _foregroundDebounce;
 
   ConnectionGuardService(this._ref, this._monitor) {
     _subscribeLifecycle();
@@ -84,30 +84,26 @@ class ConnectionGuardService {
     _eventSub = _monitor.events.listen(_handleMonitorEvent);
   }
 
-  /// 前台恢复处理（L3：信任但不假设）。
+  /// 前台恢复防抖入口：500ms 内多次触发只执行最后一次。
+  void _handleForeground() {
+    _foregroundDebounce?.cancel();
+    _foregroundDebounce = Timer(
+      const Duration(milliseconds: 500),
+      _doForegroundAction,
+    );
+  }
+
+  /// 前台恢复实际处理（防抖后执行）。
   ///
   /// 重连/等待 connected/fatal(15s) timeout 等重连状态机已移交给
   /// [ConnectionHealthMonitor] 内部（heartbeat + 自动重连状态机驱动）。
   /// 本方法仅负责：
-  /// 1. 已连接 → 主动 PING 探活（让 monitor 刷新 latency + lastHeartbeat）
-  /// 2. 未连接 → 触发 `connection.forceReconnect()` 作为重连刺激
-  /// 3. 重新校验 auth（连接活 ≠ token 有效）
-  Future<void> _handleForeground() async {
+  /// 1. 已连接 -> 主动 PING 探活（让 monitor 刷新 latency + lastHeartbeat）
+  /// 2. 未连接 -> 触发 connection.forceReconnect(reason: recovery) 作为重连刺激
+  /// 3. 重新校验 auth（连接活 != token 有效）
+  Future<void> _doForegroundAction() async {
     final connection = _ref.read(grpcConnectionProvider);
     final now = DateTime.now();
-
-    // 防重入：仅当"前后连接状态相同 + 1s 内"才 skip 触发。
-    // - 防重入测试：连续两次 disconnected → skip 第二次（count=1）
-    // - 已连接后间隔断连：connected → emitDisconnected → disconnected（状态变化）→ 触发第二次（count=1）
-    if (_lastForegroundAt != null &&
-        _lastConnectionState != null &&
-        _lastConnectionState == connection.isConnected &&
-        now.difference(_lastForegroundAt!) < const Duration(seconds: 1)) {
-      _log.debug('前台恢复: 防重入（连接状态=${connection.isConnected} 1s 内），跳过');
-      return;
-    }
-    _lastForegroundAt = now;
-    _lastConnectionState = connection.isConnected;
 
     if (connection.isConnected) {
       _log.info('前台恢复: 已连接，启动 PING 探活');
@@ -124,7 +120,7 @@ class ConnectionGuardService {
       connection.forceReconnect(reason: ReconnectReason.recovery);
     }
 
-    // auth 重新校验（连接活 ≠ token 有效）
+    // auth 重新校验（连接活 != token 有效）
     await _ref.read(authNotifierProvider.notifier).checkAuth();
     final authStatus = _ref.read(authStatusProvider);
     if (authStatus != AuthStatus.authenticated) {
@@ -181,6 +177,7 @@ class ConnectionGuardService {
 
   /// 释放资源（Riverpod dispose 时自动调用）。
   Future<void> dispose() async {
+    _foregroundDebounce?.cancel();
     await _eventSub?.cancel();
     _eventSub = null;
     _log.info('ConnectionGuardService 已释放');
