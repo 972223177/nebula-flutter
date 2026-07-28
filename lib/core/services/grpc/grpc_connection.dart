@@ -32,7 +32,7 @@ enum ReconnectReason { recovery, hardReset }
 /// - [initial]：从未建立过连接（== 旧 `_hadEstablishedConnection == false`）
 /// - [connected]：当前 channel 已 up（== 旧 `_connected == true`）
 /// - [dropped]：曾连上后掉线（== 旧 `_connected == false && _hadEstablishedConnection == true`）
-enum _Lifecycle {
+enum LifecyclePhase {
   initial,
   connected,
   dropped,
@@ -91,10 +91,10 @@ class GrpcConnection {
 
   // ── 连接状态（生命周期状态机，单一事实源） ──
 
-  /// 连接生命周期状态：[_Lifecycle] 为文件级私有枚举（见文件顶部定义）。
+  /// 连接生命周期状态：[LifecyclePhase] 为文件级私有枚举（见文件顶部定义）。
   ///
-  /// "是否补偿" / "是否连上"全部派生自 [_Lifecycle] 的状态转移，不再有散落的 flag 复位。
-  _Lifecycle _lifecycle = _Lifecycle.initial;
+  /// "是否补偿" / "是否连上"全部派生自 [LifecyclePhase] 的状态转移，不再有散落的 flag 复位。
+  LifecyclePhase _lifecycle = LifecyclePhase.initial;
 
   // ── Isolate ──
 
@@ -221,7 +221,7 @@ class GrpcConnection {
   /// Caller 订阅后用于完成 [PendingPool] 条目（带错误码）。
   Stream<ErrorEvent> get onErrorEvent => _errorEventController.stream;
 
-  bool get isConnected => _lifecycle == _Lifecycle.connected;
+  bool get isConnected => _lifecycle == LifecyclePhase.connected;
 
   /// 退避预算是否耗尽（D-09: 供 Monitor emit BudgetExceeded）。
   bool get isReconnectBlocked => _strategy.isBlocked;
@@ -356,7 +356,9 @@ class GrpcConnection {
     _markDisconnected(); // 广播 false（connected→dropped；initial/dropped 不动）
     if (reason == ReconnectReason.hardReset) {
       // 硬重置：让随后的连接被当作"首次连接"（initial），不触发离线补偿。
-      _lifecycle = _Lifecycle.initial;
+      _lifecycle = LifecyclePhase.initial;
+      // 加固：显式排空 handler 持有的 buffer（防御性，_markDisconnected 已触发 Caller drain）。
+      _reconnectHandler.drainBuffer('hardReset');
     }
     _reconnectHandler.forceReconnect();
   }
@@ -576,12 +578,12 @@ class GrpcConnection {
 
   /// 标记连接已建立：派生补偿决策并广播 `true`。
   ///
-  /// 仅当此前处于 [_Lifecycle.dropped]（曾连上后掉线）才派生 [ReconnectSuccessEvent]
-  /// 触发离线补偿；[_Lifecycle.initial]（首次连接）/ 已是 [_Lifecycle.connected]
+  /// 仅当此前处于 [LifecyclePhase.dropped]（曾连上后掉线）才派生 [ReconnectSuccessEvent]
+  /// 触发离线补偿；[LifecyclePhase.initial]（首次连接）/ 已是 [LifecyclePhase.connected]
   /// （重复 connected 事件）不触发。
   void _markConnected() {
-    final isRecovery = _lifecycle == _Lifecycle.dropped;
-    _lifecycle = _Lifecycle.connected;
+    final isRecovery = _lifecycle == LifecyclePhase.dropped;
+    _lifecycle = LifecyclePhase.connected;
     _strategy.onConnected(); // 重置退避计数
     if (isRecovery) {
       _reconnectEventController.add(
@@ -599,11 +601,11 @@ class GrpcConnection {
 
   /// 标记连接断开：更新生命周期并广播 `false`。
   ///
-  /// 仅"已连上又掉"（[_Lifecycle.connected] → [_Lifecycle.dropped]）才转移状态；
-  /// [_Lifecycle.initial] / [_Lifecycle.dropped] 下的掉线忽略（状态已是非连接，
+  /// 仅"已连上又掉"（[LifecyclePhase.connected] → [LifecyclePhase.dropped]）才转移状态；
+  /// [LifecyclePhase.initial] / [LifecyclePhase.dropped] 下的掉线忽略（状态已是非连接，
   /// 避免重复转移）。
   void _markDisconnected() {
-    if (_lifecycle == _Lifecycle.connected) _lifecycle = _Lifecycle.dropped;
+    if (_lifecycle == LifecyclePhase.connected) _lifecycle = LifecyclePhase.dropped;
     if (!_connectionStateController.isClosed) {
       _connectionStateController.add(false);
     }

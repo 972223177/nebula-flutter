@@ -38,7 +38,8 @@ class GrpcCodec {
   final GrpcUnauthorizedHandler _unauthorizedHandler;
 
   /// 请求序列号，用于日志中关联 request ↔ response（乱序场景可快速匹配）。
-  static int _seq = 0;
+  /// 实例字段（非 static），避免多 GrpcCodec 实例（测试）串号。
+  int _seq = 0;
 
   GrpcCodec(
     this._caller, {

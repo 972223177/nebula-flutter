@@ -1,3 +1,5 @@
+import 'grpc_error_code.dart';
+
 /// 连接事件的细粒度 sealed class 层级（Phase 22 决策 D-05）。
 ///
 /// ## 设计
@@ -122,7 +124,10 @@ class FailedNetwork extends ConnectionEvent {
   /// 详细错误信息（如 "DNS lookup failed" / "Connection refused"）。
   final String detail;
 
-  const FailedNetwork({required this.detail});
+  /// gRPC 引擎错误码（透传自 [ConnectionStateEvent.grpcStatusCode]，默认 internalError）。
+  final int code;
+
+  const FailedNetwork({required this.detail, this.code = GrpcErrorCode.internalError});
 }
 
 /// 握手探测中（HTTP2 ready 后已发 PING，等待 PONG 5s 窗口）。
