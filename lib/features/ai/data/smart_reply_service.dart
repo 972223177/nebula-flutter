@@ -39,6 +39,22 @@ class SmartReplyCandidate {
   const SmartReplyCandidate({required this.text, required this.index});
 }
 
+/// 智能回复生成结果。
+///
+/// 携带候选列表与可选的「润色跳过原因」。[skipReason] 非 null 时（仅
+/// inputPolish 模式），表示模型判定原文无需润色，[candidates] 为空，
+/// UI 应展示原因而非候选列表。
+class SmartReplyResult {
+  /// 候选列表。
+  final List<SmartReplyCandidate> candidates;
+
+  /// 润色跳过原因（仅 inputPolish：模型输出 `<NONE>` 标签表示原文无需润色）。
+  /// 非 null 时 [candidates] 为空。
+  final String? skipReason;
+
+  const SmartReplyResult({required this.candidates, this.skipReason});
+}
+
 /// 智能回复服务（SVC-02）。
 ///
 /// 设计核心：**输出契约（Output Contract）** —— 通过 GBNF grammar 在采样层约束
@@ -90,13 +106,20 @@ class SmartReplyService {
   /// 回到弱模型发散、推理偏长的状态。
   static const bool kEnableGrammar = true;
 
-  /// 润色模式 grammar：强制单条文本包裹于 `<R>...</R>`。
+  /// 润色模式 grammar：双分支结构。
+  ///
+  /// - `polish`：润色结果包裹于 `<R>...</R>`（需要润色时）。
+  /// - `skip`：不适合润色时输出 `<NONE>原因</NONE>`，让模型能诚实表达「原文
+  ///   已通顺完整，无需润色」，而非被迫在 `<R>` 标签内续写/扩展。
   ///
   /// 内容用**任意字符通配 `.`**（而非 CJK 字符类范围 `[一-鿿…]` / 否定类 `[^<]+`）：
   /// llama.cpp 对多字节字符类范围做字节级掩码会触发原生 `abort`，`.` 走「任意字符
-  /// 全集」路径规避该 bug。结构标签 `<R>`/`</R>` 为纯 ASCII，从采样层根除符号乱码的
-  /// 结构来源；中文内容由通配放行，符号汤等质量问题交给 [_validate] 三层兜底。
-  static const String _polishGrammar = 'root ::= "<R>" .* "</R>"';
+  /// 全集」路径规避该 bug。结构标签为纯 ASCII，从采样层根除符号乱码的结构来源；
+  /// 中文内容由通配放行，符号汤等质量问题交给 [_validate] 三层兜底。
+  static const String _polishGrammar = '''
+root ::= polish | skip
+polish ::= "<R>" .* "</R>"
+skip ::= "<NONE>" .* "</NONE>"''';
 
   /// 回复模式 grammar：强制每条候选以 `"- "` 开头独占一行（1~多条）。
   ///
@@ -113,7 +136,7 @@ class SmartReplyService {
   /// 命中时删除-重插将访问项移到队尾；写入时若超 [_cacheMaxEntries] 淘汰队首
   /// （最久未访问）项。TTL 5s 语义不变（读取仍按时间戳过期判断）。
   /// 读写均在主 isolate 事件循环内，无需加锁。
-  final Map<String, (int timestamp, List<SmartReplyCandidate> result)> _cache =
+  final Map<String, (int timestamp, SmartReplyResult result)> _cache =
       {};
 
   /// 构造注入模型管理器与输出过滤器。
@@ -135,7 +158,7 @@ class SmartReplyService {
   /// 校验后产出候选。
   ///
   /// 错误传播铁律：[ModelManager.generateStream] 异常直接透传，不捕获。
-  Stream<List<SmartReplyCandidate>> generate({
+  Stream<SmartReplyResult> generate({
     required ReplyMode mode,
     required List<LlamaChatMessage> history,
     String? currentInput,
@@ -174,27 +197,52 @@ class SmartReplyService {
     final raw = buf.toString();
     _log.debug('推理原始输出: $raw');
 
-    // 结构化解析（受 grammar 保证，不会失败，只可能为空）。
-    final parsed = _parse(mode, raw);
+    // 润色模式：先检查 <NONE>（模型判定原文无需润色）。
+    // 若匹配则跳过常规解析，直接产出空候选 + 原因，不回退原文
+    // （模型已明确表达"无需润色"，回退原文反而是正确行为，但需展示原因）。
+    String? skipReason;
+    List<String> parsed;
+    if (mode == ReplyMode.inputPolish) {
+      final noneMatch =
+          RegExp(r'<NONE>(.*?)</NONE>', dotAll: true).firstMatch(raw);
+      if (noneMatch != null) {
+        final reason = noneMatch.group(1)?.trim() ?? '';
+        skipReason = reason.isEmpty ? '原文已通顺完整，无需润色。' : reason;
+        parsed = const [];
+      } else {
+        parsed = _parse(mode, raw);
+      }
+    } else {
+      parsed = _parse(mode, raw);
+    }
+
     // 敏感词过滤 + 长度限制 + 内容校验（替代原「数字母」退化启发式）。
     var candidates = await _filterCandidates(parsed);
     candidates = _validate(candidates, mode);
 
-    // 润色模式结构化解析后仍无有效候选：回退原文（绝不给用户看空 / 乱码）。
-    // 这是最后一道路德护栏，正常情况下 grammar 已确保至少 1 条有效文本。
-    if (mode == ReplyMode.inputPolish && candidates.isEmpty) {
+    // 润色模式结构化解析后仍无有效候选且模型未判定为"无需润色"：回退原文
+    // （绝不给用户看空 / 乱码）。这是最后一道路德护栏，正常情况下 grammar
+    // 已确保至少 1 条有效文本。
+    if (mode == ReplyMode.inputPolish &&
+        candidates.isEmpty &&
+        skipReason == null) {
       if (currentInput != null && currentInput.trim().isNotEmpty) {
         candidates = [SmartReplyCandidate(text: currentInput.trim(), index: 0)];
         _log.warning('润色无有效候选，回退原文: input=$currentInput');
       }
     }
 
-    _log.info('推理完成: 模式=$mode 候选数=${candidates.length}');
+    _log.info('推理完成: 模式=$mode 候选数=${candidates.length}'
+        '${skipReason != null ? ' skipReason=$skipReason' : ''}');
     for (var i = 0; i < candidates.length; i++) {
       _log.info('  候选#$i: ${candidates[i].text}');
     }
-    _putCache(cacheKey, candidates);
-    yield candidates;
+    final result = SmartReplyResult(
+      candidates: candidates,
+      skipReason: skipReason,
+    );
+    _putCache(cacheKey, result);
+    yield result;
   }
 
   /// 按模式构建受控解码请求（prompt + grammar + 采样参数）。
@@ -335,8 +383,8 @@ class SmartReplyService {
 
   /// 写入缓存并施加 LRU 容量上限：超 [_cacheMaxEntries] 时淘汰队首
   /// （最久未访问）项。TTL 5s 语义不变（过期仅作读取判断，不在此回收）。
-  void _putCache(String key, List<SmartReplyCandidate> candidates) {
-    _cache[key] = (DateTime.now().millisecondsSinceEpoch, candidates);
+  void _putCache(String key, SmartReplyResult result) {
+    _cache[key] = (DateTime.now().millisecondsSinceEpoch, result);
     while (_cache.length > _cacheMaxEntries) {
       _cache.remove(_cache.keys.first);
     }

@@ -65,8 +65,8 @@ void main() {
         )
         .toList();
     final last = all.last;
-    expect(last.length, 3);
-    expect(last.first.text, '回复一');
+    expect(last.candidates.length, 3);
+    expect(last.candidates.first.text, '回复一');
   });
 
   test('缓存命中时不再调用 generateStream', () async {
@@ -112,7 +112,7 @@ void main() {
           conversationId: 'c3',
         )
         .toList();
-    expect(all.last, isNotEmpty);
+    expect(all.last.candidates, isNotEmpty);
   });
 
   test('inputPolish 不同润色风格必须重新生成（缓存键含 polishStyle）', () async {
@@ -155,4 +155,60 @@ void main() {
     // 三种风格各算一次，共 3 次；若为旧 bug 则仅 1 次（全命中缓存）。
     expect(mgr.calls, 3);
   });
+
+  test('inputPolish 模型输出 <NONE> 时应返回空候选 + skipReason', () async {
+    final mgr = _NoneFakeModelManager();
+    final svc = SmartReplyService(mgr, FakeOutputFilter());
+    final history = [
+      const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '改下这句'),
+    ];
+    final all = await svc
+        .generate(
+          mode: ReplyMode.inputPolish,
+          history: history,
+          currentInput: '我想去日本旅游',
+          conversationId: 'c-none',
+        )
+        .toList();
+    final result = all.last;
+    expect(result.candidates, isEmpty, reason: '<NONE> 时候选应为空');
+    expect(result.skipReason, isNotNull, reason: 'skipReason 应非 null');
+    expect(result.skipReason, contains('无需润色'));
+  });
+
+  test('inputPolish <NONE> 时不应回退原文', () async {
+    final mgr = _NoneFakeModelManager();
+    final svc = SmartReplyService(mgr, FakeOutputFilter());
+    final history = [
+      const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '改下这句'),
+    ];
+    final all = await svc
+        .generate(
+          mode: ReplyMode.inputPolish,
+          history: history,
+          currentInput: '我想去日本旅游',
+          conversationId: 'c-none-2',
+        )
+        .toList();
+    // skipReason 非 null -> 不走回退原文逻辑 -> candidates 保持空。
+    final result = all.last;
+    expect(result.candidates, isEmpty, reason: 'skipReason 非 null 时不回退原文');
+    expect(result.skipReason, isNotNull);
+  });
+}
+
+/// 产出 `<NONE>` 标签的 Fake ModelManager（模拟模型判定原文无需润色）。
+class _NoneFakeModelManager extends FakeModelManager {
+  @override
+  Stream<String> generateStream(
+    List<LlamaChatMessage> history, {
+    int maxTokens = 256,
+    double temp = 0.4,
+    double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
+  }) async* {
+    calls++;
+    yield '<NONE>原文已通顺完整，无需润色。</NONE>';
+  }
 }

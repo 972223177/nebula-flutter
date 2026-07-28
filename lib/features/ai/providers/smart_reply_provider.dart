@@ -46,7 +46,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   // ── 计时器 & 订阅 ──
 
   /// 生成候选的流订阅（终态一次性产出）。
-  StreamSubscription<List<SmartReplyCandidate>>? _sub;
+  StreamSubscription<SmartReplyResult>? _sub;
   /// 键盘输入去抖计时器。
   Timer? _debounce;
   /// L-1：在途生成 30s 超时保护（见 [_runGenerate]）。
@@ -57,7 +57,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   ReplyMode _mode = ReplyMode.inputPolish;
   PolishStyle? _polishStyle;
   String? _lastInput;
-  final List<SmartReplyCandidate> _current = [];
+  SmartReplyResult? _currentResult;
 
   /// 底层推理服务引用（[build] 中捕获，供 [cancel] / `onDispose` 使用）。
   ///
@@ -100,7 +100,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       _svc?.cancel();
       _debounce?.cancel();
       _timeout?.cancel();
-      _current.clear();
+      _currentResult = null;
     });
 
     _log.debug('SmartReply 可用性: aiEnabled=$aiEnabled hasChatModel=$hasChatModel');
@@ -164,7 +164,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     // 取消旧推理的底层原生执行（避免上一条挂起推理的 30s 超时在无人订阅时
     // 成为未捕获异常），新 generateStream 会自行复位取消标志。
     ref.read(smartReplyServiceProvider).cancel();
-    _current.clear();
+    _currentResult = null;
     state = SmartReplyLoading(_mode, _polishStyle);
     // 懒加载（方案1）：首次生成时才把 chat 模型 load 进引擎，加载期间维持 Loading。
     unawaited(_runGenerate());
@@ -271,12 +271,10 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
           conversationId: conversationId,
         )
         .listen(
-      (snap) {
+      (result) {
         if (!ref.mounted || !_panelOpen) return;
-        // 终态一次性产出：listen 仅累积候选，保持 Loading，待 onDone 转 Ready。
-        _current
-          ..clear()
-          ..addAll(snap);
+        // 终态一次性产出：listen 仅累积结果，保持 Loading，待 onDone 转 Ready。
+        _currentResult = result;
       },
       onError: (e) {
         _timeout?.cancel();
@@ -288,18 +286,30 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         _timeout?.cancel();
         _timeout = null;
         if (!ref.mounted || !_panelOpen) return;
-        if (_current.isEmpty) {
-          // _current.isEmpty：生成合法返回空候选 / 敏感词全过滤为空。
+        final result = _currentResult;
+        // 无结果 / 候选为空且无 skipReason：生成失败。
+        if (result == null ||
+            (result.candidates.isEmpty && result.skipReason == null)) {
           state = SmartReplyError(
             'AI 生成失败，点击重试',
             _mode,
             _polishStyle,
             _genElapsed(),
           );
-        } else {
-          _log.info('生成就绪: 模式=$_mode 候选数=${_current.length}');
+        } else if (result.skipReason != null) {
+          // 模型判定原文无需润色，展示原因而非候选列表。
+          _log.info('润色跳过: 原因=${result.skipReason}');
           state = SmartReplyReady(
-            List.of(_current),
+            const [],
+            _mode,
+            _polishStyle,
+            _genElapsed(),
+            result.skipReason,
+          );
+        } else {
+          _log.info('生成就绪: 模式=$_mode 候选数=${result.candidates.length}');
+          state = SmartReplyReady(
+            List.of(result.candidates),
             _mode,
             _polishStyle,
             _genElapsed(),
@@ -453,7 +463,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _mode = m;
     _sub?.cancel();
     _genStart = null;
-    _current.clear();
+    _currentResult = null;
     state = switch (state) {
       SmartReplyIdle() => SmartReplyIdle(m, _polishStyle),
       SmartReplyLoading() => SmartReplyLoading(m, _polishStyle),
@@ -523,7 +533,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _timeout?.cancel();
     _timeout = null;
     _genStart = null;
-    _current.clear();
+    _currentResult = null;
     if (resetState) {
       state = SmartReplyIdle(_mode, _polishStyle);
     }

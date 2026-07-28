@@ -76,7 +76,7 @@ void main() {
             conversationId: 'g1',
           )
           .toList();
-      final candidates = all.last;
+      final candidates = all.last.candidates;
 
       // 条数 2-3。
       expect(candidates.length, inInclusiveRange(2, 3));
@@ -109,7 +109,7 @@ void main() {
             conversationId: 'g2',
           )
           .toList();
-      final candidates = all.last;
+      final candidates = all.last.candidates;
 
       expect(candidates.length, 1);
       expect(candidates.first.text.trim(), isNotEmpty);
@@ -179,7 +179,7 @@ void main() {
             conversationId: 'g5',
           )
           .toList();
-      final candidates = all.last;
+      final candidates = all.last.candidates;
 
       expect(candidates, isNotEmpty);
       // 至少一条被命中打码。

@@ -67,10 +67,12 @@ class _Body extends StatelessWidget {
     final mode = _ModeSwitch(state: state, conversationId: conversationId);
     final content = switch (state) {
       SmartReplyLoading() => const _StreamingBody(),
-      SmartReplyReady(:final candidates) => _CandidateList(
-          candidates: candidates,
-          conversationId: conversationId,
-        ),
+      SmartReplyReady(:final candidates, :final skipReason) => skipReason != null
+          ? _SkipReasonRow(reason: skipReason)
+          : _CandidateList(
+              candidates: candidates,
+              conversationId: conversationId,
+            ),
       SmartReplyError(:final message) =>
         _ErrorRow(message: message, conversationId: conversationId),
       _ => const SizedBox.shrink(),
@@ -271,6 +273,44 @@ class _CandidateList extends ConsumerWidget {
           AppSpacing.gapSm,
         ],
       ],
+    );
+  }
+}
+
+/// 润色跳过原因行（模型判定原文无需润色时展示原因提示）。
+class _SkipReasonRow extends StatelessWidget {
+  final String reason;
+
+  const _SkipReasonRow({required this.reason});
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.info_outline,
+            size: 18,
+            color: scheme.onSurfaceVariant,
+          ),
+          AppSpacing.gapSm,
+          Expanded(
+            child: Text(
+              reason,
+              style: textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

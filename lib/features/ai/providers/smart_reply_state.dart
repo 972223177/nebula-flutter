@@ -40,11 +40,16 @@ final class SmartReplyReady extends SmartReplyState {
   /// 定稿候选列表。
   final List<SmartReplyCandidate> candidates;
 
+  /// 润色跳过原因（仅 inputPolish 模式：模型判定原文无需润色时非 null）。
+  /// 非 null 时 [candidates] 为空，UI 应展示原因而非候选列表。
+  final String? skipReason;
+
   const SmartReplyReady(
     this.candidates,
     ReplyMode mode, [
     PolishStyle? s,
     Duration? elapsed,
+    this.skipReason,
   ]) : super(mode, s, elapsed);
 }
 

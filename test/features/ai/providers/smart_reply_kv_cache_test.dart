@@ -81,7 +81,7 @@ class FakeSmartReplyService extends SmartReplyService {
   ];
 
   @override
-  Stream<List<SmartReplyCandidate>> generate({
+  Stream<SmartReplyResult> generate({
     required ReplyMode mode,
     required List<LlamaChatMessage> history,
     String? currentInput,
@@ -89,10 +89,10 @@ class FakeSmartReplyService extends SmartReplyService {
     required String conversationId,
   }) {
     histories.add(history);
-    final c = StreamController<List<SmartReplyCandidate>>();
+    final c = StreamController<SmartReplyResult>();
     Future.delayed(const Duration(milliseconds: 10), () {
       if (!c.isClosed) {
-        c.add(candidates);
+        c.add(SmartReplyResult(candidates: candidates));
         c.close();
       }
     });
