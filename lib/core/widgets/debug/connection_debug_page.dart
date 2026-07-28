@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../theme/app_spacing.dart';
 import '../../theme/aurora_colors.dart';
+import '../../services/grpc/connection_quality.dart';
 import '../nebula_scaffold.dart';
 import '../nebula_app_bar.dart';
 import 'connection_debug_state.dart';
@@ -62,6 +63,8 @@ class ConnectionDebugPage extends ConsumerWidget {
             _row('lastError', health.lastError != null
                 ? 'code=${health.lastError!.code}, msg=${health.lastError!.message}' : 'null', fg, labelFg),
             _row('healthScore', '${health.healthScore}/100', fg, labelFg),
+            // #9 连接质量分级：good/fair/poor 三档，按质量着色便于调试时直观核对。
+            _qualityRow(qualityFromHealth(health), fg, labelFg, isDark, auroraColors, scheme),
             _row('isAuthExpired', health.isAuthExpired ? '是' : '否', fg, labelFg),
           ]),
           const SizedBox(height: AppSpacing.md),
@@ -139,6 +142,49 @@ class ConnectionDebugPage extends ConsumerWidget {
             child: Text(
               value,
               style: TextStyle(color: fg, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// #9 连接质量分级行：value 按 good/fair/poor 着色（绿/黄/红），label 用 labelFg。
+  Widget _qualityRow(
+    ConnectionQuality quality,
+    Color fg,
+    Color labelFg,
+    bool isDark,
+    AuroraColors? auroraColors,
+    ColorScheme scheme,
+  ) {
+    final valueColor = switch (quality) {
+      ConnectionQuality.good =>
+        isDark && auroraColors != null ? auroraColors.aurora : scheme.primary,
+      ConnectionQuality.fair => scheme.tertiary,
+      ConnectionQuality.poor => scheme.error,
+    };
+    final label = switch (quality) {
+      ConnectionQuality.good => 'good',
+      ConnectionQuality.fair => 'fair',
+      ConnectionQuality.poor => 'poor',
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 160,
+            child: Text(
+              'quality',
+              style: TextStyle(color: labelFg, fontSize: 13),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(color: valueColor, fontSize: 13),
             ),
           ),
         ],
