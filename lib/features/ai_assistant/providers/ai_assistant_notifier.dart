@@ -266,10 +266,28 @@ class AiAssistantNotifier extends Notifier<AiChatState>
     final character = _characterRepo.getCurrent();
     final messages = await _historyRepo.loadAll();
     if (isDisposing) return;
-    // 第一轮推理：不带注入数据，LLM 自行判断是否需要天气（Agent Skill）。
+
+    // 正则预解析天气：如果用户明确询问某城市天气，直接查天气注入 context，
+    // 不依赖 LLM 自己添加 [WEATHER:城市名] 标记（LLM 可能加错城市或编造数据）。
+    // LLM 标记作为 fallback：正则未识别时 LLM 可能自己添加标记 -> _executeExternalService。
+    String? preInjectedWeather;
+    final weatherIntent = _sanitizer.parseWeatherIntent(rawText);
+    final city = weatherIntent.city;
+    if (city.isNotEmpty) {
+      _log.info('sendMessage: 正则预解析天气 city=$city');
+      preInjectedWeather = await _externalService.queryWeather(city);
+      if (preInjectedWeather == null || preInjectedWeather.isEmpty) {
+        _log.warning('sendMessage: 天气查询失败 city=$city');
+        preInjectedWeather = null;
+      }
+    }
+
+    // 第一轮推理：如果预解析已注入天气数据，LLM 直接基于真实数据回答；
+    // 否则 LLM 自行判断是否需要天气（可能添加 [WEATHER:城市名] 标记触发 Agent Skill）。
     final context = _contextBuilder.buildContext(
       messages: messages,
       character: character,
+      injectedContent: preInjectedWeather,
     );
 
     // ── 推理等待（不持锁）：可被中断操作插队 cancel ──
@@ -615,7 +633,7 @@ class AiAssistantNotifier extends Notifier<AiChatState>
         _log.info('sendMessage: 天气查询成功, dataLen=${injectedData.length}');
       } else {
         _log.warning('sendMessage: 天气查询失败');
-        return cleaned; // 无数据时返回去掉标记后的初版结果
+        return '⚠️ 天气查询暂时不可用，以下为 AI 推测（可能不准确）：\n\n$cleaned';
       }
     }
 
