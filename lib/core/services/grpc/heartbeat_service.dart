@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../errors/heartbeat_failure.dart';
 import '../../utils/nebula_logger.dart';
+import 'connection_config.dart';
 import 'grpc_connection.dart';
 
 /// 业务心跳服务（Phase 26 D-03/D-04 抽取）。
@@ -67,9 +68,9 @@ class HeartbeatService {
 
   HeartbeatService(
     this._connection, {
-    this.minInterval = const Duration(seconds: 30),
-    this.maxInterval = const Duration(seconds: 60),
-    this.pongTimeout = const Duration(seconds: 8),
+    this.minInterval = ConnectionConfig.heartbeatMin,
+    this.maxInterval = ConnectionConfig.heartbeatMax,
+    this.pongTimeout = ConnectionConfig.pongTimeout,
     Random? random,
     this.onPongReceived,
     this.onPongTimeout,

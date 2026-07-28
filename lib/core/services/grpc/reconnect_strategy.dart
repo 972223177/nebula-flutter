@@ -5,6 +5,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../utils/nebula_logger.dart';
+import 'connection_config.dart';
 
 /// 重连策略 - 退避、抖动、网络监听、宽限期、限流统一管理。
 ///
@@ -58,11 +59,9 @@ class ReconnectStrategy {
   Timer? _graceTimer;
   bool _inGrace = false;
 
-  // ── 常量 ──
+  // ── 常量（集中管理，见 ConnectionConfig）──
 
-  static const _maxRetriesPerHour = 10;
-  static const _fatalThreshold = 10;
-  static const _graceDuration = Duration(seconds: 5);
+  // 退避/熔断数值统一来自 ConnectionConfig，保持单事实源。
 
   // ════════════════════════════════════════════════════════════════
   // 构造器
@@ -117,8 +116,8 @@ class ReconnectStrategy {
   bool get isBlocked {
     final now = DateTime.now();
     _timestamps.removeWhere((ts) => now.difference(ts).inMinutes >= 60);
-    return _timestamps.length >= _maxRetriesPerHour ||
-        _consecutiveFailures >= _fatalThreshold;
+    return _timestamps.length >= ConnectionConfig.maxRetriesPerHour ||
+        _consecutiveFailures >= ConnectionConfig.fatalThreshold;
   }
 
   /// 是否曾进行过重连（_retryCount > 0）。
@@ -164,18 +163,21 @@ class ReconnectStrategy {
   int scheduleDelay() {
     _ensureConnectivity();
     if (isBlocked) {
-      if (_timestamps.length >= _maxRetriesPerHour) {
-        _log.error('已达每小时最多重连次数（$_maxRetriesPerHour），停止调度');
-      }
-      if (_consecutiveFailures >= _fatalThreshold) {
+      if (_timestamps.length >= ConnectionConfig.maxRetriesPerHour) {
         _log.error(
-          '连续重连失败 $_consecutiveFailures 次（阈值=$_fatalThreshold），停止自动重连',
+          '已达每小时最多重连次数（${ConnectionConfig.maxRetriesPerHour}），停止调度',
+        );
+      }
+      if (_consecutiveFailures >= ConnectionConfig.fatalThreshold) {
+        _log.error(
+          '连续重连失败 $_consecutiveFailures 次（阈值=${ConnectionConfig.fatalThreshold}），停止自动重连',
         );
       }
       return -1;
     }
 
-    final baseDelay = (1 << _retryCount).clamp(1, 30);
+    final baseDelay = (1 << _retryCount)
+        .clamp(ConnectionConfig.backoffMinSeconds, ConnectionConfig.backoffMaxSeconds);
 
     // ±25% 乘性抖动 (D-01/D-02)
     final jitterFactor = 1.0 + (random.nextDouble() * 0.5 - 0.25);
@@ -225,8 +227,8 @@ class ReconnectStrategy {
       return true;
     }
     _inGrace = true;
-    _log.info('启动 ${_graceDuration.inSeconds}s 宽限期');
-    _graceTimer = Timer(_graceDuration, () {
+    _log.info('启动 ${ConnectionConfig.graceDuration.inSeconds}s 宽限期');
+    _graceTimer = Timer(ConnectionConfig.graceDuration, () {
       _inGrace = false;
       _log.info('宽限期到期');
       onExpired();

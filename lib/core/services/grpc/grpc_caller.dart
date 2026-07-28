@@ -7,6 +7,7 @@ import '../../utils/nebula_logger.dart';
 import 'buffer_overflow_bus.dart';
 import 'buffered_request.dart';
 import 'cancel_token.dart';
+import 'connection_config.dart';
 import 'grpc_connection.dart';
 import 'grpc_error_code.dart';
 import 'grpc_isolate_event.dart';
@@ -120,8 +121,8 @@ class GrpcCaller {
   GrpcCaller({
     required this._connection,
     required this._getToken,
-    this._maxBufferSize = 1000,
-    this._bufferTtl = const Duration(seconds: 60),
+    this._maxBufferSize = ConnectionConfig.maxBufferSize,
+    this._bufferTtl = ConnectionConfig.bufferTtl,
     this._overflowStrategy = BufferOverflowStrategy.rejectNew,
   }) {
     // 构造末尾同步启动 4 个订阅 (D-08/D-17/D-01)。

@@ -7,6 +7,7 @@ import '../server_clock.dart';
 import 'cancel_token.dart';
 import 'grpc_error_code.dart';
 import 'grpc_response.dart';
+import 'connection_config.dart';
 
 /// 待处理请求池。
 ///
@@ -20,8 +21,8 @@ import 'grpc_response.dart';
 class PendingPool {
   static final _log = const NebulaLogger('PendingPool');
   static final _uuid = const Uuid();
-  static const Duration _requestTimeout = Duration(seconds: 30);
-  static const Duration _lateResponseWindow = Duration(seconds: 30);
+
+  // 请求超时 / 晚到窗口统一来自 ConnectionConfig，保持单事实源。
 
   final _pending = <String, Completer<GrpcResponse>>{};
   final _sentAt = <String, DateTime>{};
@@ -50,7 +51,7 @@ class PendingPool {
     // RPC 一直未超时(用户改时间往前调)或提前超时(往后调)。
     _sentAt[id] = serverClock.now();
 
-    final timeout = Timer(_requestTimeout, () {
+    final timeout = Timer(ConnectionConfig.requestTimeout, () {
       if (!completer.isCompleted) {
         // 标记为"已 forceComplete":服务端晚到的响应走 _lateWindow 分支
         // 正确分类为"窗口过期后晚到响应",避免误报"未注册的响应"。
@@ -178,13 +179,15 @@ class PendingPool {
     _lateTimer?.cancel();
     _lateWindow.clear();
     if (_pending.isEmpty) return;
-    _lateTimer = Timer(_lateResponseWindow, () {
+    _lateTimer = Timer(ConnectionConfig.lateResponseWindow, () {
       _lateTimer = null;
       // 晚到窗口:用 serverClock 计算 sentAt 至今的"真实"耗时。
       final now = serverClock.now();
       final expired = <String>[];
       _sentAt.forEach((id, sentAt) {
-        if (now.difference(sentAt) >= _lateResponseWindow) expired.add(id);
+        if (now.difference(sentAt) >= ConnectionConfig.lateResponseWindow) {
+          expired.add(id);
+        }
       });
       for (final id in expired) {
         final completer = _pending.remove(id);

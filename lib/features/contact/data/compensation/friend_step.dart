@@ -1,4 +1,5 @@
 import '../../../../core/services/grpc/compensation/compensation_step.dart';
+import '../../../../core/services/grpc/connection_config.dart';
 import '../../../../generated/nebula/friend/friend.pb.dart';
 import '../../data/repositories/friend_repository_provider.dart';
 import '../../providers/contact_notifier.dart';
@@ -12,15 +13,13 @@ class FriendStep implements CompensationStep {
   @override
   String get name => 'friend';
 
-  static const _stepTimeout = Duration(seconds: 15);
-
   @override
   Future<void> execute(CompensationContext ctx) async {
     final friendRepo = ctx.container.read(friendRepositoryProvider);
     final reqs = await friendRepo
         .requests(direction: FriendRequestDirection.INCOMING)
-        .timeout(_stepTimeout);
-    final list = await friendRepo.list().timeout(_stepTimeout);
+        .timeout(ConnectionConfig.stepTimeout);
+    final list = await friendRepo.list().timeout(ConnectionConfig.stepTimeout);
     ctx.container
         .read(contactNotifierProvider.notifier)
         .onFriendsRefreshed(reqs, list);

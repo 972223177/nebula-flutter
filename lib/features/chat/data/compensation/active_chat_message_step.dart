@@ -1,6 +1,7 @@
 import '../../../../core/constants/api_methods.dart';
 import '../../../../core/services/active_chat_registry.dart';
 import '../../../../core/services/grpc/compensation/compensation_step.dart';
+import '../../../../core/services/grpc/connection_config.dart';
 import '../../../../core/services/local/database_provider.dart';
 import '../../../../core/utils/nebula_logger.dart';
 import '../../../../generated/nebula/conversation/conversation.pb.dart';
@@ -21,8 +22,6 @@ class ActiveChatMessageStep implements CompensationStep {
   @override
   String get name => 'activeChatMessages';
 
-  static const _pullConcurrency = 5;
-  static const _stepTimeout = Duration(seconds: 15);
   static const _pullTimeout = Duration(seconds: 8);
   static const _pullLimit = 50;
   static const _maxPullRounds = 20;
@@ -45,7 +44,7 @@ class ActiveChatMessageStep implements CompensationStep {
 
     var i = 0;
     while (i < toCompensate.length) {
-      final batch = toCompensate.skip(i).take(_pullConcurrency);
+      final batch = toCompensate.skip(i).take(ConnectionConfig.pullConcurrency);
       final futures = batch.map((conv) async {
         try {
           await _compensateMessages(ctx, conv);
@@ -55,7 +54,7 @@ class ActiveChatMessageStep implements CompensationStep {
         }
       });
       await Future.wait(futures);
-      i += _pullConcurrency;
+      i += ConnectionConfig.pullConcurrency;
     }
   }
 
@@ -68,7 +67,7 @@ class ActiveChatMessageStep implements CompensationStep {
     final messageRepo = ctx.container.read(messageRepositoryProvider);
     final messagesDao = ctx.container.read(messagesDaoProvider);
 
-    final seqResp = await messageRepo.getSeq(convId).timeout(_stepTimeout);
+    final seqResp = await messageRepo.getSeq(convId).timeout(ConnectionConfig.stepTimeout);
     final serverSeq = seqResp.seq.toInt();
 
     var cursor = await messagesDao.getMaxMsgId(convId);
