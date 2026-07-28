@@ -8,12 +8,34 @@ import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 import '../../utils/nebula_logger.dart';
 import 'grpc_isolate_command.dart';
 import 'grpc_isolate_event.dart';
+import 'connection_config.dart';
 import 'grpc_transport_config.dart';
 import 'http2_error_codes.dart';
 
 /// gRPC Isolate 入口函数。
 void grpcIsolateMain(SendPort mainSendPort) {
   GrpcIsolate._(mainSendPort)._start();
+}
+
+/// 有界执行：封装 `await fn()` 并施加超时，超时 / 异常均吞掉、正常返回，
+/// 保证调用方（[_connect] 的 cleanup）不会被底层 transport 挂死。
+///
+/// 用于 [ClientChannel.shutdown] 在死网络下（如进入后台后 socket 失效）可能
+/// 长时间挂起的情形——一旦 `_connect` 卡在 cleanup，[_HandshakeState] 永久停在
+/// probing，屏蔽后续所有重连（重连死锁）。详见 [ConnectionConfig.channelShutdownTimeout]。
+Future<void> guardedAwait(
+  Future<void> Function() fn,
+  Duration timeout,
+  NebulaLogger log,
+) async {
+  try {
+    await fn().timeout(timeout);
+  } on TimeoutException {
+    final dur = timeout.inSeconds > 0 ? '${timeout.inSeconds}s' : '${timeout.inMilliseconds}ms';
+    log.warning('操作超时（$dur），强制继续');
+  } catch (e) {
+    log.warning('操作异常（忽略，继续）: $e');
+  }
 }
 
 /// 应用层可达性探测（probe）的三态生命周期--**内部状态机，仅控制自身行为**。
@@ -460,11 +482,31 @@ class GrpcIsolate {
       _log.debug('关闭 gRPC call 时异常（可能已结束）: $e');
     }
     _call = null;
-    try {
-      await _channel?.shutdown();
-    } catch (e) {
-      _log.debug('关闭 gRPC channel 时异常（可能已关闭）: $e');
-    }
+    // C1: 死网络（进入后台后 socket 失效）下 grpc-dart 优雅 shutdown 可能长时间
+    // 挂起，卡住 _connect 的 cleanup -> _handshakeState 永久 probing -> 重连死锁。
+    // 用 guardedAwait 施加超时：超时则转 terminate() 强制释放底层 socket。
+    await guardedAwait(
+      () async {
+        final ch = _channel;
+        if (ch == null) return;
+        try {
+          await ch.shutdown().timeout(ConnectionConfig.channelShutdownTimeout);
+          _log.info('底层 socket 已优雅释放 (shutdown)');
+        } on TimeoutException {
+          // shutdown 在超时内未返回（死网络典型表现），优雅关闭失败 ->
+          // 强制 terminate() 释放底层 socket。terminate() 是 Future，必须 await，
+          // 否则其完成时机不可控、下方"已强制释放"日志会失真。
+          _log.warning(
+            'channel.shutdown() 在 ${ConnectionConfig.channelShutdownTimeout} 内未返回，'
+            '强制 terminate() 释放底层 socket',
+          );
+          await ch.terminate();
+          _log.info('底层 socket 已强制释放 (terminate)');
+        }
+      },
+      ConnectionConfig.channelShutdownTimeout,
+      _log,
+    );
     _channel = null;
   }
 

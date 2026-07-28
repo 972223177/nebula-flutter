@@ -29,6 +29,16 @@ class ConnectionConfig {
   /// 退避 base 延迟上限（秒）。
   static const int backoffMaxSeconds = 30;
 
+  // ── 通道清理 (GrpcIsolate._cleanupConnection) ──
+
+  /// ClientChannel 关闭超时上限。
+  ///
+  /// 进入后台后底层 socket 失效，grpc-dart 的优雅 shutdown 在死网络上会长时间
+  /// 挂起；一旦卡住，[_HandshakeState] 永久停在 probing，屏蔽后续所有重连
+  /// （重连死锁，见 grpc_connection_review.md）。此处强制在 2s 内推进，旧
+  /// channel 由 GC 回收，避免 _connect 卡在 cleanup 导致连不上。
+  static const Duration channelShutdownTimeout = Duration(seconds: 2);
+
   // ── 心跳 / PONG (HeartbeatService) ──
 
   /// 应用层心跳最小间隔。
