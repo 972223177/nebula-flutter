@@ -16,7 +16,7 @@ import 'auth/token_manager.dart';
 import 'grpc/grpc_codec_provider.dart';
 import 'grpc/grpc_connection.dart';
 import 'grpc/grpc_host_resolver.dart';
-import 'grpc/reconnect_compensation_provider.dart';
+import 'compensation_bootstrap.dart';
 import 'local/database_provider.dart';
 import 'push/push_event_router.dart';
 
