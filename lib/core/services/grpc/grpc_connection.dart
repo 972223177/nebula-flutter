@@ -145,11 +145,13 @@ class GrpcConnection {
     strategy: _strategy,
     pool: _pool,
     sendBuffer: _sendBuffer,
-    isolate: _isolate,
-    isolateSendPort: _isolateSendPort,
-    getToken: _getToken,
-    host: _host,
-    port: _port,
+    getSnapshot: () => ConnectionSnapshot(
+      isolate: _isolate,
+      isolateSendPort: _isolateSendPort,
+      host: _host,
+      port: _port,
+      token: currentToken,
+    ),
   );
 
   // ── 连接状态广播 ──
@@ -264,7 +266,6 @@ class GrpcConnection {
     _log.info('switchHost: $host:$port (旧=$_host:$_port)');
     _host = host;
     _port = port;
-    _reconnectHandler.updateHost(host, port);
     // 硬重置（全新会话）：随后的连接视为"首次连接"，不触发离线补偿。
     forceReconnect(reason: ReconnectReason.hardReset);
   }
@@ -506,7 +507,6 @@ class GrpcConnection {
 
       // 阻塞直到子 isolate 握手完成（SendPort 到位），否则后续 send 会丢消息
       _isolateSendPort = await sendPortCompleter.future;
-      _reconnectHandler.updateIsolate(_isolate, _isolateSendPort);
       _log.info('收到 isolate 的 SendPort');
 
       // 首次连接的 token 注入：后续 send() 会自动注入，
@@ -740,7 +740,6 @@ class GrpcConnection {
     // 设置 _disposed=true 阻止残留回调继续 send 到已关闭的 ReceivePort。
     _isolate?.kill(priority: Isolate.beforeNextEvent);
     _isolate = null;
-    _reconnectHandler.updateIsolate(null, null);
     // Isolate 已死，pending 永不会完成 → 排空
     _pool.drain('连接已断开');
   }

@@ -10,10 +10,30 @@ import 'grpc_response.dart';
 import 'pending_pool.dart';
 import 'reconnect_strategy.dart';
 
+/// Connection 状态快照（供 handler 实时读取，消除值拷贝不同步的 F5 问题）。
+///
+/// 替代旧方案的 `_isolate` / `_isolateSendPort` / `_host` / `_port` / `_getToken`
+/// 字段 + `updateIsolate` / `updateHost` 同步方法。每次读取都调 `_getSnapshot()`
+/// 实时获取 connection 的当前状态，不存在"值拷贝后不同步"的风险。
+class ConnectionSnapshot {
+  final Isolate? isolate;
+  final SendPort? isolateSendPort;
+  final String? host;
+  final int port;
+  final String? token;
+  const ConnectionSnapshot({
+    this.isolate,
+    this.isolateSendPort,
+    this.host,
+    required this.port,
+    this.token,
+  });
+}
+
 /// gRPC 重连编排器。
 ///
 /// 从 [GrpcConnection] 拆分出的重连策略组，负责退避调度、Isolate 重建、
-/// 缓冲队列排空。不管理连接状态标志位——由 engine 在调用前后自行维护。
+/// 缓冲队列排空。不管理连接状态标志位--由 engine 在调用前后自行维护。
 class GrpcReconnectHandler {
   final NebulaLogger _log;
 
@@ -21,40 +41,23 @@ class GrpcReconnectHandler {
   final PendingPool _pool;
   final List<BufferedRequest> _sendBuffer;
 
-  // Engine 的可变状态引用（通过 update 方法同步）
-  Isolate? _isolate;
-  SendPort? _isolateSendPort;
-  final String? Function() _getToken;
-  String? _host;
-  int _port;
+  /// Connection 状态实时读取函数（消除值拷贝不同步的 F5 问题）。
+  final ConnectionSnapshot Function() _getSnapshot;
 
   Timer? _reconnectTimer;
 
   GrpcReconnectHandler({
-    required this._log,
-    required this._strategy,
-    required this._pool,
-    required this._sendBuffer,
-    required this._isolate,
-    required this._isolateSendPort,
-    required this._getToken,
-    required this._host,
-    required this._port,
-  }) {
-    // D-06: 网络恢复时取消退避 Timer + 立即重连
+    required NebulaLogger log,
+    required ReconnectStrategy strategy,
+    required PendingPool pool,
+    required List<BufferedRequest> sendBuffer,
+    required ConnectionSnapshot Function() getSnapshot,
+  })  : _log = log,
+        _strategy = strategy,
+        _pool = pool,
+        _sendBuffer = sendBuffer,
+        _getSnapshot = getSnapshot {
     _strategy.onNetworkRecovered = _onNetworkRecovered;
-  }
-
-  // ── 状态同步（Engine 在变更后调用） ──
-
-  void updateIsolate(Isolate? isolate, SendPort? sendPort) {
-    _isolate = isolate;
-    _isolateSendPort = sendPort;
-  }
-
-  void updateHost(String? host, int port) {
-    _host = host;
-    _port = port;
   }
 
   // ── 重连入口 ──
@@ -76,14 +79,14 @@ class GrpcReconnectHandler {
       _log.info('重连定时器已在运行，跳过');
       return;
     }
-    if (_isolate == null || _isolateSendPort == null) {
+    final snap = _getSnapshot();
+    if (snap.isolate == null || snap.isolateSendPort == null) {
       _log.warning('isolate 已销毁，跳过重连');
       return;
     }
 
     final delay = _strategy.scheduleDelay();
     if (delay < 0) {
-      // D-10: 退避预算耗尽，启动 1min 轮询 Timer 检测窗口重置
       _startBudgetRecoveryPolling();
       return;
     }
@@ -117,7 +120,8 @@ class GrpcReconnectHandler {
   /// 但绝不刷新预算。probing 态的重复 `ConnectCommand` 由 [GrpcIsolate] 守卫忽略。
   void userPokeReconnect() {
     cancelReconnect();
-    if (_isolate == null || _isolateSendPort == null) {
+    final snap = _getSnapshot();
+    if (snap.isolate == null || snap.isolateSendPort == null) {
       _log.warning('userPokeReconnect: isolate 未就绪，跳过');
       return;
     }
@@ -125,7 +129,7 @@ class GrpcReconnectHandler {
     _reconnect();
   }
 
-  // ── D-10: 预算恢复轮询 ──
+  // ── 预算恢复轮询 ──
 
   Timer? _budgetRecoveryTimer;
 
@@ -176,7 +180,6 @@ class GrpcReconnectHandler {
   // ── 私有 ──
 
   /// 网络恢复回调（由 ReconnectStrategy 的 connectivity_plus 监听触发）。
-  /// D-06: 取消当前退避 Timer，立即发起重连（不走退避）。
   void _onNetworkRecovered() {
     _log.info('网络已恢复，取消退避定时器，立即重连');
     cancelReconnect();
@@ -186,18 +189,18 @@ class GrpcReconnectHandler {
   /// 复用现有 isolate 重建 gRPC 连接：仅发新 ConnectCommand，
   /// 由 GrpcIsolate._connect() 清理旧 ClientChannel 并重建双向流。
   void _reconnect() {
-    if (_isolate == null || _isolateSendPort == null) {
+    final snap = _getSnapshot();
+    if (snap.isolate == null || snap.isolateSendPort == null) {
       _log.warning('_reconnect: isolate 已销毁，跳过');
       return;
     }
     final metadata = <String, String>{};
-    final token = _getToken();
-    if (token != null && token.isNotEmpty) {
-      metadata[ApiMethods.authorizationHeader] = token;
+    if (snap.token != null && snap.token!.isNotEmpty) {
+      metadata[ApiMethods.authorizationHeader] = snap.token!;
     }
-    _log.info('发送 ConnectCommand: host=$_host, port=$_port');
-    _isolateSendPort!.send(
-      ConnectCommand(host: _host!, port: _port, metadata: metadata),
+    _log.info('发送 ConnectCommand: host=${snap.host}, port=${snap.port}');
+    snap.isolateSendPort!.send(
+      ConnectCommand(host: snap.host!, port: snap.port, metadata: metadata),
     );
   }
 }

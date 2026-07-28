@@ -30,11 +30,13 @@ void main() {
         strategy: strategy,
         pool: PendingPool(),
         sendBuffer: <BufferedRequest>[],
-        isolate: Isolate.current,
-        isolateSendPort: receivePort.sendPort,
-        getToken: () => 'token',
-        host: 'localhost',
-        port: 9090,
+        getSnapshot: () => ConnectionSnapshot(
+          isolate: Isolate.current,
+          isolateSendPort: receivePort.sendPort,
+          host: 'localhost',
+          port: 9090,
+          token: 'token',
+        ),
       );
     });
 
@@ -63,11 +65,13 @@ void main() {
         strategy: strategy,
         pool: PendingPool(),
         sendBuffer: <BufferedRequest>[],
-        isolate: null,
-        isolateSendPort: null,
-        getToken: () => 'token',
-        host: 'localhost',
-        port: 9090,
+        getSnapshot: () => const ConnectionSnapshot(
+          isolate: null,
+          isolateSendPort: null,
+          host: 'localhost',
+          port: 9090,
+          token: 'token',
+        ),
       );
 
       noIsolateHandler.userPokeReconnect();
