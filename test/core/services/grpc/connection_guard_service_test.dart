@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -212,25 +211,6 @@ void main() {
         // (不会抛错即证明 wiring 正确)
         expect(service, isA<ConnectionGuardService>());
       });
-    });
-
-    // ── B3 回归 ─────────────────────────────────────────────────────────
-    // B3: BudgetExceeded 文案必须格式正确（无重复"原因"，单位完整，引导明确）。
-    // 注：ConnectionGuardService 直接调 TopNotification.showError，无 capture 入口。
-    // 文案正确性靠源码审查保证（已修复：去重"原因" + 补"次" + 加引导）。
-    // UI E2E 验证留待真机阶段（DEFERRED）。
-    test('B3 BudgetExceeded 文案源码已修复', () {
-      final source = File(
-        'lib/core/services/grpc/connection_guard_service.dart',
-      ).readAsStringSync();
-      // 旧 bug 文案：包含重复"原因"
-      expect(source.contains('原因：\${event.reason} 次/小时，原因：\${event.reason}'), isFalse,
-          reason: '旧文案有重复"原因"，必须已修复');
-      // 新文案：包含"次/小时"+ 引导
-      expect(source.contains('次/小时，原因：\${event.reason}'), isTrue,
-          reason: '新文案应包含"次/小时"+ 单次"原因："');
-      expect(source.contains('请稍后手动重试'), isTrue,
-          reason: '新文案应包含引导语"请稍后手动重试"');
     });
   });
 }

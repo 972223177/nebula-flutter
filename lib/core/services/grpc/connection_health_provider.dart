@@ -19,7 +19,7 @@ import 'connection_health_monitor.dart';
 /// | Provider | 用途 | 典型订阅方 |
 /// |---------|------|-----------|
 /// | [connectionHealthMonitorProvider] (本 Provider) | **底层**，原始 `Stream<ConnectionEvent>` + `ConnectionHealth` | DevTools / debug overlay / Metrics (Phase 27) |
-/// | `connectionGuardProvider` (`connection_guard_service.dart`) | **高级门脸**，叠加 AppLifecycle / TopNotification | 主 UI banner / loading 态 |
+/// | `connectionGuardProvider` (`connection_guard_service.dart`) | **高级门脸**，叠加 AppLifecycle 前台探活 / 重连 / checkAuth | 前台恢复时的连接保活（不直接弹 UI 提示） |
 ///
 /// **不允许 UI 端直接监听 [GrpcConnection.onConnectionEvent]** —— 该流是细粒度底层事件,
 /// 应该被本 Monitor 统一聚合后再暴露（单一信息源，避免监听器各自维护一份 `lastConnected` /

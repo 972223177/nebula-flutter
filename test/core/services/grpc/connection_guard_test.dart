@@ -114,6 +114,8 @@ void main() {
     await tester.pump();
     notifier.didChangeAppLifecycleState(AppLifecycleState.resumed);
     await tester.pump();
+    // 前台恢复经 500ms 防抖后才执行探活/重连，推进 fake clock 让 debounce Timer 触发。
+    await tester.pump(const Duration(milliseconds: 600));
   }
 
   /// 触发 guard 的 guard 后，在 test 结束前必须通过 emit 事件释放 pending timer。
@@ -185,6 +187,8 @@ void main() {
     await tester.pump();
     notifier.didChangeAppLifecycleState(AppLifecycleState.resumed);
     await tester.pump();
+    // 推进 fake clock 越过防抖，确认两次快速切换只 coalesce 成一次执行。
+    await tester.pump(const Duration(milliseconds: 600));
 
     // forceReconnect should only be called once
     expect(fakeEngine.forceReconnectCount, 1);

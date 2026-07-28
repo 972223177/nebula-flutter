@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'connection_event.dart';
+import 'connection_health_provider.dart';
 import 'grpc_isolate_event.dart';
 
 // 重新导出新 Provider，让上游模块可以继续只 import 当前文件即可拿到 grpcConnectionProvider / grpcCallerProvider。
@@ -26,6 +28,16 @@ final connectionStatusProvider = StreamProvider<bool>((ref) {
 final connectionEventProvider = StreamProvider<ConnectionStateEvent>((ref) {
   final connection = ref.watch(grpcConnectionProvider);
   return connection.onConnectionEvent;
+});
+
+/// 鉴权失败事件 Provider（[FailedAuth]）。
+///
+/// 从 [connectionHealthMonitorProvider] 暴露的原始 [ConnectionEvent] 流中过滤出
+/// 鉴权失败事件，供连接状态方块（[ConnectionStatusPill]）统一呈现「身份验证失败」
+/// 态——替代原先 [ConnectionGuardService] 弹出的 [TopNotification] toast，避免
+/// 多个通知叠加。UI 端只需 watch 本 Provider，不直接依赖 monitor 具体类。
+final connectionAuthEventProvider = StreamProvider<ConnectionEvent>((ref) {
+  return ref.watch(connectionHealthMonitorProvider).events;
 });
 
 /// 连接状态 Notifier（Riverpod 3.x）。
