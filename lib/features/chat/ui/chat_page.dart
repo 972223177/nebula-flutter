@@ -238,6 +238,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 } else if (v == 'info') {
                   context.push(
                     RoutePaths.groupInfo.replaceFirst(':groupId', convId),
+                    extra: {'fromChat': true},
                   );
                 }
               },

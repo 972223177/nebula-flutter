@@ -86,8 +86,13 @@ class GroupListPage extends ConsumerWidget {
                     conversation: g,
                     isFirstInGroup: isFirst,
                     isLastInGroup: isLast,
+                    // 点击 tile 进入群信息页（与联系人列表点击联系人进 profile 同一范式），
+                    // 而非直达群聊；群信息页内再按需「进入群聊」。
                     onTap: () => context.push(
-                      '${RoutePaths.conversations}/${g.conversationId}',
+                      RoutePaths.groupInfo.replaceFirst(
+                        ':groupId',
+                        g.conversationId,
+                      ),
                     ),
                   ),
                 );

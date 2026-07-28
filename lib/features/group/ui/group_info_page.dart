@@ -22,8 +22,15 @@ import 'user_search_delegate.dart';
 /// initState 中触发首次加载（防 rebuild 重复调用）。
 class GroupInfoPage extends ConsumerStatefulWidget {
   final String groupId;
+  // 是否从群聊页进入本页。用于「进入群聊」按钮：从群聊进入时直接 pop 回原
+  // 群聊实例，避免栈上叠出第二个群聊页；从群列表/搜索进入时则 pushReplacement。
+  final bool fromChat;
 
-  const GroupInfoPage({super.key, required this.groupId});
+  const GroupInfoPage({
+    super.key,
+    required this.groupId,
+    this.fromChat = false,
+  });
 
   @override
   ConsumerState<GroupInfoPage> createState() => _GroupInfoPageState();
@@ -127,11 +134,18 @@ class _GroupInfoPageState extends ConsumerState<GroupInfoPage> {
           onKick: (uid, name) =>
               _confirmKick(context, uid, name, widget.groupId, vm),
           onLeave: (name) => _confirmLeave(context, name, widget.groupId, vm),
-          // 显式直达群会话（groupId 即会话 ID），与建群成功 pushReplacement 同一范式。
-          // 不依赖「从群聊进入」的隐式 pop 假设，避免从群列表/搜索进入时退回错误页甚至退出 app。
-          onEnterChat: () => context.pushReplacement(
-            '${RoutePaths.conversations}/${widget.groupId}',
-          ),
+          // 进入群聊：从群聊页进入（fromChat）时直接 pop 回原群聊实例，
+          // 避免栈上叠出第二个群聊页；否则（从群列表/搜索进入）push 群聊页，
+          // 保留群信息页在返回栈中，使返回路径为「群聊 → 群信息 → 群列表」。
+          onEnterChat: () {
+            if (widget.fromChat) {
+              context.pop();
+            } else {
+              context.push(
+                '${RoutePaths.conversations}/${widget.groupId}',
+              );
+            }
+          },
         );
       case GroupInfoPageOperating():
         // 实际由 Ready.operatingMessage 承载，此分支作为降级占位。

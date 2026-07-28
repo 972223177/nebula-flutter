@@ -269,7 +269,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         name: 'groupInfo',
         pageBuilder: (context, state) => platformPage(
           key: state.pageKey,
-          child: GroupInfoPage(groupId: state.pathParameters['groupId']!),
+          child: GroupInfoPage(
+            groupId: state.pathParameters['groupId']!,
+            fromChat:
+                state.extra is Map && (state.extra as Map)['fromChat'] == true,
+          ),
           name: state.matchedLocation,
           arguments: state.extra,
         ),
