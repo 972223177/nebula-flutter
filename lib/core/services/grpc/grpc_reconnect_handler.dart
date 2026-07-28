@@ -35,12 +35,10 @@ class GrpcReconnectHandler {
   Timer? _budgetRecoveryTimer;
 
   GrpcReconnectHandler({
-    required NebulaLogger log,
-    required ReconnectStrategy strategy,
-    required ConnectionSnapshot Function() getSnapshot,
-  })  : _log = log,
-        _strategy = strategy,
-        _getSnapshot = getSnapshot {
+    required this._log,
+    required this._strategy,
+    required this._getSnapshot,
+  }) {
     _strategy.onNetworkRecovered = _onNetworkRecovered;
   }
 
