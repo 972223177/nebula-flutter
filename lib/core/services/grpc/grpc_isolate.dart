@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import 'package:flutter/foundation.dart';
 import 'package:grpc/grpc.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
@@ -9,6 +8,7 @@ import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 import '../../utils/nebula_logger.dart';
 import 'grpc_isolate_command.dart';
 import 'grpc_isolate_event.dart';
+import 'grpc_transport_config.dart';
 import 'http2_error_codes.dart';
 
 /// gRPC Isolate 入口函数。
@@ -41,7 +41,6 @@ enum _HandshakeState { probing, established, failed }
 /// 在独立线程中运行 gRPC 双向流。
 class GrpcIsolate {
   static final _log = const NebulaLogger('GrpcIsolate');
-  static const int _protocolVersion = 1;
 
   final SendPort _mainSendPort;
   final ReceivePort _commandPort = ReceivePort();
@@ -51,7 +50,6 @@ class GrpcIsolate {
   StreamController<List<int>>? _requestController;
   StreamSubscription<List<int>>? _responseSubscription;
   StreamSubscription? _channelConnectionSub;
-  static const Duration _handshakeTimeout = Duration(seconds: 5);
 
   /// Isolate 终止标志--与 [_handshakeState] 跟踪不同层级的生命周期。
   ///
@@ -152,16 +150,7 @@ class GrpcIsolate {
     _channel = ClientChannel(
       cmd.host,
       port: cmd.port,
-      options: const ChannelOptions(
-        credentials: kReleaseMode
-            ? ChannelCredentials.secure()
-            : ChannelCredentials.insecure(),
-        keepAlive: ClientKeepAliveOptions(
-          pingInterval: Duration(seconds: 30),
-          timeout: Duration(seconds: 10),
-          permitWithoutCalls: true,
-        ),
-      ),
+      options: GrpcTransportConfig.channelOptions,
     );
     _log.info('创建 ClientChannel: ${cmd.host}:${cmd.port}');
   }
@@ -233,7 +222,7 @@ class GrpcIsolate {
     final envelope = Envelope(
       direction: Direction.REQUEST,
       requestId: cmd.requestId,
-      protocolVersion: _protocolVersion,
+      protocolVersion: GrpcTransportConfig.protocolVersion,
       request: Request(
         method: cmd.method,
         params: cmd.paramsBytes,
@@ -351,7 +340,7 @@ class GrpcIsolate {
     if (_disposed || _handshakeState != _HandshakeState.probing) return;
     _handshakeState = _HandshakeState.failed;
     _log.error(
-      '探测超时（${_handshakeTimeout.inSeconds}s 未收到 PONG）：probing -> failed',
+      '探测超时（${GrpcTransportConfig.handshakeTimeout.inSeconds}s 未收到 PONG）：probing -> failed',
     );
     _log.error(
       '当前状态: call.isCancelled=${_call?.isCancelled}, requestController.isClosed=${_requestController?.isClosed}',
@@ -496,7 +485,7 @@ class GrpcIsolate {
   /// 启动握手超时 Timer（5s），超时后调用 [_onHandshakeTimeout]。
   void _startHandshakeTimeout() {
     _handshakeTimeoutTimer?.cancel();
-    _handshakeTimeoutTimer = Timer(_handshakeTimeout, _onHandshakeTimeout);
+    _handshakeTimeoutTimer = Timer(GrpcTransportConfig.handshakeTimeout, _onHandshakeTimeout);
   }
 
   /// 取消握手超时 Timer。
@@ -514,7 +503,7 @@ class GrpcIsolate {
     }
     final envelope = Envelope(
       direction: Direction.PING,
-      protocolVersion: _protocolVersion,
+      protocolVersion: GrpcTransportConfig.protocolVersion,
     );
     ctrl.add(envelope.writeToBuffer());
     _log.debug('_sendHandshakePing: PING 已发送');
@@ -526,7 +515,7 @@ class GrpcIsolate {
     if (ctrl == null || ctrl.isClosed) return;
     final envelope = Envelope(
       direction: Direction.PONG,
-      protocolVersion: _protocolVersion,
+      protocolVersion: GrpcTransportConfig.protocolVersion,
     );
     ctrl.add(envelope.writeToBuffer());
   }
@@ -557,7 +546,7 @@ class GrpcIsolate {
     final envelope = Envelope(
       direction: Direction.PING,
       requestId: cmd.requestId,
-      protocolVersion: _protocolVersion,
+      protocolVersion: GrpcTransportConfig.protocolVersion,
     );
     ctrl.add(envelope.writeToBuffer());
     _log.debug('_sendApplicationPing: PING 已发送 (requestId=${cmd.requestId})');
