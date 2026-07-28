@@ -60,3 +60,20 @@ class GrpcErrorCode {
   /// （同 connectionReset），不新增异常类型。
   static const int bufferFull = 1014;
 }
+
+/// gRPC 标准 StatusCode（传输层），区别于 [GrpcErrorCode] 引擎层码。
+///
+/// 两套码体系不同：引擎层码标识 gRPC 引擎自身问题（连接/超时/校验），
+/// 本类只用于**请求级错误透传**——传输层失败（UNAVAILABLE 等）时从
+/// [GrpcError.code] 取出，随 [GrpcResponse] 回传主 Isolate，供 [ErrorMapper]
+/// 区分网络错误 vs 服务端错误。详见 #2（错误码透传）。
+class GrpcStatusCode {
+  GrpcStatusCode._();
+
+  static const int cancelled = 1;
+  static const int unknown = 2;
+  static const int deadlineExceeded = 4;
+  static const int unimplemented = 12;
+  static const int internal = 13;
+  static const int unavailable = 14;
+}

@@ -101,7 +101,18 @@ class ErrorEvent extends CallerInboundEvent {
   final String message;
   final String? requestId;
   final String? stackTrace;
-  const ErrorEvent(this.message, {this.requestId, this.stackTrace});
+
+  /// gRPC 传输层状态码（[GrpcError.code] 的 int 值）。
+  ///
+  /// 仅当该 per-request 错误源自 gRPC 传输错误时非空；本地检查
+  /// （"连接未就绪"等）为 null。[GrpcCaller] 透传到 [PendingPool.completeError]。
+  final int? grpcStatusCode;
+  const ErrorEvent(
+    this.message, {
+    this.requestId,
+    this.stackTrace,
+    this.grpcStatusCode,
+  });
 }
 
 /// 重连成功事件（CONN-06 断连补偿 5 步触发点）。

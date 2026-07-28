@@ -104,6 +104,15 @@ class GrpcCaller {
   late final StreamSubscription<DecodedPushEvent> _pushSub;
   late final StreamSubscription<ErrorEvent> _errorSub;
   late final StreamSubscription<bool> _stateSub;
+  late final StreamSubscription<ConnectionStateEvent> _eventSub;
+
+  /// 最近一次连接错误携带的 gRPC 状态码（#2 透传）。
+  ///
+  /// 连接断开时 [GrpcConnection] 经 [_handleConnectionState(false)] 排空 pending
+  /// 请求；若该断开源自传输层 gRPC 错误（UNAVAILABLE 等），把此码带回
+  /// [PendingPool.drain]，使 [ErrorMapper] 把 pending 映射为 [NetworkException]
+  /// 而非 [ServerException]，避免误报"服务端内部错误"。
+  int? _lastGrpcStatusCode;
 
   /// 幂等 dispose 守卫 (D-18)。
   bool _disposed = false;
@@ -139,7 +148,11 @@ class GrpcCaller {
         // PendingPool 并立即 complete 返回错误，避免用户等 30s 超时。
         // 与 _onResponseEvent 的 complete 链路对称（此前 Plan-2 迁移遗漏）。
         if (e.requestId != null) {
-          _pool.completeError(e.requestId!, e.message);
+          _pool.completeError(
+            e.requestId!,
+            e.message,
+            grpcStatusCode: e.grpcStatusCode,
+          );
         }
         _errorEventController.add(e);
       });
@@ -148,6 +161,9 @@ class GrpcCaller {
         _handleConnectionState,
       );
       subs.add(_stateSub);
+      // #2: 订阅详细连接事件以捕获 gRPC 状态码（bool 流不含此信息）。
+      _eventSub = _connection.onConnectionEvent.listen(_onConnectionEvent);
+      subs.add(_eventSub);
       // 全部成功: 清空追踪列表
       subs.clear();
 
@@ -409,10 +425,11 @@ class GrpcCaller {
     // 步骤 1: cancel _stateSub (StreamSubscription on connection.onConnectionStateChanged)
     await _stateSub.cancel();
 
-    // 步骤 2: cancel 3 个 inbound subscription
+    // 步骤 2: cancel 4 个 inbound subscription
     await _responseSub.cancel();
     await _pushSub.cancel();
     await _errorSub.cancel();
+    await _eventSub.cancel();
 
     // 步骤 3: drain pool + sendBuffer
     // 行为与 Plan-1 Connection._cleanupIsolate 等价:
@@ -481,11 +498,22 @@ class GrpcCaller {
   ///
   /// `_sendBuffer` drain 消息与 Plan-1 前行为等价 (`'连接断开'`),
   /// 保证 pending_buffer_test.dart 行为兼容性。
+  /// #2: 捕获连接错误的 gRPC 状态码，供断开 drain 透传到 pending 请求。
+  void _onConnectionEvent(ConnectionStateEvent event) {
+    if (event.type == ConnectionStateType.error ||
+        event.type == ConnectionStateType.disconnected ||
+        event.type == ConnectionStateType.fatal) {
+      _lastGrpcStatusCode = event.grpcStatusCode;
+    } else if (event.type == ConnectionStateType.connected) {
+      _lastGrpcStatusCode = null;
+    }
+  }
+
   void _handleConnectionState(bool connected) {
     if (connected) {
       _flushSendBuffer();
     } else {
-      _pool.drain('Caller 连接断开');
+      _pool.drain('Caller 连接断开', grpcStatusCode: _lastGrpcStatusCode);
       _drainSendBuffer('连接断开');
     }
   }

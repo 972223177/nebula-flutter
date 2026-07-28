@@ -436,5 +436,40 @@ void main() {
         );
       },
     );
+
+    // ─── #2 grpcStatusCode 透传 ───
+
+    test('#2 completeError 带 grpcStatusCode 透传到 GrpcResponse', () async {
+      final c = Completer<GrpcResponse>();
+      final id = pool.register(c);
+      final ok = pool.completeError(
+        id,
+        '连接已断开',
+        grpcStatusCode: GrpcStatusCode.unavailable,
+      );
+      expect(ok, true);
+      final r = await c.future;
+      expect(r.code, GrpcErrorCode.internalError);
+      expect(r.message, '连接已断开');
+      expect(r.grpcStatusCode, GrpcStatusCode.unavailable);
+    });
+
+    test('#2 drain 带 grpcStatusCode 透传到每个 GrpcResponse', () async {
+      final c1 = Completer<GrpcResponse>();
+      final c2 = Completer<GrpcResponse>();
+      pool.register(c1);
+      pool.register(c2);
+      pool.drain('连接已断开', grpcStatusCode: GrpcStatusCode.unavailable);
+      expect(pool.size, 0);
+      expect((await c1.future).grpcStatusCode, GrpcStatusCode.unavailable);
+      expect((await c2.future).grpcStatusCode, GrpcStatusCode.unavailable);
+    });
+
+    test('#2 不传 grpcStatusCode 时 GrpcResponse.grpcStatusCode 为 null', () async {
+      final c = Completer<GrpcResponse>();
+      final id = pool.register(c);
+      pool.completeError(id, '错误');
+      expect((await c.future).grpcStatusCode, isNull);
+    });
   });
 }

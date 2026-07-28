@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/error/error_mapper.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
 
 void main() {
   group('ErrorMapper.map()', () {
@@ -71,6 +72,58 @@ void main() {
       expect(exception, isA<ServerException>());
       expect(exception.code, equals(9999));
       expect(exception.message, equals('未知错误'));
+    });
+
+    // ─── #2 gRPC 状态码优先分支 ───
+    // 传输层失败时 grpcStatusCode 非空，应优先按 gRPC 状态码区分网络/服务端错误，
+    // 即使业务 code 是 internalError(1005) 也不应误报"服务端内部错误"。
+
+    test('#2 UNAVAILABLE(14) 优先映射为 NetworkException（覆盖 internalError）', () {
+      final exception = ErrorMapper.map(
+        GrpcErrorCode.internalError,
+        '连接已断开',
+        grpcStatusCode: GrpcStatusCode.unavailable,
+      );
+      expect(exception, isA<NetworkException>());
+      expect(exception.code, equals(GrpcStatusCode.unavailable));
+    });
+
+    test('#2 DEADLINE_EXCEEDED(4) 映射为 NetworkException', () {
+      final exception = ErrorMapper.map(
+        1005,
+        '超时',
+        grpcStatusCode: GrpcStatusCode.deadlineExceeded,
+      );
+      expect(exception, isA<NetworkException>());
+      expect(exception.code, equals(GrpcStatusCode.deadlineExceeded));
+    });
+
+    test('#2 UNIMPLEMENTED(12) 映射为 ServerException 且消息明确', () {
+      final exception = ErrorMapper.map(
+        1005,
+        '原消息',
+        grpcStatusCode: GrpcStatusCode.unimplemented,
+      );
+      expect(exception, isA<ServerException>());
+      expect(exception.code, equals(GrpcStatusCode.unimplemented));
+      expect(exception.message, contains('未实现'));
+    });
+
+    test('#2 其他 gRPC 状态码透传为 ServerException（沿用原始 message）', () {
+      final exception = ErrorMapper.map(
+        1009,
+        'Caller 连接断开',
+        grpcStatusCode: GrpcStatusCode.internal,
+      );
+      expect(exception, isA<ServerException>());
+      expect(exception.code, equals(GrpcStatusCode.internal));
+      expect(exception.message, equals('Caller 连接断开'));
+    });
+
+    test('#2 grpcStatusCode 为 null 时回落原有业务码逻辑（无回归）', () {
+      final exception = ErrorMapper.map(1005, '内部错误', grpcStatusCode: null);
+      expect(exception, isA<ServerException>());
+      expect(exception.code, equals(1005));
     });
   });
 }

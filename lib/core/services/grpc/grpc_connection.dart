@@ -51,8 +51,9 @@ enum LifecyclePhase {
 /// - Connection 完成方案 X 改造：内部 switch 分流 typed events 后 add 到私有 controller,
 ///   公开 3 个 typed Stream getter (`onResponseEvent` / `onDecodedPushEvent` / `onErrorEvent`)。
 /// - Caller (Plan-2) 主动订阅这 3 个 typed Stream, 转发到自己的 inbound controller。
-/// - Connection 持有的 `_pool` / `_sendBuffer` / `_strategy` 字段保留 (Plan-1 简化 deviation),
-///   但 send/subscribe 路径迁入 Caller, 这些字段在 Plan-2 阶段实际为空 — 仅供向后兼容。
+/// - `_pool` / `_sendBuffer` 已随 Plan-2 迁入 Caller（见 grpc_caller.dart 的 `PendingPool _pool`
+///   / `List<BufferedRequest> _sendBuffer` 字段），是 Caller 自管状态，Connection 不再持有。
+/// - 仅 `_strategy`（connectivity_plus 订阅）仍由 Connection 持有并在 dispose 清理。
 ///
 /// ## 单向依赖 (D-17)
 /// Connection 不感知 Caller / Engine 存在；反之由 Engine/Caller 持 Connection 引用并委托。

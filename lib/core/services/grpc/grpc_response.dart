@@ -13,10 +13,19 @@ class GrpcResponse {
   /// 响应结果 bytes（Response.result）
   final List<int>? resultBytes;
 
+  /// gRPC 传输层状态码（[GrpcError.code] 的 int 值）。
+  ///
+  /// 仅当请求因**传输层**错误（如 UNAVAILABLE / UNIMPLEMENTED）失败时非空；
+  /// 业务级错误（Response.code != 200 但传输正常）为 null。
+  /// 下游 [ErrorMapper] 优先据此区分「网络错误」vs「服务端错误」，
+  /// 避免把 UNAVAILABLE 误报为「服务端内部错误」。
+  final int? grpcStatusCode;
+
   const GrpcResponse({
     required this.code,
     this.message,
     this.resultBytes,
+    this.grpcStatusCode,
   });
 
   bool get isSuccess => code == 200;

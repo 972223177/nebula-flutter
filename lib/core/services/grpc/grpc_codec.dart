@@ -85,6 +85,7 @@ class GrpcCodec {
       throw ErrorMapper.map(
         response.code,
         response.message ?? '请求失败',
+        grpcStatusCode: response.grpcStatusCode,
       );
     }
     return (seq, response);

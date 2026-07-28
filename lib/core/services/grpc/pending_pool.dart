@@ -135,12 +135,18 @@ class PendingPool {
   ///
   /// 与 30s 超时、cancelToken 取消相同,forceComplete 后必须把 id 加入 [_lateWindow],
   /// 否则服务端晚到的响应会被误报为"未注册"。
-  bool completeError(String requestId, String message) {
+  bool completeError(String requestId, String message, {int? grpcStatusCode}) {
     final completer = _pending.remove(requestId);
     _sentAt.remove(requestId);
     if (completer != null && !completer.isCompleted) {
       _lateWindow.add(requestId);
-      completer.complete(GrpcResponse(code: GrpcErrorCode.internalError, message: message));
+      completer.complete(
+        GrpcResponse(
+          code: GrpcErrorCode.internalError,
+          message: message,
+          grpcStatusCode: grpcStatusCode,
+        ),
+      );
       return true;
     }
     return false;
@@ -153,12 +159,18 @@ class PendingPool {
   ///
   /// 与其他三条 forceComplete 路径一致，排空前将 requestId 加入 [_lateWindow]，
   /// 确保后续服务端晚到的响应走"窗口过期后晚到响应"分支，避免误报为"未注册"。
-  int drain(String message) {
+  int drain(String message, {int? grpcStatusCode}) {
     final count = _pending.length;
     for (final entry in _pending.entries) {
       if (!entry.value.isCompleted) {
         _lateWindow.add(entry.key);
-        entry.value.complete(GrpcResponse(code: GrpcErrorCode.connectionReset, message: message));
+        entry.value.complete(
+          GrpcResponse(
+            code: GrpcErrorCode.connectionReset,
+            message: message,
+            grpcStatusCode: grpcStatusCode,
+          ),
+        );
       }
     }
     _pending.clear();
