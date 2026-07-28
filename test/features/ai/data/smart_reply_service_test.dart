@@ -215,6 +215,69 @@ void main() {
     expect(result.skipReason, isNotNull, reason: 'skipReason 应非 null');
     expect(result.skipReason, contains('润色失败'));
   });
+
+  test('inputPolish 小写 <none> 标签也应被识别为 skip', () async {
+    final mgr = _LowerNoneFakeModelManager();
+    final svc = SmartReplyService(mgr, FakeOutputFilter());
+    final history = [
+      const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '改下这句'),
+    ];
+    final all = await svc
+        .generate(
+          mode: ReplyMode.inputPolish,
+          history: history,
+          currentInput: '测试',
+          conversationId: 'c-lower-none',
+        )
+        .toList();
+    final result = all.last;
+    expect(result.candidates, isEmpty, reason: '小写 <none> 不应当候选');
+    expect(result.skipReason, isNotNull, reason: '小写 <none> 应识别为 skip');
+  });
+
+  test('inputPolish 缺失闭合 </NONE> 也应被识别为 skip', () async {
+    final mgr = _UnclosedNoneFakeModelManager();
+    final svc = SmartReplyService(mgr, FakeOutputFilter());
+    final history = [
+      const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '改下这句'),
+    ];
+    final all = await svc
+        .generate(
+          mode: ReplyMode.inputPolish,
+          history: history,
+          currentInput: '测试',
+          conversationId: 'c-unclosed-none',
+        )
+        .toList();
+    final result = all.last;
+    expect(result.candidates, isEmpty, reason: '缺失闭合标签不应当候选');
+    expect(result.skipReason, isNotNull, reason: '缺失闭合标签应识别为 skip');
+  });
+
+  test('inputPolish <R> 内残留标签应被清除', () async {
+    final mgr = _ResidualTagFakeModelManager();
+    final svc = SmartReplyService(mgr, FakeOutputFilter());
+    final history = [
+      const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '改下这句'),
+    ];
+    final all = await svc
+        .generate(
+          mode: ReplyMode.inputPolish,
+          history: history,
+          currentInput: '测试',
+          conversationId: 'c-residual',
+        )
+        .toList();
+    final result = all.last;
+    expect(result.candidates, isNotEmpty);
+    // 候选文本不应包含任何结构标签。
+    for (final c in result.candidates) {
+      expect(c.text.contains('<'), isFalse,
+          reason: '候选文本不应包含 < 标签: ${c.text}');
+      expect(c.text.contains('>'), isFalse,
+          reason: '候选文本不应包含 > 标签: ${c.text}');
+    }
+  });
 }
 
 /// 产出 `<NONE>` 标签的 Fake ModelManager（模拟模型判定原文无需润色）。
@@ -246,5 +309,53 @@ class _EmptyFakeModelManager extends FakeModelManager {
   }) async* {
     calls++;
     yield '   ';
+  }
+}
+
+/// 产出小写 `<none>` 标签的 Fake ModelManager（模拟大小写变体）。
+class _LowerNoneFakeModelManager extends FakeModelManager {
+  @override
+  Stream<String> generateStream(
+    List<LlamaChatMessage> history, {
+    int maxTokens = 256,
+    double temp = 0.4,
+    double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
+  }) async* {
+    calls++;
+    yield '<none>原文已通顺完整，无需润色。</none>';
+  }
+}
+
+/// 产出缺失闭合标签的 `<NONE>` Fake ModelManager。
+class _UnclosedNoneFakeModelManager extends FakeModelManager {
+  @override
+  Stream<String> generateStream(
+    List<LlamaChatMessage> history, {
+    int maxTokens = 256,
+    double temp = 0.4,
+    double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
+  }) async* {
+    calls++;
+    yield '<NONE>原文已通顺完整，无需润色。';
+  }
+}
+
+/// 产出 `<R>` 内含残留标签的 Fake ModelManager。
+class _ResidualTagFakeModelManager extends FakeModelManager {
+  @override
+  Stream<String> generateStream(
+    List<LlamaChatMessage> history, {
+    int maxTokens = 256,
+    double temp = 0.4,
+    double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
+  }) async* {
+    calls++;
+    yield '<R><R>润色后的文本</R></R>';
   }
 }

@@ -198,15 +198,17 @@ skip ::= "<NONE>" .* "</NONE>"''';
     _log.debug('推理原始输出: $raw');
 
     // 润色模式：先检查 <NONE>（模型判定原文无需润色）。
-    // 若匹配则跳过常规解析，直接产出空候选 + 原因，不回退原文
-    // （模型已明确表达"无需润色"，回退原文反而是正确行为，但需展示原因）。
+    // 大小写不敏感 + 容错缺失闭合标签，防止 <NONE> 漏网后落入 _parse 被当候选。
     String? skipReason;
     List<String> parsed;
     if (mode == ReplyMode.inputPolish) {
-      final noneMatch =
-          RegExp(r'<NONE>(.*?)</NONE>', dotAll: true).firstMatch(raw);
-      if (noneMatch != null) {
-        final reason = noneMatch.group(1)?.trim() ?? '';
+      if (raw.toUpperCase().contains('<NONE>')) {
+        final noneMatch = RegExp(
+          r'<NONE>(.*?)(?:</NONE>|$)',
+          dotAll: true,
+          caseSensitive: false,
+        ).firstMatch(raw);
+        final reason = _stripStructTags(noneMatch?.group(1) ?? '').trim();
         skipReason = reason.isEmpty ? '原文已通顺完整，无需润色。' : reason;
         parsed = const [];
       } else {
@@ -288,9 +290,20 @@ skip ::= "<NONE>" .* "</NONE>"''';
   /// 按模式做结构化解析（grammar 已保证结构，这里只是提取文本）。
   List<String> _parse(ReplyMode mode, String raw) {
     if (mode == ReplyMode.inputPolish) {
-      final m = RegExp(r'<R>(.*)</R>', dotAll: true).firstMatch(raw);
-      final text = m?.group(1)?.trim() ?? raw.trim();
-      return text.isEmpty ? const [] : [text];
+      // 非贪婪 + 大小写不敏感，防止标签间内容过多捕获或大小写变体漏匹配。
+      final m = RegExp(
+        r'<R>(.*?)</R>',
+        dotAll: true,
+        caseSensitive: false,
+      ).firstMatch(raw);
+      if (m != null) {
+        final text = _stripStructTags(m.group(1)!).trim();
+        return text.isEmpty ? const [] : [text];
+      }
+      // <R> 未匹配：清除残留结构标签后作为兜底（grammar 可能未完全约束），
+      // 绝不让 <NONE> 等标签原文出现在候选文本中。
+      final fallback = _stripStructTags(raw).trim();
+      return fallback.isEmpty ? const [] : [fallback];
     }
     // 回复：按行切分，过滤以 "- " 开头的行并去前缀。
     return raw
@@ -301,6 +314,14 @@ skip ::= "<NONE>" .* "</NONE>"''';
         .where((l) => l.isNotEmpty)
         .take(3)
         .toList(growable: false);
+  }
+
+  /// 清除残留的结构标签（`<R>`/`</R>`/`<NONE>`/`</NONE>`，大小写不敏感），
+  /// 防止标签泄漏到候选文本或原因文本中。
+  String _stripStructTags(String text) {
+    return text
+        .replaceAll(RegExp(r'</?R>', caseSensitive: false), '')
+        .replaceAll(RegExp(r'</?NONE>', caseSensitive: false), '');
   }
 
   /// 字母/数字（含汉字）匹配（弱模型退化检测用）。
