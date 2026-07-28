@@ -277,7 +277,7 @@ class _CandidateList extends ConsumerWidget {
   }
 }
 
-/// 润色跳过原因行（模型判定原文无需润色时展示原因提示）。
+/// 润色跳过/失败原因行（模型判定原文无需润色或润色失败时展示原因 + 引导）。
 class _SkipReasonRow extends StatelessWidget {
   final String reason;
 
@@ -302,11 +302,24 @@ class _SkipReasonRow extends StatelessWidget {
           ),
           AppSpacing.gapSm,
           Expanded(
-            child: Text(
-              reason,
-              style: textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  reason,
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                AppSpacing.gapXs,
+                Text(
+                  '可尝试切换润色风格或修改输入后重试',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
           ),
         ],

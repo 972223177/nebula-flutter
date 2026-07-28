@@ -195,6 +195,26 @@ void main() {
     expect(result.candidates, isEmpty, reason: 'skipReason 非 null 时不回退原文');
     expect(result.skipReason, isNotNull);
   });
+
+  test('inputPolish 无有效候选时设为失败原因（不当候选卡片）', () async {
+    final mgr = _EmptyFakeModelManager();
+    final svc = SmartReplyService(mgr, FakeOutputFilter());
+    final history = [
+      const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '改下这句'),
+    ];
+    final all = await svc
+        .generate(
+          mode: ReplyMode.inputPolish,
+          history: history,
+          currentInput: '随便输入',
+          conversationId: 'c-fail',
+        )
+        .toList();
+    final result = all.last;
+    expect(result.candidates, isEmpty, reason: '失败时候选应为空');
+    expect(result.skipReason, isNotNull, reason: 'skipReason 应非 null');
+    expect(result.skipReason, contains('润色失败'));
+  });
 }
 
 /// 产出 `<NONE>` 标签的 Fake ModelManager（模拟模型判定原文无需润色）。
@@ -210,5 +230,21 @@ class _NoneFakeModelManager extends FakeModelManager {
   }) async* {
     calls++;
     yield '<NONE>原文已通顺完整，无需润色。</NONE>';
+  }
+}
+
+/// 产出空内容的 Fake ModelManager（模拟润色失败：无有效输出）。
+class _EmptyFakeModelManager extends FakeModelManager {
+  @override
+  Stream<String> generateStream(
+    List<LlamaChatMessage> history, {
+    int maxTokens = 256,
+    double temp = 0.4,
+    double penalty = 1.1,
+    bool enableThinking = false,
+    String? grammar,
+  }) async* {
+    calls++;
+    yield '   ';
   }
 }

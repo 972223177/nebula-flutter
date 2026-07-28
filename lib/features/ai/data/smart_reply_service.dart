@@ -220,16 +220,13 @@ skip ::= "<NONE>" .* "</NONE>"''';
     var candidates = await _filterCandidates(parsed);
     candidates = _validate(candidates, mode);
 
-    // 润色模式结构化解析后仍无有效候选且模型未判定为"无需润色"：回退原文
-    // （绝不给用户看空 / 乱码）。这是最后一道路德护栏，正常情况下 grammar
-    // 已确保至少 1 条有效文本。
+    // 润色模式结构化解析后仍无有效候选且模型未判定为"无需润色"：设为失败原因，
+    // 由 UI 在面板内展示原因 + 引导用户输入有效内容（不当候选卡片让用户点击填入）。
     if (mode == ReplyMode.inputPolish &&
         candidates.isEmpty &&
         skipReason == null) {
-      if (currentInput != null && currentInput.trim().isNotEmpty) {
-        candidates = [SmartReplyCandidate(text: currentInput.trim(), index: 0)];
-        _log.warning('润色无有效候选，回退原文: input=$currentInput');
-      }
+      skipReason = '润色失败，无法生成有效结果。请输入更完整的内容后重试，或切换润色风格。';
+      _log.warning('润色无有效候选，设为失败原因');
     }
 
     _log.info('推理完成: 模式=$mode 候选数=${candidates.length}'
