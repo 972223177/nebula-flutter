@@ -2,9 +2,7 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_reconnect_handler.dart';
-import 'package:nebula_flutter/core/services/grpc/pending_pool.dart';
 import 'package:nebula_flutter/core/services/grpc/reconnect_strategy.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 
@@ -28,8 +26,6 @@ void main() {
       handler = GrpcReconnectHandler(
         log: const NebulaLogger('test'),
         strategy: strategy,
-        pool: PendingPool(),
-        sendBuffer: <BufferedRequest>[],
         getSnapshot: () => ConnectionSnapshot(
           isolate: Isolate.current,
           isolateSendPort: receivePort.sendPort,
@@ -63,8 +59,6 @@ void main() {
       final noIsolateHandler = GrpcReconnectHandler(
         log: const NebulaLogger('test'),
         strategy: strategy,
-        pool: PendingPool(),
-        sendBuffer: <BufferedRequest>[],
         getSnapshot: () => const ConnectionSnapshot(
           isolate: null,
           isolateSendPort: null,

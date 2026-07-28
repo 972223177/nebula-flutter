@@ -8,13 +8,11 @@ import '../../error/app_exceptions.dart';
 import '../../errors/heartbeat_failure.dart';
 import '../../utils/nebula_logger.dart';
 import '../server_clock.dart';
-import 'buffered_request.dart';
 import 'grpc_host_resolver.dart';
 import 'grpc_isolate.dart';
 import 'grpc_isolate_command.dart';
 import 'grpc_isolate_event.dart';
 import 'grpc_reconnect_handler.dart';
-import 'pending_pool.dart';
 import 'reconnect_strategy.dart';
 
 /// 重连意图：决定 [GrpcConnection.forceReconnect] 是否复位连接生命周期。
@@ -108,20 +106,16 @@ class GrpcConnection {
 
   // ── 子模块（Plan-1 阶段保留在 Connection 内；Plan-2 迁入 GrpcCaller） ──
 
-  final PendingPool _pool = PendingPool();
   late final ReconnectStrategy _strategy = ReconnectStrategy();
 
   /// 连接未就绪时的请求缓冲队列：未连接（_lifecycle != connected）时 send() 不立即拒绝，
   /// 入队等待，连接恢复后 flush 到 Isolate 侧发送。
-  final List<BufferedRequest> _sendBuffer = <BufferedRequest>[];
 
   /// PendingPool 共享引用 — 供 GrpcCaller.send() 委托期间复用同一实例。
   /// Plan-2 已完成（send 在 Caller），此 getter 为 GrpcCaller 委托桥接，当前架构下必需。
-  PendingPool get pool => _pool;
 
   /// sendBuffer 共享引用 — 供 GrpcCaller.send() 委托期间复用同一列表实例。
   /// Plan-2 已完成（send 在 Caller），此 getter 为 GrpcCaller 委托桥接，当前架构下必需。
-  List<BufferedRequest> get sendBuffer => _sendBuffer;
 
   /// ReconnectStrategy 共享引用 — 供 GrpcCaller.send() 委托期间复用同一实例。
   /// Plan-2 已完成（send 在 Caller），此 getter 为 GrpcCaller 委托桥接，当前架构下必需。
@@ -143,8 +137,6 @@ class GrpcConnection {
   late final GrpcReconnectHandler _reconnectHandler = GrpcReconnectHandler(
     log: _log,
     strategy: _strategy,
-    pool: _pool,
-    sendBuffer: _sendBuffer,
     getSnapshot: () => ConnectionSnapshot(
       isolate: _isolate,
       isolateSendPort: _isolateSendPort,
@@ -359,7 +351,6 @@ class GrpcConnection {
       // 硬重置：让随后的连接被当作"首次连接"（initial），不触发离线补偿。
       _lifecycle = LifecyclePhase.initial;
       // 加固：显式排空 handler 持有的 buffer（防御性，_markDisconnected 已触发 Caller drain）。
-      _reconnectHandler.drainBuffer('hardReset');
     }
     _reconnectHandler.forceReconnect();
   }
@@ -595,8 +586,6 @@ class GrpcConnection {
     if (!_connectionStateController.isClosed) {
       _connectionStateController.add(true);
     }
-    _pool.startLateWindow(); // 旧 pending 晚到响应清理窗口
-    _flushSendBuffer();
   }
 
   /// 标记连接断开：更新生命周期并广播 `false`。
@@ -633,8 +622,6 @@ class GrpcConnection {
         );
         _markDisconnected();
         // 流已死，排空 pending 避免傻等 30s
-        _pool.drain('连接已断开');
-        _reconnectHandler.drainBuffer('连接断开');
         // P0-G2: HTTP/2 GOAWAY (服务端协议层主动断开) 不走宽限期，
         // 服务端明确要断开 → 立即重连，节省 5s 宽限期。
         if (event.isGoAway) {
@@ -647,74 +634,7 @@ class GrpcConnection {
       case ConnectionStateType.fatal:
         _log.error('收到 FATAL 事件: ${event.message}');
         _markDisconnected();
-        _reconnectHandler.drainBuffer('致命错误');
-        _pool.drain('致命错误');
     }
-  }
-
-  // ════════════════════════════════════════════════════════════════
-  // 缓冲管理
-  // ════════════════════════════════════════════════════════════════
-
-  /// 冲刷连接侧缓冲队列：连接恢复后调用。
-  ///
-  /// 将 [_sendBuffer] 中的请求通过 Isolate 侧重新发送，
-  /// 每个请求注册新 PendingPool 条目。
-  ///
-  /// cancelToken 仍透传给 [PendingPool.register]：现 PendingPool 的 cancelToken
-  /// 回调已改为 complete completer（而非只移除不 complete），
-  /// 因此 dispatch 后 cancelToken 触发不会挂起——completer 以
-  /// [GrpcErrorCode.requestCancelled] 完成，调用方 `token.isCancelled` 守卫正常拦截。
-  /// 缓冲期间已取消的请求跳过 dispatch，避免无意义地发送。
-  void _flushSendBuffer() {
-    if (_sendBuffer.isEmpty) return;
-    if (_isolateSendPort == null) {
-      _log.warning('_flushSendBuffer: Isolate 未就绪，排空 buffer');
-      _reconnectHandler.drainBuffer('Isolate 未就绪');
-      return;
-    }
-    _log.info('flushSendBuffer: 冲刷 ${_sendBuffer.length} 个缓冲请求');
-    while (_sendBuffer.isNotEmpty) {
-      final req = _sendBuffer.removeAt(0);
-
-      // 缓冲期间 cancelToken 已取消 → 跳过，不注册不 dispatch。
-      if (req.cancelToken?.isCancelled == true) {
-        _log.info('flushSendBuffer: 跳过已取消的缓冲请求: ${req.method}');
-        continue;
-      }
-
-      // 刷新 token（仅当原请求已携带 authorization 时才更新）
-      final metadata = <String, String>{...req.metadata};
-      final token = _getToken();
-      if (token != null &&
-          token.isNotEmpty &&
-          req.metadata.containsKey(ApiMethods.authorizationHeader)) {
-        metadata[ApiMethods.authorizationHeader] = token;
-      }
-
-      // 透传 cancelToken:现 PendingPool 的 cancelToken 回调会 complete
-      // completer（而非只移除不 complete）,因此 dispatch 后取消不会挂起。
-      final requestId = _pool.register(
-        req.completer,
-        cancelToken: req.cancelToken,
-      );
-      sendImmediately(
-        requestId: requestId,
-        method: req.method,
-        requestBytes: req.requestBytes,
-        metadata: metadata,
-      );
-    }
-  }
-
-  // ════════════════════════════════════════════════════════════════
-  // 测试入口
-  // ════════════════════════════════════════════════════════════════
-
-  @visibleForTesting
-  void handleConnectionStateForTest(ConnectionStateEvent event) {
-    assert(kDebugMode, 'handleConnectionStateForTest 仅供测试使用');
-    _handleConnectionState(event);
   }
 
   /// 测试钩子：允许测试从外部注入一个 Isolate 句柄，使断连状态下 send()
@@ -722,6 +642,12 @@ class GrpcConnection {
   /// spawn 与入口函数由测试文件自行负责，这里仅暴露 [_isolate] 的赋值通道。
   @visibleForTesting
   set testIsolate(Isolate? isolate) => _isolate = isolate;
+
+  /// 测试钩子：允许测试从外部触发连接状态处理。
+  @visibleForTesting
+  void handleConnectionStateForTest(ConnectionStateEvent event) {
+    _handleConnectionState(event);
+  }
 
   // ════════════════════════════════════════════════════════════════
   // 清理
@@ -732,7 +658,6 @@ class GrpcConnection {
   /// 统一处理：_sendBuffer drain → PendingPool drain → Isolate 销毁。
   /// 调用方无需额外清理 buffer 或 pool。
   Future<void> _cleanupIsolate() async {
-    _reconnectHandler.drainBuffer('连接已断开');
     _isolateSendPort = null;
     _isolateReceivePort?.close();
     _isolateReceivePort = null;
@@ -741,7 +666,6 @@ class GrpcConnection {
     _isolate?.kill(priority: Isolate.beforeNextEvent);
     _isolate = null;
     // Isolate 已死，pending 永不会完成 → 排空
-    _pool.drain('连接已断开');
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -751,7 +675,6 @@ class GrpcConnection {
   /// 销毁连接 + 关闭所有 StreamController。
   Future<void> dispose() async {
     await _destroyInternal();
-    _pool.cancelLateWindow();
     await _connectionStateController.close();
     await _connectionEventController.close();
     await _reconnectEventController.close();
