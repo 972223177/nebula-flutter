@@ -27,12 +27,15 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
   ///
   /// 设计约束：① 端点不能融入 Scaffold 深底 [seedDeep]（否则右对齐气泡右下角
   /// 边界消失）；② 两端白字（[bubbleText]）WCAG AA ≥ 4.5:1；③ 两端要有
-  /// **明显色相差**——早期 `seed → lerp(seed,accent,0.2)` 两端几乎同紫，肉眼
-  /// 看不出渐变，被判定为"纯紫平底"。
+  /// **明显色相差 + 明度差**——早期 `seed → lerp(seed,accent,0.2)` 两端几乎
+  /// 同紫、看不出渐变，被判定为"纯紫平底"；而 `lerp(seed,accent,0.25)` 起手
+  /// 又整体偏亮，与深紫极光场不匹配、被吐槽"过亮"。
   ///
-  /// 最终取「蓝紫（seed 向极光青绿 accent 插值 0.25）→ 靛紫 seed」：色相从
-  /// 蓝紫平滑过渡到靛紫，色相差肉眼可辨；两端亮度均低于 seedDeep 背景、白字
-  /// 全程达标；配合青绿 [aurora] 光晕保留极光品牌感。明暗两态复用同一渐变。
+  /// 最终取「深靛紫（seed 向 seedDeep 沉 0.38 再向极光青绿 accent 偏移 0.15）
+  /// → 更深靛紫（seed 向 seedDeep 沉 0.72）」：两端整体明显暗于旧版亮蓝紫、
+  /// 更贴合 seedDeep 深紫极光场；色相（蓝紫→靛紫）+ 明度（上亮下暗）双重差
+  /// 肉眼清晰可辨渐变；白字全程达标；配合青绿 [aurora] 光晕保留极光品牌感。
+  /// 明暗两态复用同一渐变。
   final Gradient bubbleGradient;
 
   /// 气泡文字色（己方消息）。
@@ -101,18 +104,24 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
   /// 深青绿前景、[barrier] 取 [AppPalette.barrierDark]。
   factory AuroraColors.fromPalette(AppPalette palette, Brightness brightness) {
     final isDark = brightness == Brightness.dark;
-    // 气泡渐变：顶部 = seed 向极光青绿 accent 插值 0.25 的蓝紫（亮）；
-    // 底部（小圆角 tail）= seed 向 seedDeep 插值 0.2 的深靛紫（暗、但仍明显
-    // 亮于 seedDeep 背景，不融入）。同时具备「色相（蓝紫→靛紫）+ 亮度（上亮下暗）」
+    // 气泡渐变（暗色极光场）：两端整体明显暗于旧版亮蓝紫，更贴合 seedDeep 深紫场。
+    // 顶部 = seed 向 seedDeep 沉 0.38 再向极光青绿 accent 偏移 0.15 的深靛紫（略亮、
+    // 带色相差）；底部（小圆角 tail）= seed 向 seedDeep 沉 0.72 的更深靛紫（暗、但
+    // 仍明显亮于 seedDeep 背景，不融入）。「色相（蓝紫→靛紫）+ 明度（上亮下暗）」
     // 双重差，肉眼清晰可辨渐变；两端白字（bubbleText）全程 WCAG AA ≥ 4.5:1。
     // 规避：auroraGradient（accent→seedDeep）右下融入背景 + 亮青绿起点糊字；
-    // 早期 lerp(seed,accent,0.2) 两端近乎同紫、看不出渐变。
+    // 早期 lerp(seed,accent,0.2) 两端近乎同紫、看不出渐变；lerp(seed,accent,0.25)
+    // 起手又整体偏亮、与深紫极光场不匹配。
     final bubbleGradient = LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
       colors: <Color>[
-        Color.lerp(palette.seed, palette.accent, 0.25)!,
-        Color.lerp(palette.seed, palette.seedDeep, 0.2)!,
+        Color.lerp(
+          Color.lerp(palette.seed, palette.seedDeep, 0.38),
+          palette.accent,
+          0.15,
+        )!,
+        Color.lerp(palette.seed, palette.seedDeep, 0.72)!,
       ],
     );
     return AuroraColors(

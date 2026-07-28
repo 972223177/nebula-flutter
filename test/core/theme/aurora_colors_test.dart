@@ -71,27 +71,50 @@ void main() {
       expect(gradient.colors.last, AppColors.seedDeep);
     });
 
-    test('bubbleGradient 两端有明显色相差且白字可达标（不融入深底）', () {
+    test('bubbleGradient 两端明显色相差 + 明度差且不过亮、白字可达标', () {
       final gradient = AuroraColors.dark.bubbleGradient as LinearGradient;
       expect(gradient.colors.length, 2);
-      // 起点为 seed 向极光青绿 accent 插值 0.25 的蓝紫（顶部，亮）
+      final top = gradient.colors.first;
+      final bottom = gradient.colors.last;
+      // 起点：seed 向 seedDeep 沉 0.38 再向极光青绿 accent 偏移 0.15 的深靛紫
       expect(
-        gradient.colors.first,
-        Color.lerp(AppColors.seed, AppColors.aurora, 0.25),
+        top,
+        Color.lerp(
+          Color.lerp(AppColors.seed, AppColors.seedDeep, 0.38),
+          AppColors.aurora,
+          0.15,
+        ),
       );
-      // 终点为 seed 向 seedDeep 插值 0.2 的深靛紫（底部 tail），明显亮于
+      // 终点：seed 向 seedDeep 沉 0.72 的更深靛紫（底部 tail），明显亮于
       // seedDeep 背景、不融入；而非 seedDeep 本身。
       expect(
-        gradient.colors.last,
-        Color.lerp(AppColors.seed, AppColors.seedDeep, 0.2),
+        bottom,
+        Color.lerp(AppColors.seed, AppColors.seedDeep, 0.72),
       );
-      expect(gradient.colors.last, isNot(AppColors.seedDeep));
+      expect(bottom, isNot(AppColors.seedDeep));
       // 两端须同时具备「色相（蓝紫→靛紫）+ 亮度（上亮下暗）」差，肉眼可辨；
       // 早期 lerp(seed,accent,0.2) 两端近乎同紫、无亮度差被判定为「纯紫平底」。
       expect(
-        _contrast(gradient.colors.first, gradient.colors.last),
-        greaterThanOrEqualTo(1.2),
-        reason: '气泡渐变两端色相+亮度差应肉眼可辨',
+        _contrast(top, bottom),
+        greaterThanOrEqualTo(1.3),
+        reason: '气泡渐变两端色相+亮度差应肉眼可辨（消除"渐变不明显"）',
+      );
+      // 不过亮：两端相对亮度均明显低于旧版亮蓝紫起点（lerp(seed,aurora,0.25)），
+      // 更贴合 seedDeep 深紫极光场（消除"过亮"）。
+      final oldBright = Color.lerp(AppColors.seed, AppColors.aurora, 0.25)!;
+      expect(
+        _relativeLuminance(top),
+        lessThan(_relativeLuminance(oldBright)),
+        reason: '新顶部不应比旧亮蓝紫更亮',
+      );
+      expect(
+        _relativeLuminance(bottom),
+        lessThan(_relativeLuminance(oldBright)),
+      );
+      // 底部仍明显亮于 seedDeep 背景，边界不融入
+      expect(
+        _relativeLuminance(bottom),
+        greaterThan(_relativeLuminance(AppColors.seedDeep) * 2),
       );
       // 两端白字（bubbleText = onDeep 白）对比度均 ≥ 4.5:1（WCAG AA）
       for (final c in gradient.colors) {
