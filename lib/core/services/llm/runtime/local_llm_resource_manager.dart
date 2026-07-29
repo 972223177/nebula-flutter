@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import '../../../../features/model_management/data/models/model_info.dart';
+import '../model_info.dart';
 import '../model_manager.dart';
 import 'llm_model_controller.dart';
 

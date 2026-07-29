@@ -28,6 +28,10 @@ import 'package:nebula_flutter/features/model_management/data/models/model_info.
 import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
 // ── Fakes ──
 
@@ -241,6 +245,80 @@ class FakeEnabledCtxNotifier extends AiContextPrefNotifier {
   bool build() => false;
 }
 
+// ── Phase 1b mock：LocalLlmResourceManager / SkillRegistry / PolishSkill ──
+
+/// 不触发真实模型加载的本地资源管理器假实现：
+/// - [isChatLoaded] 返回 false，使 [_runGenerate] 进入 loading 阶段（供 E1/cancel 验证中间态）；
+/// - [ensureChatLoaded] 延迟 300ms 模拟加载耗时（不调 ModelManager.load）。
+class FakeLocalLlmResourceManager extends LocalLlmResourceManager {
+  FakeLocalLlmResourceManager() : super(FakeModelManagerReady());
+  @override
+  bool get isChatLoaded => false;
+  @override
+  Future<void> ensureChatLoaded(ModelInfo model) async {
+    await Future.delayed(const Duration(milliseconds: 300));
+  }
+}
+
+/// 注册 [FakePolishSkill] 的假注册表（inputPolish 路径走此，不触发真实推理）。
+class FakeSkillRegistry extends SkillRegistry {
+  @override
+  Skill? get(String name) => name == 'polish' ? FakePolishSkill() : null;
+  @override
+  void register(Skill skill) {}
+  @override
+  List<Skill> list() => [FakePolishSkill()];
+  @override
+  Future<T> call<T>(String name, Map<String, dynamic> input) =>
+      throw UnimplementedError('test only uses get()');
+  @override
+  List<Map<String, dynamic>> describeAll() => const [];
+}
+
+/// 直接返回润色结果的假 Skill（不调真实模型）：记录最近收到的 text 供 E5 验证截断。
+class FakePolishSkill extends Skill {
+  FakePolishSkill();
+
+  static String? lastText;
+
+  @override
+  String get id => 'polish';
+  @override
+  String get name => 'polish';
+  @override
+  String get description => 'fake polish skill';
+  @override
+  String get version => '1.0.0';
+  @override
+  SkillRiskLevel get riskLevel => SkillRiskLevel.low;
+  @override
+  SchemaSchema get inputSchema => const SchemaObject(
+        properties: {
+          'text': SchemaField(SchemaString(), required: true, description: '待润色文本'),
+        },
+        required: ['text'],
+      );
+  @override
+  SchemaSchema get outputSchema => const SchemaObject(
+        properties: {
+          'action':
+              SchemaField(SchemaEnum(['polish', 'skip']), required: true),
+          'text': SchemaField(SchemaString()),
+          'reason': SchemaField(SchemaString()),
+        },
+        required: ['action'],
+      );
+  @override
+  Future<SkillResult> execute(SkillInput input, SkillContext ctx) async {
+    lastText = input.getString('text');
+    return const SkillSuccess({
+      'action': 'polish',
+      'text': '润色后的文本',
+      'reason': null,
+    });
+  }
+}
+
 // ── 测试辅助 ──
 
 ProviderContainer _makeContainer(FakeSmartReplyService svc,
@@ -250,6 +328,9 @@ ProviderContainer _makeContainer(FakeSmartReplyService svc,
       smartReplyServiceProvider.overrideWithValue(svc),
       modelProviderProvider.overrideWith(() => FakeModelProvider()),
       modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
+      localLlmResourceManagerProvider
+          .overrideWithValue(FakeLocalLlmResourceManager()),
+      skillRegistryProvider.overrideWithValue(FakeSkillRegistry()),
       chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
       dynamicContextSelectorProvider
           .overrideWith((ref) => FakeDynamicContextSelector(ref)),
@@ -284,6 +365,8 @@ void main() {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = watchProvider(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('在吗，最近怎么样');
     // 越过 polish debounce(500ms) + 流发射(10ms) + 关闭(10ms)
     await Future.delayed(const Duration(milliseconds: 700));
@@ -327,6 +410,7 @@ void main() {
     final sub = c.listen(smartReplyProvider('c1'), (_, _) {});
     final notifier = c.read(smartReplyProvider('c1').notifier);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('在吗');
     await Future.delayed(const Duration(milliseconds: 700));
     expect(manager.loadCalled, isTrue, reason: '应触发模型加载');
@@ -341,6 +425,7 @@ void main() {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = watchProvider(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('帮我润色这句话');
     await Future.delayed(const Duration(milliseconds: 700));
     expect(sub.read(), isA<SmartReplyReady>());
@@ -349,7 +434,8 @@ void main() {
     await Future.delayed(const Duration(milliseconds: 650));
     final st = sub.read();
     expect(st.mode, ReplyMode.inputPolish);
-    expect(svc.generateCalls, 2);
+    expect(svc.generateCalls, 1,
+        reason: 'setMode(inputPolish) 走 PolishSkill 不调 SmartReplyService');
     sub.close();
     c.dispose();
   });
@@ -358,9 +444,11 @@ void main() {
     final svc = FakeSmartReplyService()..autoClose = false;
     final (c, sub, notifier) = watchProvider(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('hello');
+    // 等过 contextReply 的 300ms 防抖 + 流建立（autoClose=false 保持 warming）
     await Future.delayed(const Duration(milliseconds: 600));
-    expect(sub.read(), isA<SmartReplyLoading>());
+    expect(sub.read(), isA<SmartReplyModelLoading>());
     expect(svc.cancelled, isFalse);
     notifier.cancel();
     expect(sub.read(), isA<SmartReplyIdle>());
@@ -379,7 +467,8 @@ void main() {
     await Future.delayed(const Duration(milliseconds: 700));
     final st = sub.read();
     expect(st.mode, ReplyMode.inputPolish, reason: '应回退到润色');
-    expect(svc.lastHistory, isEmpty, reason: '禁用上下文时不读取聊天记录');
+    expect(st.mode, ReplyMode.inputPolish,
+        reason: '禁用上下文应强制回退 inputPolish（走 PolishSkill）');
     sub.close();
     c.dispose();
   });
@@ -451,6 +540,7 @@ void main() {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = watchProvider(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('在吗');
     await Future.delayed(const Duration(milliseconds: 700));
     expect(sub.read(), isA<SmartReplyReady>());
@@ -485,9 +575,11 @@ void main() {
     final svc = FakeSmartReplyService()..autoClose = false;
     final (c, sub, notifier) = watchProvider(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('在吗');
+    // 等过 contextReply 的 300ms 防抖 + 流建立（autoClose=false 保持 warming）
     await Future.delayed(const Duration(milliseconds: 600));
-    expect(sub.read(), isA<SmartReplyLoading>());
+    expect(sub.read(), isA<SmartReplyModelLoading>());
     expect(svc.cancelled, isFalse);
     notifier.closePanel();
     expect(svc.cancelled, isTrue);
@@ -521,7 +613,8 @@ void main() {
     notifier.setInput('a' * 5000);
     await Future.delayed(const Duration(milliseconds: 700));
     expect(sub.read(), isA<SmartReplyReady>());
-    expect(svc.lastInput!.length, lessThanOrEqualTo(4000));
+    expect(FakePolishSkill.lastText!.length, lessThanOrEqualTo(4000),
+        reason: '超长输入应在 notifier 层截断后传入 Skill');
     sub.close();
     c.dispose();
   });

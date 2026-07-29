@@ -54,14 +54,13 @@ class SchemaParser {
     return _validateType(data, schema);
   }
 
-  /// 基础类型校验（number/bool/string）；其它 SchemaNode 子类未知类型视为失败。
+  /// 基础类型校验（string / number / bool）：按节点类型精确分流，
+  /// 取代原「任意 string/num/bool 宽松通过」，避免类型错配误放行（F3 收口）。
   static bool _validateType(Object? data, SchemaNode schema) {
-    // 目前 schema_node 仅定义 SchemaObject/SchemaEnum；此处兜底处理基础类型
-    // 字面量（未来若扩展 SchemaString/SchemaNumber 可在此分流）。当前无对应
-    // 节点类型时按「data 为字符串/数字/布尔」宽松通过以避免误杀。
-    if (schema is SchemaObject || schema is SchemaEnum) {
-      return _validate(data, schema);
-    }
-    return data is String || data is num || data is bool;
+    if (schema is SchemaString) return data is String;
+    if (schema is SchemaNumber) return data is num;
+    if (schema is SchemaBool) return data is bool;
+    // 未知基础节点类型（不应出现）一律拒绝，避免宽松误杀。
+    return false;
   }
 }

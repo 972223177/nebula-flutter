@@ -7,7 +7,7 @@ import 'package:llamadart/llamadart.dart';
 
 import '../../../core/utils/ai_smart_reply_log.dart';
 import '../platform_capability/platform_capability_detector.dart';
-import '../../../features/model_management/data/models/model_info.dart';
+import 'model_info.dart';
 import '../../../features/model_management/data/repositories/model_storage_repository.dart';
 import 'llm_engine_channel.dart';
 import 'llm_memory_gate.dart';

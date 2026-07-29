@@ -24,6 +24,11 @@ import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
 // ── Fakes（复用 Plan 01 模式，不引入 mockito） ──
 
@@ -115,6 +120,67 @@ class FakeSmartReplyService extends SmartReplyService {
   }
 }
 
+/// Phase 1b mock：不触发真实模型加载的本地资源管理器（避免触碰平台通道）。
+class FakeLocalLlmResourceManager extends LocalLlmResourceManager {
+  FakeLocalLlmResourceManager() : super(FakeModelManagerReady());
+  @override
+  bool get isChatLoaded => false;
+  @override
+  Future<void> ensureChatLoaded(ModelInfo model) async {
+    await Future.delayed(const Duration(milliseconds: 300));
+  }
+}
+
+class FakePolishSkill extends Skill {
+  FakePolishSkill();
+  static String? lastText;
+  @override
+  String get id => 'polish';
+  @override
+  String get name => 'polish';
+  @override
+  String get description => 'fake polish skill';
+  @override
+  String get version => '1.0.0';
+  @override
+  SkillRiskLevel get riskLevel => SkillRiskLevel.low;
+  @override
+  SchemaSchema get inputSchema => const SchemaObject(
+        properties: {
+          'text': SchemaField(SchemaString(), required: true, description: '待润色文本'),
+        },
+        required: ['text'],
+      );
+  @override
+  SchemaSchema get outputSchema => const SchemaObject(
+        properties: {
+          'action': SchemaField(SchemaEnum(['polish', 'skip']), required: true),
+          'text': SchemaField(SchemaString()),
+          'reason': SchemaField(SchemaString()),
+        },
+        required: ['action'],
+      );
+  @override
+  Future<SkillResult> execute(SkillInput input, SkillContext ctx) async {
+    lastText = input.getString('text');
+    return const SkillSuccess(<String, dynamic>{'action': 'polish', 'text': '润色后的文本'});
+  }
+}
+
+class FakeSkillRegistry extends SkillRegistry {
+  @override
+  Skill? get(String name) => name == 'polish' ? FakePolishSkill() : null;
+  @override
+  void register(Skill skill) {}
+  @override
+  List<Skill> list() => [FakePolishSkill()];
+  @override
+  Future<T> call<T>(String name, Map<String, dynamic> input) =>
+      throw UnimplementedError('test only uses get()');
+  @override
+  List<Map<String, dynamic>> describeAll() => const [];
+}
+
 class FakeChatNotifier extends ChatNotifier {
   FakeChatNotifier(super.conversationId);
 
@@ -192,6 +258,9 @@ ProviderContainer _makeContainer(FakeSmartReplyService svc) => ProviderContainer
         modelProviderProvider.overrideWith(() => FakeModelProvider()),
         modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
         chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+        localLlmResourceManagerProvider
+            .overrideWithValue(FakeLocalLlmResourceManager()),
+        skillRegistryProvider.overrideWithValue(FakeSkillRegistry()),
         dynamicContextSelectorProvider
             .overrideWith((ref) => FakeDynamicContextSelector(ref)),
         aiContextPrefProvider.overrideWith(() => FakeAiContextNotifier()),
@@ -214,9 +283,10 @@ void main() {
     final svc = FakeSmartReplyService()..autoClose = false;
     final (c, sub, notifier) = _watch(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('在吗');
     await Future.delayed(const Duration(milliseconds: 600));
-    expect(sub.read(), isA<SmartReplyLoading>());
+    expect(sub.read(), isA<SmartReplyModelLoading>());
     expect(svc.cancelled, isFalse);
     c.dispose();
     // dispose 触发 build 内 ref.onDispose → _sub.cancel()
@@ -228,6 +298,7 @@ void main() {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = _watch(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('在吗');
     await Future.delayed(const Duration(milliseconds: 700));
     final before = sub.read();
@@ -264,9 +335,10 @@ void main() {
     final svc = FakeSmartReplyService()..autoClose = false;
     final (c, sub, notifier) = _watch(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('你好');
     await Future.delayed(const Duration(milliseconds: 600));
-    expect(sub.read(), isA<SmartReplyLoading>());
+    expect(sub.read(), isA<SmartReplyModelLoading>());
     notifier.setInput(null);
     expect(sub.read(), isA<SmartReplyIdle>());
     expect(svc.cancelled, isTrue);
@@ -280,6 +352,7 @@ void main() {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = _watch(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('在吗');
     await Future.delayed(const Duration(milliseconds: 700));
     expect(sub.read(), isA<SmartReplyReady>());
@@ -297,11 +370,12 @@ void main() {
     final svc = FakeSmartReplyService()..failWithError = true;
     final (c, sub, notifier) = _watch(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('在吗');
     await Future.delayed(const Duration(milliseconds: 600));
     final st = sub.read();
     expect(st, isA<SmartReplyError>());
-    expect(st, isNot(isA<SmartReplyLoading>()));
+    expect(st, isNot(isA<SmartReplyModelLoading>()));
     sub.close();
     c.dispose();
   });
@@ -311,9 +385,10 @@ void main() {
     final svc = FakeSmartReplyService()..autoClose = false;
     final (c, sub, notifier) = _watch(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('你好');
     await Future.delayed(const Duration(milliseconds: 600));
-    expect(sub.read(), isA<SmartReplyLoading>());
+    expect(sub.read(), isA<SmartReplyModelLoading>());
     notifier.cancel();
     expect(sub.read(), isA<SmartReplyIdle>());
     expect(svc.cancelled, isTrue);
@@ -326,6 +401,7 @@ void main() {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = _watch(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('在吗');
     await Future.delayed(const Duration(milliseconds: 700));
     final st = sub.read();
@@ -342,9 +418,10 @@ void main() {
     final svc = FakeSmartReplyService()..autoClose = false;
     final (c, sub, notifier) = _watch(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('你好');
     await Future.delayed(const Duration(milliseconds: 600));
-    expect(sub.read(), isA<SmartReplyLoading>());
+    expect(sub.read(), isA<SmartReplyModelLoading>());
     notifier.cancel();
     final st = sub.read();
     expect(st, isA<SmartReplyIdle>());
@@ -358,6 +435,7 @@ void main() {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = _watch(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('在吗');
     await Future.delayed(const Duration(milliseconds: 700));
     final ready = sub.read();

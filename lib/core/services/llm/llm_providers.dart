@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/utils/ai_smart_reply_log.dart';
 import 'llm_engine_channel.dart';
 import 'model_manager.dart';
+import 'runtime/local_llm_resource_manager.dart';
+import 'runtime/llamadart_runtime.dart';
 import '../platform_capability/platform_capability_detector.dart';
 import '../../../features/ai/providers/model_setup_notifier.dart';
 import '../../../features/model_management/data/repositories/model_storage_repository.dart';
@@ -109,4 +111,22 @@ final embeddingReadyProvider = StreamProvider<bool>((ref) {
     controller.close();
   });
   return controller.stream;
+});
+
+/// 本地模型资源管理器 Provider（RUNTIME-02，Phase 1b）。
+///
+/// 封装 [ModelManager] 之上的「槽位互斥 + 幂等复用 + 闲置卸载」策略，供 Skill /
+/// Notifier 按需加载 chat/embedding 模型。keepAlive 保证 App 级长活。
+final localLlmResourceManagerProvider = Provider<LocalLlmResourceManager>((ref) {
+  _log.info('创建 LocalLlmResourceManager (槽位互斥/幂等复用)');
+  return LocalLlmResourceManager(ref.watch(modelManagerProvider));
+});
+
+/// LLM 运行时 Provider（Phase 1b）。
+///
+/// 包装 [LlmEngineChannel] 为 [LlmRuntime]，供 Skill 经 [SkillContext.llm] 调用
+/// [LlmRuntime.generate]。keepAlive 保证 App 级长活。
+final llmRuntimeProvider = Provider<LlamadartRuntime>((ref) {
+  _log.info('创建 LlamadartRuntime (Skill 推理入口)');
+  return LlamadartRuntime(ref.watch(llmEngineChannelProvider));
 });

@@ -20,6 +20,15 @@ library;
 abstract class ToolRuntime {
   /// 列出已注册工具名（占位，实现前返回空）。
   List<String> listTools() => const [];
+
+  /// 无副作用空实现（供调用方持有，Phase 2/5 实现前无行为）。
+  const factory ToolRuntime.noop() = _NoopToolRuntime;
+}
+
+class _NoopToolRuntime implements ToolRuntime {
+  const _NoopToolRuntime();
+  @override
+  List<String> listTools() => const [];
 }
 
 /// Agent 执行轨迹追踪（最小向前接口，Phase 5 收口）。
@@ -27,6 +36,15 @@ abstract class ToolRuntime {
 /// 用于记录 Skill 调用链、耗时、输入输出，辅助调试与可观测性。占位方法为空。
 abstract class AgentTracer {
   /// 记录一次事件（占位，实现前无副作用）。
+  void trace(String event, {Map<String, dynamic>? data}) {}
+
+  /// 无副作用空实现。
+  const factory AgentTracer.noop() = _NoopAgentTracer;
+}
+
+class _NoopAgentTracer implements AgentTracer {
+  const _NoopAgentTracer();
+  @override
   void trace(String event, {Map<String, dynamic>? data}) {}
 }
 
@@ -39,5 +57,16 @@ abstract class CancellationToken {
   bool get isCanceled => false;
 
   /// 若已取消则抛异常（占位恒不抛）。
+  void throwIfCanceled() {}
+
+  /// 无副作用空实现。
+  const factory CancellationToken.noop() = _NoopCancellationToken;
+}
+
+class _NoopCancellationToken implements CancellationToken {
+  const _NoopCancellationToken();
+  @override
+  bool get isCanceled => false;
+  @override
   void throwIfCanceled() {}
 }

@@ -51,10 +51,14 @@ class SchemaToGrammar {
   static String _baseGBNF(SchemaNode schema) {
     // 弱模型对多字节 CJK 字符类的字节级掩码会触发 llama.cpp 原生 SIGABRT
     // （见 smart_reply_service.dart grammar 注释），故字符串内容用**任意字符
-    // 通配 `.`** 而非 `[一-鿿…]`，规避该 bug。
-    if (schema is SchemaEnum || schema is SchemaObject) {
-      return _generateGBNF(schema);
+    // 通配 `string`**（GBNF 内置规则）而非 `[一-鿿…]`，规避该 bug。
+    if (schema is SchemaString) return 'string';
+    if (schema is SchemaNumber) {
+      // 数字通配：整数或小数（弱模型可靠子集）。
+      return '[0-9]+ ("." [0-9]+)?';
     }
-    return 'string'; // 默认宽松字符串通配（与 enum/object 之外节点兼容）。
+    if (schema is SchemaBool) return '"true" | "false"';
+    // 未知基础节点（不应出现）退化为 string 通配，避免文法为空使采样失控。
+    return 'string';
   }
 }

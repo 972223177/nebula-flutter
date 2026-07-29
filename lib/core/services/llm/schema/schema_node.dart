@@ -69,6 +69,38 @@ class SchemaEnum extends SchemaNode {
       };
 }
 
+/// 字符串基础节点。
+///
+/// 对应 JSON Schema `{"type":"string"}`。弱模型可靠子集（§11.1.1 / §8.1），
+/// 配合 [SchemaToGrammar] 的 `string` 通配与 [SchemaParser] 的 `String` 校验。
+class SchemaString extends SchemaNode {
+  const SchemaString();
+
+  @override
+  Map<String, dynamic> toJsonSchema() => {'type': 'string'};
+}
+
+/// 数字基础节点。
+///
+/// 对应 JSON Schema `{"type":"number"}`。仅覆盖整数/小数（弱模型可靠子集），
+/// 不引入科学计数法等复杂形态。
+class SchemaNumber extends SchemaNode {
+  const SchemaNumber();
+
+  @override
+  Map<String, dynamic> toJsonSchema() => {'type': 'number'};
+}
+
+/// 布尔基础节点。
+///
+/// 对应 JSON Schema `{"type":"bool"}`，合法取值 `true` / `false`。
+class SchemaBool extends SchemaNode {
+  const SchemaBool();
+
+  @override
+  Map<String, dynamic> toJsonSchema() => {'type': 'bool'};
+}
+
 /// 单个字段：包裹子 [SchemaNode] + 描述 + 是否必填。
 ///
 /// 本身不产出独立 JSON Schema 片段（结构归 [SchemaObject] 组织），仅作为

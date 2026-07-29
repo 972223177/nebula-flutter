@@ -30,9 +30,34 @@ final class SmartReplyIdle extends SmartReplyState {
   const SmartReplyIdle(super.mode, [super.s, super.elapsed]);
 }
 
+/// 模型加载阶段（两阶段 Loading UI 区分用）。
+enum ModelLoadStage {
+  /// 冷加载（chat 模型首次 load）。
+  loading,
+
+  /// 模型已加载，即将生成（预热 / 推理启动前）。
+  warming,
+
+  /// 槽位切换中（chat ↔ embedding）。
+  switching,
+
+  /// 内存不足重试（OOM 门控触发，见 [OomException]）。
+  oomRetry,
+}
+
 /// 预取 debounce 后 / 模型加载中 —— "AI 推理中..." + spinner。
-final class SmartReplyLoading extends SmartReplyState {
-  const SmartReplyLoading(super.mode, [super.s, super.elapsed]);
+///
+/// 以 [stage] 区分 cold 加载 / 预热 / 槽位切换 / OOM 重试，驱动 [SmartReplyBar]
+/// 的 `_ModelLoadingBody` 差异化展示。
+final class SmartReplyModelLoading extends SmartReplyState {
+  final ModelLoadStage stage;
+
+  const SmartReplyModelLoading(
+    this.stage,
+    super.mode, [
+    super.s,
+    super.elapsed,
+  ]);
 }
 
 /// 流结束定稿，候选列表。

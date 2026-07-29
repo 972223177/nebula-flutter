@@ -9,6 +9,7 @@
 /// 一律经 [skill_context_deps.dart] 的最小向前接口声明，不在此引入重依赖。
 library;
 
+import '../model_info.dart';
 import '../runtime/llm_runtime.dart';
 import '../runtime/local_llm_resource_manager.dart';
 import '../schema/schema_node.dart';
@@ -157,6 +158,12 @@ class SkillContext {
   /// 取消令牌（Phase 2/3 实现，当前为最小向前接口）。
   final CancellationToken cancel;
 
+  /// 当前 chat 槽模型（Phase 1b）。供含 LLM 的 Skill 调
+  /// [LocalLlmResourceManager.ensureChatLoaded] 时复用 Notifier 已加载/将要
+  /// 加载的同一模型，保证幂等复用、不重复卸载。为 null 表示未配置 chat 模型
+  /// （Skill 应据此降级或返回 [SkillFailure]）。
+  final ModelInfo? chatModel;
+
   const SkillContext({
     required this.llm,
     required this.tools,
@@ -164,6 +171,7 @@ class SkillContext {
     required this.skills,
     required this.tracer,
     required this.cancel,
+    this.chatModel,
   });
 
   /// 委托注册表调用子 Skill（强类型返回，调用方自定 [T]）。
@@ -179,6 +187,10 @@ class SkillContext {
 abstract class Skill {
   /// Skill 唯一名（如 `'polish'` / `'semantic_search'`）。
   String get name;
+
+  /// Skill 唯一标识（默认等于 [name]；子类可覆盖为更稳定的 id，
+  /// 如 [PolishSkill.id] = `'polish'`）。供审批/缓存键使用。
+  String get id => name;
 
   /// 版本（语义化，如 `'1.0.0'`）。
   String get version;
@@ -203,6 +215,10 @@ abstract class Skill {
 
   /// 依赖的子 Skill 名列表（默认空）。
   List<String> get dependencies => const [];
+
+  /// 是否需要人工审批（UI 拦截）。默认按 [riskLevel] 判定：仅 [SkillRiskLevel.low]
+  /// 免审（如 [PolishSkill]），中/高风险 Skill 需经 [ApprovalManager] 决策。
+  bool get requiresApproval => riskLevel != SkillRiskLevel.low;
 
   /// 执行 Skill。
   Future<SkillResult> execute(SkillInput input, SkillContext ctx);

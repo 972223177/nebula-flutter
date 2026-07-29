@@ -93,29 +93,6 @@ void main() {
       }
     });
 
-    test('inputPolish 生成 应 产出单条润色候选且非空', () async {
-      final mgr = _CapturingFakeModelManager(
-        tokens: '<R>周末一起去爬山怎么样？</R>',
-      );
-      final svc = SmartReplyService(mgr, _FakeOutputFilter());
-      final all = await svc
-          .generate(
-            mode: ReplyMode.inputPolish,
-            history: const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '改下这句'),
-            ],
-            currentInput: '周末去爬山不',
-            polishStyle: PolishStyle.formal,
-            conversationId: 'g2',
-          )
-          .toList();
-      final candidates = all.last.candidates;
-
-      expect(candidates.length, 1);
-      expect(candidates.first.text.trim(), isNotEmpty);
-      expect(candidates.first.text, isNot(contains('注：')));
-    });
-
     test('contextReply 生成 应 经 chat template 注入 system 格式指令', () async {
       final mgr = _CapturingFakeModelManager();
       final svc = SmartReplyService(mgr, _FakeOutputFilter());
@@ -133,30 +110,6 @@ void main() {
       expect(mgr.lastHistory, isNotNull);
       expect(
         mgr.lastHistory!.any((m) => m.content.contains('建议')),
-        isTrue,
-      );
-    });
-
-    test('inputPolish + formal 生成 应 在消息中注入「正式」风格指令', () async {
-      final mgr = _CapturingFakeModelManager(
-        tokens: '<R>您好，请问有什么可以帮您。</R>',
-      );
-      final svc = SmartReplyService(mgr, _FakeOutputFilter());
-      await svc
-          .generate(
-            mode: ReplyMode.inputPolish,
-            history: const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '改下这句'),
-            ],
-            currentInput: '你好',
-            polishStyle: PolishStyle.formal,
-            conversationId: 'g4',
-          )
-          .toList();
-
-      expect(mgr.lastHistory, isNotNull);
-      expect(
-        mgr.lastHistory!.any((m) => m.content.contains('正式')),
         isTrue,
       );
     });

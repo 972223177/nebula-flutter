@@ -66,7 +66,7 @@ class _Body extends StatelessWidget {
 
     final mode = _ModeSwitch(state: state, conversationId: conversationId);
     final content = switch (state) {
-      SmartReplyLoading() => const _StreamingBody(),
+      SmartReplyModelLoading(:final stage) => _ModelLoadingBody(stage: stage),
       SmartReplyReady(:final candidates, :final skipReason) => skipReason != null
           ? _SkipReasonRow(reason: skipReason)
           : _CandidateList(
@@ -329,8 +329,12 @@ class _SkipReasonRow extends StatelessWidget {
 }
 
 /// Loading（spinner + 「AI 推理中...」）。b7 诚实终态：移除伪流式光标。
-class _StreamingBody extends StatelessWidget {
-  const _StreamingBody();
+/// 两阶段加载体（Task C2）：按 [ModelLoadStage] 差异化文案，spinner 暗色走
+/// auroraColors.aurora（与全栈级加载过渡派生一致）。
+class _ModelLoadingBody extends StatelessWidget {
+  final ModelLoadStage stage;
+
+  const _ModelLoadingBody({required this.stage});
 
   @override
   Widget build(BuildContext context) {
@@ -345,6 +349,12 @@ class _StreamingBody extends StatelessWidget {
     final spinnerColor = isDark && auroraColors != null
         ? auroraColors.aurora
         : scheme.primary;
+    final label = switch (stage) {
+      ModelLoadStage.loading => '模型加载中...',
+      ModelLoadStage.warming => 'AI 推理中...',
+      ModelLoadStage.switching => '切换模型中...',
+      ModelLoadStage.oomRetry => '内存不足，正在重试...',
+    };
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -358,7 +368,7 @@ class _StreamingBody extends StatelessWidget {
         ),
         AppSpacing.gapSm,
         Text(
-          'AI 推理中...',
+          label,
           style: textTheme.bodyMedium?.copyWith(
             color: scheme.onSurfaceVariant,
           ),

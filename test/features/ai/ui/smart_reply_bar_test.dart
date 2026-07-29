@@ -232,7 +232,7 @@ void main() {
 
   testWidgets('Loading → 显示「AI 推理中...」', (tester) async {
     await tester.pumpWidget(
-      _build(const SmartReplyLoading(ReplyMode.contextReply)),
+      _build(const SmartReplyModelLoading(ModelLoadStage.warming, ReplyMode.contextReply)),
     );
     expect(find.text('AI 推理中...'), findsOneWidget);
     expect(find.text(_kAiTag), findsNothing);

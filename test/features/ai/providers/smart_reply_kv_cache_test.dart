@@ -210,6 +210,7 @@ void main() {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = _watch(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('在吗');
     await Future.delayed(const Duration(milliseconds: 700));
     expect(sub.read(), isA<SmartReplyReady>());
@@ -226,9 +227,10 @@ void main() {
     final svc = FakeSmartReplyService();
     final (c, sub, notifier) = _watch(svc);
     notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
     notifier.setInput('在吗');
     await Future.delayed(const Duration(milliseconds: 700));
-    notifier.setMode(ReplyMode.inputPolish);
+    notifier.setInput('在吗');
     await Future.delayed(const Duration(milliseconds: 650));
     expect(svc.histories.length, 2, reason: '两次生成均调用');
     // 两次均传入完整 history，验证无状态 create 语义
