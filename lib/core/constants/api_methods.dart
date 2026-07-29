@@ -41,6 +41,10 @@ class ApiMethods {
   static const String externalQueryWeather = 'external/query_weather';
   /// 网页搜索（Serper API），走服务端代理以保护 API Key 和配额。
   static const String externalWebSearch = 'external/web_search';
+  /// 外部服务发现（LLM Agent 工具目录），返回当前可用服务清单及客户端缓存建议。
+  static const String externalListServices = 'external/list_services';
+  /// 外部服务通用调用（LLM Agent 工具执行入口），按 service_id 路由执行。
+  static const String externalCallService = 'external/call_service';
 
   // ── privacy ──
   static const String userSetPrivacy = 'user/setPrivacy';

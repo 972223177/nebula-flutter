@@ -3,7 +3,7 @@ import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 
-/// 外部服务（天气 / 网页搜索）Repository。
+/// 外部服务（天气 / 网页搜索 / 服务发现与通用调用）Repository。
 ///
 /// 所有对外部 API 的调用均通过服务端 gRPC 代理，客户端不持有 API Key，
 /// 配额管理也由服务端统一处理。响应错误码映射：
@@ -11,6 +11,12 @@ import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dar
 /// - 1601 SERVICE_UNAVAILABLE：服务暂时不可用
 /// - 1602 INVALID_CITY：城市不存在
 /// - 1004 RATE_LIMITED：请求过于频繁
+///
+/// 天气 / 搜索为具体服务代理（返回格式化文本，失败按调用方约定返回 null/空串）；
+/// 服务发现（list_services / call_service）为 LLM Agent Function Calling 支撑，
+/// 异常透传（不 try-catch），由调用方（agent）处理 [AppException]：
+/// - 未知 service_id → NOT_FOUND(1003)
+/// - params_json 非法（非 JSON / 非对象 / 缺必填 / 类型不符）→ INVALID_PARAM(1000)
 class ExternalServiceRepository {
   final GrpcCodec _codec;
 
@@ -54,5 +60,54 @@ class ExternalServiceRepository {
       if (e.code == 1600) return '';
       return null;
     }
+  }
+
+  /// 服务发现：拉取当前可用外部服务清单（LLM Agent 工具目录）。
+  ///
+  /// 返回 [ListServicesResponse]，含 [ServiceDescriptor] 列表、客户端缓存建议
+  /// TTL（秒）、完整内容哈希（任一字段变化即变，客户端据此判断是否重拉）。
+  ///
+  /// [category] 按分类过滤（空表示不过滤）；[onlyAvailable] 仅返回可用服务
+  /// （当前所有服务视为可用，字段保留待实时探测）；[ids] 按 id 精确拉取
+  /// （空表示全部）；[searchKeyword] 按 name/description 模糊过滤（空表示不过滤）。
+  ///
+  /// 失败抛 [AppException]，由调用方处理（如重试 / 提示）。
+  Future<ListServicesResponse> listServices({
+    String? category,
+    bool onlyAvailable = false,
+    List<String>? ids,
+    String? searchKeyword,
+  }) {
+    final req = ListServicesRequest(
+      category: category,
+      onlyAvailable: onlyAvailable,
+      ids: ids,
+      searchKeyword: searchKeyword,
+    );
+    return _codec.sendRequest<ListServicesRequest, ListServicesResponse>(
+      method: ApiMethods.externalListServices,
+      request: req,
+      fromBuffer: ListServicesResponse.fromBuffer,
+    );
+  }
+
+  /// 调用指定外部服务（通用 Agent 工具执行入口）。
+  ///
+  /// [serviceId] 为目标服务 id（等于 [ServiceDescriptor.id），[paramsJson]
+  /// 须符合该服务 input_schema_json。返回 result_json 字符串（须符合
+  /// 该服务 output_schema_json）。
+  ///
+  /// 失败抛 [AppException]：未知 service_id → NOT_FOUND(1003)；
+  /// params_json 非法 → INVALID_PARAM(1000)；上游配额/不可用/限流 →
+  /// 复用 SERVICE_UNAVAILABLE / QUOTA_EXCEEDED / RATE_LIMITED。
+  Future<String> callService(String serviceId, String paramsJson) {
+    final req = CallServiceRequest(serviceId: serviceId, paramsJson: paramsJson);
+    return _codec
+        .sendRequest<CallServiceRequest, CallServiceResponse>(
+          method: ApiMethods.externalCallService,
+          request: req,
+          fromBuffer: CallServiceResponse.fromBuffer,
+        )
+        .then((resp) => resp.resultJson);
   }
 }

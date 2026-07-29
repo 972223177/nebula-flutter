@@ -21,6 +21,14 @@ import 'package:protobuf/protobuf.dart' as $pb;
 ///   应用层 PING 与业务消息走在同一数据通道上，端到端真实状态检测
 /// 两者分工：gRPC keepalive 只说明 HTTP/2 帧层面连接通，不代表服务端应用层能正常处理请求；
 /// 应用层 PING 说明整个请求链路（Dispatcher + Handler）正常工作。
+///
+/// 应用层 PING/PONG 语义（D-29, D-32, D-57）：
+/// - Direction.PING 是【客户端主心跳】：在 ChatService.onNext 阶段直接路由、绕过 Dispatcher/认证，
+///   服务端回 Direction.PONG 并刷新在线 TTL（保活）。客户端用 PONG 原样带回的 request_id 与发出的 PING 配对，
+///   判定连接可用；超时（建议 10~15s，对等服务端 keepAliveTimeout 10s 量级）未收到配对 PONG 则触发重连。
+/// - 发送频率：客户端 30~60s（含 Jitter，D-32 防惊群）发送一次；服务端 90s 无 PING 则断开连接。
+/// - 与业务 method "system/ping"（见 Request.method）的区别：本值绕过 Dispatcher/认证、刷新 TTL，用于保活；
+///   system/ping 走完整业务管道、跳过认证但不刷新 TTL，仅作业务链路级探针 / 诊断端点，不用于客户端保活。
 class Direction extends $pb.ProtobufEnum {
   static const Direction DIRECTION_UNSPECIFIED =
       Direction._(0, _omitEnumNames ? '' : 'DIRECTION_UNSPECIFIED');

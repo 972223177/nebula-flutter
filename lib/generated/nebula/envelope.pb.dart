@@ -230,6 +230,10 @@ class Request extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearMethod() => $_clearField(1);
 
+  /// 受支持的 method 含心跳探测 "system/ping"：走完整业务管道（Dispatcher→拦截器→Handler），
+  /// 经 AuthInterceptor.skipMethods 跳过认证、不写请求日志，因此「能用 ⇔ 连接通 且 业务分发层健康」，
+  /// 是业务链路级探针（区别于 Direction.PING：system/ping 不刷新在线 TTL，不用于客户端保活心跳）。
+  /// 适用场景：① 建流后、调 user/login 前的预检；② 服务端健康检查/运维诊断。客户端日常心跳应使用 Direction.PING。
   @$pb.TagNumber(2)
   $core.List<$core.int> get params => $_getN(1);
   @$pb.TagNumber(2)
