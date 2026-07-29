@@ -4,6 +4,7 @@ import 'package:llamadart/llamadart.dart';
 
 import '../../../core/utils/ai_smart_reply_log.dart';
 import '../platform_capability/platform_capability_interface.dart';
+import 'runtime/inference_channel.dart';
 
 /// LLM 推理通道薄封装层。
 ///
@@ -12,7 +13,7 @@ import '../platform_capability/platform_capability_interface.dart';
 /// 超时保护与异常透传（不静默降级）。
 ///
 /// [LlamaEngine] 自行管理后台 Isolate，本类**不**手动 `Isolate.spawn`。
-class LlmEngineChannel {
+class LlmEngineChannel implements InferenceChannel {
   static final _log = const AiSmartReplyLog('LlmEngineChannel');
 
   final LlamaEngine _engine;
@@ -70,6 +71,7 @@ class LlmEngineChannel {
   /// 会吐 `<think>...</think>` 思考块，污染候选解析（09-09 修复：智能回复场景
   /// 不需要推理过程，关闭后可避免「生成失败 / 一串字符串」）。
   /// 投影与 R1 验证结论联动：使用 `c.choices.first.delta.content ?? ''`。
+  @override
   Stream<String> streamChat(
     List<LlamaChatMessage> history, {
     int maxTokens = 256,

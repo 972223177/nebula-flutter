@@ -1,0 +1,96 @@
+import 'dart:async';
+
+import 'package:llamadart/llamadart.dart';
+
+import '../schema/schema_node.dart';
+import '../schema/schema_to_grammar.dart';
+import 'inference_channel.dart';
+import 'llm_runtime.dart';
+
+/// 本地 LLM 运行时（RUNTIME-01 实现）。
+///
+/// 持有 [InferenceChannel]（抽象，测试可注入 [FakeInferenceChannel]）。
+/// 生成时将 [outputSchema]（[SchemaNode]）经 [SchemaToGrammar.toGBNF] 转为
+/// GBNF 受控解码串，注入 `channel.streamChat(..., grammar:)`——从采样层强制
+/// 模型只产出可解析结构，根治弱模型吐符号乱码（替代逐 token 正则）。转出的
+/// GBNF 为空（如未支持的节点）则不加 grammar，退化为非约束流（由上层
+/// [SchemaParser] 兜底）。弱模型 [supportsPlanning] 恒 false。
+///
+/// 本文件为纯 Dart（仅依赖 llamadart 的类型与抽象通道），**不 import
+/// package:flutter**。
+class LlamadartRuntime implements LlmRuntime {
+  final InferenceChannel _channel;
+
+  /// 内部订阅（cancel 时取消），避免孤立流在超时后抛未捕获异常。
+  StreamSubscription<String>? _sub;
+
+  /// 注入推理通道（默认真实 [LlmEngineChannel]，测试注入 Fake）。
+  LlamadartRuntime(this._channel);
+
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) {
+    // 将本地轻量 ChatMessage 映射为 llamadart 的 LlamaChatMessage。
+    final history = messages
+        .map((m) => LlamaChatMessage.fromText(
+              role: _role(m.role),
+              text: m.content,
+            ))
+        .toList(growable: false);
+
+    // outputSchema → GBNF 受控解码串；空串表示无约束（交由 SchemaParser 兜底）。
+    // 后续 Phase 1b 接入 llama.cpp 原生 GBNF 约束解码后，此处可移除 toGBNF 降级
+    // 分支，直接保证所有受支持 Schema 均产出非空 grammar（收口点明确）。
+    final rawGrammar = outputSchema == null
+        ? null
+        : SchemaToGrammar.toGBNF(outputSchema);
+    final effectiveGrammar = (rawGrammar == null || rawGrammar.isEmpty)
+        ? null
+        : rawGrammar;
+
+    final controller = StreamController<String>();
+    // 用 StreamController 包裹底层流，以支持外部 cancel 取消订阅（避免孤立流
+    // 在 30s 超时抛未捕获异常），同时隔绝 cancel 与底层 cancelChat 语义差异。
+    _sub = _channel
+        .streamChat(
+          history,
+          maxTokens: maxTokens,
+          temp: temp,
+          penalty: penalty,
+          grammar: effectiveGrammar,
+        )
+        .listen(
+          (chunk) {
+            if (!controller.isClosed) controller.add(chunk);
+          },
+          onError: (e, st) {
+            if (!controller.isClosed) controller.addError(e, st);
+          },
+          onDone: () {
+            if (!controller.isClosed) controller.close();
+          },
+        );
+    return controller.stream;
+  }
+
+  @override
+  void cancel() {
+    _sub?.cancel();
+    _sub = null;
+  }
+
+  @override
+  bool get supportsPlanning => false;
+
+  /// 将本地角色名映射为 llamadart 枚举（未知角色回退 user）。
+  LlamaChatRole _role(String role) => switch (role) {
+        'system' => LlamaChatRole.system,
+        'assistant' => LlamaChatRole.assistant,
+        _ => LlamaChatRole.user,
+      };
+}

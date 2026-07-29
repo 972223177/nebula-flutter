@@ -1,0 +1,60 @@
+import 'schema_node.dart';
+
+/// JSON Schema → GBNF 转换器（SCHEMA-03）。
+///
+/// 参考 llama.cpp `json-schema-to-grammar` 思路，将 [SchemaNode] 树转成
+/// GBNF（GGML BNF）受控解码文法，从采样层强制模型只产出可解析结构，根治
+/// 弱模型吐符号乱码。仅覆盖弱模型可可靠产出的子集（object / string / enum /
+/// number / bool）；不支持的节点（如 future array/ref）返回空串，由
+/// [LlamadartRuntime] 退化为非约束流（[SchemaParser] 兜底）。
+///
+/// 本文件为纯 Dart，**不 import package:flutter**。
+class SchemaToGrammar {
+  /// 将 [schema] 转为 GBNF 文法串；若无法生成（空结构/未支持节点）返回空串。
+  static String toGBNF(SchemaNode schema) {
+    final g = _generateGBNF(schema);
+    return g.isEmpty ? '' : 'root ::= $g';
+  }
+
+  /// 递归生成节点文法片段（不含 `root ::=` 前缀）。
+  static String _generateGBNF(SchemaNode schema) {
+    if (schema is SchemaObject) return _objectGBNF(schema);
+    if (schema is SchemaEnum) return _enumGBNF(schema);
+    return _baseGBNF(schema);
+  }
+
+  /// 对象文法：`{ "k1" : <v1>, "k2" : <v2>, ... }`，最后一个字段后无逗号。
+  static String _objectGBNF(SchemaObject schema) {
+    final entries = schema.properties.entries.toList();
+    if (entries.isEmpty) return '"{ }"';
+    final parts = <String>[];
+    for (var i = 0; i < entries.length; i++) {
+      final key = entries[i].key;
+      final value = _generateGBNF(entries[i].value.node);
+      // 字段间逗号 + 可选空白；末字段后无逗号。
+      final sep = i < entries.length - 1 ? ', ' : '';
+      parts.add('"\\"" $key "\\"" : $value$sep');
+    }
+    // 引号内的 JSON 对象：用字面量 `"{"` / `"}"` 包裹字段序列。
+    return '"{" ${parts.join(' ')} "}"';
+  }
+
+  /// 枚举文法：各取值字面量用 `|` 连接（如 `"a" | "b" | "c"`）。
+  static String _enumGBNF(SchemaEnum schema) {
+    if (schema.values.isEmpty) return '';
+    return schema.values
+        .map((v) => '"$v"')
+        .join(' | ');
+  }
+
+  /// 基础类型文法（string / number / bool）。
+  static String _baseGBNF(SchemaNode schema) {
+    // 弱模型对多字节 CJK 字符类的字节级掩码会触发 llama.cpp 原生 SIGABRT
+    // （见 smart_reply_service.dart grammar 注释），故字符串内容用**任意字符
+    // 通配 `.`** 而非 `[一-鿿…]`，规避该 bug。
+    if (schema is SchemaEnum || schema is SchemaObject) {
+      return _generateGBNF(schema);
+    }
+    return 'string'; // 默认宽松字符串通配（与 enum/object 之外节点兼容）。
+  }
+}

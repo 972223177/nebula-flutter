@@ -69,34 +69,6 @@ void main() {
     expect(last.candidates.first.text, '回复一');
   });
 
-  test('缓存命中时不再调用 generateStream', () async {
-    final mgr = FakeModelManager();
-    final svc = SmartReplyService(mgr, FakeOutputFilter());
-    final history = [
-      const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-    ];
-    final args = (
-      mode: ReplyMode.contextReply,
-      history: history,
-      conversationId: 'c2',
-    );
-    await svc
-        .generate(
-          mode: args.mode,
-          history: args.history,
-          conversationId: args.conversationId,
-        )
-        .toList();
-    await svc
-        .generate(
-          mode: args.mode,
-          history: args.history,
-          conversationId: args.conversationId,
-        )
-        .toList();
-    expect(mgr.calls, 1);
-  });
-
   test('inputPolish + formal 系统 Prompt 含「更正式」', () async {
     final mgr = FakeModelManager();
     final svc = SmartReplyService(mgr, FakeOutputFilter());

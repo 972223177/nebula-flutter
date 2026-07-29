@@ -79,11 +79,6 @@ class SmartReplyResult {
 class SmartReplyService {
   static final _log = const AiSmartReplyLog('SmartReplyService');
 
-  static const Duration _cacheTtl = Duration(seconds: 5);
-
-  /// 缓存容量上限（LRU 淘汰阈值），防止单例 App 级生命周期内无限增长。
-  static const int _cacheMaxEntries = 50;
-
   /// grammar 总开关。
   ///
   /// ## 当前为 [true]：启用 grammar（受控解码）
@@ -130,15 +125,6 @@ skip ::= "<NONE>" .* "</NONE>"''';
   final ModelManager _manager;
   final OutputFilter _filter;
 
-  /// 智能回复结果缓存：key → (写入时间戳, 候选列表)。
-  ///
-  /// 基于插入序 Map（Dart `{}` 字面量即 [LinkedHashMap]）作为 LRU 序：
-  /// 命中时删除-重插将访问项移到队尾；写入时若超 [_cacheMaxEntries] 淘汰队首
-  /// （最久未访问）项。TTL 5s 语义不变（读取仍按时间戳过期判断）。
-  /// 读写均在主 isolate 事件循环内，无需加锁。
-  final Map<String, (int timestamp, SmartReplyResult result)> _cache =
-      {};
-
   /// 构造注入模型管理器与输出过滤器。
   SmartReplyService(this._manager, this._filter);
 
@@ -152,10 +138,9 @@ skip ::= "<NONE>" .* "</NONE>"''';
   ///
   /// [mode] 回复模式；[history] 完整对话历史（[LlamaChatMessage] 列表）；
   /// [currentInput] 当前用户输入（优先作为 user 消息锚点）；[polishStyle] 润色风格；
-  /// [conversationId] 会话标识（缓存键一部分）。
+  /// [conversationId] 会话标识。
   ///
-  /// 缓存命中（TTL 5s）直接返回缓存结果；否则构建受控解码请求、生成、结构化解析、
-  /// 校验后产出候选。
+  /// 构建受控解码请求、生成、结构化解析、校验后产出候选。
   ///
   /// 错误传播铁律：[ModelManager.generateStream] 异常直接透传，不捕获。
   Stream<SmartReplyResult> generate({
@@ -165,20 +150,6 @@ skip ::= "<NONE>" .* "</NONE>"''';
     PolishStyle? polishStyle,
     required String conversationId,
   }) async* {
-    // 缓存键含 polishStyle：润色模式下切换风格（formal/concise/friendly）会改变
-    // prompt，必须重新生成而非命中旧缓存，否则三种风格输出完全一致（见 bug 复现）。
-    final cacheKey =
-        '$mode:${polishStyle?.name ?? ''}:${currentInput ?? ''}:$conversationId';
-    final cached = _cache[cacheKey];
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (cached != null && now - cached.$1 < _cacheTtl.inMilliseconds) {
-      // 命中：移到队尾以刷新 LRU 顺序。
-      _cache.remove(cacheKey);
-      _cache[cacheKey] = cached;
-      _log.debug('生成命中缓存: mode=$mode input=$currentInput conv=$conversationId');
-      yield cached.$2;
-      return;
-    }
     _log.debug('生成开始: mode=$mode history=${history.length} input=$currentInput conv=$conversationId');
 
     final spec = _buildSpec(mode, history, currentInput, polishStyle);
@@ -240,7 +211,6 @@ skip ::= "<NONE>" .* "</NONE>"''';
       candidates: candidates,
       skipReason: skipReason,
     );
-    _putCache(cacheKey, result);
     yield result;
   }
 
@@ -397,15 +367,6 @@ skip ::= "<NONE>" .* "</NONE>"''';
     final sym = _symbolRe.allMatches(t).length;
     if (sym > 0 && alnum / (alnum + sym) < threshold) return true;
     return false;
-  }
-
-  /// 写入缓存并施加 LRU 容量上限：超 [_cacheMaxEntries] 时淘汰队首
-  /// （最久未访问）项。TTL 5s 语义不变（过期仅作读取判断，不在此回收）。
-  void _putCache(String key, SmartReplyResult result) {
-    _cache[key] = (DateTime.now().millisecondsSinceEpoch, result);
-    while (_cache.length > _cacheMaxEntries) {
-      _cache.remove(_cache.keys.first);
-    }
   }
 
   /// 对解析后的候选列表逐条做敏感词过滤 + 长度限制，返回不可变候选列表。

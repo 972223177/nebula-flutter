@@ -11,6 +11,7 @@ import '../../../features/model_management/data/models/model_info.dart';
 import '../../../features/model_management/data/repositories/model_storage_repository.dart';
 import 'llm_engine_channel.dart';
 import 'llm_memory_gate.dart';
+import 'runtime/llm_model_controller.dart';
 
 /// 模型槽位（D-02）：聊天推理槽 / 语义向量槽。
 ///
@@ -59,7 +60,7 @@ final class ModelLoadStatusError extends ModelLoadStatus {
 ///   推理在跑，新请求 await 前一条流结束（R-2 缓解）。
 /// - 引用计数：load 幂等（同 id 不重复 load，仅 ++），计数归零才 dispose。
 /// - 双槽（D-02）：chat / embedding 各自独立计数、状态器与通道。
-class ModelManager {
+class ModelManager implements LlmModelController {
   static final _log = const AiSmartReplyLog('ModelManager');
 
   /// 是否仍有已加载且未释放的原生引擎（chat/embedding 任一槽）。
@@ -138,6 +139,7 @@ class ModelManager {
   /// [model] 目标模型；[slot] 路由到 chat / embedding 通道；
   /// [contextSize] 上下文窗口（token 数，默认 2048）。
   /// 内存不足或文件缺失时抛 [ModelLoadException]，绝不调用通道 load。
+  @override
   Future<void> load(
     ModelInfo model, {
     required ModelSlot slot,
@@ -291,6 +293,7 @@ class ModelManager {
   }
 
   /// 减少双槽引用计数；各自归零时释放对应原生资源并复位状态。
+  @override
   void unload() {
     _log.debug('unload 调用: chatRef=$_chatRef embedRef=$_embedRef');
     if (_chatRef > 0) _chatRef--;
@@ -568,6 +571,7 @@ class ModelManager {
   bool get embeddingIsReady => _embedChannel.isReady;
 
   /// 引擎是否已加载聊天模型并就绪。
+  @override
   bool get isReady => _channel.isReady;
 
   /// 等待 chat 槽进入可用态（就绪或失败），供多模块并发触发加载时，

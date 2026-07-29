@@ -1,0 +1,51 @@
+/// LLM 运行时抽象（RUNTIME-01）。
+///
+/// 本地/云端推理的上层统一接口：接收对话消息 + 可选 [outputSchema]（结构化
+/// 输出契约），返回增量文本流。[LlamadartRuntime] 为本地实现，将
+/// [outputSchema] 经 [SchemaToGrammar.toGBNF] 转 GBNF 注入底层通道。弱模型
+/// 暂不具规划能力，[supportsPlanning] 恒 false。
+///
+/// 本文件为纯 Dart，**不 import package:flutter**（[ChatMessage] 为轻量值对象）。
+library;
+
+import '../schema/schema_node.dart';
+
+/// 一次推理的单条对话消息（本地轻量类型，不依赖 llamadart 的
+/// [LlamaChatMessage]，避免核心层耦合推理通道具体类型）。
+///
+/// [role] 取 'system' / 'user' / 'assistant'；[content] 为文本。由
+/// [LlamadartRuntime] 在生成时映射为 [LlamaChatMessage]。
+class ChatMessage {
+  /// 角色：'system' / 'user' / 'assistant'。
+  final String role;
+
+  /// 消息文本。
+  final String content;
+
+  const ChatMessage({required this.role, required this.content});
+
+  @override
+  String toString() => 'ChatMessage($role: $content)';
+}
+
+/// LLM 运行时接口。
+abstract class LlmRuntime {
+  /// 流式生成：基于 [messages] 推理，返回增量文本块流。
+  ///
+  /// [outputSchema] 结构化输出契约（如 [SchemaObject]）；非空时实现应将其转
+  /// 为受控解码约束（GBNF）注入底层通道，从源头保证输出可解析。[maxTokens] /
+  /// [temp] / [penalty] 为采样参数。弱模型默认 [temp]=0.3（低温提升确定性）。
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  });
+
+  /// 取消当前进行中的生成（停止底层订阅/关闭流）。
+  void cancel();
+
+  /// 是否支持 Agent 规划能力（弱模型恒 false，云端强模型可 override）。
+  bool get supportsPlanning => false;
+}
