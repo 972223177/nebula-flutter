@@ -62,7 +62,13 @@ class ReplySkill extends Skill {
 
   @override
   SkillCostEstimate get costEstimate =>
-      const SkillCostEstimate(tokens: 256, duration: Duration(seconds: 3), level: SkillCostLevel.moderate);
+      // 预执行静态估值：含至多 12 条历史（截断至 4000 字符）+ 输出 256 tokens，
+      // 取保守上限供 Agent 调度/护栏参考，非精确计量。
+      const SkillCostEstimate(
+        tokens: 1024,
+        duration: Duration(seconds: 3),
+        level: SkillCostLevel.moderate,
+      );
 
   @override
   Future<SkillResult> execute(SkillInput input, SkillContext ctx) async {
@@ -93,36 +99,50 @@ class ReplySkill extends Skill {
     if (chat == null) {
       return const SkillFailure('未配置聊天模型');
     }
-    // 复用 Notifier 已加载/将要加载的同一 chat 模型，保证幂等、不重复卸载。
-    await ctx.resources.ensureChatLoaded(chat);
+    try {
+      // 复用 Notifier 已加载/将要加载的同一 chat 模型，保证幂等、不重复卸载。
+      await ctx.resources.ensureChatLoaded(chat);
 
-    final history = await _messages.listRecentByConversation(convId, limit: 12);
-    final recent = history.reversed.map((m) => m.content).join('\n');
-    final tone = input.getStringOrNull('tone') ?? 'casual';
+      final history = await _messages.listRecentByConversation(
+        convId,
+        limit: 12,
+      );
+      // 仅限条数不限总长：超长单条/连续长文会撑爆本地模型上下文窗口。
+      // 端侧安全，仍截断保护窗口（未来跨进程/云端模型场景亦防 prompt 注入与超窗）。
+      var recent = history.reversed.map((m) => m.content).join('\n');
+      if (recent.length > 4000) {
+        recent = '${recent.substring(0, 4000)}…';
+      }
+      final tone = input.getStringOrNull('tone') ?? 'casual';
 
-    final msgs = [
-      ChatMessage(
-        role: 'system',
-        content: '你是聊天回复助手，依据上下文生成一条$tone语气回复，只输出 JSON。',
-      ),
-      ChatMessage(role: 'user', content: '最近对话:\n$recent'),
-    ];
+      final msgs = [
+        ChatMessage(
+          role: 'system',
+          content: '你是聊天回复助手，依据上下文生成一条$tone语气回复，只输出 JSON。',
+        ),
+        ChatMessage(role: 'user', content: '最近对话:\n$recent'),
+      ];
 
-    final buf = StringBuffer();
-    await for (final chunk in ctx.llm.generate(
-      messages: msgs,
-      outputSchema: outputSchema,
-      maxTokens: 256,
-      temp: 0.7,
-      penalty: 1.2,
-    )) {
-      buf.write(chunk);
+      final buf = StringBuffer();
+      await for (final chunk in ctx.llm.generate(
+        messages: msgs,
+        outputSchema: outputSchema,
+        maxTokens: 256,
+        temp: 0.7,
+        penalty: 1.2,
+      )) {
+        buf.write(chunk);
+      }
+
+      final parsed = SchemaParser.parse(buf.toString(), outputSchema);
+      if (parsed == null) {
+        return const SkillFailure('模型输出无法解析为结构化结果');
+      }
+      return SkillSuccess(parsed);
+      // 资源加载 / DAO / 生成等异常降级为 SkillFailure，避免穿透 Executor 崩 agent 循环；
+      // 取消(StateError 属 Error)不在此捕获，原样上浮。
+    } on Exception catch (e) {
+      return SkillFailure('回复生成失败', e);
     }
-
-    final parsed = SchemaParser.parse(buf.toString(), outputSchema);
-    if (parsed == null) {
-      return const SkillFailure('模型输出无法解析为结构化结果');
-    }
-    return SkillSuccess(parsed);
   }
 }

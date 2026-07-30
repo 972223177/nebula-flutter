@@ -83,6 +83,18 @@ class _FakeMessagesDao implements MessagesDao {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// MessagesDao Fake：listRecentByConversation 抛异常，验证 Skill 降级（WR-1）。
+class _ThrowingMessagesDao implements MessagesDao {
+  @override
+  Future<List<MessageModel>> listRecentByConversation(
+    String conversationId, {
+    int limit = 20,
+  }) async => throw Exception('db down');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 SkillContext _ctx({
   required LlmRuntime llm,
   required LocalLlmResourceManager resources,
@@ -213,6 +225,49 @@ void main() {
       expect(skill.costEstimate.tokens, greaterThan(0));
       // 中风险 Skill 需经 ApprovalManager 决策。
       expect(skill.requiresApproval, isTrue);
+    });
+
+    test('execute listRecentByConversation 抛异常 应 降级 SkillFailure(不崩循环)', () async {
+      final skill = ReplySkill(messages: _ThrowingMessagesDao());
+      final result = await skill.execute(
+        const SkillInput({'conversationId': 'c1'}),
+        _ctx(
+          llm: _CaptureLlmRuntime('{}'),
+          resources: _NoopResourceManager(),
+          chatModel: _model,
+        ),
+      );
+      expect(result, isA<SkillFailure>());
+      expect(result.error, contains('回复生成失败'));
+    });
+
+    test('execute 历史过长 应 截断保护上下文窗口', () async {
+      final long = 'x' * 1000;
+      final dao = _FakeMessagesDao(
+        recent: List.generate(
+          12,
+          (i) => MessageModel(
+            localId: '$i',
+            conversationId: 'c1',
+            senderUid: 1,
+            content: long,
+            clientTs: i,
+          ),
+        ),
+      );
+      final rt = _CaptureLlmRuntime('{"reply":"ok","tone":"casual"}');
+      final skill = ReplySkill(messages: dao);
+      final result = await skill.execute(
+        const SkillInput({'conversationId': 'c1'}),
+        _ctx(llm: rt, resources: _NoopResourceManager(), chatModel: _model),
+      );
+      expect(result, isA<SkillSuccess>());
+      final userMsg = rt.captured!
+          .firstWhere((m) => m.role == 'user')
+          .content;
+      // 12*1000 字符被截断到 4000 + 省略号，前缀约 6 字符，总长有界。
+      expect(userMsg, endsWith('…'));
+      expect(userMsg.length, lessThanOrEqualTo(4100));
     });
   });
 }

@@ -60,6 +60,27 @@ class _FakeMessagesDao implements MessagesDao {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// 记录最后一次 searchByContent 收到的 limit，验证钳制（INFO-1）。
+class _RecordingMessagesDao implements MessagesDao {
+  int? lastLimit;
+  final List<MessageSearchResult> search;
+
+  _RecordingMessagesDao({this.search = const []});
+
+  @override
+  Future<List<MessageSearchResult>> searchByContent(
+    String query, {
+    String? conversationId,
+    int limit = 50,
+  }) async {
+    lastLimit = limit;
+    return search;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 SkillContext _ctx({
   required LlmRuntime llm,
   required LocalLlmResourceManager resources,
@@ -142,6 +163,29 @@ void main() {
       expect(skill.version, '1.0.0');
       expect(skill.description, isNotEmpty);
       expect(skill.involvesLLM, isFalse);
+    });
+
+    test('execute limit 为负 应 钳制为正值后传给 DAO', () async {
+      final dao = _RecordingMessagesDao(
+        search: const [
+          MessageSearchResult(
+            localId: 'l1',
+            conversationId: 'c1',
+            senderUid: 7,
+            sortKey: 1,
+            content: 'hello',
+            snippet: 'hello',
+          ),
+        ],
+      );
+      final skill = SearchHistorySkill(messages: dao);
+      final result = await skill.execute(
+        const SkillInput({'query': 'hello', 'limit': -5}),
+        _ctx(llm: _ThrowingLlmRuntime(), resources: _NoopResourceManager()),
+      );
+      expect(result, isA<SkillSuccess>());
+      // -5 clamp 到 1（下限），而非传入负数触发 SQLite LIMIT -5。
+      expect(dao.lastLimit, 1);
     });
   });
 }

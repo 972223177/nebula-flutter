@@ -76,7 +76,7 @@ class SearchHistorySkill extends Skill {
       return const SkillSuccess({'count': 0, 'hits': <Map<String, dynamic>>[]});
     }
     final convId = input.getStringOrNull('conversationId');
-    final limit = (input.getOrNull<num>('limit') ?? 20).toInt();
+    final limit = (input.getOrNull<num>('limit') ?? 20).toInt().clamp(1, 200);
 
     final results = await _messages.searchByContent(
       query,
