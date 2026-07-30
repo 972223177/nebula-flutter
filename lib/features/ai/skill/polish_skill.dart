@@ -10,8 +10,9 @@ import '../data/output_filter.dart';
 /// 消除原 [SmartReplyService] 内的 `<R>/<NONE>` 标签泄漏问题：输出结构完全由
 /// [outputSchema] → GBNF 强制约束、[SchemaParser] 解析，不再手写字符串匹配。
 ///
-/// 风险等级 [SkillRiskLevel.low] → [Skill.requiresApproval] 默认 false，无需
-/// 人工审批（UI 审批框架见 `approval_manager.dart`，为后续高风险 Skill 预留）。
+/// 风险等级 [SkillRiskLevel.low]，但因触发 LLM 推理，[Skill.requiresApproval]
+/// 经 [involvesLLM] 默认为 true，首次调用需经 [ApprovalManager] 弹窗审批
+/// （UI 审批框架见 `approval_manager.dart`）；后续高风险 Skill 沿用同一闸门。
 class PolishSkill extends Skill {
   final OutputFilter outputFilter;
 

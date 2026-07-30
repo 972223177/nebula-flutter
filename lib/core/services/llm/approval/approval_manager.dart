@@ -81,12 +81,12 @@ class ApprovalManager {
 
   /// 请求审批。三层逻辑：
   ///
-  /// 1. 已缓存（允许一次）→ 直接返回；
+  /// 1. 已缓存（永久信任）→ 直接返回；
   /// 2. [trustAll] → [ApprovalApproved]；
   /// 3. Layer2：per-skill 信任命中（[approvalPreferencesProvider.trustedSkills]）→
   ///    [ApprovalApproved]；
-  /// 4. [Skill.involvesLLM] == false → [ApprovalApproved]（纯计算 Skill 免审）；
-  /// 5. 涉 LLM 且未信任 → 弹窗（[dialogHandler]），无 handler 视为拒绝。
+  /// 4. [Skill.requiresApproval] == false → [ApprovalApproved]（低风险纯计算 Skill 免审）；
+  /// 5. 需审批且未信任 → 弹窗（[dialogHandler]），无 handler 视为拒绝。
   Future<ApprovalDecision> request(SkillCall call) async {
     final cached = _cache[call.skill.id];
     if (cached != null) return cached;
@@ -100,16 +100,20 @@ class ApprovalManager {
       return const ApprovalApproved();
     }
 
-    // Layer 3：非 LLM Skill 自动放行（如 SearchHistorySkill）。
-    if (!call.skill.involvesLLM) return const ApprovalApproved();
+    // Layer 3：无需审批的 Skill 自动放行（低风险纯计算，如 SearchHistorySkill）。
+    if (!call.skill.requiresApproval) return const ApprovalApproved();
 
-    // 涉 LLM 且未信任 → 弹窗；无 handler 视为拒绝。
+    // 需审批且未信任 → 弹窗；无 handler 视为拒绝。
     final decision = await dialogHandler?.call(call) ?? const ApprovalRejected();
     if (decision is ApprovalApproved && decision.trustForever && ref != null) {
       // 用户选择永久信任 → 回写偏好，后续同 Skill 走 Layer2 自动通过。
       ref!.read(approvalPreferencesProvider.notifier).trustSkill(call.skill.id);
     }
-    if (decision.approved) _cache[call.skill.id] = decision;
+    // 仅「永久信任」进内存缓存；「允许一次」每次重新弹窗（WR-01 修复：
+    // 旧逻辑对 approved 一律缓存，使「允许一次」退化为永久免审）。
+    if (decision is ApprovalApproved && decision.trustForever) {
+      _cache[call.skill.id] = decision;
+    }
     return decision;
   }
 

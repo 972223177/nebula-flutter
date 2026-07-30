@@ -108,6 +108,32 @@ class _NoLlmSkill extends Skill {
       const SkillSuccess({});
 }
 
+/// 高风险纯计算 Skill（不触发 LLM，但 [riskLevel] 高），用于验证
+/// 闸门基于 [Skill.requiresApproval] 而非仅 [involvesLLM]（IN-01 回归）。
+class _HighRiskNoLlmSkill extends Skill {
+  @override
+  String get name => 'risky-noop';
+
+  @override
+  String get version => '1.0.0';
+
+  @override
+  String get description => '高风险纯计算测试 Skill';
+
+  @override
+  SkillRiskLevel get riskLevel => SkillRiskLevel.high;
+
+  @override
+  SchemaSchema get inputSchema => const SchemaObject(properties: {});
+
+  @override
+  SchemaSchema get outputSchema => const SchemaObject(properties: {});
+
+  @override
+  Future<SkillResult> execute(SkillInput input, SkillContext ctx) async =>
+      const SkillSuccess({});
+}
+
 void main() {
   group('ApprovalManager 三层逻辑', () {
     test('Layer 1 全局 trustAll 直接放行且不弹窗', () async {
@@ -138,6 +164,19 @@ void main() {
       expect(dialogCalled, isFalse, reason: '非 LLM Skill 不应触发弹窗');
     });
 
+    test('高风险纯计算 Skill 经 requiresApproval 闸门弹窗（IN-01 回归）', () async {
+      var dialogCalled = false;
+      final manager = ApprovalManager(
+        dialogHandler: (call) async {
+          dialogCalled = true;
+          return const ApprovalRejected();
+        },
+      );
+      final decision = await manager.request(SkillCall(_HighRiskNoLlmSkill(), {}));
+      expect(dialogCalled, isTrue, reason: '高风险非 LLM Skill 不应被直接放行');
+      expect(decision, isA<ApprovalRejected>());
+    });
+
     test('涉及 LLM 的 Skill 弹窗，拒绝则不批准', () async {
       var dialogCalled = false;
       final manager = ApprovalManager(
@@ -152,12 +191,12 @@ void main() {
       expect(decision.approved, isFalse);
     });
 
-    test('弹窗允许一次后缓存，二次请求不再弹窗', () async {
+    test('弹窗永久信任后缓存，二次请求不再弹窗', () async {
       var calls = 0;
       final manager = ApprovalManager(
         dialogHandler: (call) async {
           calls++;
-          return const ApprovalApproved();
+          return const ApprovalApproved(trustForever: true);
         },
       );
       final skill = PolishSkill(outputFilter: OutputFilter());
@@ -165,7 +204,22 @@ void main() {
       final second = await manager.request(SkillCall(skill, {}));
       expect(first, isA<ApprovalApproved>());
       expect(second, isA<ApprovalApproved>());
-      expect(calls, 1, reason: '允许一次后应走缓存，不再弹窗');
+      expect((second as ApprovalApproved).trustForever, isTrue);
+      expect(calls, 1, reason: '永久信任后应走缓存，不再弹窗');
+    });
+
+    test('弹窗允许一次不缓存，二次请求重新弹窗', () async {
+      var calls = 0;
+      final manager = ApprovalManager(
+        dialogHandler: (call) async {
+          calls++;
+          return const ApprovalApproved(); // 允许一次（trustForever 默认 false）
+        },
+      );
+      final skill = PolishSkill(outputFilter: OutputFilter());
+      await manager.request(SkillCall(skill, {}));
+      await manager.request(SkillCall(skill, {}));
+      expect(calls, 2, reason: '允许一次不应进缓存，二次请求重新弹窗');
     });
 
     test('无 dialogHandler 时涉及 LLM Skill 视为拒绝', () async {
@@ -174,12 +228,12 @@ void main() {
       expect(decision, isA<ApprovalRejected>());
     });
 
-    test('clearCache 清除允许一次缓存', () async {
+    test('clearCache 清除永久信任缓存', () async {
       var calls = 0;
       final manager = ApprovalManager(
         dialogHandler: (call) async {
           calls++;
-          return const ApprovalApproved();
+          return const ApprovalApproved(trustForever: true);
         },
       );
       final skill = PolishSkill(outputFilter: OutputFilter());

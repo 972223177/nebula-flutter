@@ -27,6 +27,9 @@ import 'package:nebula_flutter/features/model_management/providers/model_provide
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 import 'package:nebula_flutter/core/services/llm/model_info.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_preferences.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_preferences_notifier.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
@@ -252,6 +255,16 @@ class FakeDynamicContextSelector extends DynamicContextSelector {
   }
 }
 
+/// 测试用 ApprovalPreferences Notifier：不读 SharedPreferences，返回默认偏好，
+/// 使 [ApprovalManager] Layer2 读取不抛。与 smart_reply_provider_test 一致——
+/// 本 harness 已定义 [FakePolishSkill]，一旦有测试触发润色路径
+/// （_runPolishViaSkill → approvalManagerProvider.request()），缺此 override 会
+/// 在 Layer2 抛异常卡死，复现 provider_test 同款回归。
+class _FakeApprovalPrefsNotifier extends ApprovalPreferencesNotifier {
+  @override
+  ApprovalPreferences build() => const ApprovalPreferences();
+}
+
 ProviderContainer _makeContainer(FakeSmartReplyService svc) => ProviderContainer(
       overrides: [
         smartReplyServiceProvider.overrideWithValue(svc),
@@ -264,6 +277,8 @@ ProviderContainer _makeContainer(FakeSmartReplyService svc) => ProviderContainer
         dynamicContextSelectorProvider
             .overrideWith((ref) => FakeDynamicContextSelector(ref)),
         aiContextPrefProvider.overrideWith(() => FakeAiContextNotifier()),
+        approvalPreferencesProvider
+            .overrideWith(() => _FakeApprovalPrefsNotifier()),
       ],
     );
 

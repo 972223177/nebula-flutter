@@ -216,9 +216,10 @@ abstract class Skill {
   /// 依赖的子 Skill 名列表（默认空）。
   List<String> get dependencies => const [];
 
-  /// 是否需要人工审批（UI 拦截）。默认按 [riskLevel] 判定：仅 [SkillRiskLevel.low]
-  /// 免审（如 [PolishSkill]），中/高风险 Skill 需经 [ApprovalManager] 决策。
-  bool get requiresApproval => riskLevel != SkillRiskLevel.low;
+  /// 是否需要人工审批（UI 拦截）。默认按风险等级与是否调用 LLM 判定：
+  /// [SkillRiskLevel.low] 且 [involvesLLM] == false 的纯计算 Skill 免审；
+  /// 中/高风险或触发 LLM 推理的 Skill 需经 [ApprovalManager] 决策。
+  bool get requiresApproval => riskLevel != SkillRiskLevel.low || involvesLLM;
 
   /// 执行 Skill。
   Future<SkillResult> execute(SkillInput input, SkillContext ctx);

@@ -326,8 +326,9 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// 输入润色分支（Phase 1b）：经 [PolishSkill]（Schema 驱动）生成，取代原
   /// [SmartReplyService] 的 `<R>/<NONE>` 标签解析路径。
   ///
-  /// 审批拦截：[PolishSkill] 风险 low 由 [Skill.requiresApproval] 默认 false 免审；
-  /// 拦截逻辑为后续高风险 Skill 预留（[ApprovalManager]）。
+  /// 审批拦截：[PolishSkill] 因 [involvesLLM] 触发 LLM，[Skill.requiresApproval]
+  /// 默认为 true，首次调用需经 [ApprovalManager] 弹窗审批；拦截逻辑对后续
+  /// 高风险 Skill 同样生效。
   /// 取消/超时：取消经 [cancel] → [SmartReplyService.cancel] → [ModelManager.cancelChat]
   /// 取消 chat 槽推理（PolishSkill 复用同一 chat 槽），故能中断；超时经 [Future.timeout]
   /// 兜底保护。
@@ -405,6 +406,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         );
       }
     } on OomException {
+      if (!ref.mounted || !_panelOpen) return; // 与 contextReply 路径一致：面板关闭后不写状态
       state = SmartReplyModelLoading(ModelLoadStage.oomRetry, _mode, _polishStyle);
     } on TimeoutException {
       state = SmartReplyError('生成超时', _mode, _polishStyle, _genElapsed());

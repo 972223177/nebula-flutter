@@ -30,6 +30,9 @@ import 'package:nebula_flutter/features/model_management/data/repositories/model
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_preferences.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_preferences_notifier.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
@@ -321,6 +324,14 @@ class FakePolishSkill extends Skill {
 
 // ── 测试辅助 ──
 
+/// 测试用 ApprovalPreferences Notifier：不读 SharedPreferences，返回默认偏好，
+/// 使 [ApprovalManager] Layer2 读取不抛。Phase 4 起 Manager 经 ref 读偏好，
+/// 测试容器若不提供本 override，request() 会在 Layer2 抛异常卡死 polish 流程。
+class _FakeApprovalPrefsNotifier extends ApprovalPreferencesNotifier {
+  @override
+  ApprovalPreferences build() => const ApprovalPreferences();
+}
+
 ProviderContainer _makeContainer(FakeSmartReplyService svc,
     {bool disableCtx = false}) {
   return ProviderContainer(
@@ -336,6 +347,8 @@ ProviderContainer _makeContainer(FakeSmartReplyService svc,
           .overrideWith((ref) => FakeDynamicContextSelector(ref)),
       aiContextPrefProvider.overrideWith(() =>
           disableCtx ? FakeDisabledCtxNotifier() : FakeEnabledCtxNotifier()),
+      approvalPreferencesProvider
+          .overrideWith(() => _FakeApprovalPrefsNotifier()),
     ],
   );
 }
