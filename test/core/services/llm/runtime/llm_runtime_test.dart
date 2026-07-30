@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 
+import 'package:nebula_flutter/core/services/llm/runtime/cloud_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/inference_channel.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llamadart_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
@@ -45,7 +46,72 @@ class FakeInferenceChannel implements InferenceChannel {
   }
 }
 
+/// 仅实现抽象方法、未 override 任何规划 getter 的最小具体子类，用于
+/// 验证 [LlmRuntime.isPlanningImplemented] 的默认语义（D4 契约硬化）。
+class _StubRuntime extends LlmRuntime {
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) =>
+      const Stream.empty();
+
+  @override
+  void cancel() {}
+}
+
+/// 声明 supportsPlanning=true 但**未** override isPlanningImplemented 的子类，
+/// 用于验证 C1 护栏：仅声明规划意图不会让 isPlanningImplemented 误成 true。
+class _PlanningDeclaredRuntime extends LlmRuntime {
+  @override
+  bool get supportsPlanning => true;
+
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) =>
+      const Stream.empty();
+
+  @override
+  void cancel() {}
+}
+
 void main() {
+  group('D4 契约 isPlanningImplemented getter 默认行为（Phase 2 Nyquist 补测）', () {
+    test('LlmRuntime 默认 isPlanningImplemented=false', () {
+      final rt = _StubRuntime();
+      expect(rt.supportsPlanning, isFalse);
+      expect(rt.isPlanningImplemented, isFalse);
+    });
+
+    test('仅声明 supportsPlanning=true 而不 override 时 isPlanningImplemented 仍为 false（C1 护栏）', () {
+      final rt = _PlanningDeclaredRuntime();
+      expect(rt.supportsPlanning, isTrue);
+      // 关键硬化契约：声明意图不等于能力已落地，回落 IntentMapStrategy 而非规划路径。
+      expect(rt.isPlanningImplemented, isFalse);
+    });
+
+    test('LlamadartRuntime.isPlanningImplemented=false', () {
+      final rt = LlamadartRuntime(FakeInferenceChannel());
+      expect(rt.supportsPlanning, isFalse);
+      expect(rt.isPlanningImplemented, isFalse);
+    });
+
+    test('CloudRuntime 意图声明 supportsPlanning=true 但 isPlanningImplemented=false', () {
+      final rt = CloudRuntime();
+      expect(rt.supportsPlanning, isTrue);
+      // 占位态：能力事实为未实现，路由据此回落 IntentMapStrategy。
+      expect(rt.isPlanningImplemented, isFalse);
+    });
+  });
+
   test('LlamadartRuntime 实现 LlmRuntime 且 supportsPlanning=false', () {
     final rt = LlamadartRuntime(FakeInferenceChannel());
     expect(rt, isA<LlmRuntime>());
