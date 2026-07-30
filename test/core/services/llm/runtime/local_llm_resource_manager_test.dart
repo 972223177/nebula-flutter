@@ -121,4 +121,29 @@ void main() {
     expect(ctrl.calls, contains('unload:chat'));
     expect(ctrl.currentSlot, isNull);
   });
+
+  group('G3 就绪态 getter（isChatLoaded / isEmbeddingLoaded）（Phase 1a Nyquist 补测）', () {
+    test('ensureChatLoaded 后 isChatLoaded=true 且 isEmbeddingLoaded=false', () async {
+      final mgr = LocalLlmResourceManager(FakeLlmModelController());
+      await mgr.ensureChatLoaded(chatModel);
+      expect(mgr.isChatLoaded, isTrue);
+      expect(mgr.isEmbeddingLoaded, isFalse);
+    });
+
+    test('ensureEmbeddingLoaded 后 isEmbeddingLoaded=true 且 isChatLoaded=false',
+        () async {
+      final mgr = LocalLlmResourceManager(FakeLlmModelController());
+      await mgr.ensureEmbeddingLoaded(embedModel);
+      expect(mgr.isEmbeddingLoaded, isTrue);
+      expect(mgr.isChatLoaded, isFalse);
+    });
+
+    test('dispose 后两者均 false', () async {
+      final mgr = LocalLlmResourceManager(FakeLlmModelController());
+      await mgr.ensureChatLoaded(chatModel);
+      await mgr.dispose();
+      expect(mgr.isChatLoaded, isFalse);
+      expect(mgr.isEmbeddingLoaded, isFalse);
+    });
+  });
 }

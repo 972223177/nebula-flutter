@@ -19,12 +19,18 @@ class FakeSkill extends Skill {
   String get description => '用于测试的最小 Skill';
 
   @override
-  SchemaSchema get inputSchema =>
-      const SchemaObject(properties: {'q': SchemaField(SchemaEnum(['x']))});
+  SchemaSchema get inputSchema => const SchemaObject(
+    properties: {
+      'q': SchemaField(SchemaEnum(['x'])),
+    },
+  );
 
   @override
-  SchemaSchema get outputSchema =>
-      const SchemaObject(properties: {'r': SchemaField(SchemaEnum(['y']))});
+  SchemaSchema get outputSchema => const SchemaObject(
+    properties: {
+      'r': SchemaField(SchemaEnum(['y'])),
+    },
+  );
 
   @override
   Future<SkillResult> execute(SkillInput input, SkillContext ctx) async {
@@ -45,8 +51,7 @@ final class _NoopRuntime extends LlmRuntime {
     int maxTokens = 256,
     double temp = 0.3,
     double penalty = 1.2,
-  }) =>
-      const Stream<String>.empty();
+  }) => const Stream<String>.empty();
   @override
   void cancel() {}
   @override
@@ -57,6 +62,40 @@ final class _NoopRuntime extends LlmRuntime {
 final class _NoopResources implements LocalLlmResourceManager {
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+/// [Skill] 默认元数据契约断言用的极简子类（仅实现抽象 getter，其余走默认）。
+class _MinimalSkill extends Skill {
+  @override
+  String get name => 'minimal';
+  @override
+  String get version => '1.0.0';
+  @override
+  String get description => 'minimal skill default assertions';
+  @override
+  SchemaSchema get inputSchema => const SchemaObject(properties: {});
+  @override
+  SchemaSchema get outputSchema => const SchemaObject(properties: {});
+  @override
+  Future<SkillResult> execute(SkillInput input, SkillContext ctx) async =>
+      const SkillSuccess({});
+}
+
+/// 仅回显输入、供 G2 委托测试的子 Skill。
+class _EchoSkill extends Skill {
+  @override
+  String get name => 'echo';
+  @override
+  String get version => '1.0.0';
+  @override
+  String get description => 'echo skill';
+  @override
+  SchemaSchema get inputSchema => const SchemaObject(properties: {});
+  @override
+  SchemaSchema get outputSchema => const SchemaObject(properties: {});
+  @override
+  Future<SkillResult> execute(SkillInput input, SkillContext ctx) async =>
+      SkillSuccess({'x': input.getStringOrNull('x') ?? 0, 'echoed': true});
 }
 
 void main() {
@@ -94,6 +133,39 @@ void main() {
     const est = SkillCostEstimate.zero;
     expect(est.tokens, 0);
     expect(est.level, SkillCostLevel.trivial);
+  });
+
+  group('G1 Skill 抽象默认元数据契约（Phase 1a Nyquist 补测）', () {
+    final skill = _MinimalSkill();
+    test('involvesLLM 默认 false', () => expect(skill.involvesLLM, isFalse));
+    test('riskLevel 默认 low', () => expect(skill.riskLevel, SkillRiskLevel.low));
+    test(
+      'costEstimate 默认 zero',
+      () => expect(skill.costEstimate, SkillCostEstimate.zero),
+    );
+    test('id 默认等于 name', () => expect(skill.id, 'minimal'));
+    test('dependencies 默认空', () => expect(skill.dependencies, isEmpty));
+    test(
+      'requiresApproval 默认 false（low 且非 LLM）',
+      () => expect(skill.requiresApproval, isFalse),
+    );
+  });
+
+  group('G2 SkillContext.callSkill 委托转发（Phase 1a Nyquist 补测）', () {
+    test('ctx.callSkill<T> 转发至 skills.call<T>', () async {
+      final registry = InMemorySkillRegistry()..register(_EchoSkill());
+      final ctx = SkillContext(
+        llm: _NoopRuntime(),
+        tools: _NoopTools(),
+        resources: _NoopResources(),
+        skills: registry,
+        tracer: _NoopTracer(),
+        cancel: _NoopCancel(),
+      );
+      final Map<String, dynamic> result = await ctx
+          .callSkill<Map<String, dynamic>>('echo', {'x': 'hello'});
+      expect(result, {'x': 'hello', 'echoed': true});
+    });
   });
 }
 

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 
+import 'package:nebula_flutter/core/services/llm/runtime/oom_exception.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/oom_monitor.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
 
@@ -70,5 +71,17 @@ void main() {
     expect(events, isEmpty);
     await sub.cancel();
     monitor.dispose();
+  });
+
+  group('G4 OomException 结构（Phase 1a Nyquist 补测）', () {
+    test('携带 severity / availableBytes / message', () {
+      final e = OomException(OomSeverity.critical, 4 * 1024 * 1024);
+      expect(e.severity, OomSeverity.critical);
+      expect(e.availableBytes, 4 * 1024 * 1024);
+      expect(e.message, contains('critical'));
+      expect(e.message, contains('4MB'));
+      expect(e, isA<Exception>());
+      expect(e.toString(), e.message);
+    });
   });
 }

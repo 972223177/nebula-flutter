@@ -44,4 +44,20 @@ void main() {
     // root 规则前缀存在。
     expect(g, startsWith('root ::='));
   });
+
+  group('G6 标量类型 GBNF（Phase 1a Nyquist 补测）', () {
+    test('SchemaString → string', () {
+      expect(SchemaToGrammar.toGBNF(const SchemaString()), 'root ::= string');
+    });
+
+    test('SchemaNumber → [0-9]+ ("." [0-9]+)?', () {
+      expect(SchemaToGrammar.toGBNF(const SchemaNumber()),
+          'root ::= [0-9]+ ("." [0-9]+)?');
+    });
+
+    test('SchemaBool → "true" | "false"', () {
+      expect(SchemaToGrammar.toGBNF(const SchemaBool()),
+          'root ::= "true" | "false"');
+    });
+  });
 }

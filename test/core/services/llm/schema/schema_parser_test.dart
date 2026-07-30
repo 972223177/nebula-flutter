@@ -45,4 +45,35 @@ void main() {
     const response = '[{"text":"ok"}]';
     expect(SchemaParser.parse(response, _polishSchema), isNull);
   });
+
+  group('G5 嵌套 SchemaObject 校验（Phase 1a Nyquist 补测）', () {
+    final nestedSchema = const SchemaObject(
+      required: ['outer'],
+      properties: {
+        'outer': SchemaField(
+          SchemaObject(
+            required: ['inner'],
+            properties: {
+              'inner': SchemaField(SchemaEnum(['a', 'b']), required: true),
+            },
+          ),
+          required: true,
+        ),
+      },
+    );
+
+    test('嵌套结构合法时解析成功', () {
+      final r = SchemaParser.parse('{"outer":{"inner":"a"}}', nestedSchema);
+      expect(r, isNotNull);
+      expect(r!['outer']['inner'], 'a');
+    });
+
+    test('嵌套必填缺失时返回 null', () {
+      expect(SchemaParser.parse('{"outer":{}}', nestedSchema), isNull);
+    });
+
+    test('嵌套 enum 越界时返回 null', () {
+      expect(SchemaParser.parse('{"outer":{"inner":"z"}}', nestedSchema), isNull);
+    });
+  });
 }
