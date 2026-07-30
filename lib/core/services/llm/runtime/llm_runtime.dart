@@ -51,9 +51,11 @@ abstract class LlmRuntime {
 
   /// 规划能力是否**已真实实现**。
   ///
-  /// C1 收敛判据（Phase 2）：仅 [supportsPlanning] 为 true 不代表规划已可用——
-  /// 占位态（如 Phase 6 前未实现的 [CloudRuntime]）会令 [generate] 抛
-  /// [UnsupportedError]。默认与 [supportsPlanning] 一致；真实实现后 override 为
-  /// true 即可令 [AgentHub] 自动升级 [AdaptiveRoutingStrategy]（AgentHub 零改动）。
-  bool get isPlanningImplemented => supportsPlanning;
+  /// C1 收敛判据（Phase 2/6 硬化）：仅 [supportsPlanning] 为 true 不代表规划已可用——
+  /// 占位态（如 [CloudRuntime]）会令 [generate] 抛 [UnsupportedError]。默认 `false`：
+  /// 任何 runtime 设 [supportsPlanning]=true 却未 override 此 getter 时，从类型层杜绝
+  /// C1 误路由（回落 [IntentMapStrategy] 而非启用规划路径），而非依赖每个子类都记得
+  /// override。真实实现后 override 为 true 即可令 [AgentHub] 自动升级
+  /// [AdaptiveRoutingStrategy]（AgentHub 零改动）。
+  bool get isPlanningImplemented => false;
 }
