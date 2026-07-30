@@ -4,9 +4,105 @@ import 'package:nebula_flutter/core/services/llm/agent/agent.dart';
 import 'package:nebula_flutter/core/services/llm/agent/agent_event.dart';
 import 'package:nebula_flutter/core/services/llm/agent/agent_hub.dart';
 import 'package:nebula_flutter/core/services/llm/agent/agent_input.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
+import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/features/chat/data/models/message_search_result.dart';
 
 import 'test_helpers.dart';
+
+/// ── Phase 3 测试辅助（文件级，避免在 group 闭包内嵌套类声明触发解析异常） ──
+class _CaptureLlmRuntime implements LlmRuntime {
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) async* {
+    yield '{"reply":"好的","tone":"casual"}';
+  }
+
+  @override
+  void cancel() {}
+
+  @override
+  bool get supportsPlanning => false;
+
+  @override
+  bool get isPlanningImplemented => false;
+}
+
+class _ThrowingLlmRuntime implements LlmRuntime {
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) async* {
+    throw StateError('不应调用 LLM');
+  }
+
+  @override
+  void cancel() {}
+
+  @override
+  bool get supportsPlanning => false;
+
+  @override
+  bool get isPlanningImplemented => false;
+}
+
+class _NoopResourceManager implements LocalLlmResourceManager {
+  ModelInfo? ensureChatLoadedArg;
+
+  @override
+  Future<void> ensureChatLoaded(ModelInfo model) async {
+    ensureChatLoadedArg = model;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeMessagesDao implements MessagesDao {
+  final List<MessageModel> recent;
+  final List<MessageSearchResult> search;
+
+  _FakeMessagesDao({this.recent = const [], this.search = const []});
+
+  @override
+  Future<List<MessageModel>> listRecentByConversation(
+    String conversationId, {
+    int limit = 20,
+  }) async => recent;
+
+  @override
+  Future<List<MessageSearchResult>> searchByContent(
+    String query, {
+    String? conversationId,
+    int limit = 50,
+  }) async => search;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final _model = const ModelInfo(
+  id: 'm1',
+  name: 'test-model',
+  sizeBytes: 1,
+  quant: 'q4',
+  url: 'https://example/model',
+);
 
 void main() {
   group('AgentHub 策略选择', () {
@@ -28,8 +124,7 @@ void main() {
       }
 
       expect(events.first, isA<ThinkingEvent>());
-      final start =
-          events.whereType<SkillStartEvent>().single;
+      final start = events.whereType<SkillStartEvent>().single;
       expect(start.skill, 'PolishSkill');
       expect(events.whereType<SkillResultEvent>().single.skill, 'PolishSkill');
       final done = events.whereType<DoneEvent>().single;
@@ -57,8 +152,7 @@ void main() {
       expect(a.executeCount, 1);
     });
 
-    test('C1 Fake(占位态) run 未知意图 应 回落 IntentMap 且不抛 UnsupportedError',
-        () async {
+    test('C1 Fake(占位态) run 未知意图 应 回落 IntentMap 且不抛 UnsupportedError', () async {
       final registry = InMemorySkillRegistry();
       registry.register(FakeSkill('PolishSkill'));
       final hub = AgentHub(
@@ -71,7 +165,9 @@ void main() {
       // → 未知意图 → 空计划 DoneEvent(AgentEmpty)，绝不调 generate（不抛 UnsupportedError）。
       final events = <AgentEvent>[];
       Object? thrown;
-      await for (final e in hub.run(const AgentInput(intent: 'unknown_intent'))) {
+      await for (final e in hub.run(
+        const AgentInput(intent: 'unknown_intent'),
+      )) {
         events.add(e);
       }
       // 若上面的循环未抛，thrown 保持 null。
@@ -94,8 +190,9 @@ void main() {
       );
 
       final events = <AgentEvent>[];
-      await for (final e
-          in hub.run(const AgentInput(intent: 'polish', params: {'t': '1'}))) {
+      await for (final e in hub.run(
+        const AgentInput(intent: 'polish', params: {'t': '1'}),
+      )) {
         events.add(e);
       }
       expect(events.whereType<SkillResultEvent>().single.skill, 'PolishSkill');
@@ -133,6 +230,103 @@ void main() {
       // 已发出的 ThinkingEvent 存在，但 Skill 未执行。
       expect(events.whereType<ThinkingEvent>(), hasLength(1));
       expect(polish.executeCount, 0);
+    });
+  });
+
+  // ── Phase 3：Reply / Search 两 Skill 经 AgentHub 编排（T-B1 / T-C2） ──
+  group('AgentHub Phase 3 编排', () {
+    Future<List<AgentEvent>> collect(AgentHub hub, AgentInput input) async {
+      final events = <AgentEvent>[];
+      await for (final e in hub.run(input)) {
+        events.add(e);
+      }
+      return events;
+    }
+
+    test('构造注入 MessagesDao 应 自注册 ReplySkill/SearchHistorySkill', () {
+      final registry = InMemorySkillRegistry();
+      AgentHub(
+        registry: registry,
+        runtime: const FakeWeakRuntime(),
+        resources: const FakeResourceManager(),
+        messages: _FakeMessagesDao(),
+      );
+      expect(registry.get('ReplySkill'), isNotNull);
+      expect(registry.get('SearchHistorySkill'), isNotNull);
+      // 未注入 messages 时不应注册（Phase 2 行为保持）。
+      final empty = InMemorySkillRegistry();
+      AgentHub(
+        registry: empty,
+        runtime: const FakeWeakRuntime(),
+        resources: const FakeResourceManager(),
+      );
+      expect(empty.get('ReplySkill'), isNull);
+    });
+
+    test('run reply 意图 应 经真实 chatModel+resources 产出 SkillSuccess', () async {
+      final registry = InMemorySkillRegistry();
+      final res = _NoopResourceManager();
+      final hub = AgentHub(
+        registry: registry,
+        runtime: _CaptureLlmRuntime(),
+        resources: res,
+        chatModel: _model,
+        messages: _FakeMessagesDao(
+          recent: [
+            const MessageModel(
+              localId: '1',
+              conversationId: 'c1',
+              senderUid: 1,
+              content: '在吗',
+              clientTs: 1,
+            ),
+          ],
+        ),
+      );
+
+      final events = await collect(
+        hub,
+        const AgentInput(intent: 'reply', params: {'conversationId': 'c1'}),
+      );
+
+      final resultEvent = events.whereType<SkillResultEvent>().single;
+      expect(resultEvent.skill, 'ReplySkill');
+      expect(resultEvent.result, isA<SkillSuccess>());
+      expect((resultEvent.result as SkillSuccess).value['reply'], isNotEmpty);
+      // 真实 resources 被透传。
+      expect(res.ensureChatLoadedArg, _model);
+      expect(events.whereType<DoneEvent>().single.result, isA<AgentSuccess>());
+    });
+
+    test('run search_history 意图 应 SkillSuccess 且不触发 LLM', () async {
+      final registry = InMemorySkillRegistry();
+      final hub = AgentHub(
+        registry: registry,
+        runtime: _ThrowingLlmRuntime(),
+        resources: _NoopResourceManager(),
+        messages: _FakeMessagesDao(
+          search: [
+            const MessageSearchResult(
+              localId: 'l1',
+              conversationId: 'c1',
+              senderUid: 7,
+              sortKey: 1,
+              content: 'hello',
+              snippet: '<b>hello</b>',
+            ),
+          ],
+        ),
+      );
+
+      final events = await collect(
+        hub,
+        const AgentInput(intent: 'search_history', params: {'query': 'hello'}),
+      );
+
+      final resultEvent = events.whereType<SkillResultEvent>().single;
+      expect(resultEvent.skill, 'SearchHistorySkill');
+      expect(resultEvent.result, isA<SkillSuccess>());
+      expect((resultEvent.result as SkillSuccess).value['count'], 1);
     });
   });
 }

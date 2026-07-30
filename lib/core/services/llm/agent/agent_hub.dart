@@ -19,6 +19,9 @@ import '../core/skill_registry.dart';
 import '../model_info.dart';
 import '../runtime/llm_runtime.dart';
 import '../runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/features/ai/skill/reply_skill.dart';
+import 'package:nebula_flutter/features/ai/skill/search_history_skill.dart';
+import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
 import 'agent.dart';
 import 'agent_event.dart';
 import 'agent_input.dart';
@@ -46,12 +49,22 @@ class AgentHub {
     required this.resources,
     this.chatModel,
     IntentMapStrategy? intentMap,
+    MessagesDao? messages,
   })  : intentMap = intentMap ?? IntentMapStrategy(),
         planner = LlmPlannerStrategy() {
+    // Phase 3（T-B1）：组合根注入 MessagesDao 时，自注册 Reply / Search 两 Skill，
+    // 使其参与 IntentMap 路由（_defaultIntentMap 已含 'reply'/'search_history'）。
+    if (messages != null) {
+      registry.register(ReplySkill(messages: messages));
+      registry.register(SearchHistorySkill(messages: messages));
+    }
     _agent = DefaultAgent(
       registry: registry,
       runtime: runtime,
       strategy: _selectStrategy(),
+      resources: resources,
+      tools: const ToolRuntime.noop(),
+      chatModel: chatModel,
     );
   }
 

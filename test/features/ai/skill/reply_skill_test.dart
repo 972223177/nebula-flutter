@@ -1,0 +1,209 @@
+/// ReplySkill 单测（T-A2 / SKILL-04 验收）。
+///
+/// 仿 [polish_skill_test] 的 Fake 三件套：捕获式 LlmRuntime + noop ResourceManager
+/// + FakeMessagesDao。验证：缺参/无 chat 模型降级、正常生成结构化结果、非法输出
+/// 兜底、元数据契约。
+library;
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
+import 'package:nebula_flutter/features/ai/skill/reply_skill.dart';
+import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/features/chat/data/models/message_search_result.dart';
+
+/// 捕获式 LlmRuntime：记录入参 messages 并产出预设 JSON。
+class _CaptureLlmRuntime implements LlmRuntime {
+  List<ChatMessage>? captured;
+  final String output;
+  _CaptureLlmRuntime(this.output);
+
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) async* {
+    captured = messages;
+    yield output;
+  }
+
+  @override
+  void cancel() {}
+
+  @override
+  bool get supportsPlanning => false;
+
+  @override
+  bool get isPlanningImplemented => false;
+}
+
+/// ResourceManager noop：ensureChatLoaded 不抛，记录入参模型。
+class _NoopResourceManager implements LocalLlmResourceManager {
+  ModelInfo? ensureChatLoadedArg;
+
+  @override
+  Future<void> ensureChatLoaded(ModelInfo model) async {
+    ensureChatLoadedArg = model;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// MessagesDao Fake：仅实现两检索方法，其余走 noSuchMethod。
+class _FakeMessagesDao implements MessagesDao {
+  final List<MessageModel> recent;
+
+  _FakeMessagesDao({this.recent = const []});
+
+  @override
+  Future<List<MessageModel>> listRecentByConversation(
+    String conversationId, {
+    int limit = 20,
+  }) async => recent.take(limit).toList(growable: false);
+
+  @override
+  Future<List<MessageSearchResult>> searchByContent(
+    String query, {
+    String? conversationId,
+    int limit = 50,
+  }) async => const <MessageSearchResult>[];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+SkillContext _ctx({
+  required LlmRuntime llm,
+  required LocalLlmResourceManager resources,
+  ModelInfo? chatModel,
+}) => SkillContext(
+  llm: llm,
+  tools: const ToolRuntime.noop(),
+  resources: resources,
+  skills: InMemorySkillRegistry(),
+  tracer: const AgentTracer.noop(),
+  cancel: const CancellationToken.noop(),
+  chatModel: chatModel,
+);
+
+final _model = const ModelInfo(
+  id: 'm1',
+  name: 'test-model',
+  sizeBytes: 1,
+  quant: 'q4',
+  url: 'https://example/model',
+);
+
+void main() {
+  group('ReplySkill', () {
+    test('execute 缺 conversationId 应 SkillFailure', () async {
+      final skill = ReplySkill(messages: _FakeMessagesDao());
+      final result = await skill.execute(
+        const SkillInput({}),
+        _ctx(llm: _CaptureLlmRuntime('{}'), resources: _NoopResourceManager()),
+      );
+      expect(result, isA<SkillFailure>());
+      expect(result.error, contains('conversationId'));
+    });
+
+    test('execute chatModel 为 null 应 SkillFailure(NO_CHAT_MODEL)', () async {
+      final skill = ReplySkill(messages: _FakeMessagesDao());
+      final result = await skill.execute(
+        const SkillInput({'conversationId': 'c1'}),
+        _ctx(
+          llm: _CaptureLlmRuntime('{}'),
+          resources: _NoopResourceManager(),
+          chatModel: null,
+        ),
+      );
+      expect(result, isA<SkillFailure>());
+      expect(result.error, contains('聊天模型'));
+    });
+
+    test('execute 正常 应 SkillSuccess 且 reply 非空，并调用 ensureChatLoaded', () async {
+      final dao = _FakeMessagesDao(
+        recent: [
+          const MessageModel(
+            localId: '1',
+            conversationId: 'c1',
+            senderUid: 1,
+            content: '你好',
+            clientTs: 1,
+          ),
+          const MessageModel(
+            localId: '2',
+            conversationId: 'c1',
+            senderUid: 2,
+            content: '在吗',
+            clientTs: 2,
+          ),
+        ],
+      );
+      final res = _NoopResourceManager();
+      final rt = _CaptureLlmRuntime('{"reply":"我来帮你","tone":"casual"}');
+      final skill = ReplySkill(messages: dao);
+      final result = await skill.execute(
+        const SkillInput({'conversationId': 'c1', 'tone': 'casual'}),
+        _ctx(llm: rt, resources: res, chatModel: _model),
+      );
+      expect(result, isA<SkillSuccess>());
+      final value = (result as SkillSuccess).value;
+      expect(value['reply'], isNotEmpty);
+
+      // 复用同一 chatModel，幂等不重复卸载。
+      expect(res.ensureChatLoadedArg, _model);
+
+      // prompt 含最近对话（逆序拼接）。
+      expect(rt.captured, isNotNull);
+      final prompt = rt.captured!.map((m) => m.content).join('\n');
+      expect(prompt, contains('在吗'));
+    });
+
+    test('execute 模型输出非法 JSON 应 SkillFailure(解析失败)', () async {
+      final skill = ReplySkill(
+        messages: _FakeMessagesDao(
+          recent: [
+            const MessageModel(
+              localId: '1',
+              conversationId: 'c1',
+              senderUid: 1,
+              content: 'hi',
+              clientTs: 1,
+            ),
+          ],
+        ),
+      );
+      final result = await skill.execute(
+        const SkillInput({'conversationId': 'c1'}),
+        _ctx(
+          llm: _CaptureLlmRuntime('not a json'),
+          resources: _NoopResourceManager(),
+          chatModel: _model,
+        ),
+      );
+      expect(result, isA<SkillFailure>());
+      expect(result.error, contains('解析'));
+    });
+
+    test('元数据契约：name/version/description/schemas/involvesLLM', () {
+      final skill = ReplySkill(messages: _FakeMessagesDao());
+      expect(skill.name, 'ReplySkill');
+      expect(skill.version, '1.0.0');
+      expect(skill.description, isNotEmpty);
+      expect(skill.inputSchema, isA<SchemaObject>());
+      expect(skill.outputSchema, isA<SchemaObject>());
+      expect(skill.involvesLLM, isTrue);
+    });
+  });
+}

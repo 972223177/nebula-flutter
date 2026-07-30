@@ -18,6 +18,7 @@ library;
 import '../core/skill.dart';
 import '../core/skill_context_deps.dart';
 import '../core/skill_registry.dart';
+import '../model_info.dart';
 import '../runtime/llm_runtime.dart';
 import '../runtime/local_llm_resource_manager.dart';
 import 'agent.dart';
@@ -43,6 +44,12 @@ class DefaultAgent implements Agent {
   final LlmRuntime _runtime;
   final RoutingStrategy _strategy;
 
+  // Phase 3（T-A1）：透传真实资源/工具/模型。为 null 时回落 core 内 placeholder，
+  // 保持「无 injected 依赖也能构造」的向后兼容（Phase 2 单测不传这些也能跑）。
+  final LocalLlmResourceManager? _resources;
+  final ToolRuntime? _tools;
+  final ModelInfo? _chatModel;
+
   @override
   final String name;
   @override
@@ -52,28 +59,28 @@ class DefaultAgent implements Agent {
     required this._registry,
     required this._runtime,
     required this._strategy,
+    this._resources,
+    this._tools,
+    this._chatModel,
     this.name = 'default',
     AgentSpec? spec,
-  })  : spec = spec ??
-            AgentSpec(
-              name: name,
-              version: '1.0.0',
-              description: 'Agent 薄壳初版',
-            );
+  }) : spec =
+           spec ??
+           AgentSpec(name: name, version: '1.0.0', description: 'Agent 薄壳初版');
 
   @override
   Stream<AgentEvent> run(AgentInput input, {CancellationToken? cancel}) async* {
     final token = cancel ?? const CancellationToken.noop();
 
-    // 构造执行上下文（resources 用 Fake noop；tools/tracer 用 .noop()）。
+    // Phase 3（T-A1）：优先用注入的真实依赖；未注入则回落占位实现。
     final ctx = SkillContext(
       llm: _runtime,
-      tools: const ToolRuntime.noop(),
-      resources: const FakeLocalLlmResourceManager(),
+      tools: _tools ?? const ToolRuntime.noop(),
+      resources: _resources ?? const FakeLocalLlmResourceManager(),
       skills: _registry,
       tracer: const AgentTracer.noop(),
       cancel: token,
-      chatModel: null,
+      chatModel: _chatModel,
     );
 
     yield const ThinkingEvent('routing...');
