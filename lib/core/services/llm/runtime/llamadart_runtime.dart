@@ -24,9 +24,15 @@ class LlamadartRuntime implements LlmRuntime {
   /// 内部订阅（cancel 时取消），避免孤立流在超时后抛未捕获异常。
   StreamSubscription<String>? _sub;
 
+  /// 当前返回的 [StreamController]（cancel 时关闭，通知消费者流结束）。
+  StreamController<String>? _controller;
+
   /// 注入推理通道（默认真实 [LlmEngineChannel]，测试注入 Fake）。
   LlamadartRuntime(this._channel);
 
+  /// 生成流式输出（非重入：连续两次调用会覆盖 [_sub]，前一次订阅泄漏且无法
+  /// 被 [cancel] 取消）。当前由 [ModelManager] 单推理队列串行化；若作为独立运行时
+  /// 直接使用，调用方须自行保证串行。
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,
@@ -54,6 +60,7 @@ class LlamadartRuntime implements LlmRuntime {
         : rawGrammar;
 
     final controller = StreamController<String>();
+    _controller = controller;
     // 用 StreamController 包裹底层流，以支持外部 cancel 取消订阅（避免孤立流
     // 在 30s 超时抛未捕获异常），同时隔绝 cancel 与底层 cancelChat 语义差异。
     _sub = _channel
@@ -82,6 +89,12 @@ class LlamadartRuntime implements LlmRuntime {
   void cancel() {
     _sub?.cancel();
     _sub = null;
+    // 关闭返回的流，避免消费者 `await for` 在 cancel 后永久挂起（与
+    // ModelManager.cancelChat 行为一致）。
+    if (_controller != null && !_controller!.isClosed) {
+      _controller!.close();
+    }
+    _controller = null;
   }
 
   @override

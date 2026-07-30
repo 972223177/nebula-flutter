@@ -117,6 +117,10 @@ class SmartReplyService {
     PolishStyle? polishStyle,
     required String conversationId,
   }) async* {
+    // Phase 1b 起输入润色由 PolishSkill 接管，本服务仅服务上下文回复。
+    assert(mode == ReplyMode.contextReply,
+        'SmartReplyService.generate 仅支持 ReplyMode.contextReply；inputPolish 应走 PolishSkill');
+
     _log.debug('生成开始: mode=$mode history=${history.length} input=$currentInput conv=$conversationId');
 
     final spec = _buildSpec(mode, history, currentInput, polishStyle);

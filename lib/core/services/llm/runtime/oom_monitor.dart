@@ -90,7 +90,8 @@ class OomMonitor {
   Future<void> _poll() async {
     try {
       final bytes = await _detector.getAvailableMemoryBytes();
-      if (_disposed) return;
+      // stop() 后才 dispose 前可能有在途 poll；用 !_started 兜底，避免停止后误发事件。
+      if (_disposed || !_started) return;
       final next = _classify(bytes);
       if (next != _current) {
         _current = next;
