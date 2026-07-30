@@ -67,6 +67,7 @@ class LocalLlmResourceManager {
         _controller.isReady &&
         _chatModel?.id == model.id) {
       _touch();
+      _scheduleIdleUnload();
       return;
     }
     await _unloadCurrent();
@@ -83,6 +84,7 @@ class LocalLlmResourceManager {
         _controller.isReady &&
         _embedModel?.id == model.id) {
       _touch();
+      _scheduleIdleUnload();
       return;
     }
     await _unloadCurrent();
@@ -96,7 +98,7 @@ class LocalLlmResourceManager {
   /// 仅当当前为 embedding 槽位时释放（chat 槽不误卸）。
   void releaseEmbedding() {
     if (_activeSlot == ModelSlot.embedding) {
-      _controller.unload();
+      _controller.unloadSlot(ModelSlot.embedding);
       _embedModel = null;
       _activeSlot = null;
       _cancelIdle();
@@ -114,7 +116,7 @@ class LocalLlmResourceManager {
   /// 卸载当前激活槽位（null 时为空操作）。
   Future<void> _unloadCurrent() async {
     if (_activeSlot != null) {
-      _controller.unload();
+      _controller.unloadSlot(_activeSlot!);
       if (_activeSlot == ModelSlot.chat) _chatModel = null;
       if (_activeSlot == ModelSlot.embedding) _embedModel = null;
       _activeSlot = null;

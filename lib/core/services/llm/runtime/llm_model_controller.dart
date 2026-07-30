@@ -18,6 +18,11 @@ abstract class LlmModelController {
   /// 卸载当前加载的模型（引用计数归零时释放原生资源）。
   void unload();
 
+  /// 仅卸载指定 [slot]（单槽语义）：只递减该槽引用计数，计数归零才释放其原生
+  /// 资源，不影响对端槽。供 [LocalLlmResourceManager] 仅释放其激活槽位，避免
+  /// 无参 [unload] 同时递减双槽（F-03 修复）。
+  void unloadSlot(ModelSlot slot);
+
   /// 是否有已加载且就绪的模型。
   bool get isReady;
 }

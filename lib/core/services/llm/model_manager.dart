@@ -315,6 +315,33 @@ class ModelManager implements LlmModelController {
     didLoadModel = _chatLoadedId != null || _embedLoadedId != null;
   }
 
+  /// 仅卸载指定 [slot]（单槽语义）：只递减该槽引用计数，归零才释放其原生资源，
+  /// 不影响对端槽。对称于 [unload] 的双槽递减，供 [LocalLlmResourceManager] 仅
+  /// 释放其激活槽位（F-03 修复）。采用递减语义（非硬清零）以兼容共享单例场景：
+  /// 若对端槽仍被外部引用持有，本方法不会误释放它。
+  @override
+  void unloadSlot(ModelSlot slot) {
+    if (slot == ModelSlot.chat) {
+      if (_chatRef > 0) _chatRef--;
+      if (_chatRef == 0 && _chatLoadedId != null) {
+        unawaited(_channel.dispose());
+        _chatLoadedId = null;
+        _chatBackend = null;
+        _chatLoadedSizeBytes = null;
+        _chatStatus.value = const ModelLoadStatusLoading();
+      }
+    } else {
+      if (_embedRef > 0) _embedRef--;
+      if (_embedRef == 0 && _embedLoadedId != null) {
+        unawaited(_embedChannel.dispose());
+        _embedLoadedId = null;
+        _embedLoadedSizeBytes = null;
+        _embedStatus.value = const ModelLoadStatusLoading();
+      }
+    }
+    didLoadModel = _chatLoadedId != null || _embedLoadedId != null;
+  }
+
   /// 强制卸载（auth 登出 / 进程退出清理调用）：双槽引用计数归零 + dispose + 复位。
   ///
   /// 按各槽加载态守卫 dispose：若某槽已通过 [unloadChat]/[unload] 提前释放

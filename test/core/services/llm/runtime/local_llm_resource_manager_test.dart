@@ -28,6 +28,12 @@ class FakeLlmModelController implements LlmModelController {
   }
 
   @override
+  void unloadSlot(ModelSlot slot) {
+    calls.add('unload:${slot.name}');
+    currentSlot = null;
+  }
+
+  @override
   bool get isReady => ready;
 }
 
@@ -100,5 +106,19 @@ void main() {
     mgr.releaseEmbedding();
     expect(ctrl.currentSlot, isNull);
     expect(ctrl.calls, contains('unload:embedding'));
+  });
+
+  test('F-01 回归：复用 ensureChatLoaded 后闲置超时仍触发卸载', () async {
+    final ctrl = FakeLlmModelController();
+    final mgr = LocalLlmResourceManager(
+      ctrl,
+      idleTimeout: const Duration(milliseconds: 10),
+    );
+    await mgr.ensureChatLoaded(chatModel); // 首次 load + 排定 timer
+    await mgr.ensureChatLoaded(chatModel); // 幂等 _touch（应重排 timer）
+    await Future.delayed(const Duration(milliseconds: 50));
+    // 修复前：幂等分支未重排 timer，首次 idle 窗口后模型永不再自动卸载。
+    expect(ctrl.calls, contains('unload:chat'));
+    expect(ctrl.currentSlot, isNull);
   });
 }
