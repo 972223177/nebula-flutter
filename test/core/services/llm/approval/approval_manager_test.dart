@@ -339,6 +339,89 @@ void main() {
       expect(dialogCalled, isTrue);
       expect(decision, isA<ApprovalRejected>());
     });
+
+    test('CR-01：永久信任后取消信任，下次请求重新弹窗（缓存与偏好对账）', () async {
+      final skill = PolishSkill(outputFilter: OutputFilter());
+      var calls = 0;
+      final manager = ApprovalManager(
+        ref: ref,
+        dialogHandler: (call) async {
+          calls++;
+          return const ApprovalApproved(trustForever: true);
+        },
+      );
+      // 首次：弹窗 → 永久信任 → 回写偏好 + 进缓存。
+      await manager.request(SkillCall(skill, {}));
+      expect(calls, 1);
+      expect(
+        container.read(approvalPreferencesProvider).trustedSkills,
+        contains(skill.id),
+      );
+      // 用户在设置页取消信任（仅改 Preferences，Manager 缓存不被清）。
+      container.read(approvalPreferencesProvider.notifier).untrustSkill(skill.id);
+      expect(
+        container.read(approvalPreferencesProvider).trustedSkills,
+        isNot(contains(skill.id)),
+      );
+      // 二次：缓存与偏好对账 → 缓存失效 → 重新弹窗。
+      await manager.request(SkillCall(skill, {}));
+      expect(calls, 2, reason: 'CR-01 修复后取消信任应使下次请求重新弹窗');
+    });
+
+    test('WR-02：拒绝时记录到 recentlyRejected', () async {
+      final skill = PolishSkill(outputFilter: OutputFilter());
+      final manager = ApprovalManager(
+        ref: ref,
+        dialogHandler: (call) async => const ApprovalRejected(),
+      );
+      final decision = await manager.request(SkillCall(skill, {}));
+      expect(decision, isA<ApprovalRejected>());
+      final recent = container.read(approvalPreferencesProvider).recentlyRejected;
+      expect(recent, contains(skill.id), reason: 'WR-02：拒绝应记录 recentlyRejected');
+    });
+  });
+
+  group('ApprovalManager 并发去重（WR-03）', () {
+    test('并发同 Skill 仅弹窗一次', () async {
+      var calls = 0;
+      final manager = ApprovalManager(
+        dialogHandler: (call) async {
+          calls++;
+          return const ApprovalApproved();
+        },
+      );
+      final skill = PolishSkill(outputFilter: OutputFilter());
+      final r1 = manager.request(SkillCall(skill, {}));
+      final r2 = manager.request(SkillCall(skill, {}));
+      final results = await Future.wait([r1, r2]);
+      expect(calls, 1, reason: '并发同 Skill 应去重为一次弹窗');
+      expect(results.every((d) => d.approved), isTrue);
+    });
+
+    test('并发同 Skill 拒绝仅记录一次 recentlyRejected', () async {
+      var calls = 0;
+      final container = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(_FakePrefs())],
+      );
+      final ref = container.read(_exposeRefProvider);
+      final manager = ApprovalManager(
+        ref: ref,
+        dialogHandler: (call) async {
+          calls++;
+          return const ApprovalRejected();
+        },
+      );
+      final skill = PolishSkill(outputFilter: OutputFilter());
+      final r1 = manager.request(SkillCall(skill, {}));
+      final r2 = manager.request(SkillCall(skill, {}));
+      await Future.wait([r1, r2]);
+      expect(calls, 1, reason: '并发拒绝应去重为一次弹窗');
+      final recent = container.read(approvalPreferencesProvider).recentlyRejected;
+      expect(recent.containsKey(skill.id), isTrue,
+          reason: '并发弹窗经去重，仅记录一次拒绝');
+      expect(recent.length, 1);
+      container.dispose();
+    });
   });
 }
 

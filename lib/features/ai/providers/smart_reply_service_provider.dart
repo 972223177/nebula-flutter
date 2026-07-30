@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/llm/approval/approval_manager.dart';
+import '../../../../core/services/llm/approval/approval_preferences.dart';
+import '../../../../core/services/llm/approval/approval_preferences_notifier.dart';
 import '../../../../core/services/llm/core/skill_registry.dart';
 import '../../../../core/services/llm/llm_providers.dart';
 import '../data/output_filter.dart';
@@ -38,12 +40,13 @@ final skillRegistryProvider = Provider<SkillRegistry>((ref) {
 /// [ApprovalManager.dialogHandler]。keepAlive 单例。[ref] 注入使 Layer2
 /// per-skill 信任与「永久信任」回写 [approvalPreferencesProvider] 生效。
 ///
-/// TODO(phase4-followup): [ApprovalPreferences.globalMode] == trustAll（设置页
-/// 「完全信任所有」）当前仅持久化并在设置页展示，尚未接入本 Provider 的
-/// [ApprovalManager.trustAll] 分支，故该全局开关在运行期审批流程中暂不产生免审
-/// 效果（per-skill 信任不受影响，正常生效）。如需该开关真正免审，构造时改为
-/// `ApprovalManager(ref: ref, trustAll: ref.watch(approvalPreferencesProvider).globalMode == ApprovalGlobalMode.trustAll)`。
-/// 注：此为 Phase 4 各 plan 明确未覆盖的功能缺口，非代码-vs-plan 漂移。
+/// [WR-01]：全局「信任全部」模式由 [approvalPreferencesProvider] 持久化，此处经
+/// `ref.watch` 读取 globalMode 并传入 [ApprovalManager.trustAll]，使设置页开关真正
+/// 生效（切换 globalMode 会重建 Manager、清空内存缓存，符合预期）。
 final approvalManagerProvider = Provider<ApprovalManager>((ref) {
-  return ApprovalManager(ref: ref);
+  final prefs = ref.watch(approvalPreferencesProvider);
+  return ApprovalManager(
+    ref: ref,
+    trustAll: prefs.globalMode == ApprovalGlobalMode.trustAll,
+  );
 });

@@ -6,8 +6,9 @@ import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 /// 人工审批弹窗（Phase 1b D2，Phase 4 升级三按钮）。
 ///
 /// 展示 Skill 元信息 + 成本 + 风险 + 输入预览，提供「拒绝」/「允许一次」/「永久信任」
-/// 三动作，结果经 [Navigator.pop] 回传 [ApprovalDecision]。遵循 dialog-dismiss-policy：
-/// 点击遮罩/返回键默认 pop(null)，调用方映射为 [ApprovalRejected]。
+/// 三动作，结果经 [ApprovalDialogController.onResult] 回调返回（非函数返回值）。
+/// 遵循 dialog-dismiss-policy：点击遮罩/返回键默认 pop(null)，调用方映射为
+/// [ApprovalRejected]。
 class ApprovalDialog extends StatelessWidget {
   final SkillCall call;
   final void Function(ApprovalDecision) onResult;
@@ -106,19 +107,50 @@ class ApprovalDialog extends StatelessWidget {
     );
   }
 
-  /// 输入预览摘要：优先 text 字段，否则取首个非空值，再否则「(无输入)」；
-  /// 截断至 200 字符防大 payload 撑爆弹窗。
+  // 优先展示的可读业务文案字段。
+  static const _readableKeys = [
+    'text',
+    'description',
+    'query',
+    'content',
+    'message',
+    'prompt',
+  ];
+
+  // 敏感字段：预览时一律跳过，避免审批弹窗泄露凭证 / 令牌类入参（IN-04）。
+  static const _sensitiveKeys = {
+    'token',
+    'tokens',
+    'password',
+    'secret',
+    'apikey',
+    'api_key',
+    'authorization',
+    'auth',
+    'cookie',
+    'session',
+  };
+
+  /// 输入预览摘要：优先可读业务文案字段（text/description/...），否则取首个非空、
+  /// 非敏感的字符串字段；跳过敏感字段（token/password/...）避免泄露凭证类入参。
+  /// 无可读内容时返回「(无输入)」，截断至 200 字符防大 payload 撑爆弹窗。
   static String _previewInput(Map<String, dynamic> input) {
     String? pick;
-    final text = input['text'];
-    if (text is String && text.isNotEmpty) {
-      pick = text;
-    } else {
-      for (final v in input.values) {
-        if (v == null) continue;
-        final s = v is String ? v : v.toString();
-        if (s.isNotEmpty) {
-          pick = s;
+    // 1) 优先可读业务文案字段。
+    for (final key in _readableKeys) {
+      final v = input[key];
+      if (v is String && v.trim().isNotEmpty) {
+        pick = v.trim();
+        break;
+      }
+    }
+    // 2) 兜底：首个非空、非敏感的字符串字段，绝不回退到 args.toString() 以免泄露。
+    if (pick == null) {
+      for (final entry in input.entries) {
+        if (_sensitiveKeys.contains(entry.key.toLowerCase())) continue;
+        final v = entry.value;
+        if (v is String && v.trim().isNotEmpty) {
+          pick = v.trim();
           break;
         }
       }
@@ -130,7 +162,8 @@ class ApprovalDialog extends StatelessWidget {
 
   static IconData _riskIcon(SkillRiskLevel risk) {
     return switch (risk) {
-      SkillRiskLevel.low => Icons.shield_outlined,
+      // low 与 medium 用不同图标区分（原共用 shield 无法辨识）。
+      SkillRiskLevel.low => Icons.check_circle_outline,
       SkillRiskLevel.medium => Icons.shield_outlined,
       SkillRiskLevel.high => Icons.warning_amber_rounded,
     };

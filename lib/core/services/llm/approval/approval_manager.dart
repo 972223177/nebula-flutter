@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'approval_preferences_notifier.dart';
@@ -53,7 +55,8 @@ final class SkillCall {
 
 /// 无 Flutter 依赖的弹窗桥接（UI 层注入，经 `globalNavigatorKeyProvider`
 /// 弹 [ApprovalDialog] 并回传 [ApprovalDecision]）。
-typedef ApprovalDialogHandler = Future<ApprovalDecision> Function(SkillCall call);
+typedef ApprovalDialogHandler =
+    Future<ApprovalDecision> Function(SkillCall call);
 
 /// 审批管理器（Phase 1b 最小实现，三层逻辑；Phase 4 接 Preferences 持久化）。
 ///
@@ -77,26 +80,67 @@ class ApprovalManager {
 
   final Map<String, ApprovalDecision> _cache = {};
 
+  /// 并发同 Skill 的 [request] 去重（[WR-03]）：弹窗在途时后续同 id 请求复用同一
+  /// Future，避免重复弹窗 / 双重确认歧义。resolve 后移除。
+  final Map<String, Future<ApprovalDecision>> _inflight = {};
+
   ApprovalManager({this.ref, this.trustAll = false, this.dialogHandler});
 
   /// 请求审批。三层逻辑：
   ///
-  /// 1. 已缓存（永久信任）→ 直接返回；
+  /// 1. 已缓存（永久信任）→ 与持久化偏好对账后直接返回（见 [CR-01]）；
   /// 2. [trustAll] → [ApprovalApproved]；
   /// 3. Layer2：per-skill 信任命中（[approvalPreferencesProvider.trustedSkills]）→
   ///    [ApprovalApproved]；
   /// 4. [Skill.requiresApproval] == false → [ApprovalApproved]（低风险纯计算 Skill 免审）；
-  /// 5. 需审批且未信任 → 弹窗（[dialogHandler]），无 handler 视为拒绝。
+  /// 5. 需审批且未信任 → 弹窗（[dialogHandler]），无 handler 视为拒绝；拒绝会
+  ///    记录到 [approvalPreferencesProvider.recentlyRejected]（见 [WR-02]）。
   Future<ApprovalDecision> request(SkillCall call) async {
     final cached = _cache[call.skill.id];
-    if (cached != null) return cached;
+    if (cached != null) {
+      // [CR-01]：缓存与持久化偏好对账。用户「取消信任」仅改 Preferences，Manager
+      // 是 keepAlive 单例、_cache 永不被清空；若偏好已不含该 Skill，视为撤销信任，
+      // 失效缓存重新走后续 Layer（弹窗），避免「取消信任」同会话内静默失效。
+      if (ref != null &&
+          !ref!
+              .read(approvalPreferencesProvider)
+              .trustedSkills
+              .contains(call.skill.id)) {
+        _cache.remove(call.skill.id);
+      } else {
+        return cached;
+      }
+    }
 
+    // [WR-03]：并发同 Skill 的 request 各自弹窗 → 去重。命中 in-flight 直接复用同一结果。
+    final pending = _inflight[call.skill.id];
+    if (pending != null) return pending;
+
+    final completer = Completer<ApprovalDecision>();
+    _inflight[call.skill.id] = completer.future;
+    try {
+      final decision = await _resolve(call);
+      completer.complete(decision);
+      return decision;
+    } catch (e, st) {
+      completer.completeError(e, st);
+      rethrow;
+    } finally {
+      _inflight.remove(call.skill.id);
+    }
+  }
+
+  /// 实际决策（不含缓存 / 并发去重），由 [request] 经 [_inflight] 去重后调用。
+  Future<ApprovalDecision> _resolve(SkillCall call) async {
     // Layer 1：全局信任模式。
     if (trustAll) return const ApprovalApproved();
 
     // Layer 2：per-skill 信任（读本地持久化偏好）。
     if (ref != null &&
-        ref!.read(approvalPreferencesProvider).trustedSkills.contains(call.skill.id)) {
+        ref!
+            .read(approvalPreferencesProvider)
+            .trustedSkills
+            .contains(call.skill.id)) {
       return const ApprovalApproved();
     }
 
@@ -104,19 +148,33 @@ class ApprovalManager {
     if (!call.skill.requiresApproval) return const ApprovalApproved();
 
     // 需审批且未信任 → 弹窗；无 handler 视为拒绝。
-    final decision = await dialogHandler?.call(call) ?? const ApprovalRejected();
+    final decision =
+        await dialogHandler?.call(call) ?? const ApprovalRejected();
+    if (decision is ApprovalRejected) {
+      // [WR-02]：记录拒绝（含时间）到 Preferences，使 recentlyRejected 持久化有意义
+      // （此前该字段虽序列化落盘但从未写入，属误导性死字段）。
+      if (ref != null) {
+        ref!
+            .read(approvalPreferencesProvider.notifier)
+            .recordRejection(call.skill.id);
+      }
+      return decision;
+    }
     if (decision is ApprovalApproved && decision.trustForever && ref != null) {
       // 用户选择永久信任 → 回写偏好，后续同 Skill 走 Layer2 自动通过。
       ref!.read(approvalPreferencesProvider.notifier).trustSkill(call.skill.id);
     }
-    // 仅「永久信任」进内存缓存；「允许一次」每次重新弹窗（WR-01 修复：
-    // 旧逻辑对 approved 一律缓存，使「允许一次」退化为永久免审）。
+    // 仅「永久信任」进内存缓存；「允许一次」每次重新弹窗（旧逻辑对 approved 一律
+    // 缓存，使「允许一次」退化为永久免审）。
     if (decision is ApprovalApproved && decision.trustForever) {
       _cache[call.skill.id] = decision;
     }
     return decision;
   }
 
-  /// 清除「允许一次」缓存（登录态切换 / 测试重置用）。
-  void clearCache() => _cache.clear();
+  /// 清除缓存与在途请求（登录态切换 / 测试重置用）。
+  void clearCache() {
+    _cache.clear();
+    _inflight.clear();
+  }
 }

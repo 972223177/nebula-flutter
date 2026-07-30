@@ -14,20 +14,20 @@
 /// 本文件为纯 Dart，**不 import package:flutter**。
 library;
 
-import '../core/skill_context_deps.dart';
-import '../core/skill_registry.dart';
-import '../approval/approval_manager.dart';
-import '../model_info.dart';
-import '../runtime/llm_runtime.dart';
-import '../runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/llm/agent/agent.dart';
+import 'package:nebula_flutter/core/services/llm/agent/agent_event.dart';
+import 'package:nebula_flutter/core/services/llm/agent/agent_input.dart';
+import 'package:nebula_flutter/core/services/llm/agent/planner.dart';
+import 'package:nebula_flutter/core/services/llm/agent/routing_strategy.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
 import 'package:nebula_flutter/features/ai/skill/reply_skill.dart';
 import 'package:nebula_flutter/features/ai/skill/search_history_skill.dart';
-import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
-import 'agent.dart';
-import 'agent_event.dart';
-import 'agent_input.dart';
-import 'planner.dart';
-import 'routing_strategy.dart';
 
 /// Agent 统一入口 facade。
 class AgentHub {

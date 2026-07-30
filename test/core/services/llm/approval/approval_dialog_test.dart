@@ -163,5 +163,61 @@ void main() {
       expect(preview.first.data!.length, 201);
       expect(preview.first.data!.endsWith('…'), isTrue);
     });
+
+    testWidgets('IN-04：仅含敏感字段时预览不泄露且显示「(无输入)」', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: Scaffold(
+            body: ApprovalDialog(
+              call: SkillCall(_LlmSkill(),
+                  const {'token': 'sk-secret-123', 'password': 'pw'}),
+              onResult: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final previews = tester
+          .widgetList(find.byType(Text))
+          .whereType<Text>()
+          .map((t) => t.data ?? '')
+          .toList();
+      // 不泄露敏感值。
+      expect(previews.any((s) => s.contains('sk-secret-123')), isFalse);
+      expect(previews.any((s) => s.contains('pw')), isFalse);
+      // 无可读字段 → 显示占位，绝不回退到 args.toString()。
+      expect(previews.any((s) => s.contains('(无输入)')), isTrue);
+    });
+
+    testWidgets('IN-04：敏感字段与可读字段并存时仅展示可读字段', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: Scaffold(
+            body: ApprovalDialog(
+              call: SkillCall(
+                _LlmSkill(),
+                const {
+                  'text': '请把这封邮件发出',
+                  'token': 'sk-secret-123',
+                },
+              ),
+              onResult: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final previews = tester
+          .widgetList(find.byType(Text))
+          .whereType<Text>()
+          .map((t) => t.data ?? '')
+          .toList();
+      expect(previews.any((s) => s.contains('sk-secret-123')), isFalse,
+          reason: '敏感字段不应出现在预览');
+      expect(previews.any((s) => s.contains('请把这封邮件发出')), isTrue,
+          reason: '可读业务文案应展示');
+    });
   });
 }
