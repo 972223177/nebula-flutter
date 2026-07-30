@@ -12,6 +12,7 @@ import 'package:nebula_flutter/core/services/llm/agent/agent_event.dart';
 import 'package:nebula_flutter/core/services/llm/agent/agent_input.dart';
 import 'package:nebula_flutter/core/services/llm/agent/planner.dart';
 import 'package:nebula_flutter/core/services/llm/agent/routing_strategy.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 import 'package:nebula_flutter/core/services/llm/model_info.dart';
@@ -146,6 +147,7 @@ void main() {
         registry: registry,
         runtime: _CaptureLlmRuntime(),
         strategy: IntentMapStrategy(),
+        approval: ApprovalManager(trustAll: true),
         resources: res,
         chatModel: _model,
       );
@@ -170,6 +172,7 @@ void main() {
         registry: registry,
         runtime: _CaptureLlmRuntime(),
         strategy: IntentMapStrategy(),
+        approval: ApprovalManager(trustAll: true),
         // 故意不传 chatModel（模拟旧代码缺口）。
       );
 
@@ -205,6 +208,7 @@ void main() {
         registry: registry,
         runtime: _ThrowingLlmRuntime(),
         strategy: IntentMapStrategy(),
+        approval: ApprovalManager(trustAll: true),
         resources: _NoopResourceManager(),
       );
 

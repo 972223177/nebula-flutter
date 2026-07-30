@@ -7,7 +7,7 @@
 /// [UnsupportedError] 崩溃。
 ///
 /// 故意缺失项（设计意图非 bug，后续 Phase 收口）：
-/// - ⏳ Approval（Phase 4 接 [ApprovalManager]）；
+/// - ✅ Approval（Phase 4 已接 [ApprovalManager]，决策经 [Executor] 注入）；
 /// - ⏳ Tracer 实质逻辑（Phase 5 接 [AgentTracer]）；
 /// - ⏳ 持久化（Phase 7 接 [AssistantSession]）。
 ///
@@ -16,6 +16,7 @@ library;
 
 import '../core/skill_context_deps.dart';
 import '../core/skill_registry.dart';
+import '../approval/approval_manager.dart';
 import '../model_info.dart';
 import '../runtime/llm_runtime.dart';
 import '../runtime/local_llm_resource_manager.dart';
@@ -35,6 +36,9 @@ class AgentHub {
   final LocalLlmResourceManager resources;
   final ModelInfo? chatModel;
 
+  /// Phase 4：审批管理器，透传给 [DefaultAgent] → [Executor] 做每步 Skill 调用前决策。
+  final ApprovalManager approval;
+
   /// 默认意图→Skill 名映射（初版含已知意图便于测试）。
   final IntentMapStrategy intentMap;
 
@@ -47,6 +51,7 @@ class AgentHub {
     required this.registry,
     required this.runtime,
     required this.resources,
+    required this.approval,
     this.chatModel,
     IntentMapStrategy? intentMap,
     MessagesDao? messages,
@@ -62,6 +67,7 @@ class AgentHub {
       registry: registry,
       runtime: runtime,
       strategy: _selectStrategy(),
+      approval: approval,
       resources: resources,
       tools: const ToolRuntime.noop(),
       chatModel: chatModel,

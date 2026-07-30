@@ -7,13 +7,22 @@
 /// 本文件为纯 Dart，**不 import package:flutter**。
 library;
 
+import '../approval/approval_manager.dart';
 import '../core/skill.dart';
 import '../core/skill_context_deps.dart';
 import 'agent_event.dart';
 import 'skill_candidate.dart';
 
 /// 串行执行器：按序执行候选计划并产出事件流。
+///
+/// [approval] 在每步 Skill 调用前做审批决策（Phase 4）；被拒绝则该步短路，
+/// 不执行 Skill（不触发 LLM/网络），仅产出拒绝事件并进入下一步。
 class Executor {
+  /// 审批管理器（构造注入，便于测试传自动批准 / 拒绝 Fake）。
+  final ApprovalManager approval;
+
+  Executor({required this.approval});
+
   /// 执行 [plan]，逐个 [SkillCandidate] 产出 [SkillStartEvent]/[SkillResultEvent]。
   ///
   /// [ctx] 执行上下文；[token] 取消令牌（透传，中途取消抛异常由调用方处理，不吞）。
@@ -29,6 +38,12 @@ class Executor {
       token.throwIfCanceled();
       final args = c.args ?? inputParams;
       yield SkillStartEvent(c.skill.name, args);
+      // Phase 4：每步 Skill 调用前过审批；拒绝则短路（不执行 LLM），发拒绝事件。
+      final decision = await approval.request(SkillCall(c.skill, args));
+      if (!decision.approved) {
+        yield SkillResultEvent(c.skill.name, const SkillFailure('用户拒绝'));
+        continue;
+      }
       final result = await c.skill.execute(SkillInput(args), ctx);
       yield SkillResultEvent(c.skill.name, result);
     }

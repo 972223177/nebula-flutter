@@ -6,6 +6,7 @@ import 'package:nebula_flutter/core/services/llm/agent/agent_hub.dart';
 import 'package:nebula_flutter/core/services/llm/agent/agent_input.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
 import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
@@ -114,6 +115,7 @@ void main() {
         registry: registry,
         runtime: const FakeWeakRuntime(),
         resources: const FakeResourceManager(),
+      approval: ApprovalManager(trustAll: true),
       );
 
       final events = <AgentEvent>[];
@@ -141,6 +143,7 @@ void main() {
         registry: registry,
         runtime: FakeStrongRuntime('{"skill1":"PolishSkill","input1":"{}"}'),
         resources: const FakeResourceManager(),
+      approval: ApprovalManager(trustAll: true),
       );
 
       final events = <AgentEvent>[];
@@ -159,6 +162,7 @@ void main() {
         registry: registry,
         runtime: const FakeCloudRuntimePlaceholder(),
         resources: const FakeResourceManager(),
+      approval: ApprovalManager(trustAll: true),
       );
 
       // 占位态：supportsPlanning=true 但 isPlanningImplemented=false → 回落 IntentMap
@@ -187,6 +191,7 @@ void main() {
         registry: registry,
         runtime: const FakeCloudRuntimePlaceholder(),
         resources: const FakeResourceManager(),
+      approval: ApprovalManager(trustAll: true),
       );
 
       final events = <AgentEvent>[];
@@ -209,6 +214,7 @@ void main() {
         registry: registry,
         runtime: const FakeWeakRuntime(),
         resources: const FakeResourceManager(),
+      approval: ApprovalManager(trustAll: true),
       );
 
       final events = <AgentEvent>[];
@@ -249,6 +255,7 @@ void main() {
         registry: registry,
         runtime: const FakeWeakRuntime(),
         resources: const FakeResourceManager(),
+        approval: ApprovalManager(trustAll: true),
         messages: _FakeMessagesDao(),
       );
       expect(registry.get('ReplySkill'), isNotNull);
@@ -259,6 +266,7 @@ void main() {
         registry: empty,
         runtime: const FakeWeakRuntime(),
         resources: const FakeResourceManager(),
+      approval: ApprovalManager(trustAll: true),
       );
       expect(empty.get('ReplySkill'), isNull);
     });
@@ -270,6 +278,7 @@ void main() {
         registry: registry,
         runtime: _CaptureLlmRuntime(),
         resources: res,
+        approval: ApprovalManager(trustAll: true),
         chatModel: _model,
         messages: _FakeMessagesDao(
           recent: [
@@ -304,6 +313,7 @@ void main() {
         registry: registry,
         runtime: _ThrowingLlmRuntime(),
         resources: _NoopResourceManager(),
+        approval: ApprovalManager(trustAll: true),
         messages: _FakeMessagesDao(
           search: [
             const MessageSearchResult(

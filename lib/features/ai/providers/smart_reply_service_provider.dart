@@ -37,6 +37,13 @@ final skillRegistryProvider = Provider<SkillRegistry>((ref) {
 /// [SmartReplyNotifier.build] 阶段经 `globalNavigatorKeyProvider` 注入
 /// [ApprovalManager.dialogHandler]。keepAlive 单例。[ref] 注入使 Layer2
 /// per-skill 信任与「永久信任」回写 [approvalPreferencesProvider] 生效。
+///
+/// TODO(phase4-followup): [ApprovalPreferences.globalMode] == trustAll（设置页
+/// 「完全信任所有」）当前仅持久化并在设置页展示，尚未接入本 Provider 的
+/// [ApprovalManager.trustAll] 分支，故该全局开关在运行期审批流程中暂不产生免审
+/// 效果（per-skill 信任不受影响，正常生效）。如需该开关真正免审，构造时改为
+/// `ApprovalManager(ref: ref, trustAll: ref.watch(approvalPreferencesProvider).globalMode == ApprovalGlobalMode.trustAll)`。
+/// 注：此为 Phase 4 各 plan 明确未覆盖的功能缺口，非代码-vs-plan 漂移。
 final approvalManagerProvider = Provider<ApprovalManager>((ref) {
   return ApprovalManager(ref: ref);
 });

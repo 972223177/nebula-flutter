@@ -8,7 +8,7 @@
 /// 4. 否则遍历计划执行（经 [Executor]），聚合为 [DoneEvent(AgentSuccess)]。
 ///
 /// 故意缺失项（设计意图非 bug，后续 Phase 收口）：
-/// - ⏳ Approval（Phase 4 接 [ApprovalManager]）；
+/// - ✅ Approval（Phase 4 已接 [ApprovalManager]，决策经 [Executor] 注入）；
 /// - ⏳ Tracer 实质逻辑（Phase 5 接 [AgentTracer]）；
 /// - ⏳ 持久化（Phase 7 接 [AssistantSession]）。
 ///
@@ -18,6 +18,7 @@ library;
 import '../core/skill.dart';
 import '../core/skill_context_deps.dart';
 import '../core/skill_registry.dart';
+import '../approval/approval_manager.dart';
 import '../model_info.dart';
 import '../runtime/llm_runtime.dart';
 import '../runtime/local_llm_resource_manager.dart';
@@ -44,6 +45,9 @@ class DefaultAgent implements Agent {
   final LlmRuntime _runtime;
   final RoutingStrategy _strategy;
 
+  /// Phase 4：审批管理器，透传给 [Executor] 做每步 Skill 调用前决策。
+  final ApprovalManager approval;
+
   // Phase 3（T-A1）：透传真实资源/工具/模型。为 null 时回落 core 内 placeholder，
   // 保持「无 injected 依赖也能构造」的向后兼容（Phase 2 单测不传这些也能跑）。
   final LocalLlmResourceManager? _resources;
@@ -59,6 +63,7 @@ class DefaultAgent implements Agent {
     required this._registry,
     required this._runtime,
     required this._strategy,
+    required this.approval,
     this._resources,
     this._tools,
     this._chatModel,
@@ -94,7 +99,7 @@ class DefaultAgent implements Agent {
     }
 
     final results = <SkillResult>[];
-    final executor = Executor();
+    final executor = Executor(approval: approval);
     await for (final e in executor.execute(
       plan,
       ctx,

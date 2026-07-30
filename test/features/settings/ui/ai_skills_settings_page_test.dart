@@ -107,10 +107,10 @@ class _NoLlmSkill extends Skill {
   String get description => '本地纯计算 Skill';
 
   @override
-  SchemaSchema get inputSchema => SchemaObject(properties: const {});
+  SchemaSchema get inputSchema => const SchemaObject(properties: {});
 
   @override
-  SchemaSchema get outputSchema => SchemaObject(properties: const {});
+  SchemaSchema get outputSchema => const SchemaObject(properties: {});
 
   @override
   Future<SkillResult> execute(SkillInput input, SkillContext ctx) async =>
@@ -139,10 +139,10 @@ class _LlmSkill extends Skill {
       const SkillCostEstimate(tokens: 256, duration: Duration(seconds: 3));
 
   @override
-  SchemaSchema get inputSchema => SchemaObject(properties: const {});
+  SchemaSchema get inputSchema => const SchemaObject(properties: {});
 
   @override
-  SchemaSchema get outputSchema => SchemaObject(properties: const {});
+  SchemaSchema get outputSchema => const SchemaObject(properties: {});
 
   @override
   Future<SkillResult> execute(SkillInput input, SkillContext ctx) async =>
