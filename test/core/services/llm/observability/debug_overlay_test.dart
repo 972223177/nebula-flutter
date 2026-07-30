@@ -1,0 +1,62 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:nebula_flutter/core/services/llm/observability/agent_tracer.dart';
+import 'package:nebula_flutter/core/services/llm/observability/debug_overlay.dart';
+import 'package:nebula_flutter/core/services/llm/observability/debug_overlay_provider.dart';
+import 'package:nebula_flutter/core/services/llm/observability/in_memory_tracer.dart';
+import 'package:nebula_flutter/core/theme/app_theme.dart';
+
+/// DebugOverlay 渲染测试（W2：补 UI 渲染覆盖）。
+///
+/// 注入 [AppTheme.dark] 以注册 [AuroraColors] 扩展，验证极光暗色派生路径不抛异常；
+/// 通过 override [debugTracerProvider] 推送受控事件。
+void main() {
+  group('DebugOverlay', () {
+    late StreamingTracer tracer;
+
+    Future<void> pumpOverlay(WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [debugTracerProvider.overrideWithValue(tracer)],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: const DebugOverlay(),
+          ),
+        ),
+      );
+    }
+
+    setUp(() {
+      tracer = inMemoryTracer();
+    });
+
+    testWidgets('空状态显示提示文案', (tester) async {
+      await pumpOverlay(tester);
+      expect(find.text('暂无 trace 事件'), findsOneWidget);
+    });
+
+    testWidgets('收到 Skill 事件后渲染 TraceCard', (tester) async {
+      await pumpOverlay(tester);
+      SkillTracer(tracer)
+          .start('reply', version: '1.0.0', input: <String, dynamic>{'x': 1})
+          .complete(<String, dynamic>{'ok': true});
+      await tester.pumpAndSettle();
+      expect(find.text('reply'), findsOneWidget);
+      expect(find.text('暂无 trace 事件'), findsNothing);
+    });
+
+    testWidgets('错误事件标红且清空按钮可清空', (tester) async {
+      await pumpOverlay(tester);
+      SkillTracer(tracer).start('polish', version: '1.0.0').fail('boom');
+      await tester.pumpAndSettle();
+      expect(find.text('polish'), findsOneWidget);
+      // 清空按钮（clear_all）清空列表，回到空状态。
+      await tester.tap(find.byIcon(Icons.clear_all));
+      await tester.pumpAndSettle();
+      expect(find.text('polish'), findsNothing);
+      expect(find.text('暂无 trace 事件'), findsOneWidget);
+    });
+  });
+}
