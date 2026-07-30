@@ -87,6 +87,9 @@ class LlamadartRuntime implements LlmRuntime {
   @override
   bool get supportsPlanning => false;
 
+  @override
+  bool get isPlanningImplemented => false;
+
   /// 将本地角色名映射为 llamadart 枚举（未知角色回退 user）。
   LlamaChatRole _role(String role) => switch (role) {
         'system' => LlamaChatRole.system,

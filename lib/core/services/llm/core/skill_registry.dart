@@ -105,6 +105,8 @@ final class _NoopLlmRuntime implements LlmRuntime {
   void cancel() {}
   @override
   bool get supportsPlanning => false;
+  @override
+  bool get isPlanningImplemented => false;
 }
 
 /// [ToolRuntime] 空占位。

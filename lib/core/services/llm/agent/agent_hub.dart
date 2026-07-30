@@ -1,0 +1,69 @@
+/// AgentHub facade（AGENT-04）：运行时自适应选策略的统一入口。
+///
+/// **C1 收敛（Phase 2）**：选策略不单看 [LlmRuntime.supportsPlanning]，还须探测
+/// [LlmRuntime.isPlanningImplemented]。占位态（如 Phase 6 前的 [CloudRuntime]：
+/// supportsPlanning=true 但 isPlanningImplemented=false）即使声称支持规划，也强制
+/// 回落 [IntentMapStrategy]，避免误调 [LlmPlannerStrategy] 时 [generate] 抛
+/// [UnsupportedError] 崩溃。
+///
+/// 故意缺失项（设计意图非 bug，后续 Phase 收口）：
+/// - ⏳ Approval（Phase 4 接 [ApprovalManager]）；
+/// - ⏳ Tracer 实质逻辑（Phase 5 接 [AgentTracer]）；
+/// - ⏳ 持久化（Phase 7 接 [AssistantSession]）。
+///
+/// 本文件为纯 Dart，**不 import package:flutter**。
+library;
+
+import '../core/skill_context_deps.dart';
+import '../core/skill_registry.dart';
+import '../model_info.dart';
+import '../runtime/llm_runtime.dart';
+import '../runtime/local_llm_resource_manager.dart';
+import 'agent.dart';
+import 'agent_event.dart';
+import 'agent_input.dart';
+import 'planner.dart';
+import 'routing_strategy.dart';
+
+/// Agent 统一入口 facade。
+class AgentHub {
+  final SkillRegistry registry;
+  final LlmRuntime runtime;
+  final LocalLlmResourceManager resources;
+  final ModelInfo? chatModel;
+
+  /// 默认意图→Skill 名映射（初版含已知意图便于测试）。
+  final IntentMapStrategy intentMap;
+
+  /// LLM 规划策略（强模型且已规划实现时使用）。
+  final LlmPlannerStrategy planner;
+
+  late final Agent _agent;
+
+  AgentHub({
+    required this.registry,
+    required this.runtime,
+    required this.resources,
+    this.chatModel,
+    IntentMapStrategy? intentMap,
+  })  : intentMap = intentMap ?? IntentMapStrategy(),
+        planner = LlmPlannerStrategy() {
+    _agent = DefaultAgent(
+      registry: registry,
+      runtime: runtime,
+      strategy: _selectStrategy(),
+    );
+  }
+
+  /// C1 选策略：弱模型/规划未实现 → IntentMap；强模型且已规划实现 → Adaptive。
+  RoutingStrategy _selectStrategy() {
+    // C1 兜底：supportsPlanning==true 但规划未真实实现 → 强制回落 IntentMap。
+    if (!runtime.supportsPlanning) return intentMap;
+    if (!runtime.isPlanningImplemented) return intentMap;
+    return AdaptiveRoutingStrategy(intentMap, planner);
+  }
+
+  /// 执行意图，产出 [AgentEvent] 流。
+  Stream<AgentEvent> run(AgentInput input, {CancellationToken? cancel}) =>
+      _agent.run(input, cancel: cancel);
+}

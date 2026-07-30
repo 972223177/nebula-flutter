@@ -48,4 +48,12 @@ abstract class LlmRuntime {
 
   /// 是否支持 Agent 规划能力（弱模型恒 false，云端强模型可 override）。
   bool get supportsPlanning => false;
+
+  /// 规划能力是否**已真实实现**。
+  ///
+  /// C1 收敛判据（Phase 2）：仅 [supportsPlanning] 为 true 不代表规划已可用——
+  /// 占位态（如 Phase 6 前未实现的 [CloudRuntime]）会令 [generate] 抛
+  /// [UnsupportedError]。默认与 [supportsPlanning] 一致；真实实现后 override 为
+  /// true 即可令 [AgentHub] 自动升级 [AdaptiveRoutingStrategy]（AgentHub 零改动）。
+  bool get isPlanningImplemented => supportsPlanning;
 }

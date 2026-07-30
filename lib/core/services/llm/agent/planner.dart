@@ -1,0 +1,103 @@
+/// DefaultAgent：Agent 薄壳初版实现（AGENT-01 / AGENT-02）。
+///
+/// 执行流程（Plan/Dispatch/Aggregate）：
+/// 1. [ThinkingEvent] 发出规划思考；
+/// 2. 经 [RoutingStrategy.route] 解析意图为 [SkillCandidate] 计划；
+/// 3. 空计划 → [DoneEvent(const AgentEmpty())] 直接返回（C1：未知意图安全 no-op，
+///    不抛 [UnsupportedError]）；
+/// 4. 否则遍历计划执行（经 [Executor]），聚合为 [DoneEvent(AgentSuccess)]。
+///
+/// 故意缺失项（设计意图非 bug，后续 Phase 收口）：
+/// - ⏳ Approval（Phase 4 接 [ApprovalManager]）；
+/// - ⏳ Tracer 实质逻辑（Phase 5 接 [AgentTracer]）；
+/// - ⏳ 持久化（Phase 7 接 [AssistantSession]）。
+///
+/// 本文件为纯 Dart，**不 import package:flutter**。
+library;
+
+import '../core/skill.dart';
+import '../core/skill_context_deps.dart';
+import '../core/skill_registry.dart';
+import '../runtime/llm_runtime.dart';
+import '../runtime/local_llm_resource_manager.dart';
+import 'agent.dart';
+import 'agent_event.dart';
+import 'agent_input.dart';
+import 'executor.dart';
+import 'routing_strategy.dart';
+
+/// [LocalLlmResourceManager] 空占位（core 层无 noop 工厂，本层自建兜底）。
+///
+/// 用 [noSuchMethod] 兜底未调用方法，保证 DefaultAgent 构造 [SkillContext] 时无需
+/// 真实资源管理器。真实 Agent 运行由 AgentHub 注入完整管理器（见 [AgentHub]）。
+final class FakeLocalLlmResourceManager implements LocalLlmResourceManager {
+  const FakeLocalLlmResourceManager();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Agent 默认实现（薄壳：Plan/Dispatch/Aggregate）。
+class DefaultAgent implements Agent {
+  final SkillRegistry _registry;
+  final LlmRuntime _runtime;
+  final RoutingStrategy _strategy;
+
+  @override
+  final String name;
+  @override
+  final AgentSpec spec;
+
+  DefaultAgent({
+    required this._registry,
+    required this._runtime,
+    required this._strategy,
+    this.name = 'default',
+    AgentSpec? spec,
+  })  : spec = spec ??
+            AgentSpec(
+              name: name,
+              version: '1.0.0',
+              description: 'Agent 薄壳初版',
+            );
+
+  @override
+  Stream<AgentEvent> run(AgentInput input, {CancellationToken? cancel}) async* {
+    final token = cancel ?? const CancellationToken.noop();
+
+    // 构造执行上下文（resources 用 Fake noop；tools/tracer 用 .noop()）。
+    final ctx = SkillContext(
+      llm: _runtime,
+      tools: const ToolRuntime.noop(),
+      resources: const FakeLocalLlmResourceManager(),
+      skills: _registry,
+      tracer: const AgentTracer.noop(),
+      cancel: token,
+      chatModel: null,
+    );
+
+    yield const ThinkingEvent('routing...');
+
+    final plan = await _strategy.route(input, ctx);
+
+    // C1：空计划安全 no-op，绝不抛 UnsupportedError。
+    if (plan.isEmpty) {
+      yield const DoneEvent(AgentEmpty());
+      return;
+    }
+
+    final results = <SkillResult>[];
+    final executor = Executor();
+    await for (final e in executor.execute(
+      plan,
+      ctx,
+      token: token,
+      inputParams: input.params,
+    )) {
+      yield e;
+      if (e is SkillResultEvent) results.add(e.result);
+    }
+
+    yield DoneEvent(AgentSuccess(results));
+  }
+}
