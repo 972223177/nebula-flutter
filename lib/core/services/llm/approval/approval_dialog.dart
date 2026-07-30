@@ -3,10 +3,10 @@ import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart'
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
-/// 人工审批弹窗（Phase 1b D2）。
+/// 人工审批弹窗（Phase 1b D2，Phase 4 升级三按钮）。
 ///
-/// 展示 Skill 元信息 + 成本 + 风险 + 输入预览，提供「拒绝」/「允许一次」两动作，
-/// 结果经 [Navigator.pop] 回传 [ApprovalDecision]。遵循 dialog-dismiss-policy：
+/// 展示 Skill 元信息 + 成本 + 风险 + 输入预览，提供「拒绝」/「允许一次」/「永久信任」
+/// 三动作，结果经 [Navigator.pop] 回传 [ApprovalDecision]。遵循 dialog-dismiss-policy：
 /// 点击遮罩/返回键默认 pop(null)，调用方映射为 [ApprovalRejected]。
 class ApprovalDialog extends StatelessWidget {
   final SkillCall call;
@@ -25,6 +25,9 @@ class ApprovalDialog extends StatelessWidget {
     final auroraColors = Theme.of(context).extension<AuroraColors>();
     final isDark = scheme.brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
+    // 风险语义色：暗色走 AuroraColors 警告派生，light 保留 M3 stock scheme.error。
+    final riskColor =
+        isDark && auroraColors != null ? auroraColors.warning : scheme.error;
 
     return AlertDialog(
       title: Row(
@@ -55,12 +58,12 @@ class ApprovalDialog extends StatelessWidget {
             const SizedBox(height: 8),
             Row(
               children: [
-                Icon(Icons.warning_amber_rounded, size: 16, color: scheme.error),
+                Icon(Icons.warning_amber_rounded, size: 16, color: riskColor),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     '风险等级：${_riskLabel(skill.riskLevel)}',
-                    style: textTheme.bodySmall?.copyWith(color: scheme.error),
+                    style: textTheme.bodySmall?.copyWith(color: riskColor),
                   ),
                 ),
               ],
@@ -92,13 +95,37 @@ class ApprovalDialog extends StatelessWidget {
               : null,
           child: const Text('允许一次'),
         ),
+        FilledButton(
+          onPressed: () => onResult(const ApprovalApproved(trustForever: true)),
+          style: isDark && auroraColors != null
+              ? FilledButton.styleFrom(backgroundColor: auroraColors.warning)
+              : null,
+          child: const Text('永久信任'),
+        ),
       ],
     );
   }
 
+  /// 输入预览摘要：优先 text 字段，否则取首个非空值，再否则「(无输入)」；
+  /// 截断至 200 字符防大 payload 撑爆弹窗。
   static String _previewInput(Map<String, dynamic> input) {
+    String? pick;
     final text = input['text'];
-    return text is String && text.isNotEmpty ? text : '(无输入)';
+    if (text is String && text.isNotEmpty) {
+      pick = text;
+    } else {
+      for (final v in input.values) {
+        if (v == null) continue;
+        final s = v is String ? v : v.toString();
+        if (s.isNotEmpty) {
+          pick = s;
+          break;
+        }
+      }
+    }
+    if (pick == null || pick.isEmpty) return '(无输入)';
+    const limit = 200;
+    return pick.length <= limit ? pick : '${pick.substring(0, limit)}…';
   }
 
   static IconData _riskIcon(SkillRiskLevel risk) {

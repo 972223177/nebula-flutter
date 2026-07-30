@@ -1,9 +1,90 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_preferences_notifier.dart';
+import 'package:nebula_flutter/core/utils/providers.dart' show sharedPreferencesProvider;
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/features/ai/data/output_filter.dart';
 import 'package:nebula_flutter/features/ai/skill/polish_skill.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// 内存版 SharedPreferences Fake（仅实现测试所需方法，其余走 noSuchMethod）。
+class _FakePrefs implements SharedPreferences {
+  final Map<String, Object> _store = {};
+
+  @override
+  Set<String> getKeys() => Set<String>.from(_store.keys);
+
+  @override
+  String? getString(String key) => _store[key] as String?;
+
+  @override
+  bool? getBool(String key) => _store[key] as bool?;
+
+  @override
+  int? getInt(String key) => _store[key] as int?;
+
+  @override
+  double? getDouble(String key) => _store[key] as double?;
+
+  @override
+  List<String>? getStringList(String key) => _store[key] as List<String>?;
+
+  @override
+  bool containsKey(String key) => _store.containsKey(key);
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    _store[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setBool(String key, bool value) async {
+    _store[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setInt(String key, int value) async {
+    _store[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setDouble(String key, double value) async {
+    _store[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setStringList(String key, List<String> value) async {
+    _store[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    _store.remove(key);
+    return true;
+  }
+
+  @override
+  Future<bool> clear() async {
+    _store.clear();
+    return true;
+  }
+
+  @override
+  Future<void> reload() async {}
+
+  @override
+  Future<bool> commit() async => true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// 纯计算 Skill（不触发 LLM），用于验证 Layer 3 自动放行。
 class _NoLlmSkill extends Skill {
@@ -134,4 +215,78 @@ void main() {
       expect(rejected.approved, isFalse);
     });
   });
+
+  group('ApprovalManager Layer2 + 信任回写（带 Ref）', () {
+    late ProviderContainer container;
+    late Ref ref;
+
+    setUp(() {
+      container = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(_FakePrefs())],
+      );
+      ref = container.read(_exposeRefProvider);
+    });
+
+    tearDown(() => container.dispose());
+
+    test('Layer2：trustedSkills 命中 涉 LLM Skill 直接放行且不弹窗', () async {
+      final skill = PolishSkill(outputFilter: OutputFilter());
+      container.read(approvalPreferencesProvider.notifier).trustSkill(skill.id);
+      var dialogCalled = false;
+      final manager = ApprovalManager(
+        ref: ref,
+        dialogHandler: (call) async {
+          dialogCalled = true;
+          return const ApprovalRejected();
+        },
+      );
+      final decision = await manager.request(SkillCall(skill, {}));
+      expect(decision, isA<ApprovalApproved>());
+      expect(dialogCalled, isFalse, reason: 'Layer2 命中应跳过弹窗');
+    });
+
+    test('弹窗返回 trustForever:true 回写 trustedSkills（后续走 Layer2 自动通过）', () async {
+      final skill = PolishSkill(outputFilter: OutputFilter());
+      var calls = 0;
+      final manager = ApprovalManager(
+        ref: ref,
+        dialogHandler: (call) async {
+          calls++;
+          return const ApprovalApproved(trustForever: true);
+        },
+      );
+      final first = await manager.request(SkillCall(skill, {}));
+      expect(first, isA<ApprovalApproved>());
+      expect((first as ApprovalApproved).trustForever, isTrue);
+      // 信任回写已发生。
+      expect(
+        container.read(approvalPreferencesProvider).trustedSkills,
+        contains(skill.id),
+      );
+      // 二次请求不再弹窗（Layer2 命中）。
+      final second = await manager.request(SkillCall(skill, {}));
+      expect(second, isA<ApprovalApproved>());
+      expect(calls, 1, reason: '信任回写后二次请求应走 Layer2 缓存外放行');
+    });
+
+    test('无 Ref 时 Layer2 跳过（向后兼容纯单测）', () async {
+      var dialogCalled = false;
+      final manager = ApprovalManager(
+        dialogHandler: (call) async {
+          dialogCalled = true;
+          return const ApprovalRejected();
+        },
+      );
+      // 未传 ref，即便 preferences 有 trustedSkills 也不生效（仍弹窗）。
+      container.read(approvalPreferencesProvider.notifier).trustSkill('PolishSkill');
+      final decision = await manager.request(
+        SkillCall(PolishSkill(outputFilter: OutputFilter()), {}),
+      );
+      expect(dialogCalled, isTrue);
+      expect(decision, isA<ApprovalRejected>());
+    });
+  });
 }
+
+/// 暴露真实 [Ref] 的临时 Provider（测试用，便于传给 [ApprovalManager.ref]）。
+final _exposeRefProvider = Provider<Ref>((ref) => ref);

@@ -1,3 +1,6 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'approval_preferences_notifier.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 
 /// 审批决策（sealed）。
@@ -52,13 +55,18 @@ final class SkillCall {
 /// 弹 [ApprovalDialog] 并回传 [ApprovalDecision]）。
 typedef ApprovalDialogHandler = Future<ApprovalDecision> Function(SkillCall call);
 
-/// 审批管理器（Phase 1b 最小实现，三层逻辑）。
+/// 审批管理器（Phase 1b 最小实现，三层逻辑；Phase 4 接 Preferences 持久化）。
 ///
-/// 不依赖 Riverpod / Flutter，可独立单测（SKILL-01 验收）。
+/// 三层决策：Layer1 全局信任 → Layer2 per-skill 信任（读 [approvalPreferencesProvider]）
+/// → Layer3 非 LLM 免审 / 涉 LLM 弹窗。[ref] 可选（测试可不传），非空时 Layer2
+/// 与 trustForever 回写生效。
 class ApprovalManager {
-  /// Layer 1：全局信任模式。`true` 时所有请求直接放行（不弹窗）。
+  /// Riverpod [Ref]，用于读取/回写 [approvalPreferencesProvider]。
   ///
-  /// 初版由构造注入常量；Phase 4 才接 `ApprovalPreferencesProvider` 持久化。
+  /// 可为 null（向后兼容不传 ref 的纯单测）；null 时 Layer2 与信任回写跳过。
+  final Ref? ref;
+
+  /// Layer 1：全局信任模式。`true` 时所有请求直接放行（不弹窗）。
   final bool trustAll;
 
   /// UI 层注入的弹窗桥接（Layer 3 涉 LLM Skill 触发）。
@@ -69,14 +77,16 @@ class ApprovalManager {
 
   final Map<String, ApprovalDecision> _cache = {};
 
-  ApprovalManager({this.trustAll = false, this.dialogHandler});
+  ApprovalManager({this.ref, this.trustAll = false, this.dialogHandler});
 
   /// 请求审批。三层逻辑：
   ///
   /// 1. 已缓存（允许一次）→ 直接返回；
   /// 2. [trustAll] → [ApprovalApproved]；
-  /// 3. [Skill.involvesLLM] == false → [ApprovalApproved]（纯计算 Skill 免审）；
-  /// 4. 涉 LLM 且未信任 → 弹窗（[dialogHandler]），无 handler 视为拒绝。
+  /// 3. Layer2：per-skill 信任命中（[approvalPreferencesProvider.trustedSkills]）→
+  ///    [ApprovalApproved]；
+  /// 4. [Skill.involvesLLM] == false → [ApprovalApproved]（纯计算 Skill 免审）；
+  /// 5. 涉 LLM 且未信任 → 弹窗（[dialogHandler]），无 handler 视为拒绝。
   Future<ApprovalDecision> request(SkillCall call) async {
     final cached = _cache[call.skill.id];
     if (cached != null) return cached;
@@ -84,13 +94,21 @@ class ApprovalManager {
     // Layer 1：全局信任模式。
     if (trustAll) return const ApprovalApproved();
 
-    // Layer 2：per-skill 信任（Phase 4，本 phase 跳过）。
+    // Layer 2：per-skill 信任（读本地持久化偏好）。
+    if (ref != null &&
+        ref!.read(approvalPreferencesProvider).trustedSkills.contains(call.skill.id)) {
+      return const ApprovalApproved();
+    }
 
-    // Layer 3：非 LLM Skill 自动放行（如未来 SearchHistorySkill）。
+    // Layer 3：非 LLM Skill 自动放行（如 SearchHistorySkill）。
     if (!call.skill.involvesLLM) return const ApprovalApproved();
 
     // 涉 LLM 且未信任 → 弹窗；无 handler 视为拒绝。
     final decision = await dialogHandler?.call(call) ?? const ApprovalRejected();
+    if (decision is ApprovalApproved && decision.trustForever && ref != null) {
+      // 用户选择永久信任 → 回写偏好，后续同 Skill 走 Layer2 自动通过。
+      ref!.read(approvalPreferencesProvider.notifier).trustSkill(call.skill.id);
+    }
     if (decision.approved) _cache[call.skill.id] = decision;
     return decision;
   }

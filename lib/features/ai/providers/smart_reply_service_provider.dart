@@ -31,11 +31,12 @@ final skillRegistryProvider = Provider<SkillRegistry>((ref) {
   return r;
 });
 
-/// 审批管理器 Provider（Phase 1b D）。
+/// 审批管理器 Provider（Phase 1b D，Phase 4 接 Ref 读/写偏好）。
 ///
 /// 管理器本身无 Flutter 依赖；UI 桥接（[ApprovalDialog]）由 Notifier 在
 /// [SmartReplyNotifier.build] 阶段经 `globalNavigatorKeyProvider` 注入
-/// [ApprovalManager.dialogHandler]。keepAlive 单例。
+/// [ApprovalManager.dialogHandler]。keepAlive 单例。[ref] 注入使 Layer2
+/// per-skill 信任与「永久信任」回写 [approvalPreferencesProvider] 生效。
 final approvalManagerProvider = Provider<ApprovalManager>((ref) {
-  return ApprovalManager();
+  return ApprovalManager(ref: ref);
 });
