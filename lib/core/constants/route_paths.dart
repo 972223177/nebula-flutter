@@ -22,6 +22,7 @@ class RoutePaths {
   // AI 助手
   static const String aiAssistant = '/ai-assistant';
   static const String characterCreate = '/ai-assistant/character/create';
+  static const String aiSkills = '/ai-skills';
 
   // 法律文档（未登录可访问，见 AuthGuard 白名单）
   static const String legalPrefix = '/legal';

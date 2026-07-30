@@ -29,6 +29,7 @@ import '../features/settings/ui/ip_config_page.dart';
 import '../features/settings/ui/log_viewer_page.dart';
 import '../core/widgets/debug/connection_debug_page.dart';
 import '../features/settings/ui/settings_page.dart';
+import '../features/settings/ui/ai_skills_settings_page.dart';
 import 'auth_guard.dart';
 import 'route_observer.dart';
 import 'route_transitions.dart';
@@ -128,6 +129,7 @@ Page<void> platformPage({
 /// | /conversations | HomePage (StatefulShellRoute) | 未登录→/auth/login |
 /// | /conversations/:conversationId | ChatPage（顶层全屏） | 未登录→/auth/login |
 /// | 其余顶层全屏路由 | Settings / 群组 / 联系人 / AI 助手 / 法律文档 等 | 见各 GoRoute |
+/// | /ai-skills | AISkillsSettingsPage（AI Skill 信任管理） | 未登录→/auth/login |
 ///
 /// # AuthGuard 逻辑
 /// /splash 不拦截 → unknown 不拦截 → unauthenticated 重定向 → authenticated 在 auth 页重定向。
@@ -295,6 +297,13 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: RoutePaths.characterCreate,
         pageBuilder: (context, state) =>
             platformPage(key: state.pageKey, child: const CharacterCreatePage(), name: state.matchedLocation, arguments: state.extra),
+      ),
+      // ── AI Skill 信任管理（APPROVAL-06，纯 UI，受已登录守卫） ──
+      GoRoute(
+        path: RoutePaths.aiSkills,
+        name: 'aiSkills',
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const AISkillsSettingsPage(), name: state.matchedLocation, arguments: state.extra),
       ),
       // ── 法律文档（未登录可访问，见 AuthGuard 白名单） ──
       GoRoute(
