@@ -21,9 +21,9 @@ import 'trace_event.dart';
 /// 开发者模式入口：opt-in 手工挂载（不在 build 中自动断言 [kDebugMode]）。
 ///
 /// 调用方自行决定挂载时机（如 debug FAB），符合 §16.1.1「初版可简单 show()」。
-Future<void> showDebugOverlay(BuildContext context) => Navigator.of(context).push(
-      MaterialPageRoute<dynamic>(builder: (_) => const DebugOverlay()),
-    );
+Future<void> showDebugOverlay(BuildContext context) => Navigator.of(
+  context,
+).push(MaterialPageRoute<dynamic>(builder: (_) => const DebugOverlay()));
 
 /// 实时 trace 调试页。
 class DebugOverlay extends ConsumerStatefulWidget {
@@ -42,9 +42,15 @@ class _DebugOverlayState extends ConsumerState<DebugOverlay> {
   void initState() {
     super.initState();
     final tracer = ref.read(debugTracerProvider);
-    _sub = tracer.stream.listen((ev) {
-      _events.value = <TraceEvent>[..._events.value, ev];
-    });
+    _sub = tracer.stream.listen(
+      (ev) {
+        _events.value = <TraceEvent>[..._events.value, ev];
+      },
+      onError: (Object e, StackTrace? st) {
+        // 仅记录，不阻断 UI：tracer 流异常不应让调试页崩溃或卡死在旧数据。
+        debugPrint('DebugOverlay trace stream error: $e');
+      },
+    );
   }
 
   @override
@@ -59,8 +65,9 @@ class _DebugOverlayState extends ConsumerState<DebugOverlay> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final aurora = Theme.of(context).extension<AuroraColors>();
     return Scaffold(
-      backgroundColor:
-          isDark ? (aurora?.seedDeep ?? Theme.of(context).colorScheme.surface) : null,
+      backgroundColor: isDark
+          ? (aurora?.seedDeep ?? Theme.of(context).colorScheme.surface)
+          : null,
       appBar: AppBar(
         title: const Text('Trace 调试'),
         backgroundColor: Colors.transparent,
@@ -82,9 +89,7 @@ class _DebugOverlayState extends ConsumerState<DebugOverlay> {
             return Center(
               child: Text(
                 '暂无 trace 事件',
-                style: TextStyle(
-                  color: isDark ? aurora?.onDeepMuted : null,
-                ),
+                style: TextStyle(color: isDark ? aurora?.onDeepMuted : null),
               ),
             );
           }
@@ -127,10 +132,14 @@ class _TraceCard extends StatelessWidget {
 
     final cardColor = isDark
         ? ((aurora?.onDeep)?.withValues(alpha: 0.08) ??
-            Theme.of(context).colorScheme.surfaceContainer)
+              Theme.of(context).colorScheme.surfaceContainer)
         : Theme.of(context).colorScheme.surfaceContainer;
-    final accent = isDark ? (aurora?.aurora) : Theme.of(context).colorScheme.primary;
-    final fg = isDark ? (aurora?.onDeep) : Theme.of(context).colorScheme.onSurface;
+    final accent = isDark
+        ? (aurora?.aurora)
+        : Theme.of(context).colorScheme.primary;
+    final fg = isDark
+        ? (aurora?.onDeep)
+        : Theme.of(context).colorScheme.onSurface;
     final muted = isDark
         ? (aurora?.onDeepMuted)
         : Theme.of(context).colorScheme.onSurfaceVariant;

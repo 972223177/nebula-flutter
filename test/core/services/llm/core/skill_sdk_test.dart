@@ -26,23 +26,24 @@ class _TestSkill extends Skill {
   SkillRiskLevel get riskLevel => SkillRiskLevel.low;
 
   @override
-  SkillCostEstimate get costEstimate =>
-      const SkillCostEstimate(tokens: 1, duration: Duration(seconds: 1), level: SkillCostLevel.trivial);
+  SkillCostEstimate get costEstimate => const SkillCostEstimate(
+    tokens: 1,
+    duration: Duration(seconds: 1),
+    level: SkillCostLevel.trivial,
+  );
 
   @override
   SchemaSchema get inputSchema => const SchemaObject(
-        properties: <String, SchemaField>{
-          'q': SchemaField(SchemaString(), required: true, description: 'query'),
-        },
-        required: ['q'],
-      );
+    properties: <String, SchemaField>{
+      'q': SchemaField(SchemaString(), required: true, description: 'query'),
+    },
+    required: ['q'],
+  );
 
   @override
   SchemaSchema get outputSchema => const SchemaObject(
-        properties: <String, SchemaField>{
-          'r': SchemaField(SchemaString()),
-        },
-      );
+    properties: <String, SchemaField>{'r': SchemaField(SchemaString())},
+  );
 
   @override
   List<String> get dependencies => const ['a'];
@@ -82,6 +83,18 @@ void main() {
       // test 为 low，medium 不应包含。
       expect(registry.discover(minRisk: SkillRiskLevel.medium), isEmpty);
       expect(registry.discover(minRisk: SkillRiskLevel.low), contains('test'));
+    });
+
+    test('discover 组合 involvesLLM + minRisk 过滤', () {
+      // `_TestSkill` 为 low 风险且无 LLM。
+      expect(
+        registry.discover(involvesLLM: false, minRisk: SkillRiskLevel.low),
+        contains('test'),
+      );
+      expect(
+        registry.discover(involvesLLM: true, minRisk: SkillRiskLevel.low),
+        isEmpty,
+      );
     });
 
     test('describeAllAsJson 结构', () {

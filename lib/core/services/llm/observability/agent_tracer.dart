@@ -33,15 +33,12 @@ final class SkillTraceSpan {
   final Map<String, dynamic>? _input;
   final DateTime _startedAt;
 
-  SkillTraceSpan._(
-    this._tracer,
-    this._skillName,
-    this._version,
-    this._input,
-  ) : _startedAt = DateTime.now();
+  SkillTraceSpan._(this._tracer, this._skillName, this._version, this._input)
+    : _startedAt = DateTime.now();
 
   /// 成功完成：附带输出，emit 一条 [SkillTraceEvent]。
-  void complete(Map<String, dynamic>? output) => _emit(output: output, error: null);
+  void complete(Map<String, dynamic>? output) =>
+      _emit(output: output, error: null);
 
   /// 失败：附带异常，emit 一条带 error 的 [SkillTraceEvent]。
   void fail(Object error) => _emit(output: null, error: error);
@@ -54,14 +51,17 @@ final class SkillTraceSpan {
       input: _input,
       output: output,
       elapsedMs: DateTime.now().difference(_startedAt).inMilliseconds,
-      error: error,
+      // 统一存为人类可读字符串：保证内存实例与文件 JSON 还原路径运行时类型一致
+      // （均为 String），避免下游 `error as Exception` 在文件还原路径抛 CastError。
+      error: error?.toString(),
     );
     // 经 AgentTracer 最小契约透传：用 `__traceEvent` 键承载已构造的事件 JSON，
     // 各 StreamingTracer 实现据此还原为强类型 TraceEvent（见 in_memory_tracer /
     // file_tracer 的 trace 实现）。
-    _tracer.trace('skill.$_skillName', data: <String, dynamic>{
-      '__traceEvent': event.toJson(),
-    });
+    _tracer.trace(
+      'skill.$_skillName',
+      data: <String, dynamic>{'__traceEvent': event.toJson()},
+    );
   }
 }
 
@@ -81,6 +81,5 @@ final class SkillTracer {
     String name, {
     String version = '1.0.0',
     Map<String, dynamic>? input,
-  }) =>
-      SkillTraceSpan._(_tracer, name, version, input);
+  }) => SkillTraceSpan._(_tracer, name, version, input);
 }

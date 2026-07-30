@@ -25,6 +25,10 @@ final class FileTracer extends Object implements StreamingTracer {
   /// 串行化写入/截断队列，保证文件操作不相互交错（避免 truncate 与 append 竞态）。
   Future<void>? _pending;
 
+  /// 已 dispose 标志（WR-02）：dispose 后 [trace]/[reset] 快速 no-op，
+  /// 避免并发调用下向已关闭的 stream 写入 / 竞态写盘。
+  bool _disposed = false;
+
   FileTracer(String path) : _file = File(path);
 
   /// 在文档目录 `.nebula/traces/<session>.log` 下创建 tracer。
@@ -32,7 +36,9 @@ final class FileTracer extends Object implements StreamingTracer {
     final dir = await getApplicationDocumentsDirectory();
     final tracesDir = Directory('${dir.path}/.nebula/traces');
     await tracesDir.create(recursive: true);
-    final name = session ?? DateTime.now().toIso8601String();
+    // WR-04：ISO8601 含 `:` 在 Windows 文件名非法，统一替换为 `-` 保证跨平台安全。
+    final name =
+        session ?? DateTime.now().toIso8601String().replaceAll(':', '-');
     return FileTracer('${tracesDir.path}/$name.log');
   }
 
@@ -41,10 +47,12 @@ final class FileTracer extends Object implements StreamingTracer {
 
   @override
   void reset() {
+    if (_disposed) return;
     // 截断排入写入队列尾部，确保先于它的已排队 append 全部落盘后再清空，
     // 避免「先截断再异步 append」造成的文件空洞/错位。流保持开启（W3 无关）。
-    _pending = (_pending ?? Future<void>.value())
-        .then((_) => _file.writeAsString(''));
+    _pending = (_pending ?? Future<void>.value()).then(
+      (_) => _file.writeAsString(''),
+    );
   }
 
   /// 等待所有已排队的写入/截断完成（写盘落定）。
@@ -54,15 +62,17 @@ final class FileTracer extends Object implements StreamingTracer {
 
   /// 关闭底层广播流与控制器（调试/工具用途，避免长期持有泄漏 —— W3）。
   ///
-  /// 幂等：重复调用安全。
+  /// 幂等：重复调用安全；dispose 后 [trace]/[reset] 快速 no-op（WR-02）。
   Future<void> dispose() async {
     if (_controller.isClosed) return;
+    _disposed = true;
     await flush();
     await _controller.close();
   }
 
   @override
   void trace(String event, {Map<String, dynamic>? data}) {
+    if (_disposed) return;
     final embedded = data?['__traceEvent'] as Map<String, dynamic>?;
     final ev = embedded != null
         ? TraceEvent.fromJson(embedded)

@@ -37,34 +37,40 @@ class PolishSkill extends Skill {
   SkillRiskLevel get riskLevel => SkillRiskLevel.low;
 
   @override
-  SkillCostEstimate get costEstimate =>
-      const SkillCostEstimate(tokens: 100, duration: Duration(seconds: 2), level: SkillCostLevel.moderate);
+  SkillCostEstimate get costEstimate => const SkillCostEstimate(
+    tokens: 100,
+    duration: Duration(seconds: 2),
+    level: SkillCostLevel.moderate,
+  );
 
   @override
   SchemaSchema get inputSchema => const SchemaObject(
-        properties: {
-          'text': SchemaField(SchemaString(), required: true, description: '待润色文本'),
-          'style': SchemaField(
-            SchemaEnum(['natural', 'formal', 'concise', 'friendly']),
-            description: '润色风格',
-          ),
-        },
-        required: ['text'],
-      );
+    properties: {
+      'text': SchemaField(SchemaString(), required: true, description: '待润色文本'),
+      'style': SchemaField(
+        SchemaEnum(['natural', 'formal', 'concise', 'friendly']),
+        description: '润色风格',
+      ),
+    },
+    required: ['text'],
+  );
 
   @override
   SchemaSchema get outputSchema => const SchemaObject(
-        properties: {
-          'action': SchemaField(
-            SchemaEnum(['polish', 'skip']),
-            required: true,
-            description: '润色动作',
-          ),
-          'text': SchemaField(SchemaString(), description: '润色后文本'),
-          'reason': SchemaField(SchemaString(), description: '原因(action=skip 或失败时)'),
-        },
-        required: ['action'],
-      );
+    properties: {
+      'action': SchemaField(
+        SchemaEnum(['polish', 'skip']),
+        required: true,
+        description: '润色动作',
+      ),
+      'text': SchemaField(SchemaString(), description: '润色后文本'),
+      'reason': SchemaField(
+        SchemaString(),
+        description: '原因(action=skip 或失败时)',
+      ),
+    },
+    required: ['action'],
+  );
 
   @override
   Future<SkillResult> execute(SkillInput input, SkillContext ctx) async {
@@ -78,7 +84,12 @@ class PolishSkill extends Skill {
     );
     try {
       final result = await _run(input, ctx);
-      span.complete({'ok': result is SkillSuccess});
+      if (result is SkillSuccess) {
+        span.complete({'ok': true});
+      } else {
+        // WR-06：业务失败（SkillFailure）显式标红，使调试页 trace 与实际失败一致。
+        span.fail((result as SkillFailure).error);
+      }
       return result;
     } catch (e) {
       span.fail(e);
@@ -147,8 +158,12 @@ class PolishSkill extends Skill {
 
   /// 构造润色提示词。**不使用** `<R>/<NONE>` 标签——结构完全交给 [outputSchema]
   /// → GBNF 强制约束，仅用自然语言指令 + 示例引导弱模型。
-  static List<ChatMessage> _buildPolishMessages(String styleInstruction, String input) {
-    final prompt = '''
+  static List<ChatMessage> _buildPolishMessages(
+    String styleInstruction,
+    String input,
+  ) {
+    final prompt =
+        '''
 你是一个输入润色助手。你的任务：优化用户输入的表达，使其$styleInstruction。
 
 【润色是什么】

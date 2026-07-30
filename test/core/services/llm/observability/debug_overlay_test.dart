@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'dart:async';
+
 import 'package:nebula_flutter/core/services/llm/observability/agent_tracer.dart';
 import 'package:nebula_flutter/core/services/llm/observability/debug_overlay.dart';
 import 'package:nebula_flutter/core/services/llm/observability/debug_overlay_provider.dart';
 import 'package:nebula_flutter/core/services/llm/observability/in_memory_tracer.dart';
+import 'package:nebula_flutter/core/services/llm/observability/trace_event.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 
 /// DebugOverlay 渲染测试（W2：补 UI 渲染覆盖）。
@@ -20,10 +23,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [debugTracerProvider.overrideWithValue(tracer)],
-          child: MaterialApp(
-            theme: AppTheme.dark,
-            home: const DebugOverlay(),
-          ),
+          child: MaterialApp(theme: AppTheme.dark, home: const DebugOverlay()),
         ),
       );
     }
@@ -58,5 +58,35 @@ void main() {
       expect(find.text('polish'), findsNothing);
       expect(find.text('暂无 trace 事件'), findsOneWidget);
     });
+
+    testWidgets('tracer 流 addError 时 UI 仍稳定', (tester) async {
+      // IN-02：验证 WR-01 的 onError 处理 —— 流异常不应崩 UI。
+      final erroring = _ErroringTracer();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [debugTracerProvider.overrideWithValue(erroring)],
+          child: MaterialApp(theme: AppTheme.dark, home: const DebugOverlay()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      erroring.emitError();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   });
+}
+
+final class _ErroringTracer implements StreamingTracer {
+  final _ctrl = StreamController<TraceEvent>.broadcast();
+
+  @override
+  Stream<TraceEvent> get stream => _ctrl.stream;
+
+  void emitError() => _ctrl.addError('boom');
+
+  @override
+  void reset() {}
+
+  @override
+  void trace(String event, {Map<String, dynamic>? data}) {}
 }

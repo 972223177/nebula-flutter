@@ -48,6 +48,10 @@ final class SkillTraceEvent extends TraceEvent {
   final int elapsedMs;
 
   /// 异常（成功为 null）。
+  ///
+  /// 统一以「人类可读字符串」存储（[SkillTraceSpan] 在 emit 时已对原始异常取
+  /// `toString()`），因此内存实例与文件 JSON 还原路径的运行时类型完全一致，
+  /// 下游不应再对 `error` 做 `as Exception` 等类型断言。
   final Object? error;
 
   const SkillTraceEvent({
@@ -60,7 +64,8 @@ final class SkillTraceEvent extends TraceEvent {
     this.error,
   });
 
-  factory SkillTraceEvent.fromJson(Map<String, dynamic> json) => SkillTraceEvent(
+  factory SkillTraceEvent.fromJson(Map<String, dynamic> json) =>
+      SkillTraceEvent(
         timestamp: DateTime.parse(json['timestamp'] as String),
         skillName: json['skillName'] as String,
         version: json['version'] as String,
@@ -72,15 +77,15 @@ final class SkillTraceEvent extends TraceEvent {
 
   @override
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'kind': 'skill',
-        'timestamp': timestamp.toIso8601String(),
-        'skillName': skillName,
-        'version': version,
-        if (input != null) 'input': input,
-        if (output != null) 'output': output,
-        'elapsedMs': elapsedMs,
-        if (error != null) 'error': error.toString(),
-      };
+    'kind': 'skill',
+    'timestamp': timestamp.toIso8601String(),
+    'skillName': skillName,
+    'version': version,
+    if (input != null) 'input': input,
+    if (output != null) 'output': output,
+    'elapsedMs': elapsedMs,
+    if (error != null) 'error': error.toString(),
+  };
 }
 
 /// Agent 阶段事件（Phase 2/7e 预留；本 phase 仅定义，Agent 层后续接入）。
@@ -101,7 +106,8 @@ final class AgentTraceEvent extends TraceEvent {
     required this.elapsedMs,
   });
 
-  factory AgentTraceEvent.fromJson(Map<String, dynamic> json) => AgentTraceEvent(
+  factory AgentTraceEvent.fromJson(Map<String, dynamic> json) =>
+      AgentTraceEvent(
         timestamp: DateTime.parse(json['timestamp'] as String),
         stage: json['stage'] as String,
         thoughts: json['thoughts'] as String?,
@@ -110,10 +116,10 @@ final class AgentTraceEvent extends TraceEvent {
 
   @override
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'kind': 'agent',
-        'timestamp': timestamp.toIso8601String(),
-        'stage': stage,
-        if (thoughts != null) 'thoughts': thoughts,
-        'elapsedMs': elapsedMs,
-      };
+    'kind': 'agent',
+    'timestamp': timestamp.toIso8601String(),
+    'stage': stage,
+    if (thoughts != null) 'thoughts': thoughts,
+    'elapsedMs': elapsedMs,
+  };
 }

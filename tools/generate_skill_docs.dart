@@ -31,7 +31,9 @@ void main(List<String> args) {
   }
 
   if (jsonPath == null) {
-    stderr.writeln('用法: dart run tools/generate_skill_docs.dart --json <dump.json> [--out <dir>] [--skill <name>]');
+    stderr.writeln(
+      '用法: dart run tools/generate_skill_docs.dart --json <dump.json> [--out <dir>] [--skill <name>]',
+    );
     exit(1);
   }
 
@@ -49,6 +51,13 @@ void main(List<String> args) {
     final meta = raw as Map<String, dynamic>;
     final name = meta['name'] as String?;
     if (name == null) continue;
+    // CR-02：注册名若含大写或非 snake_case，提示其与意图寻址不一致。
+    if (name != name.toLowerCase() || name.contains(RegExp(r'[^a-z0-9_]'))) {
+      stderr.writeln(
+        '警告: Skill 名 "$name" 非 snake_case 约定；discover/describe 按注册名匹配，'
+        '可能与 Agent 调度使用的意图字符串不一致。',
+      );
+    }
     if (onlySkill != null && name != onlySkill) continue;
 
     final dir = Directory('$outDir/$name');
@@ -59,5 +68,9 @@ void main(List<String> args) {
     generated++;
   }
 
+  if (onlySkill != null && generated == 0) {
+    // IN-03：指定 --skill 但未匹配任何 dump 条目时告警。
+    stderr.writeln('警告: --skill "$onlySkill" 未匹配任何 dump 条目，未生成任何 SKILL.md。');
+  }
   stdout.writeln('完成：共生成 $generated 个 SKILL.md（输出目录 $outDir）');
 }

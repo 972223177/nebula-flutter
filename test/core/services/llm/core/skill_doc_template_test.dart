@@ -38,7 +38,6 @@ void main() {
       expect(doc, contains('version: 1.0.0'));
       expect(doc, contains('involvesLLM: true'));
       expect(doc, contains('riskLevel: low'));
-      expect(doc, contains('costEstimate:'));
     });
 
     test('输出含描述 / 风险 / 成本 / 依赖小节', () {

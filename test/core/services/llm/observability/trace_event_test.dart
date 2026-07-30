@@ -24,6 +24,22 @@ void main() {
       expect(back.error, isNull);
     });
 
+    test('SkillTraceEvent error 字段往返保持字符串类型一致', () {
+      // CR-01：error 在内存实例即存为人类可读字符串，与文件 JSON 还原路径类型一致。
+      final ev = SkillTraceEvent(
+        timestamp: DateTime.utc(2026, 1, 1),
+        skillName: 'polish',
+        version: '1.0.0',
+        elapsedMs: 10,
+        error: 'boom',
+      );
+      final json = ev.toJson();
+      expect(json['error'], isA<String>());
+      final back = TraceEvent.fromJson(json) as SkillTraceEvent;
+      expect(back.error, isA<String>());
+      expect(back.error, 'boom');
+    });
+
     test('AgentTraceEvent 往返', () {
       final ev = AgentTraceEvent(
         timestamp: DateTime.utc(2026, 1, 1),

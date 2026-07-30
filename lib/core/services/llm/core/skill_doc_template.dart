@@ -20,7 +20,8 @@ String renderSkillDoc(Map<String, dynamic> metaJson) {
   final description = metaJson['description'] as String? ?? '';
   final involvesLLM = metaJson['involvesLLM'] as bool? ?? false;
   final riskLevel = metaJson['riskLevel'] as String? ?? 'unknown';
-  final cost = metaJson['costEstimate'] as Map<String, dynamic>? ?? <String, dynamic>{};
+  final cost =
+      metaJson['costEstimate'] as Map<String, dynamic>? ?? <String, dynamic>{};
   final inputSchema = metaJson['inputSchema'] as Map<String, dynamic>?;
   final outputSchema = metaJson['outputSchema'] as Map<String, dynamic>?;
   final deps = metaJson['dependencies'] as List? ?? const <dynamic>[];
@@ -31,7 +32,6 @@ String renderSkillDoc(Map<String, dynamic> metaJson) {
   buffer.writeln('version: $version');
   buffer.writeln('involvesLLM: $involvesLLM');
   buffer.writeln('riskLevel: $riskLevel');
-  buffer.writeln('costEstimate: ${const JsonEncoder.withIndent('  ').convert(cost)}');
   buffer.writeln('---');
   buffer.writeln();
   buffer.writeln('# $name');

@@ -34,57 +34,67 @@ final class SkillMetadata {
 
   /// 从 [Skill] 实例抽取元数据。
   factory SkillMetadata.fromSkill(Skill skill) => SkillMetadata(
-        name: skill.name,
-        version: skill.version,
-        description: skill.description,
-        involvesLLM: skill.involvesLLM,
-        riskLevel: skill.riskLevel,
-        costEstimate: skill.costEstimate,
-        inputSchema: skill.inputSchema,
-        outputSchema: skill.outputSchema,
-        dependencies: skill.dependencies,
-      );
+    name: skill.name,
+    version: skill.version,
+    description: skill.description,
+    involvesLLM: skill.involvesLLM,
+    riskLevel: skill.riskLevel,
+    costEstimate: skill.costEstimate,
+    inputSchema: skill.inputSchema,
+    outputSchema: skill.outputSchema,
+    dependencies: skill.dependencies,
+  );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'name': name,
-        'version': version,
-        'description': description,
-        'involvesLLM': involvesLLM,
-        'riskLevel': riskLevel.name,
-        'costEstimate': costEstimate.toJson(),
-        'inputSchema': inputSchema.toJsonSchema(),
-        'outputSchema': outputSchema.toJsonSchema(),
-        'dependencies': List<String>.from(dependencies),
-      };
+    'name': name,
+    'version': version,
+    'description': description,
+    'involvesLLM': involvesLLM,
+    'riskLevel': riskLevel.name,
+    'costEstimate': costEstimate.toJson(),
+    'inputSchema': inputSchema.toJsonSchema(),
+    'outputSchema': outputSchema.toJsonSchema(),
+    'dependencies': List<String>.from(dependencies),
+  };
 
   /// 从 JSON 重建（供 CLI / 测试从运行时 [toJson] dump 还原）。
   factory SkillMetadata.fromJson(Map<String, dynamic> json) => SkillMetadata(
-        name: json['name'] as String,
-        version: json['version'] as String,
-        description: json['description'] as String,
-        involvesLLM: json['involvesLLM'] as bool,
-        riskLevel: SkillRiskLevel.values.byName(json['riskLevel'] as String),
-        costEstimate:
-            SkillCostEstimateJson.fromJson(json['costEstimate'] as Map<String, dynamic>),
-        inputSchema: _schemaFromJson(json['inputSchema'] as Map<String, dynamic>),
-        outputSchema: _schemaFromJson(json['outputSchema'] as Map<String, dynamic>),
-        dependencies: List<String>.from(json['dependencies'] as List),
-      );
+    name: json['name'] as String? ?? '',
+    version: json['version'] as String? ?? '',
+    description: json['description'] as String? ?? '',
+    involvesLLM: json['involvesLLM'] as bool? ?? false,
+    riskLevel: _riskFromJson(json['riskLevel']),
+    costEstimate: SkillCostEstimateJson.fromJson(
+      (json['costEstimate'] as Map<String, dynamic>?) ??
+          const <String, dynamic>{},
+    ),
+    inputSchema: _schemaFromJson(
+      (json['inputSchema'] as Map<String, dynamic>?) ??
+          const <String, dynamic>{},
+    ),
+    outputSchema: _schemaFromJson(
+      (json['outputSchema'] as Map<String, dynamic>?) ??
+          const <String, dynamic>{},
+    ),
+    dependencies:
+        (json['dependencies'] as List?)?.cast<String>() ?? const <String>[],
+  );
 }
 
 /// [SkillCostEstimate] 序列化补充（本 phase 新增，原类无 `toJson`）。
 extension SkillCostEstimateJson on SkillCostEstimate {
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'tokens': tokens,
-        'durationMs': duration.inMilliseconds,
-        'level': level.name,
-      };
+    'tokens': tokens,
+    'durationMs': duration.inMilliseconds,
+    'level': level.name,
+  };
 
   /// 从 JSON 重建。
-  static SkillCostEstimate fromJson(Map<String, dynamic> json) => SkillCostEstimate(
-        tokens: json['tokens'] as int,
-        duration: Duration(milliseconds: json['durationMs'] as int),
-        level: SkillCostLevel.values.byName(json['level'] as String),
+  static SkillCostEstimate fromJson(Map<String, dynamic> json) =>
+      SkillCostEstimate(
+        tokens: json['tokens'] as int? ?? 0,
+        duration: Duration(milliseconds: json['durationMs'] as int? ?? 0),
+        level: _costLevelFromJson(json['level']),
       );
 }
 
@@ -96,7 +106,9 @@ SchemaSchema _schemaFromJson(Map<String, dynamic> json) {
   final type = json['type'] as String?;
   switch (type) {
     case 'object':
-      final props = json['properties'] as Map<String, dynamic>;
+      final props =
+          (json['properties'] as Map<String, dynamic>?) ??
+          const <String, dynamic>{};
       final required =
           (json['required'] as List?)?.cast<String>() ?? const <String>[];
       return SchemaObject(
@@ -104,7 +116,9 @@ SchemaSchema _schemaFromJson(Map<String, dynamic> json) {
           for (final entry in props.entries)
             entry.key: SchemaField(
               _schemaFromJson(entry.value as Map<String, dynamic>),
-              description: (entry.value as Map<String, dynamic>)['description'] as String?,
+              description:
+                  (entry.value as Map<String, dynamic>)['description']
+                      as String?,
             ),
         },
         required: required,
@@ -122,4 +136,22 @@ SchemaSchema _schemaFromJson(Map<String, dynamic> json) {
     default:
       return const SchemaString();
   }
+}
+
+SkillRiskLevel _riskFromJson(Object? raw) {
+  final name = raw as String?;
+  if (name == null) return SkillRiskLevel.low;
+  return SkillRiskLevel.values.firstWhere(
+    (e) => e.name == name,
+    orElse: () => SkillRiskLevel.low,
+  );
+}
+
+SkillCostLevel _costLevelFromJson(Object? raw) {
+  final name = raw as String?;
+  if (name == null) return SkillCostLevel.trivial;
+  return SkillCostLevel.values.firstWhere(
+    (e) => e.name == name,
+    orElse: () => SkillCostLevel.trivial,
+  );
 }

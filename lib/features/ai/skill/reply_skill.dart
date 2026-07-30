@@ -82,7 +82,12 @@ class ReplySkill extends Skill {
     );
     try {
       final result = await _run(input, ctx);
-      span.complete({'ok': result is SkillSuccess});
+      if (result is SkillSuccess) {
+        span.complete({'ok': true});
+      } else {
+        // WR-06：业务失败（SkillFailure）显式标红，使调试页 trace 与实际失败一致。
+        span.fail((result as SkillFailure).error);
+      }
       return result;
     } catch (e) {
       span.fail(e);
