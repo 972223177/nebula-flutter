@@ -1,4 +1,5 @@
 import '../../../core/services/llm/core/skill.dart';
+import '../../../core/services/llm/observability/agent_tracer.dart';
 import '../../../core/services/llm/runtime/llm_runtime.dart';
 import '../../../core/services/llm/schema/schema_node.dart';
 import '../../../core/services/llm/schema/schema_parser.dart';
@@ -66,6 +67,25 @@ class PolishSkill extends Skill {
 
   @override
   Future<SkillResult> execute(SkillInput input, SkillContext ctx) async {
+    final span = SkillTracer(ctx.tracer).start(
+      name,
+      version: version,
+      input: {
+        'text': input.getStringOrNull('text'),
+        'style': input.getStringOrNull('style'),
+      },
+    );
+    try {
+      final result = await _run(input, ctx);
+      span.complete({'ok': result is SkillSuccess});
+      return result;
+    } catch (e) {
+      span.fail(e);
+      rethrow;
+    }
+  }
+
+  Future<SkillResult> _run(SkillInput input, SkillContext ctx) async {
     final text = input.getString('text');
     final style = input.getStringOrNull('style') ?? 'natural';
     final chatModel = ctx.chatModel;

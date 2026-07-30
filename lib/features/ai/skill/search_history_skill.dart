@@ -5,6 +5,7 @@
 library;
 
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/observability/agent_tracer.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
 
@@ -51,6 +52,25 @@ class SearchHistorySkill extends Skill {
 
   @override
   Future<SkillResult> execute(SkillInput input, SkillContext ctx) async {
+    final span = SkillTracer(ctx.tracer).start(
+      name,
+      version: version,
+      input: {
+        'query': input.getStringOrNull('query'),
+        'conversationId': input.getStringOrNull('conversationId'),
+      },
+    );
+    try {
+      final result = await _run(input, ctx);
+      span.complete({'ok': result is SkillSuccess});
+      return result;
+    } catch (e) {
+      span.fail(e);
+      rethrow;
+    }
+  }
+
+  Future<SkillResult> _run(SkillInput input, SkillContext ctx) async {
     final query = input.getStringOrNull('query') ?? '';
     if (query.trim().isEmpty) {
       return const SkillSuccess({'count': 0, 'hits': <Map<String, dynamic>>[]});

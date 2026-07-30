@@ -6,6 +6,7 @@
 library;
 
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/observability/agent_tracer.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_parser.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
@@ -65,6 +66,25 @@ class ReplySkill extends Skill {
 
   @override
   Future<SkillResult> execute(SkillInput input, SkillContext ctx) async {
+    final span = SkillTracer(ctx.tracer).start(
+      name,
+      version: version,
+      input: {
+        'conversationId': input.getStringOrNull('conversationId'),
+        'tone': input.getStringOrNull('tone'),
+      },
+    );
+    try {
+      final result = await _run(input, ctx);
+      span.complete({'ok': result is SkillSuccess});
+      return result;
+    } catch (e) {
+      span.fail(e);
+      rethrow;
+    }
+  }
+
+  Future<SkillResult> _run(SkillInput input, SkillContext ctx) async {
     final convId = input.getStringOrNull('conversationId');
     if (convId == null || convId.isEmpty) {
       return const SkillFailure('conversationId 必填');
