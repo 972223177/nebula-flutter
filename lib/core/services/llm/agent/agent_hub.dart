@@ -6,8 +6,8 @@
 /// 回落 [IntentMapStrategy]，避免误调 [LlmPlannerStrategy] 时 [generate] 抛
 /// [UnsupportedError] 崩溃。
 ///
-/// 故意缺失项（设计意图非 bug，后续 Phase 收口）：
-/// - ✅ Approval（Phase 4 已接 [ApprovalManager]，决策经 [Executor] 注入）；
+/// 落地与收口状态（设计意图非 bug）：
+/// - ✅ Approval（[ApprovalManager] 已注入，决策经 [Executor] 落地，非缺失项）；
 /// - ⏳ Tracer 实质逻辑（Phase 5 接 [AgentTracer]）；
 /// - ⏳ 持久化（Phase 7 接 [AssistantSession]）。
 ///
@@ -55,6 +55,7 @@ class AgentHub {
     this.chatModel,
     IntentMapStrategy? intentMap,
     MessagesDao? messages,
+    ToolRuntime? tools,
   })  : intentMap = intentMap ?? IntentMapStrategy(),
         planner = LlmPlannerStrategy() {
     // Phase 3（T-B1）：组合根注入 MessagesDao 时，自注册 Reply / Search 两 Skill，
@@ -69,7 +70,7 @@ class AgentHub {
       strategy: _selectStrategy(),
       approval: approval,
       resources: resources,
-      tools: const ToolRuntime.noop(),
+      tools: tools ?? const ToolRuntime.noop(),
       chatModel: chatModel,
     );
   }

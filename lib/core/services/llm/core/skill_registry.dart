@@ -8,6 +8,7 @@ library;
 
 import '../runtime/llm_runtime.dart';
 import '../runtime/local_llm_resource_manager.dart';
+import '../model_info.dart';
 import '../schema/schema_node.dart';
 import 'skill.dart';
 import 'skill_context_deps.dart';
@@ -115,10 +116,26 @@ final class _NoopToolRuntime implements ToolRuntime {
   List<String> listTools() => const [];
 }
 
-/// [LocalLlmResourceManager] 空占位。
+/// [LocalLlmResourceManager] 空占位：真实覆写全部公开方法为 no-op，避免
+/// [noSuchMethod] 在将来被调用时抛 [NoSuchMethodError]（F-2-03 修复）。
 final class _NoopResourceManager implements LocalLlmResourceManager {
   @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  bool get isChatLoaded => false;
+
+  @override
+  bool get isEmbeddingLoaded => false;
+
+  @override
+  Future<void> ensureChatLoaded(ModelInfo model) async {}
+
+  @override
+  Future<void> ensureEmbeddingLoaded(ModelInfo model) async {}
+
+  @override
+  void releaseEmbedding() {}
+
+  @override
+  Future<void> dispose() async {}
 }
 
 /// [AgentTracer] 空占位。

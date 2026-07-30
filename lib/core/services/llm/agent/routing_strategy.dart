@@ -97,6 +97,13 @@ class LlmPlannerStrategy implements RoutingStrategy {
       messages: messages,
       outputSchema: PlanParser.planSchema,
     )) {
+      // T4-CANCEL-DOS：流式推理循环内检查取消，避免已取消仍跑完整个生成。
+      // 先中止底层流再抛异常，立即释放推理资源（与 [Executor]/[DefaultAgent]
+      // 的取消透传风格一致）。
+      if (ctx.cancel.isCanceled) {
+        ctx.llm.cancel();
+        ctx.cancel.throwIfCanceled();
+      }
       buffer.write(chunk);
     }
     return PlanParser.parse(buffer.toString(), ctx.skills);

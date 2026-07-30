@@ -7,8 +7,8 @@
 ///    不抛 [UnsupportedError]）；
 /// 4. 否则遍历计划执行（经 [Executor]），聚合为 [DoneEvent(AgentSuccess)]。
 ///
-/// 故意缺失项（设计意图非 bug，后续 Phase 收口）：
-/// - ✅ Approval（Phase 4 已接 [ApprovalManager]，决策经 [Executor] 注入）；
+/// 落地与收口状态（设计意图非 bug）：
+/// - ✅ Approval（[ApprovalManager] 已注入，决策经 [Executor] 落地，非缺失项）；
 /// - ⏳ Tracer 实质逻辑（Phase 5 接 [AgentTracer]）；
 /// - ⏳ 持久化（Phase 7 接 [AssistantSession]）。
 ///
@@ -30,13 +30,29 @@ import 'routing_strategy.dart';
 
 /// [LocalLlmResourceManager] 空占位（core 层无 noop 工厂，本层自建兜底）。
 ///
-/// 用 [noSuchMethod] 兜底未调用方法，保证 DefaultAgent 构造 [SkillContext] 时无需
-/// 真实资源管理器。真实 Agent 运行由 AgentHub 注入完整管理器（见 [AgentHub]）。
+/// 真实覆写全部公开方法为 no-op，保证 [DefaultAgent] 构造 [SkillContext] 时无需
+/// 真实资源管理器，且将来被调用时不会抛 [NoSuchMethodError]（F-2-03 修复）。
+/// 真实 Agent 运行由 [AgentHub] 注入完整管理器（见 [AgentHub]）。
 final class FakeLocalLlmResourceManager implements LocalLlmResourceManager {
   const FakeLocalLlmResourceManager();
 
   @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  bool get isChatLoaded => false;
+
+  @override
+  bool get isEmbeddingLoaded => false;
+
+  @override
+  Future<void> ensureChatLoaded(ModelInfo model) async {}
+
+  @override
+  Future<void> ensureEmbeddingLoaded(ModelInfo model) async {}
+
+  @override
+  void releaseEmbedding() {}
+
+  @override
+  Future<void> dispose() async {}
 }
 
 /// Agent 默认实现（薄壳：Plan/Dispatch/Aggregate）。
@@ -89,6 +105,10 @@ class DefaultAgent implements Agent {
     );
 
     yield const ThinkingEvent('routing...');
+
+    // F-2-02：route 前检查取消，避免已取消时仍触发 LlmPlanner 推理（与
+    // [Executor.execute] 的取消透传风格一致：先广播规划开始，再查取消）。
+    token.throwIfCanceled();
 
     final plan = await _strategy.route(input, ctx);
 
