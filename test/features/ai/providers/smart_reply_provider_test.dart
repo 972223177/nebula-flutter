@@ -34,6 +34,8 @@ import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart'
 import 'package:nebula_flutter/core/services/llm/approval/approval_preferences.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_preferences_notifier.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/oom_exception.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/oom_monitor.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
 // ── Fakes ──
@@ -322,7 +324,75 @@ class FakePolishSkill extends Skill {
   }
 }
 
-// ── 测试辅助 ──
+// ── OOM 守卫（IN-05）回归测试专用 fake ──
+
+/// 执行即抛 [OomException] 的假 Skill（不调真实模型），用于触发 polish 路径的
+/// OOM 分支（[SmartReplyNotifier._runPolishViaSkill] 的 `on OomException`）。
+/// 执行即抛 [OomException] 的假 Skill（不调真实模型），用于触发 polish 路径的
+/// OOM 分支（[SmartReplyNotifier._runPolishViaSkill] 的 `on OomException`）。
+///
+/// 关键：进入 [execute] 后先停在 [_gate]，直到测试显式 [release] 才抛出 OOM——
+/// 这样测试能**确定性地**在 [closePanel] 之后才触发 OOM，真正验证 IN-05 守卫，
+/// 而非靠墙钟延迟竞态（竞态下 OOM 往往在 closePanel 前已抛出，守卫根本未被命中，
+/// 测试即使删掉守卫也照样过，沦为假阳性）。
+class _OomPolishSkill extends Skill {
+  final Completer<void> _gate = Completer<void>();
+
+  /// 放行 OOM 抛出（测试在 closePanel 之后调用）。
+  void release() => _gate.complete();
+
+  @override
+  String get id => 'polish';
+  @override
+  String get name => 'polish';
+  @override
+  String get description => 'oom polish skill';
+  @override
+  String get version => '1.0.0';
+  @override
+  SkillRiskLevel get riskLevel => SkillRiskLevel.low;
+  @override
+  SchemaSchema get inputSchema => const SchemaObject(
+        properties: {
+          'text': SchemaField(SchemaString(), required: true, description: '待润色文本'),
+        },
+        required: ['text'],
+      );
+  @override
+  SchemaSchema get outputSchema => const SchemaObject(
+        properties: {
+          'action': SchemaField(SchemaEnum(['polish', 'skip']), required: true),
+        },
+        required: ['action'],
+      );
+  @override
+  Future<SkillResult> execute(SkillInput input, SkillContext ctx) async {
+    await _gate.future;
+    throw OomException(OomSeverity.critical, 50 * 1024 * 1024);
+  }
+}
+
+/// 注册 [_OomPolishSkill] 的假注册表（仅用于 OOM 守卫回归测试，不污染其他用例）。
+/// 持有单一 [_OomPolishSkill] 实例并对外暴露，使测试能拿到同一实例调用 [release]
+/// 控制 OOM 抛出时机。
+class _OomSkillRegistry extends SkillRegistry {
+  final _OomPolishSkill _skill = _OomPolishSkill();
+
+  /// 供测试控制 OOM 抛出时机。
+  _OomPolishSkill get skill => _skill;
+
+  @override
+  Skill? get(String name) => name == 'polish' ? _skill : null;
+  @override
+  void register(Skill skill) {}
+  @override
+  List<Skill> list() => [_skill];
+  @override
+  Future<T> call<T>(String name, Map<String, dynamic> input) =>
+      throw UnimplementedError('test only uses get()');
+  @override
+  List<Map<String, dynamic>> describeAll() => const [];
+}
 
 /// 测试用 ApprovalPreferences Notifier：不读 SharedPreferences，返回默认偏好，
 /// 使 [ApprovalManager] Layer2 读取不抛。Phase 4 起 Manager 经 ref 读偏好，
@@ -330,6 +400,51 @@ class FakePolishSkill extends Skill {
 class _FakeApprovalPrefsNotifier extends ApprovalPreferencesNotifier {
   @override
   ApprovalPreferences build() => const ApprovalPreferences();
+}
+
+/// 供 OOM 守卫回归测试使用的容器：在 [_makeContainer] 基础上额外 override
+/// [approvalManagerProvider]（注入自动批准的 dialogHandler，使 polish 能越过审批
+/// 走到 [Skill.execute] 并抛 OOM）与 [skillRegistryProvider]（返回 [_OomPolishSkill]）。
+///
+/// 注意：不修改默认 [_makeContainer]，以免污染既有测试（E1/E5 仍走成功路径的
+/// [FakePolishSkill]）。
+ProviderContainer _makeOomContainer(FakeSmartReplyService svc,
+    {bool disableCtx = false, _OomSkillRegistry? oomRegistry}) {
+  final registry = oomRegistry ?? _OomSkillRegistry();
+  return ProviderContainer(
+    overrides: [
+      smartReplyServiceProvider.overrideWithValue(svc),
+      modelProviderProvider.overrideWith(() => FakeModelProvider()),
+      modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
+      localLlmResourceManagerProvider
+          .overrideWithValue(FakeLocalLlmResourceManager()),
+      skillRegistryProvider.overrideWithValue(registry),
+      chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+      dynamicContextSelectorProvider
+          .overrideWith((ref) => FakeDynamicContextSelector(ref)),
+      aiContextPrefProvider.overrideWith(() =>
+          disableCtx ? FakeDisabledCtxNotifier() : FakeEnabledCtxNotifier()),
+      approvalPreferencesProvider
+          .overrideWith(() => _FakeApprovalPrefsNotifier()),
+      // 注入自动批准的审批管理器：无 dialogHandler 时默认 ApprovalManager 会拒绝
+      // （involvesLLM 且无 handler → ApprovalRejected），polish 走不到 Skill.execute。
+      approvalManagerProvider.overrideWithValue(
+        ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      ),
+    ],
+  );
+}
+
+/// 持有 listen 订阅的 OOM 容器变体（保证 autoDispose provider 在异步等待期不被回收），
+/// 并返回 [registry] 中的 [_OomPolishSkill] 实例，供测试控制 OOM 抛出时机。
+(ProviderContainer, ProviderSubscription<SmartReplyState>, SmartReplyNotifier,
+    _OomPolishSkill) watchOomProvider(FakeSmartReplyService svc,
+    {bool disableCtx = false}) {
+  final registry = _OomSkillRegistry();
+  final c = _makeOomContainer(svc, disableCtx: disableCtx, oomRegistry: registry);
+  final sub = c.listen(smartReplyProvider('c1'), (_, _) {});
+  final notifier = c.read(smartReplyProvider('c1').notifier);
+  return (c, sub, notifier, registry.skill);
 }
 
 ProviderContainer _makeContainer(FakeSmartReplyService svc,
@@ -628,6 +743,64 @@ void main() {
     expect(sub.read(), isA<SmartReplyReady>());
     expect(FakePolishSkill.lastText!.length, lessThanOrEqualTo(4000),
         reason: '超长输入应在 notifier 层截断后传入 Skill');
+    sub.close();
+    c.dispose();
+  });
+
+  /// IN-05（守卫生效 = 正例）：面板打开、polish 路径触发、Skill 抛 OOM 时，
+  /// guard 不拦截，应正常写入 [SmartReplyModelLoading(stage: oomRetry)]。
+  ///
+  /// 确定性：OOM 由测试在流程进入 [Skill.execute]（停在 gate）后显式 [release]，
+  /// 此时面板仍打开，guard 不应拦截。
+  test('IN-05 守卫生效：面板打开时 polish 抛 OOM → 写 oomRetry 状态', () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier, skill) = watchOomProvider(svc);
+    notifier.openPanel();
+    notifier.setMode(ReplyMode.inputPolish);
+    notifier.setInput('帮我润色这句话');
+    // 越过模型加载(300ms)+审批+ctx 构建，使流程进入 Skill.execute 并停在 gate。
+    await Future.delayed(const Duration(milliseconds: 700));
+    // 面板仍打开 → 放行 OOM，guard 不拦截，应写 oomRetry。
+    skill.release();
+    await Future.delayed(const Duration(milliseconds: 50));
+    final st = sub.read();
+    expect(st, isA<SmartReplyModelLoading>(),
+        reason: 'OOM 后应保持 ModelLoading 状态');
+    expect((st as SmartReplyModelLoading).stage, ModelLoadStage.oomRetry,
+        reason: '面板打开时 guard 不拦截，应写 oomRetry 阶段');
+    sub.close();
+    c.dispose();
+  });
+
+  /// IN-05（核心回归）：面板打开触发生成，在 [Skill.execute] 抛出 OOM 之前先
+  /// [closePanel]（使 [_panelOpen]=false），守卫应拦截、不写 [oomRetry] 状态、
+  /// 保留 [closePanel] 置回的 [SmartReplyIdle]（避免向已关闭面板写入过期状态）。
+  ///
+  /// 确定性（关键）：OOM 由 [Completer] 门控，测试先 [closePanel]（同步置 Idle、
+  /// [_panelOpen]=false）再 [release] 放行 OOM，确保守卫在「面板已关闭」时被命中。
+  /// 若守卫缺失（[smart_reply_provider.dart:408] 的 `if (!ref.mounted || !_panelOpen)
+  /// return;` 被删），OOM 会覆盖 Idle 写成 oomRetry —— 本测试将失败，从而真正守护
+  /// IN-05 修复。
+  test('IN-05 回归：Skill.execute 抛 OOM 前 closePanel → 守卫拦截不写 oomRetry',
+      () async {
+    final svc = FakeSmartReplyService();
+    final (c, sub, notifier, skill) = watchOomProvider(svc);
+    notifier.openPanel();
+    notifier.setMode(ReplyMode.inputPolish);
+    notifier.setInput('在吗在吗');
+    // 越过模型加载(300ms)+审批+ctx，使流程进入 Skill.execute 并停在 gate
+    //（尚未抛 OOM，等待测试信号）。
+    await Future.delayed(const Duration(milliseconds: 700));
+    // 先关闭面板：_panelOpen=false，closePanel 同步把 state 置回 Idle。
+    notifier.closePanel();
+    // 此刻才放行 OOM：守卫读取 _panelOpen=false 应直接 return，不写 oomRetry。
+    skill.release();
+    await Future.delayed(const Duration(milliseconds: 50));
+    final st = sub.read();
+    expect(st, isA<SmartReplyIdle>(),
+        reason: 'IN-05 守卫应拦截：面板已关闭时不写 oomRetry，保留 closePanel 的 Idle');
+    expect(st, isNot(isA<SmartReplyModelLoading>()),
+        reason: '守卫拦截后状态不应是 ModelLoading(oomRetry)');
     sub.close();
     c.dispose();
   });
