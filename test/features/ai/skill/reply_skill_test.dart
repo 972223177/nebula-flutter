@@ -205,5 +205,14 @@ void main() {
       expect(skill.outputSchema, isA<SchemaObject>());
       expect(skill.involvesLLM, isTrue);
     });
+
+    test('风险/成本元数据：medium + moderate 非零成本（需审批）', () {
+      final skill = ReplySkill(messages: _FakeMessagesDao());
+      expect(skill.riskLevel, SkillRiskLevel.medium);
+      expect(skill.costEstimate.level, SkillCostLevel.moderate);
+      expect(skill.costEstimate.tokens, greaterThan(0));
+      // 中风险 Skill 需经 ApprovalManager 决策。
+      expect(skill.requiresApproval, isTrue);
+    });
   });
 }

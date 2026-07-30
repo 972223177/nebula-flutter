@@ -110,12 +110,23 @@ void main() {
   });
 
   group('ApprovalDecision sealed 契约', () {
-    test('ApprovalApproved 初版无 trustForever 字段（Phase 4 扩展点）', () {
+    test('ApprovalApproved trustForever 默认 false 且向后兼容无参构造', () {
       final approved = const ApprovalApproved();
       expect(approved, isA<ApprovalDecision>());
       expect(approved.approved, isTrue);
-      // Phase 4 才扩展 trustForever；当前 [ApprovalApproved] 仅含 [approved] 入口，
-      // 编译期已锁定 API 形态（新增字段属非破坏性扩展）。
+      expect(approved.trustForever, isFalse,
+          reason: '默认 false 保证 Phase 1b 的 const ApprovalApproved() 调用点零改动');
+    });
+
+    test('ApprovalApproved 可构造 trustForever: true', () {
+      const approved = ApprovalApproved(trustForever: true);
+      expect(approved.approved, isTrue);
+      expect(approved.trustForever, isTrue);
+    });
+
+    test('ApprovalRejected.trustForever 恒为 false', () {
+      const rejected = ApprovalRejected();
+      expect(rejected.trustForever, isFalse);
     });
 
     test('ApprovalRejected 为不可批准', () {

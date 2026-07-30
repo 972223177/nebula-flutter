@@ -3,18 +3,30 @@ import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 /// 审批决策（sealed）。
 ///
 /// 初版仅两态：[ApprovalApproved] / [ApprovalRejected]。[approved] 为唯一判定
-/// 入口。Phase 4 仅扩展 [ApprovalApproved] 的 `trustForever` 字段，不改
-/// [request] 签名（接口稳定性保证）。
+/// 入口。Phase 4 已为 [ApprovalApproved] 扩展 `trustForever` 字段（默认 false，
+/// 向后兼容 Phase 1b 无参 `const ApprovalApproved()` 调用点），不改 [request]
+/// 签名（接口稳定性保证）。
 sealed class ApprovalDecision {
   const ApprovalDecision();
 
   /// 是否允许执行 Skill。
   bool get approved;
+
+  /// 是否永久信任（跳过后续同类请求审批）。
+  ///
+  /// 默认 false（本次信任）；[ApprovalApproved] 可经构造参数置 true。
+  bool get trustForever => false;
 }
 
-/// 用户允许（本次或永久，Phase 4 经 `trustForever` 扩展）。
+/// 用户允许（本次或永久）。
+///
+/// [trustForever] 默认 false 向后兼容 Phase 1b 无参 `const ApprovalApproved()`
+/// 调用点；置 true 时表示用户选择永久信任该 Skill（Phase 4 信任回写使用）。
 final class ApprovalApproved extends ApprovalDecision {
-  const ApprovalApproved();
+  @override
+  final bool trustForever;
+
+  const ApprovalApproved({this.trustForever = false});
 
   @override
   bool get approved => true;

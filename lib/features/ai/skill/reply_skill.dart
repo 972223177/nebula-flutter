@@ -57,6 +57,13 @@ class ReplySkill extends Skill {
   bool get involvesLLM => true;
 
   @override
+  SkillRiskLevel get riskLevel => SkillRiskLevel.medium;
+
+  @override
+  SkillCostEstimate get costEstimate =>
+      const SkillCostEstimate(tokens: 256, duration: Duration(seconds: 3), level: SkillCostLevel.moderate);
+
+  @override
   Future<SkillResult> execute(SkillInput input, SkillContext ctx) async {
     final convId = input.getStringOrNull('conversationId');
     if (convId == null || convId.isEmpty) {
