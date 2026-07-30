@@ -7,6 +7,7 @@ import 'llm_engine_channel.dart';
 import 'model_manager.dart';
 import 'runtime/local_llm_resource_manager.dart';
 import 'runtime/llamadart_runtime.dart';
+import 'runtime/llm_runtime_factory.dart';
 import '../platform_capability/platform_capability_detector.dart';
 import '../../../features/ai/providers/model_setup_notifier.dart';
 import '../../../features/model_management/data/repositories/model_storage_repository.dart';
@@ -129,4 +130,17 @@ final localLlmResourceManagerProvider = Provider<LocalLlmResourceManager>((ref) 
 final llmRuntimeProvider = Provider<LlamadartRuntime>((ref) {
   _log.info('创建 LlamadartRuntime (Skill 推理入口)');
   return LlamadartRuntime(ref.watch(llmEngineChannelProvider));
+});
+
+/// LLM 运行时工厂 Provider（RUNTIME-04，Phase 6）。
+///
+/// 聚合 local（[LlamadartRuntime]）/ cloud（[CloudRuntime] 占位）运行时，提供
+/// local vs cloud 注册与选择的单一入口，并集中决策路由策略（[LlmRuntimeFactory
+/// .resolveStrategy] 为 C1 回落保证的单一实现点）。keepAlive 保证 App 级长活；
+/// 工厂本身不持有需释放的原生资源，故无需 [Ref.onDispose]。
+final llmRuntimeFactoryProvider = Provider<LlmRuntimeFactory>((ref) {
+  _log.info('创建 LlmRuntimeFactory (local/cloud 运行时选择入口)');
+  return LlmRuntimeFactory(
+    local: LlamadartRuntime(ref.watch(llmEngineChannelProvider)),
+  );
 });
