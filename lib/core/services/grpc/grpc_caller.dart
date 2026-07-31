@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
@@ -81,8 +82,9 @@ class GrpcCaller {
   /// 请求-响应匹配池 (D-21 行为零变更, 仅位置迁移)。
   final PendingPool _pool = PendingPool();
 
-  /// 未连接时缓冲的请求队列 (D-21 行为零变更, 保留 List)。
-  final List<BufferedRequest> _sendBuffer = <BufferedRequest>[];
+  /// 未连接时缓冲的请求队列 (D-21 行为零变更, FIFO 用 Queue;
+  /// removeFirst 为 O(1) 摊销, 优于 List.removeAt(0) 的 O(n) 搬移)。
+  final Queue<BufferedRequest> _sendBuffer = Queue<BufferedRequest>();
 
   /// push 订阅 demux 表: eventType → 广播 controller (D-07 push 零动作)。
   final Map<int, StreamController<List<int>>> _subscribers = {};
@@ -242,7 +244,7 @@ class GrpcCaller {
             message: '缓冲区已满',
           );
         } else {
-          final oldest = _sendBuffer.removeAt(0);
+          final oldest = _sendBuffer.removeFirst();
           if (!oldest.completer.isCompleted) {
             oldest.completer.complete(
               const GrpcResponse(
@@ -528,7 +530,7 @@ class GrpcCaller {
       'Caller drainSendBuffer: 排空 ${_sendBuffer.length} 个缓冲请求: $message',
     );
     while (_sendBuffer.isNotEmpty) {
-      final req = _sendBuffer.removeAt(0);
+      final req = _sendBuffer.removeFirst();
       if (!req.completer.isCompleted) {
         req.completer.complete(
           GrpcResponse(code: GrpcErrorCode.connectionReset, message: message),
@@ -566,7 +568,7 @@ class GrpcCaller {
       'flushSendBuffer: 冲刷 ${_sendBuffer.length} 个缓冲请求 (critical: ${critical.length}, normal: ${normal.length})',
     );
     while (_sendBuffer.isNotEmpty) {
-      final req = _sendBuffer.removeAt(0);
+      final req = _sendBuffer.removeFirst();
 
       // 缓冲期间 cancelToken 已取消 → 跳过，不注册不 dispatch。
       if (req.cancelToken?.isCancelled == true) {
