@@ -30,9 +30,6 @@ class FakeGrpcConnection extends GrpcConnection {
   /// 测试可控的连接状态
   bool isConnectedValue = false;
 
-  /// 测试可控的 token
-  String? tokenValue;
-
   /// 测试可控的 isolate（buffer 测试需设为 Isolate.current 以启用缓冲路径）
   Isolate? isolateValue;
 
@@ -56,9 +53,6 @@ class FakeGrpcConnection extends GrpcConnection {
 
   @override
   bool get isConnected => isConnectedValue;
-
-  @override
-  String? get currentToken => tokenValue;
 
   @override
   Isolate? get isolate => isolateValue;

@@ -145,7 +145,6 @@ class GrpcConnection {
   bool get isReconnectBlocked => _strategy.isBlocked;
   int get currentRetryCount => _strategy.currentRetryCount;
   int get hourlyRetryCount => _strategy.hourlyRetryCount;
-  String? get currentToken => _getToken();
   String? get currentHost => _target.host;
   int get currentPort => _target.port;
   ReconnectStrategy get strategy => _strategy;
@@ -191,7 +190,7 @@ class GrpcConnection {
       await _isolate.start(
         host: currentHost!,
         port: currentPort,
-        token: currentToken,
+        token: _getToken(),
       );
     } catch (e) {
       // spawn / 握手 / send 任何一步失败都回退到未连接态，调度重连下次再试。
