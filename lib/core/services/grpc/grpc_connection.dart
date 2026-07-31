@@ -104,7 +104,6 @@ class GrpcConnection {
             ReconnectSuccessEvent(reconnectedAt: serverClock.now()),
           );
         }
-        _bus.emitState(true);
 
       case ConnectionStateType.disconnected:
       case ConnectionStateType.error:
@@ -113,7 +112,6 @@ class GrpcConnection {
           'message=${event.message}, ${_strategy.detail}',
         );
         _lifecycle.markDisconnected();
-        _bus.emitState(false);
         if (event.isGoAway) {
           _log.info('GOAWAY 触发的 error，跳过 5s 宽限期，立即 forceReconnect');
           forceReconnect(reason: ReconnectReason.recovery);
@@ -124,7 +122,6 @@ class GrpcConnection {
       case ConnectionStateType.fatal:
         _log.error('收到 FATAL 事件: ${event.message}');
         _lifecycle.markDisconnected();
-        _bus.emitState(false);
     }
   }
 
@@ -194,7 +191,6 @@ class GrpcConnection {
       // spawn / 握手 / send 任何一步失败都回退到未连接态，调度重连下次再试。
       _log.error('启动 GrpcIsolate 失败: $e', error: e);
       _lifecycle.markDisconnected();
-      _bus.emitState(false);
       _bus.emitConnectionEvent(
         ConnectionStateEvent(type: ConnectionStateType.error, message: '$e'),
       );
@@ -321,7 +317,6 @@ class GrpcConnection {
     _isolate.sendPort?.send(const DisconnectCommand());
     await _isolate.stop();
     _lifecycle.markDisconnected();
-    _bus.emitState(false);
     await _bus.close();
   }
 }
