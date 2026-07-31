@@ -4,6 +4,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
@@ -11,6 +12,8 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
+import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart'
+    show approvalManagerProvider;
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
@@ -113,6 +116,10 @@ void main() {
         externalServiceRepositoryProvider
             .overrideWithValue(_FakeExternalService()),
         sharedPreferencesProvider.overrideWithValue(prefs),
+        // T11：人格化聊天 LLM 调用默认需审批；测试在信任模式下验证生成流程
+        // （承认新设计——生产代码审批拦截生效，单测且不弹窗）。
+        approvalManagerProvider
+            .overrideWithValue(ApprovalManager(trustAll: true)),
       ],
     );
     notifier = container.read(aiAssistantNotifierProvider.notifier);
