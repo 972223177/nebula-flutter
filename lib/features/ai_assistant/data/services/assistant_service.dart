@@ -1,0 +1,313 @@
+import 'package:llamadart/llamadart.dart';
+
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_model_controller.dart';
+import 'package:nebula_flutter/core/services/llm/rag/context_window_manager.dart';
+import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/character_role.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/services/external_service_repository.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
+
+/// 工具调用参数（从助手回复中的标记解析得到）。
+///
+/// 例如 `[WEATHER:北京]` → [AssistantToolCall(name: 'weather', args: '北京')]。
+class AssistantToolCall {
+  const AssistantToolCall({required this.name, required this.args});
+
+  final String name;
+  final String args;
+
+  @override
+  String toString() => 'AssistantToolCall($name: $args)';
+}
+
+/// 单个 Agent 工具的抽象（Agent Skill 框架）。
+///
+/// 服务在助手回复中扫描 `[NAME:args]` 形式的标记，调用对应工具的
+/// [execute]，将结果回填。T11 的 Approval / Tracer 可在 [execute]
+/// 外层包裹实现审批与埋点，本抽象保持与具体后端无关、可注入测试。
+abstract class AssistantTool {
+  /// 工具名（大写，对应标记前缀），如 `weather` / `search`。
+  String get name;
+
+  /// 解析标记参数。默认取冒号后整段；可被子类覆写（如 JSON 参数）。
+  AssistantToolCall parse(String rawArgs) =>
+      AssistantToolCall(name: name, args: rawArgs);
+
+  /// 执行工具，返回回填给模型的文本结果（不含标记本身）。
+  ///
+  /// 失败应返回可读的错误说明而非抛异常，避免中断整条回复处理。
+  Future<String> execute(String args);
+}
+
+/// 外部服务工具：天气 / 搜索（复用 [ExternalServiceGateway]）。
+///
+/// 标记语法沿用历史约定：`[WEATHER:city]` / `[SEARCH:query]`，工具名统一大写
+/// （与标记一致）。[ExternalServiceGateway] 失败时返回 null/空串，本工具统一
+/// 包装为可读提示，避免模型拿到空结果误判。
+class ExternalServiceTool implements AssistantTool {
+  ExternalServiceTool(this._repo, this._markerName);
+
+  final ExternalServiceGateway _repo;
+
+  /// 大写标记名（如 'WEATHER' / 'SEARCH'），同时作为注册表 key。
+  final String _markerName;
+
+  @override
+  String get name => _markerName;
+
+  @override
+  AssistantToolCall parse(String rawArgs) =>
+      AssistantToolCall(name: name, args: rawArgs);
+
+  @override
+  Future<String> execute(String args) async {
+    final arg = args.trim();
+    if (arg.isEmpty) return '[$_markerName: 缺少参数]';
+    try {
+      switch (_markerName) {
+        case 'WEATHER':
+          final out = await _repo.queryWeather(arg);
+          return out ?? '[$_markerName: 查询失败]';
+        case 'SEARCH':
+          final out = await _repo.webSearch(arg);
+          return out ?? '[$_markerName: 查询失败]';
+        default:
+          return '[$_markerName: 未注册]';
+      }
+    } catch (e) {
+      return '[$_markerName 调用失败: $e]';
+    }
+  }
+}
+
+/// 工具注册表：名称 → 工具。
+class ToolRegistry {
+  ToolRegistry([Iterable<AssistantTool> tools = const []])
+      : _tools = {for (final t in tools) t.name: t};
+
+  final Map<String, AssistantTool> _tools;
+
+  /// 注册 / 覆盖一个工具。
+  void register(AssistantTool tool) => _tools[tool.name] = tool;
+
+  /// 是否已注册某工具（用于助手提示中声明可用能力）。
+  bool has(String name) => _tools.containsKey(name);
+
+  AssistantTool? operator [](String name) => _tools[name];
+
+  /// 已注册工具名列表（大写），供构造系统提示能力声明。
+  List<String> get names => _tools.keys.toList();
+}
+
+/// 单轮请求上下文构建结果。
+class BuiltRequest {
+  const BuiltRequest({
+    required this.messages,
+    required this.totalTokens,
+    required this.truncatedByHardCap,
+    this.layerTokens = const <String, int>{},
+  });
+
+  /// 传给 [ModelManager.generateStream] 的完整消息列表（含 system 提示）。
+  final List<LlamaChatMessage> messages;
+
+  /// 渲染后总 token（估算）。
+  final int totalTokens;
+
+  /// 是否触发 hardCap 兜底裁剪（最近对话被截断）。
+  final bool truncatedByHardCap;
+
+  /// 各预算层的 token 占用（调试 / 可观测）。
+  final Map<String, int> layerTokens;
+}
+
+/// AI 助手编排服务（原 7c，Phase 7 / T9）。
+///
+/// 将 T7 会话持久化、T8 的三件套（RagRetriever / ContextWindowManager /
+/// InSessionMemoryStore）与既有 LlmContextBuilder / ExternalServiceRepository
+/// 串联，产出最终推理上下文，并预留 Agent 工具调用框架。
+///
+/// 设计为**依赖可注入**的纯编排层：不持有全局单例，便于单元测试用 Fake 替换
+/// ModelManager / Repository。
+class AssistantService {
+  AssistantService({
+    required this.contextBuilder,
+    required this.retriever,
+    required this.memoryStore,
+    required this.modelManager,
+    required this.sessionRepo,
+    required this.externalRepo,
+    ContextWindowManager? contextWindowManager,
+    ToolRegistry? tools,
+    this.hardCapTokens = 4096,
+    this.recentWindowSize = 20,
+  })  :         contextWindow = contextWindowManager ??
+            ContextWindowManager(ContextWindowConfig(hardCap: hardCapTokens)),
+        tools = tools ?? ToolRegistry();
+
+  /// 人格 / k-shot / 系统提示构建（复用既有能力边界/天气技能/守卫文本）。
+  final LlmContextBuilder contextBuilder;
+
+  /// 语义 + 关键词双通道检索。
+  final RagRetriever retriever;
+
+  /// 易失会话记忆（最近窗口）。
+  final InSessionMemoryStore memoryStore;
+
+  /// 推理引擎（流式生成由调用方驱动，本服务只负责构造上下文）。
+  final LlmModelController modelManager;
+
+  /// 会话持久化（落盘 SSOT）。
+  final AssistantSessionStore sessionRepo;
+
+  /// 外部服务（天气 / 搜索 Agent 工具后端）。
+  final ExternalServiceGateway externalRepo;
+
+  /// 无状态分层预算装配器。
+  final ContextWindowManager contextWindow;
+
+  /// Agent 工具注册表（默认空，由外部注册 weather/search 等）。
+  final ToolRegistry tools;
+
+  /// 硬上限兜底 token（超过则强制截断最近对话层）。
+  final int hardCapTokens;
+
+  /// 易失记忆窗口大小（条）。
+  final int recentWindowSize;
+
+  /// 将持久化会话消息转为 LlamaChatMessage（role 映射）。
+  List<LlamaChatMessage> _toChatMessages(List<AssistantSessionMessage> msgs) =>
+      msgs.map((m) {
+        final role = m.role == AssistantMessageRole.user
+            ? LlamaChatRole.user
+            : m.role == AssistantMessageRole.assistant
+                ? LlamaChatRole.assistant
+                : LlamaChatRole.system;
+        return LlamaChatMessage.fromText(role: role, text: m.content);
+      }).toList();
+
+  /// 由 [AssistantPersona] 桥接构造 [CharacterRole]，复用既有系统提示组装。
+  CharacterRole _toCharacterRole(AssistantPersona persona) => CharacterRole(
+        id: persona.id,
+        name: persona.name,
+        icon: persona.avatarEmoji,
+        description: persona.description,
+        systemPrompt: persona.systemPrompt,
+        isBuiltin: persona.isBuiltin,
+        maxTokens: hardCapTokens,
+      );
+
+  /// 构建单轮推理上下文。
+  ///
+  /// 流程：persona + 系统提示（LlmContextBuilder）→ 易失最近窗口
+  /// （InSessionMemoryStore）→ 检索相关历史（RagRetriever）→
+  /// ContextWindowManager 分层装配 + 预算裁剪 → 转 LlamaChatMessage。
+  ///
+  /// [query] 为空时检索器退化为「最近 topK」，不依赖 embedding 就绪。
+  Future<BuiltRequest> buildRequest({
+    required String sessionId,
+    required AssistantPersona persona,
+    required String userQuery,
+  }) async {
+    // 1. 人格 + 系统提示（已含 k-shot 与能力声明前缀）。
+    final systemPrompt =
+        contextBuilder.buildSystemPrompt(_toCharacterRole(persona));
+
+    // 2. 易失最近窗口（时间升序：最早→最新）。
+    final recent = memoryStore.recent;
+
+    // 3. 持久化历史作为检索候选（排除 system 角色，system 仅作固定提示）。
+    final history = await sessionRepo.loadMessages(sessionId);
+    final candidates = history
+        .where((m) => m.role != AssistantMessageRole.system)
+        .toList();
+
+    // 4. 语义 + 关键词检索 top-k（query 为空时退化为最近）。
+    final retrieved = await retriever.retrieve(
+      query: userQuery,
+      candidates: candidates,
+      topK: 8,
+    );
+    // 检索结果排除已落在易失窗口内的消息，避免重复。
+    final recentIds = recent.map((m) => m.id).toSet();
+    final retrievedFiltered =
+        retrieved.where((m) => !recentIds.contains(m.id)).toList();
+
+    // 5. 分层装配 + 预算裁剪（ContextWindowManager 消费 AssistantSessionMessage，
+    //    hardCap 由本服务构造时的 hardCapTokens 决定）。
+    final built = contextWindow.build(
+      systemPrompt: systemPrompt,
+      personaPrompt: '',
+      pinned: memoryStore.resolvePinned(),
+      retrieved: retrievedFiltered,
+      recent: recent,
+    );
+
+    return BuiltRequest(
+      messages: _toChatMessages(built.messages),
+      totalTokens: built.totalTokens,
+      truncatedByHardCap: built.truncatedByHardCap,
+      layerTokens: built.layerTokens,
+    );
+  }
+
+  /// 扫描助手回复中的工具标记并执行，回填结果。
+  ///
+  /// 返回替换后的文本（标记 `[NAME:args]` → 工具结果）。无工具或无标记时
+  /// 原样返回。未知工具名保留原标记并追加 `[工具未注册]` 提示，不静默吞掉。
+  Future<String> runTools(String assistantReply) async {
+    if (tools.names.isEmpty) return assistantReply;
+    // 匹配 [NAME:args]，NAME 为大写字母/下划线。
+    final pattern = RegExp(r'\[([A-Z_]+):([^\]]*)\]');
+    final matches = pattern.allMatches(assistantReply).toList();
+    if (matches.isEmpty) return assistantReply;
+
+    var result = assistantReply;
+    for (final m in matches) {
+      final name = m.group(1)!;
+      final args = m.group(2)!;
+      final tool = tools[name];
+      final marker = m.group(0)!;
+      if (tool == null) {
+        result = result.replaceFirst(marker, '$marker [工具未注册: $name]');
+        continue;
+      }
+      final call = tool.parse(args);
+      final out = await tool.execute(call.args);
+      result = result.replaceFirst(marker, out);
+    }
+    return result;
+  }
+
+  /// 写入用户消息并刷新易失记忆（单源落盘由 memoryStore.append 负责）。
+  Future<AssistantSessionMessage> recordUserMessage({
+    required AssistantSessionMessage message,
+  }) async {
+    await memoryStore.append(message);
+    return message;
+  }
+
+  /// 写入助手消息并刷新易失记忆（[toolEnriched] 为工具回填后的最终内容）。
+  Future<AssistantSessionMessage> recordAssistantMessage({
+    required AssistantSessionMessage message,
+    String? toolEnriched,
+  }) async {
+    final finalMsg = toolEnriched != null && toolEnriched != message.content
+        ? AssistantSessionMessage(
+            id: message.id,
+            userId: message.userId,
+            sessionId: message.sessionId,
+            role: message.role,
+            content: toolEnriched,
+            tokenCount: estimateTokens(toolEnriched),
+            createdAt: message.createdAt,
+          )
+        : message;
+    await memoryStore.append(finalMsg);
+    return finalMsg;
+  }
+}

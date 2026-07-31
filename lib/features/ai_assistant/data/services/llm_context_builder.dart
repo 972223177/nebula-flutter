@@ -6,6 +6,7 @@ import '../models/character_role.dart';
 
 /// LLM 上下文构建器：System Prompt 组装 + 消息列表 → LlamaChatMessage[] 转换。
 class LlmContextBuilder {
+  const LlmContextBuilder();
 
   /// 构建完整 System Prompt（角色 + 边界 + 天气技能 + 守卫）。
   String buildSystemPrompt(CharacterRole character) {

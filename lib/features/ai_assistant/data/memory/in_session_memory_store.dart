@@ -22,7 +22,7 @@ import '../models/assistant_session_model.dart';
 ///
 /// 按 session 维度创建/销毁（Notifier 持有），切 session 即重建，天然无跨会话串扰。
 class InSessionMemoryStore {
-  final AssistantSessionRepo _repo;
+  final AssistantSessionStore _repo;
   final String sessionId;
   final int recentWindowSize;
 

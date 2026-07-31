@@ -5,6 +5,21 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 
 import '../models/assistant_session_model.dart';
 
+/// 会话消息持久化抽象（可测性接缝）。
+///
+/// 与 [ExternalServiceGateway] 同模式：[AssistantService] 只依赖本接口，
+/// 测试可用内存 Fake 替换 [AssistantSessionRepo] 而无需构造 DAO / 数据库。
+abstract class AssistantSessionStore {
+  /// 按会话加载全部消息（时间升序）。
+  Future<List<AssistantSessionMessage>> loadMessages(String sessionId);
+
+  /// 追加单条消息。
+  Future<void> appendMessage(AssistantSessionMessage message);
+
+  /// 批量追加消息。
+  Future<void> appendMessages(List<AssistantSessionMessage> messages);
+}
+
 /// AI 助手会话 Repository（Drift 持久化，DB 即 SSOT）。
 ///
 /// ## 设计决策：单源 DB
@@ -18,7 +33,7 @@ import '../models/assistant_session_model.dart';
 /// [userId] 绑定本 Repository 实例所属账号，所有 DAO 调用都透传该 [userId]，
 /// 确保不同账号的会话/人格/消息互不串扰（隐私泄露）。实例由 Notifier 按当前
 /// 登录用户构造。这是持久化 SSOT；T8 的 [InSessionMemoryStore] 不在本 Repo 内直写 DB。
-class AssistantSessionRepo {
+class AssistantSessionRepo implements AssistantSessionStore {
   final AssistantSessionsDao _sessionsDao;
   final AssistantPersonasDao _personasDao;
   final AssistantSessionMessagesDao _messagesDao;
@@ -68,12 +83,15 @@ class AssistantSessionRepo {
   Stream<List<AssistantSessionMessage>> watchMessages(String sessionId) =>
       _messagesDao.watchAll(userId, sessionId).map(_rowsToMessages);
 
+  @override
   Future<List<AssistantSessionMessage>> loadMessages(String sessionId) async =>
       _rowsToMessages(await _messagesDao.getAll(userId, sessionId));
 
+  @override
   Future<void> appendMessage(AssistantSessionMessage message) =>
       _messagesDao.upsert(_messageToRow(message));
 
+  @override
   Future<void> appendMessages(List<AssistantSessionMessage> messages) =>
       _messagesDao.upsertBatch(messages.map(_messageToRow).toList());
 

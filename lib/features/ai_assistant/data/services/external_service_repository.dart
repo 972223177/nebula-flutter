@@ -17,12 +17,26 @@ import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dar
 /// 异常透传（不 try-catch），由调用方（agent）处理 [AppException]：
 /// - 未知 service_id → NOT_FOUND(1003)
 /// - params_json 非法（非 JSON / 非对象 / 缺必填 / 类型不符）→ INVALID_PARAM(1000)
-class ExternalServiceRepository {
+/// 外部服务网关抽象（可测性接缝）。
+///
+/// 与 [LlmModelController] 同模式：具体 [ExternalServiceRepository] 实现本接口，
+/// 上层（[AssistantService]）只依赖抽象，测试可用 Fake 返回可控结果而无需
+/// 构造 GrpcCodec / 发起真实请求。
+abstract class ExternalServiceGateway {
+  /// 查询天气，成功返回格式化天气文本，失败返回 null。
+  Future<String?> queryWeather(String city);
+
+  /// 网页搜索，成功返回格式化搜索结果文本，失败返回 null。
+  Future<String?> webSearch(String query);
+}
+
+class ExternalServiceRepository implements ExternalServiceGateway {
   final GrpcCodec _codec;
 
   ExternalServiceRepository(this._codec);
 
   /// 查询天气，成功返回格式化天气文本，失败返回 null。
+  @override
   Future<String?> queryWeather(String city) async {
     try {
       final req = WeatherRequest(city: city);
@@ -42,6 +56,7 @@ class ExternalServiceRepository {
   ///
   /// [searchType] 搜索类型：'search'（默认网页）、'news'（新闻）等，
   /// 服务端白名单校验，非法值回退 search。
+  @override
   Future<String?> webSearch(String query, {int maxResults = 5, String searchType = 'search'}) async {
     try {
       final req = SearchRequest(
