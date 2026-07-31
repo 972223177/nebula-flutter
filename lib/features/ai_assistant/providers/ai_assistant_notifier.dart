@@ -28,6 +28,7 @@ import '../data/memory/in_session_memory_store.dart';
 import '../data/services/assistant_service.dart';
 import '../data/services/assistant_llm_skill.dart';
 import '../data/services/context_compressor.dart';
+import '../data/services/input_sanitizer.dart';
 import '../data/services/llm_context_builder.dart';
 import '../providers/ai_assistant_partial_text_provider.dart';
 import '../providers/ai_assistant_tracer_provider.dart';
@@ -237,6 +238,15 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   /// 工具标记回填 → 记录助手消息 → state 就绪。
   Future<void> sendMessage(String text) async {
     text = text.trim();
+    if (text.isEmpty || _currentPersona == null) return;
+    // P7-T4 修复：聊天输入在落库/送模型前净化，剥离 Llama 控制 token、
+    // 零宽/控制字符，超长截断至 4000，防止 prompt injection 与 context 溢出。
+    // 净化后若变空（如纯控制 token）或触发拒绝，与现有空消息早退行为一致，静默返回。
+    try {
+      text = InputSanitizer().validate(text);
+    } on InputRejectedException {
+      return;
+    }
     if (text.isEmpty || _currentPersona == null) return;
 
     final token = ++_idToken;

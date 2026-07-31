@@ -7,6 +7,8 @@ import '../../../../core/theme/app_icon_size.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/aurora_colors.dart';
 import '../../../../core/widgets/nebula_icon_cta.dart';
+import '../../data/services/input_sanitizer.dart'
+    show InputSanitizer, InputRejectedException;
 
 /// 输入栏组件（禁用门控 + 发送/停止按钮）。
 class AiInputBar extends StatefulWidget {
@@ -39,9 +41,21 @@ class _AiInputBarState extends State<AiInputBar> {
   Future<void> _onSend() async {
     final text = _controller.text.trim();
     if (text.isEmpty || _sending || widget.disabled) return;
+    // P7-T4 修复：发送前净化（与 AIAssistantNotifier.sendMessage 复用同一
+    // InputSanitizer，避免两套规则漂移），剥离 Llama 控制 token / 超长截断。
+    // 净化后变空或触发 InputRejectedException（如纯控制 token），与现有空消息
+    // 早退行为一致，静默返回。
+    String sanitized;
+    try {
+      sanitized = InputSanitizer().validate(text);
+    } on InputRejectedException {
+      return;
+    }
+    if (sanitized.isEmpty || _sending || widget.disabled) return;
+
     setState(() => _sending = true);
     try {
-      await widget.onSend(text);
+      await widget.onSend(sanitized);
       HapticFeedback.lightImpact();
       _controller.clear();
       setState(() => _hasText = false);

@@ -77,6 +77,10 @@ class ContextCompressor {
     return [
       AssistantSessionMessage(
         id: summaryId,
+        // 注：此处 userId/sessionId 暂为空字符串，仅作内存态构造。落库时由
+        // AssistantSessionRepo._messageToRow 强制覆写为当前 userId/sessionId，
+        // 不会破坏用户级隔离（详见安全审计 P7-T4 范围外观察）。切勿在此直接
+        // 写入真实 userId/sessionId 之外的语义值，避免后续误用。
         userId: '',
         sessionId: '',
         role: AssistantMessageRole.system,

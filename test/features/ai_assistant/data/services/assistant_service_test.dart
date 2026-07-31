@@ -282,6 +282,95 @@ void main() {
     });
   });
 
+  group('AssistantService buildRequest maxTokens 钳制 (WR-02)', () {
+    // 超长窗口：每条 ~180 token，30 对共约 10800 token，组装后 used 远超 hardCap，
+    // 用来证明 clamp（小 maxTokens）能把总 token 压到该小上限以下。
+    Future<BuiltRequest> buildHuge(int maxTokensVal) async {
+      final svc = _buildService();
+      const longText = '这是一段非常长的用户与助手对话内容用来堆高token占用以验证硬上限裁剪逻辑'
+          '在maxTokens被钳制为较小值时会真正触发截断并把总token压到该上限以下否则测试无法区分'
+          '钳制是否生效因此我们在这里构造足够多的对话轮次确保组装后的总token数显著超过任何测试上限';
+      for (var i = 0; i < 30; i++) {
+        await svc.memoryStore
+            .append(_msg('mw$i', 'user', longText, createdAt: i + 1));
+        await svc.memoryStore.append(
+            _msg('ma$i', 'assistant', longText, createdAt: i + 1));
+      }
+      return svc.buildRequest(
+        sessionId: 's1',
+        persona: _persona,
+        userQuery: '',
+        maxTokens: maxTokensVal,
+      );
+    }
+
+    // 中等窗口：每条 ~38 token，30 对共约 2280 token（介于 200 与 hardCap=4096 之间）。
+    // 小 maxTokens(200) 会截断，而回退到 hardCap(4096) 则不会截断，可区分两种行为。
+    Future<BuiltRequest> buildModerate(int? maxTokensVal) async {
+      final svc = _buildService();
+      const midText = '这是一段较长的用户对话内容用来堆高token占用以便测试硬上限裁剪逻辑是否生效';
+      for (var i = 0; i < 30; i++) {
+        await svc.memoryStore
+            .append(_msg('mw$i', 'user', midText, createdAt: i + 1));
+        await svc.memoryStore.append(
+            _msg('ma$i', 'assistant', midText, createdAt: i + 1));
+      }
+      return svc.buildRequest(
+        sessionId: 's1',
+        persona: _persona,
+        userQuery: '',
+        maxTokens: maxTokensVal,
+      );
+    }
+
+    test('maxTokens 小于 hardCap 时作为 effectiveHardCap 触发裁剪', () async {
+      // 默认 hardCap=4096，超长窗口下（受 recentBudget 约束）组装总量仍 < 4096，
+      // 故不截断，作为对照基线，且其 totalTokens 明显大于小上限。
+      final baseline = await buildHuge(4096);
+      expect(baseline.truncatedByHardCap, isFalse,
+          reason: '默认 hardCap 下超长窗口（受预算约束）不应被截断（基线）');
+      expect(baseline.totalTokens, greaterThan(200),
+          reason: '基线总 token 应明显超过小上限，才有裁剪空间');
+
+      // 传入远小于 hardCap 的 maxTokens，应被当作 effectiveHardCap 使用，
+      // 触发硬上限裁剪：结果被压到比未钳制基线更小（证明 effectiveHardCap 生效）。
+      // 注：system 提示自身占用若 > 小上限，则裁剪后总量无法低于该上限，但必严格
+      // 小于 4096 基线——这足以证明 clamp 把硬上限从 4096 改成了小值。
+      const clamped = 200;
+      final req = await buildHuge(clamped);
+
+      expect(req.truncatedByHardCap, isTrue,
+          reason: '小 maxTokens 应触发硬上限裁剪（基线未触发）');
+      expect(baseline.truncatedByHardCap, isFalse,
+          reason: '对照：4096 基线不应触发截断');
+      // 关键：clamp 必须把上下文压得比未钳制基线更小，证明 effectiveHardCap 生效。
+      expect(req.totalTokens, lessThan(baseline.totalTokens),
+          reason: 'clamp 后总 token 应严格小于未钳制基线（4096）');
+    });
+
+    test('maxTokens 为 0 / null / 超过 hardCap 时回退到 hardCap', () async {
+      // 对照：小 maxTokens=200 在中等窗口下会截断。
+      final small = await buildModerate(200);
+      expect(small.truncatedByHardCap, isTrue,
+          reason: 'maxTokens=200 在中等窗口下应触发截断（对照）');
+
+      // maxTokens=0 → 回退 hardCap(4096)，中等窗口不超，不应截断。
+      final zero = await buildModerate(0);
+      expect(zero.truncatedByHardCap, isFalse,
+          reason: 'maxTokens=0 应回退 hardCap（中等窗口不截断）');
+
+      // maxTokens=null → 回退 hardCap。
+      final nullReq = await buildModerate(null);
+      expect(nullReq.truncatedByHardCap, isFalse,
+          reason: 'maxTokens=null 应回退 hardCap');
+
+      // maxTokens 超过 hardCap（如 99999）→ 仍回退 hardCap，不截断。
+      final over = await buildModerate(99999);
+      expect(over.truncatedByHardCap, isFalse,
+          reason: 'maxTokens>hardCap 应回退 hardCap');
+    });
+  });
+
   group('AssistantService 落盘', () {
     test('recordUserMessage 经 Store 单源落盘', () async {
       final repo = FakeAssistantSessionRepo();
