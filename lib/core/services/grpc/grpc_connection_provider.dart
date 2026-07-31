@@ -1,16 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../features/auth/providers/auth_provider.dart';
 import 'grpc_connection.dart';
 
 /// gRPC 连接层单例 Provider（Phase 23 ENGINE-SPLIT — Plan-1, D-10 步骤 1a）。
 ///
-/// 暴露 [GrpcConnection] 单例，注入 token 读取回调（= TokenManager.getToken()）。
-/// 与原 Engine 层 Provider 同样在构造时即注入 token 回调，早于 [GrpcConnection.connect]，
-/// 确保首连 [ConnectCommand] 握手即携带凭证。
+/// 暴露 [GrpcConnection] 单例。**Connection 层不持有 token**：鉴权粒度是 per-request，
+/// token 仅由业务请求经 Envelope.Request.metadata 携带（由 [GrpcCaller] 实时拉取），
+/// 建连 [ConnectCommand] 的 metadata 不含 token，故构造时不注入 token 回调。
 ///
-/// ## D-08 两层各持 getToken callback
-/// Connection 持独立的 getToken 回调,与 Caller 层互不影响。
+/// ## D-08 各层 token 职责分离
+/// [GrpcCaller] 持有独立的 getToken 回调用于 per-request 鉴权；Connection 层不持 token。
+/// 两层职责清晰、互不暴露内部 token 镜像。
 ///
 /// ## D-17 单向依赖
 /// Connection 不感知 Caller / Engine 存在;本 Provider 仅暴露 Connection 引用。
@@ -26,9 +26,7 @@ import 'grpc_connection.dart';
 /// Caller 先于 Connection dispose —— 这正满足 grpc_caller.dart 「Caller 自身不调
 /// _connection.dispose()，交由 Connection 自己的 onDispose 处理」的约定。
 final grpcConnectionProvider = Provider<GrpcConnection>((ref) {
-  final connection = GrpcConnection(
-    getToken: () => ref.read(tokenManagerProvider).getToken(),
-  );
+  final connection = GrpcConnection();
   ref.onDispose(() => connection.dispose());
   return connection;
 });

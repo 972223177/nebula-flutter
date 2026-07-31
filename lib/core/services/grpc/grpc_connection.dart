@@ -46,14 +46,12 @@ class GrpcConnection {
   /// method 名称格式校验：仅允许 `模块/方法`（支持 camelCase）。
   static final RegExp _methodPattern = RegExp(r'^[a-zA-Z_]+/[a-zA-Z_]+$');
 
-  /// token 读取源：构造时注入（见 [grpcConnectionProvider]），指向 token 持久化层
-  /// （TokenManager）。传入的是**回调**而非快照字符串，Connection 在所有使用点实时拉取。
-  final String? Function() _getToken;
-
-  /// 构造 [GrpcConnection]，注入 token 读取回调。
+  /// 构造 [GrpcConnection]。
   ///
-  /// [_getToken] 必须是**回调**（`() => TokenManager.getToken()`），而非具体 token 字符串。
-  GrpcConnection({required this._getToken}) {
+  /// Connection 层不持有 token：鉴权粒度是 per-request（token 经各业务请求的
+  /// Envelope.Request.metadata 携带，由 GrpcCaller 实时拉取），建连（ConnectCommand）
+  /// 的 metadata 不含 token，故 Connection 无需 token 读取回调。
+  GrpcConnection() {
     _isolate.events.listen(_onIsolateMessage);
   }
 
@@ -74,7 +72,6 @@ class GrpcConnection {
       isolateSendPort: _isolate.sendPort,
       host: _target.host,
       port: _target.port,
-      token: _getToken(),
     ),
   );
 
@@ -184,13 +181,12 @@ class GrpcConnection {
     _strategy.reset();
     _log.info(
       'connect() 启动: host=$currentHost, port=$currentPort, '
-      'token=${_getToken() != null ? "已配置" : "未配置"}, connected=$isConnected',
+      'connected=$isConnected',
     );
     try {
       await _isolate.start(
         host: currentHost!,
         port: currentPort,
-        token: _getToken(),
       );
     } catch (e) {
       // spawn / 握手 / send 任何一步失败都回退到未连接态，调度重连下次再试。

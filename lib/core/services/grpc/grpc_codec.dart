@@ -103,6 +103,19 @@ class GrpcCodec {
   /// [metadata] 为 gRPC 元数据，如 {"authorization": "token"}。
   /// [requiresAuth] 是否需要登录态，默认 true。为 true 时自动
   ///   从 _unauthorizedHandler 注入的权威 token 源注入当前 token 到 metadata 的 authorization header。
+  ///
+  /// 为何 needAuth 时每条请求都必须携带 token（per-request 而非 per-connection）：
+  /// 服务端鉴权粒度是 per-request（建连 metadata 不校验），故 token 只能落在
+  /// 每条 Envelope.Request.metadata 上。采用 per-request 的核心理由：
+  /// 1. **撤销即时**：token 失效/被吊销后，下一条请求即被拒，无需等连接重建；
+  ///    若改为 per-connection（token 随建连一次性携带），吊销只能靠某种 per-request
+  ///    巡检才能生效，等于把优点还回去。
+  /// 2. **多实例友好**：同账号多端/多实例并发时，各自请求独立鉴权，服务端无需
+  ///    维护连接级会话状态，互踢/封禁可对单请求即时生效。
+  /// 3. **IM 刚需**：踢人、封禁、互踢（同账号多设备登录策略）是 IM 高频刚需，
+  ///    这些动作要求「撤销即时生效」，per-request 是唯一结构性满足的选择。
+  /// 代价（每条请求多带一个 token 字节开销）可被服务端身份缓存
+  /// （SessionRegistry）压到几乎可忽略，故 per-request 为更稳的选择。
   Future<R> sendRequest<T extends GeneratedMessage, R extends GeneratedMessage>({
     required String method,
     required T request,

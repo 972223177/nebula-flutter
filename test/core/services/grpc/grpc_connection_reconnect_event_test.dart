@@ -22,7 +22,7 @@ void main() {
     late StreamSubscription<ReconnectSuccessEvent> sub;
 
     setUp(() {
-      connection = GrpcConnection(getToken: () => 'token');
+      connection = GrpcConnection();
       received = <ReconnectSuccessEvent>[];
       sub = connection.onReconnectSuccess.listen(received.add);
     });

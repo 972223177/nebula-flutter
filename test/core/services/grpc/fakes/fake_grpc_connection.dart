@@ -17,7 +17,7 @@ import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 ///
 /// 测试 fake 继承本类后可 override 需要的方法。
 class FakeGrpcConnection extends GrpcConnection {
-  FakeGrpcConnection() : super(getToken: () => null);
+  FakeGrpcConnection() : super();
 
   /// 测试可控的事件流控制器
   final StreamController<ConnectionStateEvent> connectionEventController =
