@@ -374,9 +374,16 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
           await repo.deletePersona(persona.id);
           if (!mounted) return;
           if (ref.read(currentPersonaProvider).value?.id == persona.id) {
-            final fallback = (await repo.loadPersonas())
-                .firstWhere((p) => p.isBuiltin, orElse: () => persona);
-            await notifier.selectCharacter(fallback.id);
+            // WR-04：删除当前人格后，回退目标须从「删除后剩余列表」取，
+            // 杜绝回退到已删除对象（orElse: persona）导致 UI 悬空。
+            final remaining = await repo.loadPersonas();
+            if (remaining.isNotEmpty) {
+              final fallback = remaining.firstWhere(
+                (p) => p.isBuiltin,
+                orElse: () => remaining.first,
+              );
+              await notifier.selectCharacter(fallback.id);
+            }
           }
           _refreshPersonaProviders();
         },

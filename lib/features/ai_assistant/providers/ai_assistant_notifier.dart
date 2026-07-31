@@ -39,8 +39,11 @@ import '../../model_management/data/models/model_info.dart' show modelInfoById;
 /// [AssistantService]（编排：上下文构造 / 工具回填 / 单源落盘）+
 /// [RagRetriever] / [ContextWindowManager]（RAG）+ [ContextCompressor]（历史压缩）。
 ///
-/// 模型基于 T7 [AssistantPersona] / [AssistantSessionMessage]（[CharacterRole] /
-/// [AiMessage] 已废弃于本 Notifier）。
+/// 模型基于 T7 [AssistantPersona] / [AssistantSessionMessage]。
+///
+/// 注：[CharacterRole] / [AiMessage] 仍由播种层（[CharacterRoleRepo]）与
+/// [LlmContextBuilder] 活跃使用，并非真正废弃——本 Notifier 自身不再直接
+/// 构造它们，但跨层复用依旧存在，清理需同步改造上述依赖。
 ///
 /// 说明：Riverpod 3.3.2 已移除 `FamilyNotifier`，本 Notifier 改为单例
 /// [NotifierProvider]（AI 助手当前为单会话，默认 session 由 [AssistantSessionRepo]
@@ -350,13 +353,6 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         }
       }
       if (lastUser == null) return;
-
-      // 删除末尾连续的 assistant 消息
-      while (_messages.isNotEmpty &&
-          _messages.last.role == AssistantMessageRole.assistant) {
-        final removed = _messages.removeLast();
-        await _repo.deleteMessage(removed.id);
-      }
       state = AiGenerating(
         sessionId: _sessionId,
         messages: List.of(_messages),
@@ -365,7 +361,25 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     });
 
     if (lastUserContent != null) {
-      await _runInference(token, lastUserContent!);
+      // WR-06：删除末尾连续 assistant 消息的副作用延迟到审批通过后才执行，
+      // 避免审批被拒时已删消息无法补回（旧实现在 _runInference 前已删除并落库）。
+      await _runInference(
+        token,
+        lastUserContent!,
+        onApproved: () {
+          while (_messages.isNotEmpty &&
+              _messages.last.role == AssistantMessageRole.assistant) {
+            final removed = _messages.removeLast();
+            unawaited(_repo.deleteMessage(removed.id));
+          }
+          // 删除后刷新生成态，使界面立即反映已移除待重生成的 assistant 消息。
+          state = AiGenerating(
+            sessionId: _sessionId,
+            messages: List.of(_messages),
+            character: _currentPersona!,
+          );
+        },
+      );
     }
   }
 
@@ -402,7 +416,13 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
 
   // ——— 内部推理流程（消费 AssistantService 编排） ———
 
-  Future<void> _runInference(int token, String userQuery) async {
+  /// [onApproved] 在审批通过、流式生成开始前回调（如 regenerate 删除旧 assistant
+  /// 消息）。放在审批之后执行，避免审批被拒时副作用已发生（WR-06 数据丢失）。
+  Future<void> _runInference(
+    int token,
+    String userQuery, {
+    void Function()? onApproved,
+  }) async {
     if (_disposed || _currentPersona == null) return;
 
     try {
@@ -411,6 +431,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         sessionId: _sessionId,
         persona: _currentPersona!,
         userQuery: userQuery,
+        maxTokens: _currentPersona!.maxTokens,
       );
 
       // T11：审批拦截（SkillCall 挂 AssistantLlmSkill，involvesLLM=true 默认需审批）
@@ -440,6 +461,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         'personaId': _currentPersona!.id,
       });
 
+      // 审批通过后再执行调用方副作用（如 regenerate 删除旧 assistant 消息），
+      // 确保被拒时不会丢失已删内容（WR-06）。
+      onApproved?.call();
+
       // 2. 流式生成
       final full = StringBuffer();
       _tracer.trace('assistant_llm.generate.start', data: {
@@ -451,6 +476,12 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         maxTokens: _currentPersona!.maxTokens,
         temp: 0.7,
       );
+      // WR-03：启动新推理前先取消上一轮可能仍在进行的流式订阅，避免
+      // _currentSubscription 被覆盖导致旧 StreamSubscription 泄漏（且旧
+      // async* 生成器空转浪费算力）。代际令牌已保证旧回调 early-return，
+      // 此处仅负责释放底层订阅资源。
+      await _currentSubscription?.cancel();
+      _currentSubscription = null;
       _currentSubscription = stream.listen(
         (chunk) {
           if (_disposed || token != _idToken) return;
@@ -539,6 +570,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         messages: List.of(_messages),
         maxTokens: _currentPersona!.maxTokens,
         systemPromptTokens: systemTokens,
+        personaId: _currentPersona!.id,
       );
       if (compressed != _messages) {
         _messages

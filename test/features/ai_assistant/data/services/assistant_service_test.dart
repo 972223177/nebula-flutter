@@ -251,8 +251,17 @@ void main() {
       expect(out, contains('工具未注册'));
     });
 
-    test('无工具注册时原样返回', () async {
+    test('默认构造即注册 weather/search 外部服务工具', () async {
+      // WR-01：系统提示诱导的 [WEATHER:]/[SEARCH:] 标记必须能被解析回填，
+      // 因此默认 AssistantService 应自带这两个工具（无需调用方显式传入）。
       final svc = _buildService();
+      expect(svc.tools.names, containsAll(['WEATHER', 'SEARCH']));
+    });
+
+    test('显式传空工具表时未注册标记原样返回', () async {
+      // 「无工具」语义现为「调用方显式传入空 ToolRegistry」；默认构造已注册
+      // weather/search（见上），故此处需显式清空以测试未注册路径。
+      final svc = _buildService(tools: ToolRegistry());
       const text = '普通回复 [WEATHER:北京]';
       expect(await svc.runTools(text), text);
     });

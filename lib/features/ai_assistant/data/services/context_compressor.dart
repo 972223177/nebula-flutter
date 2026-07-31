@@ -26,6 +26,8 @@ class ContextCompressor {
   /// - [messages] 当前完整消息列表
   /// - [maxTokens] 当前角色的上下文窗口上限
   /// - [systemPromptTokens] system prompt 估算 tokens（由调用方计算）
+  /// - [personaId] 当前人格 id，用于给压缩摘要消息定域（IN-04：避免切人格后
+  ///   旧人格视角的 system 摘要跨人格残留 / DB 主键互相覆盖）
   ///
   /// 返回：
   /// - 不需压缩 → 原列表（同一引用）
@@ -36,6 +38,7 @@ class ContextCompressor {
     required List<AssistantSessionMessage> messages,
     required int maxTokens,
     required int systemPromptTokens,
+    String? personaId,
   }) async {
     final estimated = _estimateTotal(messages, systemPromptTokens);
     if (estimated <= maxTokens * 0.8) return messages;
@@ -46,7 +49,7 @@ class ContextCompressor {
     }
 
     try {
-      return await _softCompress(messages);
+      return await _softCompress(messages, personaId: personaId);
     } on Object {
       // 软压缩失败时降级到硬裁剪
       return _hardTruncate(messages);
@@ -55,7 +58,9 @@ class ContextCompressor {
 
   /// 软压缩：调用 LLM 摘要旧消息，保留最近 4 轮。
   Future<List<AssistantSessionMessage>> _softCompress(
-      List<AssistantSessionMessage> messages) async {
+    List<AssistantSessionMessage> messages, {
+    String? personaId,
+  }) async {
     const keepPairs = 4; // 保留最近 4 对 user/assistant
     if (messages.length <= keepPairs * 2) return messages;
 
@@ -64,9 +69,14 @@ class ContextCompressor {
     final recentMessages = messages.sublist(keepFrom);
 
     final summary = await _summarize(oldMessages);
+    // IN-04：摘要 id 按人格定域，切人格后旧人格摘要不会用同一主键覆盖新人格摘要，
+    // 也避免把上一人格视角的总结带入新人格上下文。
+    final summaryId = personaId == null || personaId.isEmpty
+        ? 'system_summary'
+        : 'system_summary_$personaId';
     return [
       AssistantSessionMessage(
-        id: 'system_summary',
+        id: summaryId,
         userId: '',
         sessionId: '',
         role: AssistantMessageRole.system,
@@ -108,15 +118,13 @@ class ContextCompressor {
     return result.join();
   }
 
-  /// Token 估算（中文 1.5/char + 其他 0.3/char + system prompt）。
+  /// Token 估算（复用 [estimateTokens] 单一公式 + system prompt 基数）。
+  /// IN-01：消除与 [assistant_session_model.dart] 中 token 估算公式的重复实现。
   int _estimateTotal(
       List<AssistantSessionMessage> messages, int systemTokens) {
     int total = systemTokens;
     for (final m in messages) {
-      final chineseChars =
-          RegExp(r'[\u4e00-\u9fff\u3400-\u4dbf]').allMatches(m.content).length;
-      final otherChars = m.content.length - chineseChars;
-      total += (chineseChars * 1.5 + otherChars * 0.3).ceil();
+      total += estimateTokens(m.content);
     }
     return total;
   }

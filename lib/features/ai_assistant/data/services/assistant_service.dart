@@ -147,7 +147,14 @@ class AssistantService {
     this.recentWindowSize = 20,
   })  :         contextWindow = contextWindowManager ??
             ContextWindowManager(ContextWindowConfig(hardCap: hardCapTokens)),
-        tools = tools ?? ToolRegistry();
+        // 系统提示声明的天气/搜索能力（[WEATHER:]/[SEARCH:] 标记）必须对应
+        // 注册的工具，否则模型吐出的标记永不被解析回填（WR-01）。默认注册
+        // weather/search 两个外部服务工具；调用方可传 tools: 覆盖/扩展。
+        tools = tools ??
+            ToolRegistry([
+              ExternalServiceTool(externalRepo, 'WEATHER'),
+              ExternalServiceTool(externalRepo, 'SEARCH'),
+            ]);
 
   /// 人格 / k-shot / 系统提示构建（复用既有能力边界/天气技能/守卫文本）。
   final LlmContextBuilder contextBuilder;
@@ -198,7 +205,9 @@ class AssistantService {
         description: persona.description,
         systemPrompt: persona.systemPrompt,
         isBuiltin: persona.isBuiltin,
-        maxTokens: hardCapTokens,
+        // 用人格声明的最大生成 token（模型 context 预算），而非固定 hardCap。
+        // 该值会传给 role 切换配置，约束单次生成上限（WR-07）。
+        maxTokens: persona.maxTokens,
       );
 
   /// 构建单轮推理上下文。
@@ -208,10 +217,15 @@ class AssistantService {
   /// ContextWindowManager 分层装配 + 预算裁剪 → 转 LlamaChatMessage。
   ///
   /// [query] 为空时检索器退化为「最近 topK」，不依赖 embedding 就绪。
+  ///
+  /// [maxTokens] 为模型真实上下文上限（来自 [AssistantPersona.maxTokens]），
+  /// 用于钳制硬上限：构造时的 [hardCapTokens] 不能超过模型窗口，否则长会话
+  /// 组装出的上下文会超出模型 contextSize 触发 llama 层截断/报错（WR-02）。
   Future<BuiltRequest> buildRequest({
     required String sessionId,
     required AssistantPersona persona,
     required String userQuery,
+    int? maxTokens,
   }) async {
     // 1. 人格 + 系统提示（已含 k-shot 与能力声明前缀）。
     final systemPrompt =
@@ -237,9 +251,15 @@ class AssistantService {
     final retrievedFiltered =
         retrieved.where((m) => !recentIds.contains(m.id)).toList();
 
-    // 5. 分层装配 + 预算裁剪（ContextWindowManager 消费 AssistantSessionMessage，
-    //    hardCap 由本服务构造时的 hardCapTokens 决定）。
-    final built = contextWindow.build(
+    // 5. 分层装配 + 预算裁剪（ContextWindowManager 消费 AssistantSessionMessage）。
+    //    硬上限钳制到模型真实窗口 [maxTokens]，避免超出 contextSize（WR-02）。
+    final effectiveHardCap =
+        (maxTokens != null && maxTokens > 0 && maxTokens < hardCapTokens)
+            ? maxTokens
+            : hardCapTokens;
+    final built = ContextWindowManager(
+      ContextWindowConfig(hardCap: effectiveHardCap),
+    ).build(
       systemPrompt: systemPrompt,
       personaPrompt: '',
       pinned: memoryStore.resolvePinned(),

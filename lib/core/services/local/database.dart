@@ -381,14 +381,13 @@ class AppDatabase extends _$AppDatabase {
           // 再把消息原样拷入 assistant_session_messages（补 sessionId）。
           //
           // 旧表保留不删（安全回退）：若未来需回退到旧 Notifier 仍可读取。
-          // 幂等：若 assistant_session_messages 已有数据则跳过（防重复搬迁）。
+          // 幂等：migrateAiAssistantHistory 以源表 ai_assistant_messages 的
+          // 消息 id 做 INSERT OR IGNORE，重复调用天然幂等（不会重复搬同一行）。
+          // 因此以「源表是否仍有待搬迁数据」作为唯一闸门，而非「目标表是否为空」
+          // —— 否则升级前已在 v13 新表写入数据的用户，其旧 ai_assistant_messages
+          // 会被永久丢弃（WR-05）。
           if (from < 12) {
-            // 已搬迁过（目标表非空）则跳过，保证失败重试幂等。
-            final existing = await customSelect(
-              'SELECT COUNT(*) AS c FROM assistant_session_messages',
-            ).get();
-            final count = (existing.first.data['c'] as int?) ?? 0;
-            if (count == 0 && await _aiAssistantMessagesHasRows()) {
+            if (await _aiAssistantMessagesHasRows()) {
               await migrateAiAssistantHistory();
             }
           }
@@ -396,6 +395,9 @@ class AppDatabase extends _$AppDatabase {
           // （表定义中声明 .withDefault(2048)），不存在"旧库缺列"路径，
           // 故无需 addColumn 迁移；任何 addColumn 都会对已含列的表抛错。
         },
+        // v13：无 schema 变更（仅文档/注释更新），故无 `from < 13` 迁移分支。
+        // schemaVersion 提升只为对齐代码事实版本号；Drift 在 `from=12` 时
+        // 不会进入任何分支，等价于空升级，不会抛 NoSuchTableError。
       );
 
   static QueryExecutor _openConnection() {
