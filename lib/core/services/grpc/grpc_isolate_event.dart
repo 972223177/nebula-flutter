@@ -80,10 +80,14 @@ class ConnectionStateEvent extends IsolateEvent {
 
   /// gRPC 状态码（[GrpcError.code] 的 int 值），用于诊断区分错误类型。
   ///
-  /// null 表示非 gRPC 异常（如 SocketException）或未提取（如握手超时、流损坏）。
-  /// 下游 [ConnectionHealthMonitor] 将其附加到健康记录的 message 用于诊断，
-  /// 但 **不替换** [GrpcErrorCode.internalError]（`GrpcErrorCode` 内部错误码
-  /// 与 gRPC StatusCode 是不同体系）。
+  /// null 表示非 gRPC 异常（如 SocketException）或未提取（如握手超时、流损坏、
+  /// 纯 [_onDone] 断连）。仅 [ConnectionStateType.error] 事件携带码（由 [_onError]
+  /// 直接提取）；[ConnectionStateType.disconnected] 事件本身不带码——真实断网若先
+  /// 经 [_onError]，Caller 已在 error 事件中用该码 drain 过一次，disconnected 再 drain
+  /// 时 `_pending` 已空，带码与否无差别；若纯 [_onDone]（服务端 COMPLETE / 静默断网）
+  /// 则本就无码可带。下游 [ConnectionHealthMonitor] 将 error 事件的码附加到健康记录
+  /// 的 message 用于诊断，但 **不替换** [GrpcErrorCode.internalError]（`GrpcErrorCode`
+  /// 内部错误码与 gRPC StatusCode 是不同体系）。
   final int? grpcStatusCode;
   const ConnectionStateEvent({
     required this.type,

@@ -5,6 +5,7 @@ import 'package:nebula_flutter/core/services/grpc/buffer_overflow_bus.dart';
 import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_caller.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 
 import 'fakes/fake_grpc_connection.dart';
@@ -80,7 +81,7 @@ void main() {
       expect(future, isA<Future<GrpcResponse>>());
 
       // disconnect 事件 drain buffer
-      connection.connectionStateChangedController.add(false);
+      connection.connectionEventController.add(const ConnectionStateEvent(type: ConnectionStateType.disconnected));
       final resp = await future;
       expect(resp.code, GrpcErrorCode.connectionReset);
     });
@@ -89,7 +90,7 @@ void main() {
       final future = caller.send('test/method', [1, 2, 3]);
       await Future<void>.delayed(Duration.zero);
 
-      connection.connectionStateChangedController.add(false);
+      connection.connectionEventController.add(const ConnectionStateEvent(type: ConnectionStateType.disconnected));
 
       final resp = await future;
       expect(resp.code, GrpcErrorCode.connectionReset);
@@ -111,18 +112,18 @@ void main() {
 
       // connected 触发 _flushSendBuffer -> isolateSendPort==null -> drain
       expect(
-        () => connection.connectionStateChangedController.add(true),
+        () => connection.connectionEventController.add(const ConnectionStateEvent(type: ConnectionStateType.connected)),
         returnsNormally,
       );
     });
 
     test('空 buffer 时 disconnect/connected 事件不抛错', () {
       expect(
-        () => connection.connectionStateChangedController.add(false),
+        () => connection.connectionEventController.add(const ConnectionStateEvent(type: ConnectionStateType.disconnected)),
         returnsNormally,
       );
       expect(
-        () => connection.connectionStateChangedController.add(true),
+        () => connection.connectionEventController.add(const ConnectionStateEvent(type: ConnectionStateType.connected)),
         returnsNormally,
       );
     });
@@ -144,7 +145,7 @@ void main() {
       final f1 = caller.send('test/one', [1]);
       final f2 = caller.send('test/two', [2]);
 
-      connection.connectionStateChangedController.add(false);
+      connection.connectionEventController.add(const ConnectionStateEvent(type: ConnectionStateType.disconnected));
 
       final r1 = await f1;
       final r2 = await f2;
@@ -169,7 +170,7 @@ void main() {
       caller.send('test/method', [1, 2, 3]);
 
       // connected 触发 flush（isolateSendPort null -> 回退 drain）
-      connection.connectionStateChangedController.add(true);
+      connection.connectionEventController.add(const ConnectionStateEvent(type: ConnectionStateType.connected));
 
       await Future<void>.delayed(Duration.zero);
       // FakeGrpcConnection 不会触发 onReconnectSuccess（_handleConnectionState 未调用）
@@ -365,7 +366,7 @@ void main() {
 
       // flush: isolateSendPort == null -> drain fallback
       // critical 应排前面被处理
-      conn.connectionStateChangedController.add(true);
+      conn.connectionEventController.add(const ConnectionStateEvent(type: ConnectionStateType.connected));
 
       await Future<void>.delayed(Duration.zero);
 
@@ -389,7 +390,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       // flush: isolateSendPort == null -> 全部 drain ("Isolate 未就绪")
-      conn.connectionStateChangedController.add(true);
+      conn.connectionEventController.add(const ConnectionStateEvent(type: ConnectionStateType.connected));
       await Future<void>.delayed(Duration.zero);
 
       // 两者都被 drain（isolateSendPort==null 时统一 drain）
@@ -413,7 +414,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(conn.sendImmediatelyCount, 0, reason: '未连接前应缓冲，不发送');
 
-      conn.connectionStateChangedController.add(true); // connected -> flush
+      conn.connectionEventController.add(const ConnectionStateEvent(type: ConnectionStateType.connected)); // connected -> flush
       await Future<void>.delayed(Duration.zero);
       expect(
         conn.sendImmediatelyCount,

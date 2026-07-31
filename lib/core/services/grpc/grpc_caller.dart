@@ -39,9 +39,12 @@ import 'pending_pool.dart';
 /// ## D-04 守门 + 自管 buffer
 /// `send()` → `if (connection.isConnected) connection.sendImmediately(...)` else `_sendBuffer.enqueue(...)`。
 ///
-/// ## D-06 Caller 订阅 connection.onConnectionStateChanged(bool) 联动 drain/flush
-/// `_handleConnectionState(bool connected)`: false → `_pool.drain()` + drain `_sendBuffer`;
-/// true → `_flushSendBuffer()`。
+/// ## D-06 Caller 订阅 connection.onConnectionEvent 联动 drain/flush
+/// `_onConnectionEvent(ConnectionStateEvent)`: disconnected/error/fatal →
+/// `_handleDisconnect(event.grpcStatusCode)`（`_pool.drain` 用事件自带码 + drain
+/// `_sendBuffer`）；connected → `_flushSendBuffer()`。断连的 gRPC 码由 error 事件
+/// 直接携带（disconnected 事件本身不带码，纯断连场景也无码可带），不依赖任何跨事件
+/// 暂存字段。
 ///
 /// ## D-07 push 订阅 Caller 零动作
 /// `subscribe(int eventType)` 只做 demux (返回 `_subscribers[eventType]!.stream`);
@@ -100,16 +103,7 @@ class GrpcCaller {
   late final StreamSubscription<ResponseEvent> _responseSub;
   late final StreamSubscription<DecodedPushEvent> _pushSub;
   late final StreamSubscription<ErrorEvent> _errorSub;
-  late final StreamSubscription<bool> _stateSub;
   late final StreamSubscription<ConnectionStateEvent> _eventSub;
-
-  /// 最近一次连接错误携带的 gRPC 状态码（#2 透传）。
-  ///
-  /// 连接断开时 [GrpcConnection] 经 [_handleConnectionState(false)] 排空 pending
-  /// 请求；若该断开源自传输层 gRPC 错误（UNAVAILABLE 等），把此码带回
-  /// [PendingPool.drain]，使 [ErrorMapper] 把 pending 映射为 [NetworkException]
-  /// 而非 [ServerException]，避免误报"服务端内部错误"。
-  int? _lastGrpcStatusCode;
 
   /// 幂等 dispose 守卫 (D-18)。
   bool _disposed = false;
@@ -154,11 +148,10 @@ class GrpcCaller {
         _errorEventController.add(e);
       });
       subs.add(_errorSub);
-      _stateSub = _connection.onConnectionStateChanged.listen(
-        _handleConnectionState,
-      );
-      subs.add(_stateSub);
-      // #2: 订阅详细连接事件以捕获 gRPC 状态码（bool 流不含此信息）。
+      // 统一订阅详细连接事件流（ConnectionStateEvent 自带 gRPC 状态码）：
+      // connected → _flushSendBuffer；disconnected/error/fatal → 用事件自带码 drain。
+      // 不再单独订阅 bool 流 onConnectionStateChanged（其不含码，且职责已能被
+      // onConnectionEvent 覆盖，避免双流重复处理 connected）。
       _eventSub = _connection.onConnectionEvent.listen(_onConnectionEvent);
       subs.add(_eventSub);
       // 全部成功: 清空追踪列表
@@ -332,7 +325,7 @@ class GrpcCaller {
   /// 主动排空缓冲队列 — 由外部调用方在 forceReconnect 场景调用。
   ///
   /// Plan-1 行为: `_reconnectHandler.drainBuffer('连接重置')` 同步排空所有
-  /// buffered request, 自动触发 _handleConnectionState(false) 排空 pool + sendBuffer。
+  /// buffered request, 自动触发 [_handleDisconnect] 排空 pool + sendBuffer。
   ///
   void drainSendBufferForForceReconnect() {
     _drainSendBuffer('连接重置');
@@ -419,14 +412,13 @@ class GrpcCaller {
     _ttlTimer?.cancel();
     _ttlTimer = null;
 
-    // 步骤 1: cancel _stateSub (StreamSubscription on connection.onConnectionStateChanged)
-    await _stateSub.cancel();
+    // 步骤 1: cancel _eventSub (onConnectionEvent，统一处理 connected/disconnect)
+    await _eventSub.cancel();
 
-    // 步骤 2: cancel 4 个 inbound subscription
+    // 步骤 2: cancel 3 个 inbound subscription
     await _responseSub.cancel();
     await _pushSub.cancel();
     await _errorSub.cancel();
-    await _eventSub.cancel();
 
     // 步骤 3: drain pool + sendBuffer
     // 行为与 Plan-1 Connection._cleanupIsolate 等价:
@@ -489,36 +481,40 @@ class GrpcCaller {
     }
   }
 
-  /// 连接状态联动 (D-06):
-  /// - true (connected) → 冲刷 `_sendBuffer` 中的请求
-  /// - false (disconnected) → drain `_pool` (Future 不挂起) + drain `_sendBuffer`
+  /// 连接状态事件分发（D-06，订阅 [Connection.onConnectionEvent]）:
+  /// - [ConnectionStateType.connected] → 冲刷 `_sendBuffer` 中的请求
+  /// - [ConnectionStateType.disconnected] / [ConnectionStateType.error] /
+  ///   [ConnectionStateType.fatal] → 用本次断连事件自带的 gRPC 状态码
+  ///   [_handleDisconnect] 排空 pending 请求（`_pool.drain` + drain `_sendBuffer`）。
   ///
-  /// `_sendBuffer` drain 消息与 Plan-1 前行为等价 (`'连接断开'`),
-  /// 保证 pending_buffer_test.dart 行为兼容性。
-  /// #2: 捕获连接错误的 gRPC 状态码，供断开 drain 透传到 pending 请求。
+  /// 断连码来自 [ConnectionStateEvent.grpcStatusCode] 本身（#2 透传）：仅 [error] 事件
+  /// 携带码（[GrpcIsolate._onError] 直接提取），disconnected 事件本身不带码——若先经
+  /// error 已 drain 过则 `_pending` 已空，纯断连则本就无码可带。使 [ErrorMapper] 在
+  /// error 路径把 pending 映射为 [NetworkException]（传输层错误，如 UNAVAILABLE）而非
+  /// [ServerException]；disconnected 带 null 时 drain 走默认降级路径。caller 与 isolate
+  /// 均不跨事件暂存"最近一次断连码"，彻底杜绝陈旧码泄漏 / 主动重连误标。`_sendBuffer`
+  /// drain 消息与 Plan-1 前行为等价（`'连接断开'`），保证 pending_buffer_test.dart
+  /// 行为兼容性。
   void _onConnectionEvent(ConnectionStateEvent event) {
     if (event.type == ConnectionStateType.error ||
         event.type == ConnectionStateType.disconnected ||
         event.type == ConnectionStateType.fatal) {
-      _lastGrpcStatusCode = event.grpcStatusCode;
+      _handleDisconnect(event.grpcStatusCode);
     } else if (event.type == ConnectionStateType.connected) {
-      _lastGrpcStatusCode = null;
+      _flushSendBuffer();
     }
   }
 
-  void _handleConnectionState(bool connected) {
-    if (connected) {
-      _flushSendBuffer();
-    } else {
-      _pool.drain('Caller 连接断开', grpcStatusCode: _lastGrpcStatusCode);
-      _drainSendBuffer('连接断开');
-    }
+  void _handleDisconnect(int? grpcStatusCode) {
+    _pool.drain('Caller 连接断开', grpcStatusCode: grpcStatusCode);
+    _drainSendBuffer('连接断开');
   }
 
   /// 排空 `_sendBuffer`: 连接断开 / fatal 路径。
   ///
   /// 行为与 Plan-1 GrpcReconnectHandler.drainBuffer 完全等价;
-  /// 所有 buffered request 的 自动触发 _handleConnectionState(false) 排空 pool + sendBuffer。
+  /// 所有 buffered request 的 断连（[ConnectionStateEvent] disconnected/error/fatal）
+  /// 自动触发 [_handleDisconnect] 排空 pool + sendBuffer。
   void _drainSendBuffer(String message) {
     if (_sendBuffer.isEmpty) return;
     _log.info(
