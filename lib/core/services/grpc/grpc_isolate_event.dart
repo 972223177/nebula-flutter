@@ -3,25 +3,22 @@ sealed class IsolateEvent {
   const IsolateEvent();
 }
 
-/// Caller 内部 inbound 事件 sealed 超类（Phase 23 ENGINE-SPLIT — Plan-2, D-01/D-20）。
+/// Caller 内部 inbound 事件 sealed 超类。
 ///
-/// 标识由 Connection 内部 switch 分流后 add 到 typed controller 的事件子集;
-/// Connection 暴露 typed Stream getter,Caller 主动订阅后 add 到自有 inbound controller。
+/// 标识由 [ConnectionEventBus.routeRaw] 分流后 add 到 typed controller 的事件子集；
+/// [GrpcConnection] 暴露 typed Stream getter，Caller 主动订阅后 add 到自有 inbound controller。
 ///
 /// 不包含 [PongEvent] / [ConnectionStateEvent] — 这些由 Connection 自己的
-/// connection-state Stream 体系管理,不进入 Caller inbound controller。
+/// connection-state Stream 体系管理，不进入 Caller inbound controller。
 sealed class CallerInboundEvent extends IsolateEvent {
   const CallerInboundEvent();
 }
 
 /// GrpcIsolate 解析 RESPONSE envelope 后回传的业务字段。
 ///
-/// CONN-02 重构：主 Isolate 不再接触 Envelope 字节流，GrpcIsolate 内部完成
-/// `Envelope.fromBuffer` 拆包，把 `Response.code/msg/result` 提取为结构化字段。
+/// 主 Isolate 不接触 Envelope 字节流（CONN-02 边界约束）：GrpcIsolate 内部完成
+/// `Envelope.fromBuffer` 拆包，把 `Response.code/msg/result` 提取为结构化字段，
 /// GrpcConnection 直接用这些字段构造 `GrpcResponse`。
-///
-/// Plan-2 重命名: 原 [DecodedResponseEvent] → [ResponseEvent]（与 D-01 / 方案 X
-/// 描述对齐）。"Decoded" 前缀是 CONN-02 重构期的临时命名,Plan-2 阶段统一去掉。
 class ResponseEvent extends CallerInboundEvent {
   final String requestId;
 
@@ -44,9 +41,8 @@ class ResponseEvent extends CallerInboundEvent {
 
 /// GrpcIsolate 解析 PUSH envelope 后回传。
 ///
-/// CONN-02 重构：原先 `PushBytesEvent.data` 是完整 envelope 字节流，订阅者需要
-/// 再次反序列化才能拿到 message.payload。重构后直接传 message.payload 字节，
-/// 订阅者用 fromBuffer 强类型反序列化（这层职责归属 GrpcCodec.subscribe）。
+/// 直接传 `message.payload` 字节（主 Isolate 不接触完整 Envelope 字节流），
+/// 订阅者用 `fromBuffer` 强类型反序列化（这层职责归属 [GrpcCodec.subscribe]）。
 class DecodedPushEvent extends CallerInboundEvent {
   /// Message.eventType 值（见 message_type.proto）。
   final int eventType;
@@ -69,7 +65,7 @@ class PongEvent extends IsolateEvent {
 /// - 本枚举是通知通道：_HandshakeState 每次变更时，按触发路径选择对应值发出事件。
 /// - 同一 `failed` 在不同触发路径下对应不同值：_onError → error，_onDone → disconnected。
 ///
-/// engine 层 `_handleConnectionState` 是这些事件的消费者，负责决定重连策略。
+/// [GrpcConnection._handleConnectionState] 是这些事件的消费者，负责决定重连策略。
 enum ConnectionStateType { connecting, connected, disconnected, error, fatal }
 
 /// 连接状态变化
@@ -86,7 +82,8 @@ class ConnectionStateEvent extends IsolateEvent {
   ///
   /// null 表示非 gRPC 异常（如 SocketException）或未提取（如握手超时、流损坏）。
   /// 下游 [ConnectionHealthMonitor] 将其附加到健康记录的 message 用于诊断，
-  /// 但 **不替换** [GrpcErrorCode.internalError]（引擎层码与 gRPC StatusCode 是不同体系）。
+  /// 但 **不替换** [GrpcErrorCode.internalError]（`GrpcErrorCode` 内部错误码
+  /// 与 gRPC StatusCode 是不同体系）。
   final int? grpcStatusCode;
   const ConnectionStateEvent({
     required this.type,

@@ -160,7 +160,9 @@ class GrpcConnection {
   ///
   /// 不销毁 Isolate — 复用现有 Isolate，仅通过 ConnectCommand 让
   /// GrpcIsolate._connect() 清理旧 ClientChannel 并用新 host/port 重建。
-  /// Token 不受影响，继续复用。
+  /// Connection 层不含 token（鉴权粒度是 per-request，token 由 GrpcCaller
+  /// 在业务请求的 metadata 中实时携带），故 switchHost 仅重建 channel，
+  /// 不影响任何业务请求的鉴权 metadata。
   ///
   /// 此为 fire-and-forget 方法：不等待重连结果。
   /// UI 层可通过 [onConnectionEvent] 监听连接状态。
