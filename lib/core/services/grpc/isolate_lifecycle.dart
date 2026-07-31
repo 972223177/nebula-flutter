@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import '../../constants/api_methods.dart';
 import 'grpc_isolate.dart';
 import 'grpc_isolate_command.dart';
 
@@ -33,7 +32,15 @@ class IsolateLifecycle {
   /// 测试钩子：允许测试从外部注入一个 Isolate 句柄（由 [GrpcConnection.testIsolate] 委托）。
   void setTestIsolate(Isolate? value) => _isolateHandle = value;
 
-  /// 启动 isolate：spawn + 握手 + 发送首连 ConnectCommand（携带 token）。
+  /// 启动 isolate：spawn + 握手 + 发送首连 ConnectCommand（建连 metadata 不含 token，
+  /// token 仅由业务请求经 Envelope.Request.metadata 携带，符合服务端 per-request 鉴权粒度）。
+  ///
+  /// [metadataFactory] 建连 metadata 工厂，默认 [defaultConnectMetadataFactory]
+  /// （空 map）。与 [GrpcReconnectHandler] 共用同一工厂类型，保证首连与重连
+  /// 生成的连接级 metadata 一致；未来扩展（如设备唯一 key）只需在注入处提供
+  /// 自定义工厂，不从此处硬编码。工厂为**同步**签名——若 metadata 源需要
+  /// 异步初始化（如加密存储读设备 key），应在更早的启动阶段 await 完成、把
+  /// 结果作为普通值注入工厂，而非每次建连都异步重读。
   ///
   /// 与 [GrpcConnection.connect] 原 `_startIsolate` 行为一致：
   /// 复用同一 ReceivePort 承载握手与业务事件；握手失败 / spawn 异常时
@@ -41,15 +48,14 @@ class IsolateLifecycle {
   Future<void> start({
     required String host,
     required int port,
-    required String? token,
+    ConnectMetadataFactory metadataFactory = defaultConnectMetadataFactory,
   }) async {
     if (_disposed) return;
     if (_startingIsolate || _isolateHandle != null) return;
     _startingIsolate = true;
     try {
       log(
-        '启动 GrpcIsolate: host=$host, port=$port, '
-        'token=${token != null ? "已配置" : "未配置"}',
+        '启动 GrpcIsolate: host=$host, port=$port',
       );
       final receivePort = ReceivePort();
       _isolateReceivePort = receivePort;
@@ -73,10 +79,14 @@ class IsolateLifecycle {
       _isolateSendPort = await sendPortCompleter.future;
       log('收到 isolate 的 SendPort');
 
-      // 首次连接的 token 注入：后续 send() 会自动注入，
-      // 但 ConnectCommand 自身不带 token，需要在 spawn 后立即塞一次。
-      final metadata = <String, String>{};
-      if (token != null) metadata[ApiMethods.authorizationHeader] = token;
+      // 建连 metadata 由 metadataFactory 同步生成（默认空 map，不含 token）。
+      // 服务端鉴权粒度是 per-request 而非 per-connection（建连 metadata 不校验），
+      // token 仅由业务请求经 Envelope.Request.metadata 携带。若未来需连接级固定
+      // metadata（如设备唯一 key），由注入的 metadataFactory 统一生成，与重连
+      // 共用同一工厂，不从此处硬编码、不从旧快照搬运。工厂为同步签名，每次建连
+      // 都会被调用，取值无需 await；性能约束与闭包捕获写法见 [ConnectMetadataFactory]
+      // typedef 文档（禁止体内重算，静态值须启动阶段算好由闭包捕获）。
+      final metadata = metadataFactory();
       log(
         '发送 ConnectCommand: host=$host, port=$port, '
         'metadataKeys=${metadata.keys.toList()}',
