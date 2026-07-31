@@ -40,9 +40,24 @@ class TokenService extends Notifier<void> {
   /// 防止并发 refresh（tokenReconnect 飞行期间后续 refresh 跳过）。
   bool _isRefreshing = false;
 
-  /// 单调递增计数器。每次 [establish] 调用都 +1。
-  /// [refresh] 在捕获时快照，每个 `await` 恢复后比对：
-  /// 若不匹配 → 已被 establish 取代 → 静默丢弃，不改变 auth 状态。
+  /// 单调递增「代际（epoch）」计数器——本类并发 / 竞态防护的核心。
+  ///
+  /// 问题背景：[refresh] 是异步的，执行中会经历 `tokenReconnect` 的网络往返
+  /// （含多个 `await` 点）。在这段飞行时间内，用户可能已完成登录（[establish]）
+  /// 或登出（[revoke]）。若 refresh 的迟到结果仍照常落地，就会把刚建立好的
+  /// 认证态又打回失败，造成 auth 状态 flip-flop。
+  ///
+  /// 机制（代际 / epoch 守卫，非 boolean flag 守卫）：
+  /// - [refresh] 在 *进入 `await` 之前* 先 `++_refreshGeneration` 并快照自己的
+  ///   `gen`；
+  /// - [establish] / [revoke] 一旦执行，立即 `++_refreshGeneration`，使所有尚在
+  ///   飞的 refresh 快照瞬间失效；
+  /// - refresh 在每个 `await` 恢复后调用 [_isStale] 比对：若 `gen != 当前值`
+  ///   → 已被更新的生命周期事件取代 → 静默丢弃结果，**绝不改动 auth 状态**。
+  ///
+  /// 因此 establish / revoke 作为「更新的代际」总是获胜，过期的 refresh 结果被
+  /// 丢弃；单一单调计数器天然表达「谁更晚发生谁优先」的时序语义，且无 boolean
+  /// 守卫 flag 的漂移 / 漏置风险。
   int _refreshGeneration = 0;
 
   @override
@@ -54,7 +69,7 @@ class TokenService extends Notifier<void> {
 
   /// 尝试用已保存的 token 刷新会话。
   ///
-  /// 成功 → 更新引擎 token + AuthAuthenticated。
+  /// 成功 → 新 token 写回 TokenManager（连接层发送时实时拉取）+ AuthAuthenticated。
   /// 1101 → 清除 token + AuthUnauthenticated。
   /// 已被 establish 取代 → 静默丢弃（generation 不匹配）。
   /// 网络错误 → 仅设 AuthUnauthenticated（不删 token，下次可重试）。
@@ -87,7 +102,7 @@ class TokenService extends Notifier<void> {
         await repo.tokenReconnect(oldToken);
         if (_isStale(gen)) return;
         // 新 token 已通过 AuthRepository.tokenReconnect 写回 TokenManager，
-        // engine 在发送时实时拉取，无需主动 push。
+        // 连接层（GrpcCaller）在发送时实时拉取，无需主动 push 到连接层。
         ref.read(authNotifierProvider.notifier).authSucceeded();
       } on UnauthorizedException {
         if (_isStale(gen)) return;
@@ -119,16 +134,16 @@ class TokenService extends Notifier<void> {
   ///
   /// 设计要点：
   /// - **不调用 disconnect/connect** — token 是请求级 metadata，当原请求
-  ///   已携带 `authorization` header 时由 engine 刷新为最新 token，无需重连。
+  ///   已携带 `authorization` 键时由连接层（GrpcCaller）刷新为最新 token，无需重连。
   /// - **递增 generation** — 让还在飞的 [refresh] 自检过期并丢弃结果，
   ///   从根本上消除 refresh↔establish 的 auth 状态 flip-flop。
   /// - **同步完成** — 无 `await`，无竞态窗口。
   Future<void> establish(String token) {
     // 递增 generation → 还在飞的 refresh 从此过时
     _refreshGeneration++;
-    // token 已由 AuthRepository 写回 TokenManager，engine 发送时实时拉取。
+    // token 已由 AuthRepository 写回 TokenManager，连接层发送时实时拉取。
     ref.read(authNotifierProvider.notifier).authSucceeded();
-    _log.info('Token 已通过 TokenManager 注册，engine 实时拉取');
+    _log.info('Token 已通过 TokenManager 注册，连接层发送时实时拉取');
     return Future.value();
   }
 
@@ -152,7 +167,7 @@ class TokenService extends Notifier<void> {
     await ref.read(tokenManagerProvider).clearToken();
     // 同时清本地用户资料缓存，避免同 uid 重登读到旧昵称/头像。
     await ref.read(userInfoDaoProvider).clear();
-    // 清 token 后 engine 实时拉取得到 null，无需主动 push 空串。
+    // 清 token 后连接层实时拉取得到 null，无需主动 push 空串。
     ref.read(authNotifierProvider.notifier).authFailed();
     // 主动断开旧 session 的流并立即重连（跳过 60s 宽限期），
     // 避免下次登录请求跑在已吊销的流上被服务端 DISCONNECT → 超时。
@@ -173,14 +188,14 @@ class TokenService extends Notifier<void> {
     return false;
   }
 
-  /// 设置 AuthUnauthenticated，不清除 engine 连接。
+  /// 设置 AuthUnauthenticated，不清除连接层（GrpcConnection）的连接。
   ///
   /// 仅在 generation 仍然有效时执行。
   Future<void> _failAuth({required bool clearToken}) async {
     if (clearToken) {
       await ref.read(tokenManagerProvider).clearToken();
     }
-    // token 清除后 engine 实时拉取得到 null，无需主动 push 空串。
+    // token 清除后连接层实时拉取得到 null，无需主动 push 空串。
     ref.read(authNotifierProvider.notifier).authFailed();
   }
 
