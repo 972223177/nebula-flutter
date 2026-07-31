@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// 用户消息气泡（右对齐，纯文本）。
 class UserMessageBubble extends StatelessWidget {

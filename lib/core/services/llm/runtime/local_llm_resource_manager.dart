@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import '../model_info.dart';
-import '../model_manager.dart';
-import 'llm_model_controller.dart';
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_model_controller.dart';
 
 /// 本地模型资源管理器（RUNTIME-02）。
 ///

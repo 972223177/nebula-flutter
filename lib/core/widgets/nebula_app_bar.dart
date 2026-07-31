@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_icon_size.dart';
-import '../theme/app_spacing.dart';
-import '../theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_icon_size.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// 暗色极光主场的公共 AppBar（dumb 透明顶栏，THEME-01 / CORE-APPBAR）。
 ///

@@ -1,4 +1,4 @@
-import 'schema_node.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
 /// JSON Schema → GBNF 转换器（SCHEMA-03）。
 ///

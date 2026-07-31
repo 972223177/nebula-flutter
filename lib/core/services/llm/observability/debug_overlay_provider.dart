@@ -9,8 +9,8 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'agent_tracer.dart';
-import 'in_memory_tracer.dart';
+import 'package:nebula_flutter/core/services/llm/observability/agent_tracer.dart';
+import 'package:nebula_flutter/core/services/llm/observability/in_memory_tracer.dart';
 
 /// 可观测性 tracer 单例（DebugOverlay 与 Skill 执行共享）。
 final Provider<StreamingTracer> debugTracerProvider =

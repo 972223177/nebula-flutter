@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_elevation.dart';
-import '../theme/app_opacity.dart';
-import '../theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/app_opacity.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// 头像 + primary glow 唯一来源（CORE-08）。
 ///

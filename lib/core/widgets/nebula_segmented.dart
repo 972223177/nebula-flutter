@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_opacity.dart';
+import 'package:nebula_flutter/core/theme/app_opacity.dart';
 
 /// 泛型直角分段控件 — 忠实抽取自 `smart_reply_bar._ModeSegmented`
 /// （D-13-04 组件抽取 + Phase 13 令牌增补）。

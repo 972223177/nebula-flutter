@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
-import '../../../../core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// 生成态消息内容：Markdown 渲染 + 行尾[思考中]动态指示器。
 ///

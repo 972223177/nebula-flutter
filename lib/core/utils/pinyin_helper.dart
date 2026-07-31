@@ -1,5 +1,5 @@
-import '../../features/contact/data/models/friend_model.dart';
-import 'pinyin_first_char.dart';
+import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/core/utils/pinyin_first_char.dart';
 
 /// 拼音分组排序工具。
 ///

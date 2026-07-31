@@ -5,12 +5,12 @@ import 'package:grpc/grpc.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 
-import '../../utils/nebula_logger.dart';
-import 'grpc_isolate_command.dart';
-import 'grpc_isolate_event.dart';
-import 'connection_config.dart';
-import 'grpc_transport_config.dart';
-import 'http2_error_codes.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_command.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_config.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_transport_config.dart';
+import 'package:nebula_flutter/core/services/grpc/http2_error_codes.dart';
 
 /// gRPC Isolate 入口函数。
 void grpcIsolateMain(SendPort mainSendPort) {

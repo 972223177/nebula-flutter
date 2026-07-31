@@ -3,7 +3,7 @@ import 'dart:io' show Platform;
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 
-import 'refresh_button.dart';
+import 'package:nebula_flutter/core/widgets/refresh_button.dart';
 
 /// 统一列表容器：封装 [EasyRefresh]，提供 Material 风格的下拉刷新与上拉加载。
 ///

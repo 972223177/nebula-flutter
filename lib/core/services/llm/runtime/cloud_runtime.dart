@@ -1,5 +1,5 @@
-import '../schema/schema_node.dart';
-import 'llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 
 /// ⚪ 骨架，仅接口（RUNTIME-04）。
 ///

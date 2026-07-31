@@ -3,8 +3,8 @@ import 'package:nebula_flutter/core/services/local/daos/assistant_session_messag
 import 'package:nebula_flutter/core/services/local/daos/assistant_sessions_dao.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 
-import '../models/assistant_session_model.dart';
-import 'character_role_repo.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/repositories/character_role_repo.dart';
 
 /// 会话消息持久化抽象（可测性接缝）。
 ///

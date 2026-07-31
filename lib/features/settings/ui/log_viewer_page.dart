@@ -3,11 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/aurora_colors.dart';
-import '../../../core/utils/nebula_logger.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../../core/widgets/top_notification.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart';
 
 /// 日志查看页面。
 ///

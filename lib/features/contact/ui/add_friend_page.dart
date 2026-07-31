@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/nebula_refreshable.dart';
-import '../../../core/widgets/operation_spinner.dart';
-import '../../../core/widgets/empty_state.dart';
-import '../../../core/widgets/nebula_avatar.dart';
-import '../../../core/widgets/nebula_list_tile.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../../core/widgets/top_notification.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/aurora_colors.dart';
-import '../../../core/theme/section_bg.dart';
-import '../../../generated/nebula/friend/friend.pbenum.dart';
-import '../providers/add_friend_view_model.dart';
+import 'package:nebula_flutter/core/widgets/nebula_refreshable.dart';
+import 'package:nebula_flutter/core/widgets/operation_spinner.dart';
+import 'package:nebula_flutter/core/widgets/empty_state.dart';
+import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/section_bg.dart';
+import 'package:nebula_flutter/generated/nebula/friend/friend.pbenum.dart';
+import 'package:nebula_flutter/features/contact/providers/add_friend_view_model.dart';
 
 /// 添加好友页（纯 UI）。
 ///

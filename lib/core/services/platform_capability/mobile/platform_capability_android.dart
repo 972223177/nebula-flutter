@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 
-import '../../../utils/nebula_logger.dart';
-import '../platform_capability_interface.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
 
 /// Android 平台能力采集（Dart 客户端侧）。
 ///

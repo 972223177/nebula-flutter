@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../theme/app_spacing.dart';
-import '../theme/app_icon_size.dart';
-import '../theme/aurora_colors.dart';
-import 'nebula_icon.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/app_icon_size.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/nebula_icon.dart';
 
 /// 通知横幅类型。
 enum BannerType { error, success, info }

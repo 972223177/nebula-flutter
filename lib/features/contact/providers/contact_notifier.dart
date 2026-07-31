@@ -2,22 +2,22 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/constants/auth_status.dart';
-import '../../../core/services/grpc/cancel_scope.dart';
-import '../../../core/services/grpc/cancel_token.dart';
-import '../../../core/services/local/database_provider.dart';
-import '../../../core/services/push/push_event_dispatcher.dart';
-import '../../../core/utils/list_content_equality.dart';
-import '../../../core/utils/nebula_logger.dart';
-import '../../../core/utils/pinyin_helper.dart';
-import '../../../features/auth/providers/auth_provider.dart';
-import '../../../features/conversation/data/conversation_id_utils.dart';
-import '../../../features/conversation/data/repositories/conversation_repository_provider.dart';
-import '../../../generated/nebula/friend/friend.pb.dart';
-import '../../../generated/nebula/user/user.pb.dart';
-import '../data/models/friend_model.dart';
-import '../data/repositories/friend_repository_provider.dart';
-import 'contact_push_handler.dart';
+import 'package:nebula_flutter/core/constants/auth_status.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
+import 'package:nebula_flutter/core/utils/list_content_equality.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/utils/pinyin_helper.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
+import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
+import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
+import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
+import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/features/contact/data/repositories/friend_repository_provider.dart';
+import 'package:nebula_flutter/features/contact/providers/contact_push_handler.dart';
 
 // ==========================================================================
 // State

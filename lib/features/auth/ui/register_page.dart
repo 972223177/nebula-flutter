@@ -2,16 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/constants/route_paths.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/widgets/agreement_checkbox.dart';
-import '../../../core/widgets/agreement_dialog_content.dart';
-import '../../../core/widgets/entrance.dart';
-import '../../../core/widgets/nebula_app_bar.dart';
-import '../../../core/widgets/nebula_dialog.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../../core/widgets/top_notification.dart';
-import '../providers/register_view_model.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/widgets/agreement_checkbox.dart';
+import 'package:nebula_flutter/core/widgets/agreement_dialog_content.dart';
+import 'package:nebula_flutter/core/widgets/entrance.dart';
+import 'package:nebula_flutter/core/widgets/nebula_app_bar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_dialog.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart';
+import 'package:nebula_flutter/features/auth/providers/register_view_model.dart';
 
 /// 注册页面。
 class RegisterPage extends ConsumerStatefulWidget {

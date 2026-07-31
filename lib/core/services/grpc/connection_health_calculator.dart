@@ -1,4 +1,4 @@
-import 'connection_health.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_health.dart';
 
 /// [ConnectionHealth] 字段计算工具（Phase 22 决策 D-11 + D-05）。
 ///

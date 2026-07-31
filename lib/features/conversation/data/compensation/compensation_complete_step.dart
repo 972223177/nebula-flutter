@@ -1,6 +1,6 @@
-import '../../../../core/services/grpc/compensation/compensation_step.dart';
-import '../../../../core/services/grpc/compensate_state.dart';
-import '../../providers/conversation_list_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/compensation/compensation_step.dart';
+import 'package:nebula_flutter/core/services/grpc/compensate_state.dart';
+import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 
 /// 步骤 5：收尾通知。
 ///

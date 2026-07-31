@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'cancel_token.dart';
-import 'grpc_response.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 
 /// 请求优先级（Phase 24.5 D-04）。
 ///

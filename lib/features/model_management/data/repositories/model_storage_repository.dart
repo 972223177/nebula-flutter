@@ -5,8 +5,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../../core/utils/nebula_logger.dart';
-import '../models/model_info.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 
 /// 日志器（模块标识）。
 final _log = const NebulaLogger('ModelStorageRepository');

@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../grpc_isolate_event.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 
 /// 补偿上下文：步骤间共享数据 + 错误收集。
 ///

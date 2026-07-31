@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../providers/ai_assistant_partial_text_provider.dart';
-import 'ai_message_bubble.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_partial_text_provider.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_message_bubble.dart';
 
 /// AI 助手的"正在流式生成"bubble（H2 review 优化后）。
 ///

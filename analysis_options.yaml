@@ -30,3 +30,13 @@ linter:
     # 临时启用以扫描缺失 const（U6 修复用，扫描后保留以维持不回归）
     prefer_const_constructors: true
     prefer_const_literals_to_create_immutables: true
+
+    # 统一使用 package: 绝对导入，禁止 ../../ 相对导入（目录重构安全 + 可读性）。
+    # dart fix --apply 已据此批量改写存量相对导入；本规则防回归。
+    always_use_package_imports: true
+
+# 生成代码（protobuf .pb.dart / .pbenum.dart）由 tools/generate_proto.sh 产出，
+# protoc 内部用相对路径互相引用，且不应手改，故对生成目录豁免上述导入规则。
+analyzer:
+  exclude:
+    - lib/generated/**

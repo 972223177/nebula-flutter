@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/constants/auth_status.dart';
-import '../../../core/services/local/database_provider.dart';
-import '../../../core/error/app_exceptions.dart';
-import '../../../core/utils/nebula_logger.dart';
-import '../../../core/widgets/top_notification.dart';
-import '../../../core/services/grpc/connection_provider.dart';
-import 'auth_provider.dart';
+import 'package:nebula_flutter/core/constants/auth_status.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 
 /// 统一 Token 操作入口。
 ///

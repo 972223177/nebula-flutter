@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/constants/auth_status.dart';
-import '../../../core/services/local/database_provider.dart';
-import '../../../core/utils/nebula_logger.dart';
-import '../../../features/auth/providers/auth_provider.dart';
-import '../data/models/user_info_model.dart';
+import 'package:nebula_flutter/core/constants/auth_status.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
 
 /// 个人中心页状态。
 sealed class ProfileState {

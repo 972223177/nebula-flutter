@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_colors.dart';
-import '../theme/app_elevation.dart';
-import '../theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_colors.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// 极光柔光容器 — 暗色极光风格的层次表达。
 ///

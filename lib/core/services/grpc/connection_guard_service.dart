@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../features/auth/providers/auth_provider.dart';
-import '../../utils/nebula_logger.dart';
-import 'app_lifecycle_notifier.dart';
-import 'connection_provider.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/grpc/app_lifecycle_notifier.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
 
 /// 连接守卫服务（Phase 27 / 重构）。
 ///

@@ -1,7 +1,7 @@
 import 'package:llamadart/llamadart.dart';
 
-import '../../../../core/services/llm/model_manager.dart';
-import '../models/assistant_session_model.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 
 /// 上下文自动压缩器（纯函数风格：输入 messages，输出压缩后的新列表）。
 ///

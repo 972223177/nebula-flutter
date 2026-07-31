@@ -5,7 +5,7 @@ import 'package:nebula_flutter/core/utils/providers.dart'
     show sharedPreferencesProvider;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'approval_preferences.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_preferences.dart';
 
 /// Approval 偏好 Notifier（全局 SSOT，APPROVAL-04）。
 ///

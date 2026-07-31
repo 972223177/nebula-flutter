@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
-import 'notice_box.dart';
+import 'package:nebula_flutter/core/widgets/notice_box.dart';
 
 /// 网络状态 Material Banner（Phase 4）。
 ///

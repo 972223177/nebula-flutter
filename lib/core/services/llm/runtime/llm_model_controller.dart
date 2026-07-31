@@ -1,5 +1,5 @@
-import '../model_info.dart';
-import '../model_manager.dart';
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 
 /// 模型加载控制器抽象（可测性接缝，reconciliation #6）。
 ///

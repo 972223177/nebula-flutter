@@ -8,7 +8,7 @@
 /// 本文件为纯 Dart，**不 import package:flutter**。
 library;
 
-import '../core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 
 /// 单个 Skill 路由候选。
 final class SkillCandidate {

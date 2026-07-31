@@ -2,18 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/constants/route_paths.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/app_text.dart';
-import '../../../core/theme/aurora_colors.dart';
-import '../../../core/widgets/nebula_avatar.dart';
-import '../../../core/widgets/nebula_dialog.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
-import '../../conversation/data/conversation_id_utils.dart'
+import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/app_text.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_dialog.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart' show tokenManagerProvider;
+import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart'
     show ConversationIdUtils;
-import '../data/models/friend_model.dart';
-import '../providers/contact_notifier.dart';
+import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 
 /// 好友资料页 — 从好友列表点击进入（而非直接进入会话，断层 B 闭环）。
 ///

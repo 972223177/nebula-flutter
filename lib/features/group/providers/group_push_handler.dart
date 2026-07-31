@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/services/grpc/cancel_token.dart';
-import '../../../../core/services/local/database_provider.dart';
-import '../../../../core/services/server_clock.dart';
-import '../../../../generated/nebula/conversation/conversation.pb.dart';
-import '../data/models/group_model.dart';
-import 'group_state.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
+import 'package:nebula_flutter/features/group/data/models/group_model.dart';
+import 'package:nebula_flutter/features/group/providers/group_state.dart';
 
 /// [GroupNotifier] 的 push 事件处理模块。
 ///

@@ -4,8 +4,8 @@ import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../utils/nebula_logger.dart';
-import '../server_clock.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
 
 /// 应用级本地混淆器（不依赖外部 crypto 库）。
 ///

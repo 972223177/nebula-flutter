@@ -5,13 +5,13 @@ import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/services/llm/llm_memory_gate.dart';
-import '../../../core/services/llm/llm_providers.dart';
-import '../../../core/services/platform_capability/platform_capability_detector.dart';
-import '../data/models/model_info.dart';
-import '../data/repositories/model_download_repository.dart';
-import '../data/repositories/model_storage_repository.dart';
-import 'model_provider.dart';
+import 'package:nebula_flutter/core/services/llm/llm_memory_gate.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_download_repository.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
 /// 模型下载状态（密封态，UI 用 switch 穷尽处理）。
 sealed class DownloadStatus {

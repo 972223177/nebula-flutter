@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'app_spacing.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
 
 /// 输入框视觉变体工厂 — 按场景细分 [InputDecorationTheme]。
 ///

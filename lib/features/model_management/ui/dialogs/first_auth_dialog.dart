@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../../../core/widgets/nebula_dialog.dart';
+import 'package:nebula_flutter/core/widgets/nebula_dialog.dart';
 
 /// 首次授权 Dialog — 使用 NebulaDialog.show 统一入口。
 ///

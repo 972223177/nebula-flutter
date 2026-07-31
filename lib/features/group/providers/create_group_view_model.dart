@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/services/grpc/cancel_scope.dart';
-import '../../../core/services/local/database_provider.dart';
-import '../../../core/services/server_clock.dart';
-import '../../auth/providers/auth_provider.dart';
-import '../../conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
-import '../providers/group_notifier.dart';
+import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
 
 // ==========================================================================
 // 创建群聊页状态

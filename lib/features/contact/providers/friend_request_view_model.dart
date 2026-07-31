@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/services/grpc/cancel_scope.dart';
-import '../../../core/services/server_clock.dart';
-import '../../../features/auth/providers/auth_provider.dart';
-import '../../../generated/nebula/friend/friend.pb.dart';
-import '../data/models/friend_model.dart';
-import '../data/repositories/friend_repository_provider.dart';
-import 'contact_notifier.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
+import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/features/contact/data/repositories/friend_repository_provider.dart';
+import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 
 // ==========================================================================
 // 好友申请页状态

@@ -4,35 +4,35 @@ import 'package:flutter/material.dart' show Navigator, showDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../../core/services/llm/approval/approval_manager.dart';
-import '../../../core/services/llm/approval/approval_dialog.dart';
-import '../../../features/ai/providers/smart_reply_service_provider.dart'
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_dialog.dart';
+import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart'
     show approvalManagerProvider;
-import '../../../core/services/llm/llm_providers.dart' show modelManagerProvider;
-import '../../../core/services/llm/model_manager.dart';
-import '../../../core/services/llm/rag/context_window_manager.dart';
-import '../../../core/services/llm/rag/retriever.dart';
-import '../../../core/widgets/top_notification.dart'
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart' show modelManagerProvider;
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/llm/rag/context_window_manager.dart';
+import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart'
     show globalNavigatorKeyProvider;
-import '../../../core/services/llm/core/skill_context_deps.dart' show AgentTracer;
-import '../../../core/services/local/database_provider.dart';
-import '../../../core/utils/providers.dart' show sharedPreferencesProvider;
-import '../../../features/auth/providers/auth_provider.dart'
+import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart' show AgentTracer;
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/utils/providers.dart' show sharedPreferencesProvider;
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
-import '../data/models/assistant_session_model.dart';
-import '../data/models/ai_chat_state.dart';
-import '../data/repositories/assistant_session_repo.dart';
-import '../data/services/external_service_repository.dart'
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/services/external_service_repository.dart'
     show ExternalServiceGateway, externalServiceRepositoryProvider;
-import '../data/memory/in_session_memory_store.dart';
-import '../data/services/assistant_service.dart';
-import '../data/services/assistant_llm_skill.dart';
-import '../data/services/context_compressor.dart';
-import '../data/services/input_sanitizer.dart';
-import '../data/services/llm_context_builder.dart';
-import '../providers/ai_assistant_partial_text_provider.dart';
-import '../providers/ai_assistant_tracer_provider.dart';
-import '../../model_management/data/models/model_info.dart' show modelInfoById;
+import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_service.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_llm_skill.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/services/context_compressor.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/services/input_sanitizer.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_partial_text_provider.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_tracer_provider.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart' show modelInfoById;
 
 /// AI 助手对话 Notifier（T7 体系全量迁移版）。
 ///

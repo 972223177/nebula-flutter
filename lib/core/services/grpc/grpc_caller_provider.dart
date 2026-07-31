@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../features/auth/providers/auth_provider.dart';
-import 'grpc_caller.dart';
-import 'grpc_connection_provider.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_caller.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_connection_provider.dart';
 
 /// gRPC 分发层单例 Provider（Phase 23 ENGINE-SPLIT — Plan-2, D-10 步骤 1b）。
 ///

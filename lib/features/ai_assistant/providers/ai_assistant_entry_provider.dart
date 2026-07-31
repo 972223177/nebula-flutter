@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/constants/route_paths.dart';
-import '../../model_management/providers/model_provider.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
 /// AI 助手入口的交互状态（ViewModel 层，与 UI 解耦）。
 ///

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// 按钮级异步操作 spinner。
 ///

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'app_colors.dart';
-import 'app_typography.dart';
+import 'package:nebula_flutter/core/theme/app_colors.dart';
+import 'package:nebula_flutter/core/theme/app_typography.dart';
 
 /// 语义字号枚举（THEME-03）。
 enum AppTextSemanticSize {

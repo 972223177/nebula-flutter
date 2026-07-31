@@ -3,10 +3,10 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
-import '../../errors/heartbeat_failure.dart';
-import '../../utils/nebula_logger.dart';
-import 'connection_config.dart';
-import 'grpc_connection.dart';
+import 'package:nebula_flutter/core/errors/heartbeat_failure.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_config.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_connection.dart';
 
 /// 业务心跳服务（Phase 26 D-03/D-04 抽取）。
 ///

@@ -2,19 +2,19 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../auth/providers/auth_provider.dart';
-import '../../../core/services/grpc/cancel_scope.dart';
-import '../../../core/services/grpc/cancel_token.dart';
-import '../../../core/services/local/database_provider.dart';
-import '../../../core/services/push/push_event_dispatcher.dart';
-import '../../../core/services/server_clock.dart';
-import '../../../generated/nebula/conversation/conversation.pb.dart';
-import '../../../generated/nebula/group/group.pbenum.dart';
-import '../../profile/data/models/user_info_model.dart';
-import '../data/models/group_model.dart';
-import '../data/repositories/group_repository_provider.dart';
-import 'group_push_handler.dart';
-import 'group_state.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
+import 'package:nebula_flutter/generated/nebula/group/group.pbenum.dart';
+import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
+import 'package:nebula_flutter/features/group/data/models/group_model.dart';
+import 'package:nebula_flutter/features/group/data/repositories/group_repository_provider.dart';
+import 'package:nebula_flutter/features/group/providers/group_push_handler.dart';
+import 'package:nebula_flutter/features/group/providers/group_state.dart';
 
 // 向后兼容：其他文件通过 group_notifier.dart 引用 GroupState 系列类。
 export 'group_state.dart';

@@ -1,4 +1,4 @@
-import 'nebula_logger.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 
 /// AI 助手模块专用日志工具（基于 [NebulaLogger] 二次封装）。
 ///

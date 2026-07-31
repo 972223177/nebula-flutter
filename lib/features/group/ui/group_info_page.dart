@@ -2,19 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/route_paths.dart';
-import '../../../../core/utils/nebula_logger.dart';
-import '../../../../core/widgets/empty_state.dart';
-import '../../../../core/widgets/nebula_dialog.dart';
-import '../../../../core/widgets/nebula_refreshable.dart';
-import '../../../../core/widgets/nebula_scaffold.dart';
-import '../../../../core/widgets/operation_spinner.dart';
-import '../../../../core/widgets/refresh_button.dart';
-import '../../../../core/widgets/shimmer_list.dart';
-import '../../../../core/widgets/top_notification.dart';
-import '../providers/group_info_view_model.dart';
-import 'group_info_content.dart';
-import 'user_search_delegate.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/widgets/empty_state.dart';
+import 'package:nebula_flutter/core/widgets/nebula_dialog.dart';
+import 'package:nebula_flutter/core/widgets/nebula_refreshable.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/widgets/operation_spinner.dart';
+import 'package:nebula_flutter/core/widgets/refresh_button.dart';
+import 'package:nebula_flutter/core/widgets/shimmer_list.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart';
+import 'package:nebula_flutter/features/group/providers/group_info_view_model.dart';
+import 'package:nebula_flutter/features/group/ui/group_info_content.dart';
+import 'package:nebula_flutter/features/group/ui/user_search_delegate.dart';
 
 /// 群信息页（纯 UI）。
 ///

@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 
 /// 当前活跃 chat 页面注册表。
 ///

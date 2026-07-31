@@ -4,15 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:intl/intl.dart';
 
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/app_text.dart';
-import '../../../core/theme/section_bg.dart';
-import '../../../core/widgets/app_badge.dart';
-import '../../../core/widgets/nebula_avatar.dart';
-import '../../../core/widgets/nebula_dialog.dart';
-import '../../../core/widgets/nebula_list_tile.dart';
-import '../providers/conversation_list_provider.dart';
-import '../../conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/app_text.dart';
+import 'package:nebula_flutter/core/theme/section_bg.dart';
+import 'package:nebula_flutter/core/widgets/app_badge.dart';
+import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_dialog.dart';
+import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
+import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
+import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 
 /// 会话条目组件。
 ///

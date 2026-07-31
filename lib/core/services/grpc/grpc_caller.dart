@@ -2,17 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../../constants/api_methods.dart';
-import '../../utils/nebula_logger.dart';
-import 'buffer_overflow_bus.dart';
-import 'buffered_request.dart';
-import 'cancel_token.dart';
-import 'connection_config.dart';
-import 'grpc_connection.dart';
-import 'grpc_error_code.dart';
-import 'grpc_isolate_event.dart';
-import 'grpc_response.dart';
-import 'pending_pool.dart';
+import 'package:nebula_flutter/core/constants/api_methods.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/grpc/buffer_overflow_bus.dart';
+import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_config.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_connection.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
+import 'package:nebula_flutter/core/services/grpc/pending_pool.dart';
 
 /// gRPC 分发层（Phase 23 ENGINE-SPLIT — Plan-2, 方案 X）。
 ///

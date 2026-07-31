@@ -18,15 +18,15 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../services/grpc/connection_event.dart';
-import '../../services/grpc/connection_health.dart';
-import '../../services/grpc/connection_health_monitor.dart';
-import '../../services/grpc/connection_health_provider.dart';
-import '../../services/grpc/connection_metrics.dart';
-import '../../services/grpc/connection_metrics_provider.dart';
-import '../../services/grpc/connection_provider.dart';
-import '../../services/grpc/grpc_caller.dart';
-import '../../services/grpc/grpc_connection.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_event.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_health.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_health_monitor.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_health_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_metrics.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_metrics_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_caller.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_connection.dart';
 
 /// ConnectionDebugPage 一次性拿到的所有状态快照（不可变值对象）。
 ///

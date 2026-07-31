@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../features/auth/providers/auth_provider.dart';
-import '../../../features/auth/providers/token_service.dart';
-import 'connection_provider.dart';
-import '../../utils/nebula_logger.dart';
-import 'grpc_codec.dart';
-import 'grpc_unauthorized_handler.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/features/auth/providers/token_service.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
 
 /// GrpcCodec 单例 Provider。
 ///

@@ -1,4 +1,4 @@
-import 'app_spacing.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
 
 /// 圆角令牌（THEME-02）。
 ///

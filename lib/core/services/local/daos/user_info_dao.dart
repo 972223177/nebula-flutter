@@ -1,8 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
 
-import '../database.dart';
-import '../tables/user_info_table.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/core/services/local/tables/user_info_table.dart';
 
 part 'user_info_dao.g.dart';
 

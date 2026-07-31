@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/widgets/nebula_avatar.dart';
-import '../../../../core/widgets/nebula_refreshable.dart';
-import '../../../core/theme/app_elevation.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../data/models/group_model.dart';
-import '../providers/group_info_view_model.dart';
-import 'group_member_tile.dart';
+import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_refreshable.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/features/group/data/models/group_model.dart';
+import 'package:nebula_flutter/features/group/providers/group_info_view_model.dart';
+import 'package:nebula_flutter/features/group/ui/group_member_tile.dart';
 
 /// 群信息页面主体内容 Widget。
 ///

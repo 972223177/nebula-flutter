@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_colors.dart';
-import '../theme/app_spacing.dart';
-import '../theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_colors.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// 暗色极光主场统一分隔线 — 极光渐变 1px hairline。
 ///

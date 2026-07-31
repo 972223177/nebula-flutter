@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import 'grpc_isolate.dart';
-import 'grpc_isolate_command.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_command.dart';
 
 /// Isolate 生命周期管理：spawn / 握手 / 发送首连 ConnectCommand / 清理。
 ///

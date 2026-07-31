@@ -1,4 +1,4 @@
-import 'grpc_error_code.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
 
 /// 连接事件的细粒度 sealed class 层级（Phase 22 决策 D-05）。
 ///

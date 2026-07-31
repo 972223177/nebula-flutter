@@ -7,8 +7,8 @@
 /// 本文件为纯 Dart，**不 import package:flutter**。
 library;
 
-import '../core/skill_context_deps.dart';
-import 'trace_event.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart';
+import 'package:nebula_flutter/core/services/llm/observability/trace_event.dart';
 
 /// 可订阅 + 可重置的 tracer 扩展接口。
 ///

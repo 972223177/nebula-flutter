@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/output_filter.dart';
+import 'package:nebula_flutter/features/ai/data/output_filter.dart';
 
 /// 输出过滤器 Provider（09-02 SVC-03）。
 ///

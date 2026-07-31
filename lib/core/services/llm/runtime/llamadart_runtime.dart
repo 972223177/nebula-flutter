@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:llamadart/llamadart.dart';
 
-import '../schema/schema_node.dart';
-import '../schema/schema_to_grammar.dart';
-import 'inference_channel.dart';
-import 'llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_to_grammar.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/inference_channel.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 
 /// 本地 LLM 运行时（RUNTIME-01 实现）。
 ///

@@ -1,11 +1,11 @@
-import '../../../../core/services/active_chat_registry.dart';
-import '../../../../core/services/grpc/compensation/compensation_step.dart';
-import '../../../../core/services/grpc/connection_config.dart';
-import '../../../../core/services/local/database_provider.dart';
-import '../../../../core/utils/nebula_logger.dart';
-import '../../../../generated/nebula/conversation/conversation.pb.dart';
-import '../models/message_model.dart';
-import '../repositories/message_repository_provider.dart';
+import 'package:nebula_flutter/core/services/active_chat_registry.dart';
+import 'package:nebula_flutter/core/services/grpc/compensation/compensation_step.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_config.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
+import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 
 /// 步骤 2：仅对活跃会话补拉消息。
 ///

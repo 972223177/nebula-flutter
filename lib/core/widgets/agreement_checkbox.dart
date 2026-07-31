@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
-import '../theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
 
 /// 登录/注册页底部的「用户协议」勾选组件（通用）。
 ///

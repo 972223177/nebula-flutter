@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
-import '../theme/app_motion.dart';
+import 'package:nebula_flutter/core/theme/app_motion.dart';
 
 /// 物理弹簧按压回弹容器（D-15-01）。
 ///

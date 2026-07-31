@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/services/local/database_provider.dart';
-import '../../../../core/utils/providers.dart'
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/utils/providers.dart'
     show sharedPreferencesProvider;
-import '../../../../features/auth/providers/auth_provider.dart'
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
-import '../data/models/assistant_session_model.dart';
-import '../data/repositories/assistant_session_repo.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
 
 /// AI 助手会话 Repo Provider（T7 体系，基于 Drift，绑定当前用户）。
 final assistantSessionRepoProvider = Provider<AssistantSessionRepo>((ref) {

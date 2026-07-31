@@ -1,9 +1,9 @@
-import '../../../../core/services/grpc/compensation/compensation_step.dart';
-import '../../../../core/services/grpc/connection_config.dart';
-import '../../../../core/utils/nebula_logger.dart';
-import '../../../../generated/nebula/conversation/conversation.pb.dart';
-import '../../../conversation/data/repositories/conversation_repository_provider.dart';
-import '../../providers/group_notifier.dart';
+import 'package:nebula_flutter/core/services/grpc/compensation/compensation_step.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_config.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
+import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
+import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
 
 /// 步骤 4：对每个群会话补拉群成员。
 ///

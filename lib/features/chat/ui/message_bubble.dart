@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../core/theme/app_elevation.dart';
-import '../../../core/theme/aurora_colors.dart';
-import '../../../core/theme/app_motion.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/widgets/entrance.dart';
-import '../../../core/widgets/nebula_sheet.dart';
-import '../../../core/widgets/top_notification.dart';
-import '../data/models/message_model.dart';
-import 'message_status_icon.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_motion.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/widgets/entrance.dart';
+import 'package:nebula_flutter/core/widgets/nebula_sheet.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart';
+import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/features/chat/ui/message_status_icon.dart';
 
 /// 消息气泡组件。
 class MessageBubble extends StatelessWidget {

@@ -3,18 +3,18 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
-import '../../error/app_exceptions.dart';
-import '../../errors/heartbeat_failure.dart';
-import '../../utils/nebula_logger.dart';
-import '../server_clock.dart';
-import 'connection_event_bus.dart';
-import 'connection_target.dart';
-import 'grpc_host_resolver.dart';
-import 'grpc_isolate_command.dart';
-import 'grpc_isolate_event.dart';
-import 'grpc_reconnect_handler.dart';
-import 'isolate_lifecycle.dart';
-import 'reconnect_strategy.dart';
+import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/errors/heartbeat_failure.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_event_bus.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_target.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_host_resolver.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_command.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_reconnect_handler.dart';
+import 'package:nebula_flutter/core/services/grpc/isolate_lifecycle.dart';
+import 'package:nebula_flutter/core/services/grpc/reconnect_strategy.dart';
 
 /// 重连意图：决定 [GrpcConnection.forceReconnect] 是否复位连接生命周期。
 ///

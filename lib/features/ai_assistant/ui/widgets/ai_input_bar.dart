@@ -3,11 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../core/theme/app_icon_size.dart';
-import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/theme/aurora_colors.dart';
-import '../../../../core/widgets/nebula_icon_cta.dart';
-import '../../data/services/input_sanitizer.dart'
+import 'package:nebula_flutter/core/theme/app_icon_size.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/nebula_icon_cta.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/services/input_sanitizer.dart'
     show InputSanitizer, InputRejectedException;
 
 /// 输入栏组件（禁用门控 + 发送/停止按钮）。

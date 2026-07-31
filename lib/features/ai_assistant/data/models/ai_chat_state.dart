@@ -1,4 +1,4 @@
-import 'assistant_session_model.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 
 /// AI 助手页面状态（六态 sealed class）。
 sealed class AiChatState {

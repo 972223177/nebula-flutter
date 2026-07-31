@@ -1,7 +1,7 @@
 import 'package:aho_corasick/aho_corasick.dart';
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
-import '../../../core/utils/ai_smart_reply_log.dart';
+import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
 
 /// 输出过滤器（SVC-03）。
 ///

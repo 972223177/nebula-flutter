@@ -7,18 +7,18 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../features/auth/providers/auth_provider.dart';
-import '../../features/ai/providers/sensitive_word_notifier.dart';
-import 'grpc/connection_event_logger.dart';
-import 'grpc/connection_provider.dart';
-import '../utils/nebula_logger.dart';
-import 'auth/token_manager.dart';
-import 'grpc/grpc_codec_provider.dart';
-import 'grpc/grpc_connection.dart';
-import 'grpc/grpc_host_resolver.dart';
-import 'compensation_bootstrap.dart';
-import 'local/database_provider.dart';
-import 'push/push_event_router.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/sensitive_word_notifier.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_event_logger.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_connection.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_host_resolver.dart';
+import 'package:nebula_flutter/core/services/compensation_bootstrap.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/services/push/push_event_router.dart';
 
 // ──────────────────────────────────────────────────────────
 // AppStartup — 启动协调器（非静态，可测试）

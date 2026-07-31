@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../providers/ai_assistant_entry_provider.dart';
-import 'ai_assistant_entry_tile.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_entry_provider.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_entry_tile.dart';
 
 /// 会话列表中的 AI 助手虚拟条目。
 ///

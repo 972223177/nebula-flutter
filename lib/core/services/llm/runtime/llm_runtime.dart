@@ -8,7 +8,7 @@
 /// 本文件为纯 Dart，**不 import package:flutter**（[ChatMessage] 为轻量值对象）。
 library;
 
-import '../schema/schema_node.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
 /// 一次推理的单条对话消息（本地轻量类型，不依赖 llamadart 的
 /// [LlamaChatMessage]，避免核心层耦合推理通道具体类型）。

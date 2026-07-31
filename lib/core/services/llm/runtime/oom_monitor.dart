@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import '../../platform_capability/platform_capability_interface.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
 
 /// OOM 严重度（核心层事件用）。
 enum OomSeverity {

@@ -1,14 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/services/llm/approval/approval_manager.dart';
-import '../../../../core/services/llm/approval/approval_preferences.dart';
-import '../../../../core/services/llm/approval/approval_preferences_notifier.dart';
-import '../../../../core/services/llm/core/skill_registry.dart';
-import '../../../../core/services/llm/llm_providers.dart';
-import '../data/output_filter.dart';
-import '../data/smart_reply_service.dart';
-import '../skill/polish_skill.dart';
-import 'output_filter_provider.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_preferences.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_preferences_notifier.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/features/ai/data/output_filter.dart';
+import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
+import 'package:nebula_flutter/features/ai/skill/polish_skill.dart';
+import 'package:nebula_flutter/features/ai/providers/output_filter_provider.dart';
 
 /// 智能回复服务 Provider（09-06 SVC-02）。
 ///

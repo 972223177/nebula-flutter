@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
-import '../../../core/services/server_clock.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// ServerClock 调试面板（仅 debug 模式可见）。
 ///

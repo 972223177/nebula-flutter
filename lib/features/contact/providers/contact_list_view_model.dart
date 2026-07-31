@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/services/grpc/cancel_scope.dart';
-import '../data/models/friend_model.dart';
-import 'contact_notifier.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
+import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 
 // ==========================================================================
 // 联系人列表页状态

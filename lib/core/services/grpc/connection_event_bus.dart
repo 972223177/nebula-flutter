@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'grpc_isolate_event.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 
 /// 连接事件总线：持有 typed StreamController 并负责入站事件的路由分发。
 ///

@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'connection_provider.dart';
-import 'connection_health_monitor.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_health_monitor.dart';
 
 /// ConnectionHealthMonitor 底层 Provider（Phase 22 决策 D-09 / D-10）。
 ///

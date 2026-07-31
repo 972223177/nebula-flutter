@@ -1,5 +1,5 @@
-import '../repositories/assistant_session_repo.dart';
-import '../models/assistant_session_model.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 
 /// 会话内运行时记忆窗口（T8）。
 ///

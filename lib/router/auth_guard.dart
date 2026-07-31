@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../features/auth/providers/auth_provider.dart';
-import '../core/constants/auth_status.dart';
-import '../core/constants/route_paths.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/core/constants/auth_status.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
 
 /// AuthGuard 路由守卫。
 ///

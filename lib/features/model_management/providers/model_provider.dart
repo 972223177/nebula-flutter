@@ -4,14 +4,14 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../core/error/app_exceptions.dart';
-import '../../../core/services/llm/llm_providers.dart';
-import '../../../core/services/llm/model_manager.dart';
-import '../../../core/utils/providers.dart';
-import '../../auth/providers/auth_provider.dart';
-import '../data/repositories/model_scanner.dart';
-import '../data/repositories/model_storage_repository.dart';
-import '../../../core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 
 /// 模型管理全局状态。
 ///

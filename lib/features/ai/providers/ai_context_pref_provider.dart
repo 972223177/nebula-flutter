@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/utils/providers.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
 
 /// 「禁用聊天记录上下文」偏好（b1 / E4）。
 ///

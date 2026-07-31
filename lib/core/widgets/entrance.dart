@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../theme/app_motion.dart';
+import 'package:nebula_flutter/core/theme/app_motion.dart';
 
 /// 入场微交互容器 — fadeIn + 可选 scale / slideY。
 ///

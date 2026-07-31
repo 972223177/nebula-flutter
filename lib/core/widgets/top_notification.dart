@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../utils/nebula_logger.dart';
-import 'top_banner_widget.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/widgets/top_banner_widget.dart';
 
 /// 全局 NavigatorKey，挂载在 MaterialApp.router 上，提供应用级 Overlay。
 ///

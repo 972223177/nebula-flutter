@@ -1,7 +1,7 @@
 import 'package:nebula_flutter/core/services/local/daos/ai_assistant_messages_dao.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 
-import '../models/ai_message.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/ai_message.dart';
 
 /// AI 助手聊天历史 Repository（Drift 持久化，DB 即 SSOT）。
 ///

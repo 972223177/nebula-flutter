@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/app_elevation.dart';
-import '../../../../core/theme/app_text.dart';
-import '../../../../core/theme/aurora_colors.dart';
-import '../../../../core/theme/section_bg.dart';
-import '../../../../core/widgets/nebula_list_tile.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/app_text.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/section_bg.dart';
+import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
 
 /// 会话列表中的 AI 助手虚拟条目（固定第 1 条，M3 tonal 风格）。
 class AiAssistantEntryTile extends StatelessWidget {

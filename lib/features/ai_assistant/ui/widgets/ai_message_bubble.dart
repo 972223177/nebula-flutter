@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
-import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/theme/aurora_colors.dart';
-import '../../../../core/widgets/nebula_avatar.dart';
-import 'generating_markdown_body.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/generating_markdown_body.dart';
 
 /// AI 消息气泡（左对齐，Markdown 渲染）。纯展示组件，不含动画逻辑；
 /// 生成态光标由 [GeneratingMarkdownBody] 独立持有。

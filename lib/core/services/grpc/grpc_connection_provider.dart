@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'grpc_connection.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_connection.dart';
 
 /// gRPC 连接层单例 Provider（Phase 23 ENGINE-SPLIT — Plan-1, D-10 步骤 1a）。
 ///

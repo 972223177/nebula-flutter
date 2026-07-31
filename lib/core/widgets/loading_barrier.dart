@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_spacing.dart';
-import '../theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// 全屏加载遮罩组件。
 ///

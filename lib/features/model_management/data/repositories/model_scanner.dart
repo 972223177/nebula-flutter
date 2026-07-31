@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-import '../../../../core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 
 /// 日志器（模块标识）。
 final _log = const NebulaLogger('ModelScanner');

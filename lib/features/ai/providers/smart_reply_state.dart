@@ -1,4 +1,4 @@
-import '../data/smart_reply_service.dart';
+import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
 
 /// 智能回复状态机的唯一状态源（sealed 五态）。
 ///

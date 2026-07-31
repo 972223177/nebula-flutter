@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../generated/nebula/user/user.pbenum.dart';
-import 'settings_repository_provider.dart';
+import 'package:nebula_flutter/generated/nebula/user/user.pbenum.dart';
+import 'package:nebula_flutter/features/settings/providers/settings_repository_provider.dart';
 
 /// 好友申请通过模式 Notifier。
 ///

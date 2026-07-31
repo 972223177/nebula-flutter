@@ -6,12 +6,12 @@
 /// 本文件为纯 Dart，**不 import package:flutter**。
 library;
 
-import '../runtime/llm_runtime.dart';
-import '../runtime/local_llm_resource_manager.dart';
-import '../model_info.dart';
-import '../schema/schema_node.dart';
-import 'skill.dart';
-import 'skill_context_deps.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart';
 
 /// Skill 注册表。
 abstract class SkillRegistry {

@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/utils/providers.dart';
-import '../data/models/character_role.dart';
-import '../data/repositories/character_role_repo.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/character_role.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/repositories/character_role_repo.dart';
 
 /// 角色 Repo Provider（全局单例）。
 final characterRoleRepoProvider = Provider<CharacterRoleRepo>((ref) {

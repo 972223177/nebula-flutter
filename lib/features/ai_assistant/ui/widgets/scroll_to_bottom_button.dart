@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// 滚动到底部按钮。当用户上滑查看历史时浮现，自身管理显隐状态，
 /// 不触发上级 widget 的 **setState**。

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_elevation.dart';
-import '../theme/app_spacing.dart';
-import '../theme/aurora_colors.dart';
-import '../theme/app_icon_size.dart';
-import 'nebula_icon.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_icon_size.dart';
+import 'package:nebula_flutter/core/widgets/nebula_icon.dart';
 
 /// 极光选中态底部导航栏 — 包装 M3 [NavigationBar] 并在选中项内绘制
 /// aurora 渐变 pill（从 `home_page._AuroraTabPill` 抽取，D-13-03）。

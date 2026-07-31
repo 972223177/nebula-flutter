@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'local/database_provider.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
 
 /// 会话"元数据更新"通知点。
 ///

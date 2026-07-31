@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../theme/app_colors.dart';
-import '../theme/app_shape.dart';
-import '../theme/app_spacing.dart';
-import '../theme/aurora_colors.dart';
-import 'nebula_icon.dart';
+import 'package:nebula_flutter/core/theme/app_colors.dart';
+import 'package:nebula_flutter/core/theme/app_shape.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/nebula_icon.dart';
 
 /// 通用底部弹窗组件 — 全局统一 M3 视觉与交互规范。
 ///

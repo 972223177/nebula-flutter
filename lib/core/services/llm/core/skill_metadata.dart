@@ -5,8 +5,8 @@
 /// （原 [SkillCostEstimate] 未携带序列化方法，见 PLAN §B1 §3）。
 library;
 
-import '../schema/schema_node.dart';
-import 'skill.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 
 /// Skill 富元数据（与 [Skill] 契约一致）。
 final class SkillMetadata {

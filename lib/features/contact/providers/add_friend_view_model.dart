@@ -2,14 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/services/grpc/cancel_scope.dart';
-import '../../../core/services/grpc/cancel_token.dart';
-import '../../../core/utils/nebula_logger.dart';
-import '../../../features/auth/providers/auth_provider.dart'
+import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
-import '../../../generated/nebula/friend/friend.pb.dart';
-import '../../../generated/nebula/user/user.pb.dart';
-import 'contact_notifier.dart';
+import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
+import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
+import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 
 // ==========================================================================
 // 添加好友页状态

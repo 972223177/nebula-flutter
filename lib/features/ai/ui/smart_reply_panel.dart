@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_elevation.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/aurora_colors.dart';
-import '../../../core/widgets/nebula_sheet.dart';
-import '../../../core/widgets/refresh_button.dart';
-import '../data/smart_reply_service.dart';
-import '../providers/smart_reply_provider.dart';
-import '../providers/smart_reply_state.dart';
-import 'smart_reply_bar.dart';
-import '../providers/chat_input_controller_provider.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/nebula_sheet.dart';
+import 'package:nebula_flutter/core/widgets/refresh_button.dart';
+import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
+import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
+import 'package:nebula_flutter/features/ai/ui/smart_reply_bar.dart';
+import 'package:nebula_flutter/features/ai/providers/chat_input_controller_provider.dart';
 
 /// 面板最大宽度（E6/UX3）：桌面/横屏下约束并水平居中，避免内容被拉伸、强化聚焦。
 const double kPanelMaxWidth = 560;

@@ -14,9 +14,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
-import 'agent_tracer.dart';
-import 'debug_overlay_provider.dart';
-import 'trace_event.dart';
+import 'package:nebula_flutter/core/services/llm/observability/agent_tracer.dart';
+import 'package:nebula_flutter/core/services/llm/observability/debug_overlay_provider.dart';
+import 'package:nebula_flutter/core/services/llm/observability/trace_event.dart';
 
 /// 开发者模式入口：opt-in 手工挂载（不在 build 中自动断言 [kDebugMode]）。
 ///

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
 
 /// 打字指示器：三点依次亮起动画。
 class TypingIndicator extends StatefulWidget {

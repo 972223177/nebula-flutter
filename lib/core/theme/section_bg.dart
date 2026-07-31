@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'app_opacity.dart';
-import 'aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_opacity.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// section 软分组底色（plan 极光主题 C）。
 ///

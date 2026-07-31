@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../utils/nebula_logger.dart';
-import 'connection_event.dart';
-import 'connection_health_monitor.dart';
-import 'connection_health_provider.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_event.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_health_monitor.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_health_provider.dart';
 
 /// 连接事件结构化日志记录器（Phase 27 D-06/D-07）。
 ///

@@ -2,9 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/utils/exit_double_back_guard.dart';
-import '../core/widgets/operation_loading.dart';
-import '../core/widgets/top_notification.dart';
+import 'package:nebula_flutter/core/utils/exit_double_back_guard.dart';
+import 'package:nebula_flutter/core/widgets/operation_loading.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart';
 
 /// 根路由系统返回的统一处理：loading 遮罩关闭 / 二次返回才退出。
 ///

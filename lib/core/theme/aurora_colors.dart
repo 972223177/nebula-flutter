@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'app_colors.dart';
-import 'app_palette.dart';
+import 'package:nebula_flutter/core/theme/app_colors.dart';
+import 'package:nebula_flutter/core/theme/app_palette.dart';
 
 /// 极光语义色扩展（ThemeExtension，THEME-01）。
 ///

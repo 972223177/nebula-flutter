@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_colors.dart';
-import '../theme/aurora_colors.dart';
-import 'app_glow.dart';
+import 'package:nebula_flutter/core/theme/app_colors.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/app_glow.dart';
 
 /// 全屏暗色极光背景层 — 与应用图标（`nebula_icon.svg`）同源的深紫极光底。
 ///

@@ -1,5 +1,5 @@
-import 'app_exceptions.dart';
-import '../services/grpc/grpc_error_code.dart';
+import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
 
 /// 错误码 → AppException 统一映射。
 class ErrorMapper {

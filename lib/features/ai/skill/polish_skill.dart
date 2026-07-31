@@ -1,9 +1,9 @@
-import '../../../core/services/llm/core/skill.dart';
-import '../../../core/services/llm/observability/agent_tracer.dart';
-import '../../../core/services/llm/runtime/llm_runtime.dart';
-import '../../../core/services/llm/schema/schema_node.dart';
-import '../../../core/services/llm/schema/schema_parser.dart';
-import '../data/output_filter.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/observability/agent_tracer.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_parser.dart';
+import 'package:nebula_flutter/features/ai/data/output_filter.dart';
 
 /// 输入润色 Skill（Phase 1b，Schema 驱动取代 regex 标签解析）。
 ///

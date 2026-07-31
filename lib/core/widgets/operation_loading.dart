@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../theme/app_spacing.dart';
-import '../theme/aurora_colors.dart';
-import 'app_glow.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/app_glow.dart';
 
 /// 全局异步操作状态。
 class OperationState {

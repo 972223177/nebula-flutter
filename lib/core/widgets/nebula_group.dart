@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_spacing.dart';
-import '../theme/section_bg.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/section_bg.dart';
 
 /// 分组容器组件 — 接管多个相邻列表项的"软分组"视觉（圆角归属 + 固定底色 +
 /// 水平 margin），替代原先散落在各调用方的 `Container` 包裹 + `groupColor` 着色。

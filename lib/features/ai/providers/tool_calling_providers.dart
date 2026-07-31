@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/tool_calling/tool_pipeline.dart';
+import 'package:nebula_flutter/features/ai/data/tool_calling/tool_pipeline.dart';
 
 /// 工具调用管道 Provider（09-03 SVC-06）。
 ///

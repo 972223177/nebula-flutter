@@ -18,7 +18,6 @@
 // CI 自动跑（需 -d macos 且模型就绪）。登记见 `.planning/phases/07-assistantpage/07-UAT.md`。
 
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';

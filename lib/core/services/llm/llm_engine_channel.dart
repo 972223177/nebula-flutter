@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:llamadart/llamadart.dart';
 
-import '../../../core/utils/ai_smart_reply_log.dart';
-import '../platform_capability/platform_capability_interface.dart';
-import 'runtime/inference_channel.dart';
+import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/inference_channel.dart';
 
 /// LLM 推理通道薄封装层。
 ///

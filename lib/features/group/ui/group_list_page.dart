@@ -2,17 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/constants/route_paths.dart';
-import '../../../core/services/local/database_provider.dart';
-import '../../../core/widgets/empty_state.dart';
-import '../../../core/widgets/nebula_avatar.dart';
-import '../../../core/widgets/nebula_refreshable.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../../core/widgets/shimmer_list.dart';
-import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
-import '../../conversation/data/models/conversation_model.dart';
-import '../../conversation/ui/conversation_tile.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/widgets/empty_state.dart';
+import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_refreshable.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/widgets/shimmer_list.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart' show tokenManagerProvider;
+import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/features/conversation/ui/conversation_tile.dart';
 
 /// 群组列表 Provider（从 Drift 读取 type=ConversationType.GROUP 的会话）。
 final userGroupsProvider = StreamProvider.autoDispose<List<ConversationModel>>(

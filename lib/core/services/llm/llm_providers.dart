@@ -2,15 +2,15 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/utils/ai_smart_reply_log.dart';
-import 'llm_engine_channel.dart';
-import 'model_manager.dart';
-import 'runtime/local_llm_resource_manager.dart';
-import 'runtime/llamadart_runtime.dart';
-import 'runtime/llm_runtime_factory.dart';
-import '../platform_capability/platform_capability_detector.dart';
-import '../../../features/ai/providers/model_setup_notifier.dart';
-import '../../../features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
+import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llamadart_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime_factory.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
+import 'package:nebula_flutter/features/ai/providers/model_setup_notifier.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
 
 /// 模块级日志器，记录 LLM 引擎/Manager 的 Provider 生命周期。
 final _log = const AiSmartReplyLog('LlmProviders');

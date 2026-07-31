@@ -6,9 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:go_router/go_router.dart';
 
-import '../../router/app_router.dart';
-import '../theme/app_elevation.dart';
-import 'top_notification.dart';
+import 'package:nebula_flutter/router/app_router.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart';
 
 // ──────────────────────────────────────────────
 // 调试菜单入口模型（扩展时仅需追加条目）

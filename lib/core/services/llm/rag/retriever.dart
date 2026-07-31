@@ -1,8 +1,8 @@
 import 'dart:math';
 
-import '../model_manager.dart';
-import '../../../../features/ai_assistant/data/models/assistant_session_model.dart';
-import '../../../../features/ai/data/tfidf_scorer.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
+import 'package:nebula_flutter/features/ai/data/tfidf_scorer.dart';
 
 /// RAG 检索器（T8）。
 ///

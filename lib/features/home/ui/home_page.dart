@@ -2,17 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/constants/route_paths.dart';
-import '../../../core/widgets/app_badge.dart';
-import '../../../core/widgets/nebula_app_bar.dart';
-import '../../../core/widgets/nebula_navigation_bar.dart';
-import '../../../core/widgets/nebula_primary_cta.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../../core/widgets/nebula_sheet.dart';
-import '../../../core/widgets/network_banner.dart';
-import '../../../router/root_back_handler.dart';
-import '../../contact/providers/contact_notifier.dart';
-import '../../contact/ui/contacts_drawer.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/widgets/app_badge.dart';
+import 'package:nebula_flutter/core/widgets/nebula_app_bar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_navigation_bar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_primary_cta.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/widgets/nebula_sheet.dart';
+import 'package:nebula_flutter/core/widgets/network_banner.dart';
+import 'package:nebula_flutter/router/root_back_handler.dart';
+import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
+import 'package:nebula_flutter/features/contact/ui/contacts_drawer.dart';
 
 /// 首页。
 /// 使用 StatefulShellRoute.indexedStack 保持底部 Tab 状态。

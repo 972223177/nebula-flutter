@@ -5,9 +5,9 @@
 /// [SkillRegistry] 原实现。
 library;
 
-import 'skill.dart';
-import 'skill_metadata.dart';
-import 'skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_metadata.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 
 /// [SkillRegistry] 的 SDK 扩展。
 extension SkillRegistrySdk on SkillRegistry {

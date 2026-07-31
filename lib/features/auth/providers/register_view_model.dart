@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/error/app_exceptions.dart';
-import '../../../core/services/grpc/cancel_scope.dart';
-import 'auth_provider.dart';
+import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 
 // ==========================================================================
 // 注册页状态（页面级，不影响全局 AuthState）

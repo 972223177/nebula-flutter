@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'app_colors.dart';
+import 'package:nebula_flutter/core/theme/app_colors.dart';
 
 /// 品牌调色板（主题缝 / THEME-SEAM）。
 ///

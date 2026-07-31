@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../contact/data/repositories/friend_repository_provider.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/aurora_colors.dart';
-import '../../../core/theme/section_bg.dart';
-import '../../../core/widgets/nebula_avatar.dart';
-import '../../../core/widgets/nebula_list_tile.dart';
-import '../../../../generated/nebula/user/user.pb.dart';
+import 'package:nebula_flutter/features/contact/data/repositories/friend_repository_provider.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/section_bg.dart';
+import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
+import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 
 /// 用户搜索选择器（Phase 3）。
 ///

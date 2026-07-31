@@ -1,9 +1,9 @@
-import 'cloud_runtime.dart';
-import 'inference_channel.dart';
-import 'llamadart_runtime.dart';
-import 'llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/cloud_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/inference_channel.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llamadart_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 
-import '../agent/routing_strategy.dart';
+import 'package:nebula_flutter/core/services/llm/agent/routing_strategy.dart';
 
 import 'package:llamadart/llamadart.dart';
 

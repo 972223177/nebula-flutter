@@ -2,18 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/constants/route_paths.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/aurora_colors.dart';
-import '../../../core/utils/string_utils.dart';
-import '../../../core/widgets/nebula_avatar.dart';
-import '../../../core/widgets/nebula_dialog.dart';
-import '../../../core/widgets/nebula_list_tile.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../../core/widgets/shimmer_list.dart';
-import '../../auth/providers/auth_provider.dart';
-import '../data/models/user_info_model.dart';
-import '../providers/profile_notifier.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/utils/string_utils.dart';
+import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_dialog.dart';
+import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/widgets/shimmer_list.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
+import 'package:nebula_flutter/features/profile/providers/profile_notifier.dart';
 
 /// "我的" Tab 页面——个人中心。
 class ProfilePage extends ConsumerWidget {

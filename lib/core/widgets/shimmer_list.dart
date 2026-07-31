@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
-import 'nebula_avatar.dart';
-import 'nebula_list_tile.dart';
+import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
 
 /// Shimmer 骨架屏列表组件。
 ///

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'app_colors.dart';
+import 'package:nebula_flutter/core/theme/app_colors.dart';
 
 /// 高程 / 光晕令牌 — 暗色极光风格用柔光晕替代硬投影。
 ///

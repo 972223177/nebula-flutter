@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/widgets/operation_loading.dart';
-import 'root_back_handler.dart';
+import 'package:nebula_flutter/core/widgets/operation_loading.dart';
+import 'package:nebula_flutter/router/root_back_handler.dart';
 
 /// 系统返回键处理器（根 [RootBackButtonDispatcher]）。
 ///

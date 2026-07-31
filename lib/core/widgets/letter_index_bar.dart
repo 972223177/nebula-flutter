@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_elevation.dart';
-import '../theme/app_motion.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/app_motion.dart';
 
 /// 字母索引导航条 — 联系人列表右侧快速跳转控件。
 ///

@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../features/auth/providers/auth_provider.dart';
-import '../grpc/connection_provider.dart';
-import '../../services/presence/presence_store.dart';
-import '../../utils/nebula_logger.dart';
-import 'push_event_dispatcher.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
+import 'package:nebula_flutter/core/services/presence/presence_store.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
 
 /// 推送事件路由表(Phase 7 S 任务设计决策)。
 ///

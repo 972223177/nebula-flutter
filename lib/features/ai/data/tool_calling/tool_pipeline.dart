@@ -1,5 +1,5 @@
-import 'tool_definition.dart';
-import 'tool_handler.dart';
+import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
+import 'package:nebula_flutter/features/ai/data/tool_calling/tool_handler.dart';
 
 /// per-request 工具传递管道（v1 仅管道，不实现具体 Tool）。
 ///

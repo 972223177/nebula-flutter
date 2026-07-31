@@ -1,13 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/constants/auth_status.dart';
-import '../../../core/services/app_init.dart';
-import '../../../core/services/auth/token_manager.dart';
-import '../../../core/services/grpc/grpc_codec_provider.dart';
-import '../../../core/services/local/database_provider.dart';
-import '../../../core/utils/providers.dart';
-import '../data/repositories/auth_repository.dart';
-import 'token_service.dart';
+import 'package:nebula_flutter/core/constants/auth_status.dart';
+import 'package:nebula_flutter/core/services/app_init.dart';
+import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
+import 'package:nebula_flutter/features/auth/data/repositories/auth_repository.dart';
+import 'package:nebula_flutter/features/auth/providers/token_service.dart';
 
 // ==========================================================================
 // 全局认证状态（仅关注"是否已登录"，不关心页面级错误）

@@ -4,8 +4,8 @@ import 'dart:math';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../utils/nebula_logger.dart';
-import 'connection_config.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_config.dart';
 
 /// 重连策略 - 退避、抖动、网络监听、宽限期、限流统一管理。
 ///

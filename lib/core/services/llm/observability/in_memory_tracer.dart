@@ -6,8 +6,8 @@ library;
 
 import 'dart:async';
 
-import 'agent_tracer.dart';
-import 'trace_event.dart';
+import 'package:nebula_flutter/core/services/llm/observability/agent_tracer.dart';
+import 'package:nebula_flutter/core/services/llm/observability/trace_event.dart';
 
 /// 内存 tracer：环形缓冲 + 广播流。
 final class InMemoryTracer extends Object implements StreamingTracer {

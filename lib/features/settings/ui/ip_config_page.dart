@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../core/services/grpc/connection_provider.dart';
-import '../../../core/services/grpc/grpc_host_resolver.dart';
-import '../../../core/services/grpc/grpc_isolate_event.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../../core/widgets/top_notification.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_host_resolver.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart';
 
 /// IP/Port 配置页面，用于开发环境切换后端服务器地址。
 ///

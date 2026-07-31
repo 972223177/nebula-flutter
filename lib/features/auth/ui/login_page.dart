@@ -2,18 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/constants/route_paths.dart';
-import '../../../core/theme/aurora_colors.dart';
-import '../../../core/theme/app_motion.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/widgets/agreement_checkbox.dart';
-import '../../../core/widgets/agreement_dialog_content.dart';
-import '../../../core/widgets/entrance.dart';
-import '../../../core/widgets/nebula_dialog.dart';
-import '../../../core/widgets/nebula_logo.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../../core/widgets/top_notification.dart';
-import '../providers/login_view_model.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_motion.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/widgets/agreement_checkbox.dart';
+import 'package:nebula_flutter/core/widgets/agreement_dialog_content.dart';
+import 'package:nebula_flutter/core/widgets/entrance.dart';
+import 'package:nebula_flutter/core/widgets/nebula_dialog.dart';
+import 'package:nebula_flutter/core/widgets/nebula_logo.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart';
+import 'package:nebula_flutter/features/auth/providers/login_view_model.dart';
 
 /// 登录页面。
 class LoginPage extends ConsumerStatefulWidget {

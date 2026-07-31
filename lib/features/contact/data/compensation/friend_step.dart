@@ -1,8 +1,8 @@
-import '../../../../core/services/grpc/compensation/compensation_step.dart';
-import '../../../../core/services/grpc/connection_config.dart';
-import '../../../../generated/nebula/friend/friend.pb.dart';
-import '../../data/repositories/friend_repository_provider.dart';
-import '../../providers/contact_notifier.dart';
+import 'package:nebula_flutter/core/services/grpc/compensation/compensation_step.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_config.dart';
+import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
+import 'package:nebula_flutter/features/contact/data/repositories/friend_repository_provider.dart';
+import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 
 /// 步骤 3：拉取好友请求 + 好友列表。
 ///

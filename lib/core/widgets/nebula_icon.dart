@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_icon_size.dart';
+import 'package:nebula_flutter/core/theme/app_icon_size.dart';
 
 /// 图标工厂 Widget（THEME-06）。
 ///

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
 
 /// 法律文档展示页（用户协议 / 隐私政策）。
 ///

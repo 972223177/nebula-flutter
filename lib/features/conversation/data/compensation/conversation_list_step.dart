@@ -1,7 +1,7 @@
-import '../../../../core/constants/api_methods.dart';
-import '../../../../core/services/grpc/compensation/compensation_step.dart';
-import '../../../../generated/nebula/conversation/conversation.pb.dart';
-import '../../providers/conversation_list_provider.dart';
+import 'package:nebula_flutter/core/constants/api_methods.dart';
+import 'package:nebula_flutter/core/services/grpc/compensation/compensation_step.dart';
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
+import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 
 /// 步骤 1：拉取会话列表。
 ///

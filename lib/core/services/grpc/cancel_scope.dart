@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../error/app_exceptions.dart';
-import 'cancel_token.dart';
+import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 
 /// 取消作用域 mixin，供 [Notifier] 使用。
 ///

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_elevation.dart';
-import '../theme/app_icon_size.dart';
-import '../theme/app_spacing.dart';
-import '../theme/aurora_colors.dart';
-import 'nebula_spring_effect.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/app_icon_size.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/nebula_spring_effect.dart';
 
 /// 通用图标 CTA 按钮（CTA-02）：配置化图标按钮 + 弹簧回弹 + 多状态。
 ///

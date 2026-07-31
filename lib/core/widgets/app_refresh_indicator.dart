@@ -2,7 +2,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 
-import 'refresh_button.dart';
+import 'package:nebula_flutter/core/widgets/refresh_button.dart';
 
 @Deprecated('Use NebulaRefreshable instead')
 /// 跨平台刷新包装器。

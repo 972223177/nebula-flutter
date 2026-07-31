@@ -6,11 +6,11 @@
 /// 本文件为纯 Dart，**不 import package:flutter**。
 library;
 
-import '../core/skill.dart';
-import '../core/skill_context_deps.dart';
-import 'agent_event.dart';
-import 'agent_input.dart';
-import 'routing_strategy.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart';
+import 'package:nebula_flutter/core/services/llm/agent/agent_event.dart';
+import 'package:nebula_flutter/core/services/llm/agent/agent_input.dart';
+import 'package:nebula_flutter/core/services/llm/agent/routing_strategy.dart';
 
 /// Agent 聚合结果（供 [DoneEvent] 携带）。
 ///

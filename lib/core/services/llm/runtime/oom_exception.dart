@@ -1,4 +1,4 @@
-import 'oom_monitor.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/oom_monitor.dart';
 
 /// OOM 运行时异常（RUNTIME-03 事件驱动）。
 ///

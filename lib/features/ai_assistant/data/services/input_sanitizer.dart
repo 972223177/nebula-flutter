@@ -1,4 +1,4 @@
-import '../models/weather_intent.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/weather_intent.dart';
 
 /// 输入验证与过滤服务。
 class InputSanitizer {

@@ -1,14 +1,14 @@
 import 'dart:async';
 
-import '../../utils/nebula_logger.dart';
-import 'connection_event.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_event.dart';
 // BudgetExceeded is defined in connection_event.dart
-import 'connection_health.dart';
-import 'connection_health_calculator.dart';
-import 'grpc_connection.dart';
-import 'grpc_error_code.dart';
-import 'grpc_isolate_event.dart';
-import 'heartbeat_service.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_health.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_health_calculator.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_connection.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
+import 'package:nebula_flutter/core/services/grpc/heartbeat_service.dart';
 
 /// ConnectionHealth 值对象生产器 — 聚合 12 细粒度 [ConnectionEvent] 流 + 维护 [ConnectionHealth] 快照。
 ///

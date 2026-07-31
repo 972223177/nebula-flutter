@@ -3,12 +3,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'buffer_overflow_bus.dart';
-import 'connection_event.dart';
-import 'connection_health_provider.dart';
-import 'connection_metrics.dart';
-import 'connection_provider.dart';
-import 'grpc_caller_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/buffer_overflow_bus.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_event.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_health_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_metrics.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_caller_provider.dart';
 
 /// Debug-only 连接指标 Notifier（Phase 27 D-04 + §3 W2 修复）。
 ///

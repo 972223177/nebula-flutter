@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_spacing.dart';
-import '../theme/app_motion.dart';
-import '../theme/aurora_colors.dart';
-import 'notice_box.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/app_motion.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/notice_box.dart';
 
 /// 聊天横幅类型枚举。
 enum ChatBannerType {

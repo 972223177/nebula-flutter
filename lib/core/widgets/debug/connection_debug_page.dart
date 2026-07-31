@@ -2,12 +2,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../theme/app_spacing.dart';
-import '../../theme/aurora_colors.dart';
-import '../../services/grpc/connection_quality.dart';
-import '../nebula_scaffold.dart';
-import '../nebula_app_bar.dart';
-import 'connection_debug_state.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_quality.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/widgets/nebula_app_bar.dart';
+import 'package:nebula_flutter/core/widgets/debug/connection_debug_state.dart';
 
 /// 连接状态调试页面（Phase 27 D-03 · A3 修复）。
 ///

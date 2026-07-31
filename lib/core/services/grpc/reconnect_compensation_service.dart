@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../constants/auth_status.dart';
-import '../../../features/auth/providers/auth_provider.dart'
+import 'package:nebula_flutter/core/constants/auth_status.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show authStatusProvider, tokenManagerProvider;
-import '../../utils/nebula_logger.dart';
-import '../server_clock.dart';
-import 'compensation/compensation_step.dart';
-import 'grpc_isolate_event.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/server_clock.dart';
+import 'package:nebula_flutter/core/services/grpc/compensation/compensation_step.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 
 /// CONN-06 断连补偿服务（插件式调度）。
 ///

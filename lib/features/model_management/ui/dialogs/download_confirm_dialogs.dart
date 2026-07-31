@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../../../core/widgets/nebula_dialog.dart';
+import 'package:nebula_flutter/core/widgets/nebula_dialog.dart';
 
 /// 蜂窝网络下载确认弹窗。
 Future<bool> showCellularConfirmDialog(BuildContext context, {

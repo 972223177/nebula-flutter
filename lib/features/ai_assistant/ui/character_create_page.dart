@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/aurora_colors.dart';
-import '../../../core/widgets/nebula_app_bar.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../../features/auth/providers/auth_provider.dart'
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/nebula_app_bar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
-import '../data/models/assistant_session_model.dart';
-import '../providers/persona_provider.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/persona_provider.dart';
 
 /// 自定义角色（人格）创建/编辑页（T7 体系：基于 AssistantPersona）。
 class CharacterCreatePage extends ConsumerStatefulWidget {

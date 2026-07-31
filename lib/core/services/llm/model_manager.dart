@@ -5,13 +5,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:llamadart/llamadart.dart';
 
-import '../../../core/utils/ai_smart_reply_log.dart';
-import '../platform_capability/platform_capability_detector.dart';
-import 'model_info.dart';
-import '../../../features/model_management/data/repositories/model_storage_repository.dart';
-import 'llm_engine_channel.dart';
-import 'llm_memory_gate.dart';
-import 'runtime/llm_model_controller.dart';
+import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
+import 'package:nebula_flutter/core/services/llm/llm_memory_gate.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_model_controller.dart';
 
 /// 模型槽位（D-02）：聊天推理槽 / 语义向量槽。
 ///

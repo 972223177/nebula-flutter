@@ -2,14 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../generated/nebula/conversation/conversation.pb.dart';
-import '../../../generated/nebula/friend/friend.pb.dart';
-import '../../../generated/nebula/message/message.pb.dart';
-import '../../../generated/nebula/message_type.pbenum.dart';
-import '../../../generated/nebula/sensitiveword/sensitive_word.pb.dart';
-import '../../utils/nebula_logger.dart';
-import '../grpc/grpc_codec.dart';
-import '../grpc/grpc_codec_provider.dart';
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
+import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
+import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
+import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
+import 'package:nebula_flutter/generated/nebula/sensitiveword/sensitive_word.pb.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 
 /// 推送事件统一分发入口。
 ///

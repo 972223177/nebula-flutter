@@ -6,23 +6,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:llamadart/llamadart.dart';
 
-import '../../../core/constants/route_paths.dart';
-import '../../../core/services/llm/llm_providers.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/aurora_colors.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../../core/widgets/notice_box.dart';
-import '../../../core/utils/providers.dart';
-import '../../../features/ai/providers/model_setup_notifier.dart';
-import '../data/models/model_info.dart';
-import '../data/repositories/model_scanner.dart';
-import 'dialogs/download_confirm_dialogs.dart';
-import 'dialogs/first_auth_dialog.dart';
-import '../providers/model_download_notifier.dart';
-import '../providers/model_provider.dart';
-import 'widgets/detected_model_card.dart';
-import 'widgets/manual_mode_guide.dart';
-import 'widgets/model_download_card.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/widgets/notice_box.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
+import 'package:nebula_flutter/features/ai/providers/model_setup_notifier.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart';
+import 'package:nebula_flutter/features/model_management/ui/dialogs/download_confirm_dialogs.dart';
+import 'package:nebula_flutter/features/model_management/ui/dialogs/first_auth_dialog.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_download_notifier.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
+import 'package:nebula_flutter/features/model_management/ui/widgets/detected_model_card.dart';
+import 'package:nebula_flutter/features/model_management/ui/widgets/manual_mode_guide.dart';
+import 'package:nebula_flutter/features/model_management/ui/widgets/model_download_card.dart';
 
 /// 模型设置页（Phase 7 降级态 + Phase 8 Supported 三区 UI 合并为单一页面）。
 ///

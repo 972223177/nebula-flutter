@@ -2,15 +2,15 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/models/model_info.dart';
-import '../dialogs/download_confirm_dialogs.dart';
-import '../../providers/model_download_notifier.dart';
-import '../../providers/model_provider.dart';
-import '../../../../core/services/llm/llm_memory_gate.dart';
-import '../../../../core/services/llm/llm_providers.dart';
-import '../../../../core/theme/aurora_colors.dart';
-import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/widgets/notice_box.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
+import 'package:nebula_flutter/features/model_management/ui/dialogs/download_confirm_dialogs.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_download_notifier.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
+import 'package:nebula_flutter/core/services/llm/llm_memory_gate.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/widgets/notice_box.dart';
 
 /// 复用的 [Connectivity] 单例。
 ///

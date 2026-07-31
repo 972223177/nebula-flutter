@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'connection_event.dart';
-import 'connection_health_provider.dart';
-import 'grpc_isolate_event.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_event.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_health_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 
 // 重新导出新 Provider，让上游模块可以继续只 import 当前文件即可拿到 grpcConnectionProvider / grpcCallerProvider。
 // 注意：本文件已从 features/chat/providers/ 迁到 core/services/grpc/ -- gRPC 连接是跨 Feature 的全局基础设施，
@@ -10,7 +10,7 @@ import 'grpc_isolate_event.dart';
 export 'grpc_caller_provider.dart' show grpcCallerProvider;
 export 'grpc_connection_provider.dart' show grpcConnectionProvider;
 export 'grpc_connection.dart' show ReconnectReason;
-import 'grpc_connection_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_connection_provider.dart';
 
 /// 连接状态 Provider（bool：true=已连接）。
 ///

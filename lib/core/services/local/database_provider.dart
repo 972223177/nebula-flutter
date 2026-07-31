@@ -1,16 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'daos/ai_assistant_messages_dao.dart';
-import 'daos/assistant_personas_dao.dart';
-import 'daos/assistant_session_messages_dao.dart';
-import 'daos/assistant_sessions_dao.dart';
-import 'daos/conversations_dao.dart';
-import 'daos/friend_requests_dao.dart';
-import 'daos/friends_dao.dart';
-import 'daos/group_members_dao.dart';
-import 'daos/messages_dao.dart';
-import 'daos/user_info_dao.dart';
-import 'database.dart';
+import 'package:nebula_flutter/core/services/local/daos/ai_assistant_messages_dao.dart';
+import 'package:nebula_flutter/core/services/local/daos/assistant_personas_dao.dart';
+import 'package:nebula_flutter/core/services/local/daos/assistant_session_messages_dao.dart';
+import 'package:nebula_flutter/core/services/local/daos/assistant_sessions_dao.dart';
+import 'package:nebula_flutter/core/services/local/daos/conversations_dao.dart';
+import 'package:nebula_flutter/core/services/local/daos/friend_requests_dao.dart';
+import 'package:nebula_flutter/core/services/local/daos/friends_dao.dart';
+import 'package:nebula_flutter/core/services/local/daos/group_members_dao.dart';
+import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
+import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
 
 /// AppDatabase Provider — 单例，ProviderContainer 内唯一引用。
 ///

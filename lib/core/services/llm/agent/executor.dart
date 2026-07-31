@@ -7,11 +7,11 @@
 /// 本文件为纯 Dart，**不 import package:flutter**。
 library;
 
-import '../approval/approval_manager.dart';
-import '../core/skill.dart';
-import '../core/skill_context_deps.dart';
-import 'agent_event.dart';
-import 'skill_candidate.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart';
+import 'package:nebula_flutter/core/services/llm/agent/agent_event.dart';
+import 'package:nebula_flutter/core/services/llm/agent/skill_candidate.dart';
 
 /// 串行执行器：按序执行候选计划并产出事件流。
 ///

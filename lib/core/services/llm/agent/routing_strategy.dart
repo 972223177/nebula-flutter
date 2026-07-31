@@ -14,13 +14,13 @@ library;
 
 import 'dart:convert';
 
-import '../core/skill.dart';
-import '../core/skill_registry.dart';
-import '../runtime/llm_runtime.dart';
-import '../schema/schema_node.dart';
-import '../schema/schema_parser.dart';
-import 'agent_input.dart';
-import 'skill_candidate.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_parser.dart';
+import 'package:nebula_flutter/core/services/llm/agent/agent_input.dart';
+import 'package:nebula_flutter/core/services/llm/agent/skill_candidate.dart';
 
 /// 路由策略抽象：将意图解析为有序 [SkillCandidate] 计划。
 abstract class RoutingStrategy {

@@ -8,8 +8,8 @@
 /// 本文件为纯 Dart，**不 import package:flutter**。
 library;
 
-import '../core/skill.dart';
-import 'agent.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/agent/agent.dart';
 
 /// Agent 事件（sealed：所有子类穷尽枚举）。
 sealed class AgentEvent {

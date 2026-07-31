@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import '../../utils/nebula_logger.dart';
-import 'grpc_isolate_command.dart';
-import 'reconnect_strategy.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_command.dart';
+import 'package:nebula_flutter/core/services/grpc/reconnect_strategy.dart';
 
 /// Connection 状态快照（供 handler 实时读取，消除值拷贝不同步的 F5 问题）。
 ///

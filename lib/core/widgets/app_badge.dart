@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_elevation.dart';
-import '../theme/app_shape.dart';
-import '../theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/app_shape.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
 
 /// 暗色极光品牌徽标 — 数字胶囊（独立 widget）或红点（依附 child）。
 ///

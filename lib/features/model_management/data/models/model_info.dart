@@ -7,7 +7,7 @@
 
 library;
 
-import '../../../../core/services/llm/model_info.dart';
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
 export '../../../../core/services/llm/model_info.dart';
 
 /// 预置双模型常量（D-01 单源：仅 ModelScope）。

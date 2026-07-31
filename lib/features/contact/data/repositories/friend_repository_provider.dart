@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/services/grpc/grpc_codec_provider.dart';
-import 'friend_repository.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
+import 'package:nebula_flutter/features/contact/data/repositories/friend_repository.dart';
 
 /// [FriendRepository] 单例 Provider。
 ///

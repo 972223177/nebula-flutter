@@ -1,8 +1,8 @@
 import 'package:llamadart/llamadart.dart';
 
-import '../../prompts/ai_assistant_prompts.dart';
-import '../models/ai_message.dart';
-import '../models/character_role.dart';
+import 'package:nebula_flutter/features/ai_assistant/prompts/ai_assistant_prompts.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/ai_message.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/character_role.dart';
 
 /// LLM 上下文构建器：System Prompt 组装 + 消息列表 → LlamaChatMessage[] 转换。
 class LlmContextBuilder {

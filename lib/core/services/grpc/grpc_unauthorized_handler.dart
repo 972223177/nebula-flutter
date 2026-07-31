@@ -1,10 +1,10 @@
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/error/error_mapper.dart';
 
-import 'cancel_token.dart';
-import 'grpc_caller.dart';
-import 'buffered_request.dart';
-import 'grpc_response.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_caller.dart';
+import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
 
 /// 授权失效统一拦截器（interceptor）。
 ///

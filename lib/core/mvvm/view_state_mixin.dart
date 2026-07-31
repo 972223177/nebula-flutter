@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'view_state.dart';
+import 'package:nebula_flutter/core/mvvm/view_state.dart';
 
 /// BuildContext 扩展，根据 ViewState 渲染对应 UI。
 extension ViewStateBuildX on BuildContext {

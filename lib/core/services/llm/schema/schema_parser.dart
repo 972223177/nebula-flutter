@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'schema_node.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
 /// JSON Schema 解析/校验器（SCHEMA-02）。
 ///

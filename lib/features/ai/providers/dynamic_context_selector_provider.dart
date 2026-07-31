@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/services/llm/llm_providers.dart';
-import '../../../../core/services/local/database_provider.dart';
-import '../data/content_extractor.dart';
-import '../data/dynamic_context_selector.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
+import 'package:nebula_flutter/features/ai/data/dynamic_context_selector.dart';
 
 /// 动态上下文选择器 Provider（09-05 SVC-01）。
 ///

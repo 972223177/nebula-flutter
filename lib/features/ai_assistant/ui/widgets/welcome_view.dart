@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/theme/app_elevation.dart';
-import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/theme/aurora_colors.dart';
-import '../../../../router/route_observer.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/router/route_observer.dart';
 
 /// 欢迎页：角色 emoji + 标题 + 推荐问题 chip。
 class WelcomeView extends StatelessWidget {

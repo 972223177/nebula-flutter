@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'approval_preferences_notifier.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_preferences_notifier.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 
 /// 审批决策（sealed）。

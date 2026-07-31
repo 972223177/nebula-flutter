@@ -1,4 +1,4 @@
-import 'connection_health.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_health.dart';
 
 /// 连接质量分级，供 UI 展示连接状态图标（绿/黄/红）。
 ///

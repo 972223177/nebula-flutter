@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:llamadart/llamadart.dart';
 
-import '../../utils/nebula_logger.dart';
-import '../llm/llm_capability.dart';
-import 'desktop/platform_capability_desktop.dart';
-import 'mobile/platform_capability_android.dart';
-import 'mobile/platform_capability_ios.dart';
-import 'platform_capability_interface.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/llm/llm_capability.dart';
+import 'package:nebula_flutter/core/services/platform_capability/desktop/platform_capability_desktop.dart';
+import 'package:nebula_flutter/core/services/platform_capability/mobile/platform_capability_android.dart';
+import 'package:nebula_flutter/core/services/platform_capability/mobile/platform_capability_ios.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
 
 /// 内存门槛（bytes）：低于此值视为不支持端侧推理（AI-SPEC D1 / Pitfall 1）。
 const int _minSupportedMemoryBytes = 4 * 1024 * 1024 * 1024; // 4GB

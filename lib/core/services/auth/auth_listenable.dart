@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 
 /// 为 GoRouter 提供 [Listenable] 桥接，监听 [authNotifierProvider] 变化。
 ///

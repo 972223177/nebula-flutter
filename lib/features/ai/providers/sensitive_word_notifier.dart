@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/services/push/push_event_dispatcher.dart';
-import '../../../core/utils/nebula_logger.dart';
-import '../../auth/providers/auth_provider.dart';
-import '../data/repositories/sensitive_word_repository_provider.dart';
-import 'output_filter_provider.dart';
+import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/features/ai/data/repositories/sensitive_word_repository_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/output_filter_provider.dart';
 
 /// 敏感词词库同步 Notifier（SVC-03 配套）。
 ///

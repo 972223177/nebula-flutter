@@ -2,17 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/constants/route_paths.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/aurora_colors.dart';
-import '../../../core/widgets/nebula_segmented.dart';
-import '../../../core/widgets/notice_box.dart';
-import '../../../core/services/llm/llm_providers.dart';
-import '../../chat/providers/chat_notifier.dart';
-import '../data/smart_reply_service.dart';
-import '../providers/ai_context_pref_provider.dart';
-import '../providers/smart_reply_provider.dart';
-import '../providers/smart_reply_state.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/nebula_segmented.dart';
+import 'package:nebula_flutter/core/widgets/notice_box.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
+import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
+import 'package:nebula_flutter/features/ai/providers/ai_context_pref_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
 
 /// 智能回复面板内容体（原内联建议栏，面板化改造后作为半屏面板的内容组件）。
 ///

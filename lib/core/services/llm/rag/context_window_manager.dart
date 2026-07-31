@@ -1,4 +1,4 @@
-import '../../../../features/ai_assistant/data/models/assistant_session_model.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 
 /// RAG 上下文窗口管理器（T8）。
 ///

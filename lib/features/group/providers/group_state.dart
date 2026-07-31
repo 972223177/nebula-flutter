@@ -1,4 +1,4 @@
-import '../data/models/group_model.dart';
+import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 
 // ==========================================================================
 // State — Phase 7 群信息完整 SSOT 改造

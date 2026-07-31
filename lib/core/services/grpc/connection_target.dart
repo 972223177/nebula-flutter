@@ -1,4 +1,4 @@
-import 'grpc_host_resolver.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_host_resolver.dart';
 
 /// 连接目标（host/port）配置与默认解析。
 ///

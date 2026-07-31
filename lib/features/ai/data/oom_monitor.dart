@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../../../core/services/llm/llm_memory_gate.dart';
-import '../../../core/services/platform_capability/platform_capability_detector.dart';
-import '../../../core/utils/nebula_logger.dart';
-import '../../../features/model_management/data/models/model_info.dart';
+import 'package:nebula_flutter/core/services/llm/llm_memory_gate.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 
 /// OOM 状态三态。
 sealed class OomStatus {

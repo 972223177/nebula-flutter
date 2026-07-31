@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../models/character_role.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/character_role.dart';
 
 /// 角色 Repository（SharedPreferences 持久化 + in-memory cache）。
 ///

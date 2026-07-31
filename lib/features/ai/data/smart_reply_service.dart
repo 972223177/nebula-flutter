@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:llamadart/llamadart.dart';
 
-import '../../../core/services/llm/model_manager.dart';
-import '../../../core/utils/ai_smart_reply_log.dart';
-import 'output_filter.dart';
-import 'prompts.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
+import 'package:nebula_flutter/features/ai/data/output_filter.dart';
+import 'package:nebula_flutter/features/ai/data/prompts.dart';
 
 /// 智能回复模式。
 enum ReplyMode {

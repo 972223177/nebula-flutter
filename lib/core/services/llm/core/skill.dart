@@ -9,12 +9,12 @@
 /// 一律经 [skill_context_deps.dart] 的最小向前接口声明，不在此引入重依赖。
 library;
 
-import '../model_info.dart';
-import '../runtime/llm_runtime.dart';
-import '../runtime/local_llm_resource_manager.dart';
-import '../schema/schema_node.dart';
-import 'skill_context_deps.dart';
-import 'skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 
 /// Skill 风险等级（影响 Agent 是否需用户确认 / 是否走护栏）。
 enum SkillRiskLevel {

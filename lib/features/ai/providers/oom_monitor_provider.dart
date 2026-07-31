@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/services/llm/llm_providers.dart';
-import '../data/oom_monitor.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/features/ai/data/oom_monitor.dart';
 
 /// OOM 监控 Provider（09-07 SVC-04）。
 ///

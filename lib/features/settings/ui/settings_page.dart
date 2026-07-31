@@ -3,25 +3,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/constants/route_paths.dart';
-import '../../../core/services/llm/llm_providers.dart';
-import '../../../core/services/llm/model_manager.dart';
-import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/app_elevation.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/section_bg.dart';
-import '../../../core/utils/providers.dart';
-import '../../../core/widgets/nebula_list_tile.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../../core/widgets/nebula_sheet.dart';
-import '../../../features/ai/providers/model_setup_notifier.dart';
-import '../../../features/model_management/data/models/model_info.dart';
-import '../../../features/model_management/providers/model_provider.dart';
-import '../../../features/model_management/ui/dialogs/first_auth_dialog.dart';
-import '../../ai/providers/ai_context_pref_provider.dart';
-import '../../../generated/nebula/user/user.pbenum.dart';
-import '../providers/privacy_notifier.dart';
-import 'server_clock_debug_section.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/theme/app_theme.dart';
+import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/section_bg.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
+import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/core/widgets/nebula_sheet.dart';
+import 'package:nebula_flutter/features/ai/providers/model_setup_notifier.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
+import 'package:nebula_flutter/features/model_management/ui/dialogs/first_auth_dialog.dart';
+import 'package:nebula_flutter/features/ai/providers/ai_context_pref_provider.dart';
+import 'package:nebula_flutter/generated/nebula/user/user.pbenum.dart';
+import 'package:nebula_flutter/features/settings/providers/privacy_notifier.dart';
+import 'package:nebula_flutter/features/settings/ui/server_clock_debug_section.dart';
 
 /// 设置页（主题切换 + 好友申请模式 + 调试面板）。
 ///

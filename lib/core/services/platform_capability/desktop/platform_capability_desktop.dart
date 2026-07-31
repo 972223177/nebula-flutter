@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:llamadart/llamadart.dart';
 
-import '../../../utils/nebula_logger.dart';
-import '../platform_capability_interface.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
 
 /// 桌面平台能力采集器日志器。
 final _log = const NebulaLogger('PlatformCapabilityDesktop');

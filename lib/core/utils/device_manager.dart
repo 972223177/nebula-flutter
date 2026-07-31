@@ -3,7 +3,7 @@ import 'dart:io' show Platform;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../generated/nebula/common/common.pbenum.dart';
+import 'package:nebula_flutter/generated/nebula/common/common.pbenum.dart';
 
 /// 设备标识管理。
 ///

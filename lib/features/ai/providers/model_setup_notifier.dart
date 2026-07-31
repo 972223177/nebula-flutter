@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:llamadart/llamadart.dart';
 
-import '../../../core/services/llm/llm_capability.dart';
-import '../../../core/services/llm/llm_providers.dart';
-import '../../../core/services/platform_capability/platform_capability_detector.dart';
-import '../../../core/utils/nebula_logger.dart';
+import 'package:nebula_flutter/core/services/llm/llm_capability.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
+import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 
 /// 模型设置页状态（SINGLE source of truth，UI 仅 `ref.watch`）。
 ///

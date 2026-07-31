@@ -1,13 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/chat/data/compensation/active_chat_message_step.dart';
-import '../../features/contact/data/compensation/friend_step.dart';
-import '../../features/conversation/data/compensation/compensation_complete_step.dart';
-import '../../features/conversation/data/compensation/conversation_list_step.dart';
-import '../../features/group/data/compensation/group_member_step.dart';
-import 'grpc/compensation/compensation_step.dart';
-import 'grpc/connection_provider.dart';
-import 'grpc/reconnect_compensation_service.dart';
+import 'package:nebula_flutter/features/chat/data/compensation/active_chat_message_step.dart';
+import 'package:nebula_flutter/features/contact/data/compensation/friend_step.dart';
+import 'package:nebula_flutter/features/conversation/data/compensation/compensation_complete_step.dart';
+import 'package:nebula_flutter/features/conversation/data/compensation/conversation_list_step.dart';
+import 'package:nebula_flutter/features/group/data/compensation/group_member_step.dart';
+import 'package:nebula_flutter/core/services/grpc/compensation/compensation_step.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service.dart';
 
 /// 断连补偿装配层（app_init 组合根）。
 ///

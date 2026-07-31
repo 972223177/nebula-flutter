@@ -11,16 +11,16 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/services/llm/approval/approval_preferences.dart';
-import '../../../core/services/llm/approval/approval_preferences_notifier.dart';
-import '../../../core/services/llm/core/skill.dart';
-import '../../../core/theme/aurora_colors.dart';
-import '../../../core/theme/section_bg.dart';
-import '../../../core/widgets/nebula_app_bar.dart';
-import '../../../core/widgets/nebula_list_tile.dart';
-import '../../../core/widgets/nebula_scaffold.dart';
-import '../../../features/ai/providers/smart_reply_service_provider.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_preferences.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_preferences_notifier.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/section_bg.dart';
+import 'package:nebula_flutter/core/widgets/nebula_app_bar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
+import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart';
 
 /// AI Skill 信任管理页（纯 UI，状态全经 Riverpod watch）。
 class AISkillsSettingsPage extends ConsumerWidget {

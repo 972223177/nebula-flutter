@@ -12,9 +12,9 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
-import '../core/skill_context_deps.dart';
-import 'agent_tracer.dart';
-import 'trace_event.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart';
+import 'package:nebula_flutter/core/services/llm/observability/agent_tracer.dart';
+import 'package:nebula_flutter/core/services/llm/observability/trace_event.dart';
 
 /// 文件 tracer：追加写 + 广播流。
 final class FileTracer extends Object implements StreamingTracer {

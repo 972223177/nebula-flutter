@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:math';
 
-import '../../../core/services/llm/model_manager.dart';
-import '../../../core/utils/ai_smart_reply_log.dart';
-import '../../../core/services/local/daos/messages_dao.dart';
-import '../../../features/chat/data/models/message_model.dart';
-import '../../../features/model_management/data/models/model_info.dart';
-import 'content_extractor.dart';
-import 'tfidf_scorer.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
+import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
+import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
+import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
+import 'package:nebula_flutter/features/ai/data/tfidf_scorer.dart';
 
 /// 动态上下文选择器（SVC-01）。
 ///

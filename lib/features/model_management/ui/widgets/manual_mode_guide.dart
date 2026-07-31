@@ -3,10 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/theme/aurora_colors.dart';
-import '../../data/repositories/model_scanner.dart';
-import '../dialogs/download_confirm_dialogs.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart';
+import 'package:nebula_flutter/features/model_management/ui/dialogs/download_confirm_dialogs.dart';
 
 /// 手动导入引导区（08-07）。
 ///

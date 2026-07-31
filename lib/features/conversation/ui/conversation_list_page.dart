@@ -3,16 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/constants/route_paths.dart';
-import '../../../core/theme/app_motion.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/widgets/empty_state.dart';
-import '../../../core/widgets/entrance.dart';
-import '../../../core/widgets/nebula_refreshable.dart';
-import '../../../core/widgets/shimmer_list.dart';
-import '../providers/conversation_list_provider.dart';
-import '../../ai_assistant/ui/widgets/ai_assistant_entry_item.dart';
-import 'conversation_tile.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/theme/app_motion.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/widgets/empty_state.dart';
+import 'package:nebula_flutter/core/widgets/entrance.dart';
+import 'package:nebula_flutter/core/widgets/nebula_refreshable.dart';
+import 'package:nebula_flutter/core/widgets/shimmer_list.dart';
+import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_entry_item.dart';
+import 'package:nebula_flutter/features/conversation/ui/conversation_tile.dart';
 
 /// 会话列表页（纯 UI）。
 ///

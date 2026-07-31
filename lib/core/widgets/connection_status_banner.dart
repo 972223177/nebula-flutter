@@ -3,14 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../constants/route_paths.dart';
+import 'package:nebula_flutter/core/constants/route_paths.dart';
 import 'package:nebula_flutter/router/app_router.dart';
-import '../services/grpc/connection_event.dart';
-import '../services/grpc/connection_provider.dart';
-import '../services/grpc/grpc_isolate_event.dart';
-import '../theme/app_motion.dart';
-import '../theme/app_spacing.dart';
-import '../theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_event.dart';
+import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
+import 'package:nebula_flutter/core/theme/app_motion.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// 连接状态方块内部状态枚举。
 enum _PillState {

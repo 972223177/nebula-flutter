@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../theme/aurora_colors.dart';
-import 'app_glow.dart';
-import 'stroke_icon.dart';
-import 'nebula_icon.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/widgets/app_glow.dart';
+import 'package:nebula_flutter/core/widgets/stroke_icon.dart';
+import 'package:nebula_flutter/core/widgets/nebula_icon.dart';
 
 /// 刷新按钮。
 ///

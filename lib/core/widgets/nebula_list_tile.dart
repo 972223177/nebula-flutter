@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
 
 /// 统一列表项组件 — 暗色极光风格下的 ListTile 增强封装。
 ///

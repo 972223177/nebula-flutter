@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/app_theme.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/app_theme.dart';
 
 /// 面板预览模式（仅用于 Widget Preview，不参与真实状态）。
 enum _PreviewMode { polish, suggest }

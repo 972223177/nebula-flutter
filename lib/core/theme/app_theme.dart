@@ -5,13 +5,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'app_spacing.dart';
-import 'app_colors.dart';
-import 'app_palette.dart';
-import 'app_typography.dart';
-import 'aurora_colors.dart';
-import 'app_icon_size.dart';
-import '../utils/providers.dart';
+import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/app_colors.dart';
+import 'package:nebula_flutter/core/theme/app_palette.dart';
+import 'package:nebula_flutter/core/theme/app_typography.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/app_icon_size.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/router/route_transitions.dart';
 
 /// 应用主题定义。
