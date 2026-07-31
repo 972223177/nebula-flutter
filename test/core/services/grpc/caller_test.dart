@@ -189,19 +189,6 @@ void main() {
       });
     });
 
-    // ── connection getter ──
-
-    group('connection getter', () {
-      test('暴露 GrpcConnection 实例', () {
-        expect(caller.connection, same(connection));
-      });
-
-      test('暴露 currentToken（来自 Connection）', () {
-        connection.tokenValue = 'test-token';
-        expect(caller.connection.currentToken, 'test-token');
-      });
-    });
-
     // ── dispose ──
 
     group('dispose()', () {

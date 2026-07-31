@@ -62,7 +62,9 @@ class GrpcCodec {
     _log.debug('[$seq] → $method request:\n${_redact(request.toString())}');
     final requestBytes = request.writeToBuffer();
     if (requiresAuth) {
-      final token = _caller.connection.currentToken;
+      // token 取自 _unauthorizedHandler 注入的权威来源（= TokenManager.getToken 实时值），
+      // 与重试路径同源；避免经 _caller.connection 间接暴露连接层内部（D-08 拆分残留）。
+      final token = _unauthorizedHandler.getToken();
       if (token != null && token.isNotEmpty) {
         metadata = {
           ...metadata,
@@ -100,7 +102,7 @@ class GrpcCodec {
   /// [fromBuffer] 为 Response 的反序列化工厂函数。
   /// [metadata] 为 gRPC 元数据，如 {"authorization": "token"}。
   /// [requiresAuth] 是否需要登录态，默认 true。为 true 时自动
-  ///   从 GrpcCaller.connection 注入当前 token 到 metadata 的 authorization header。
+  ///   从 _unauthorizedHandler 注入的权威 token 源注入当前 token 到 metadata 的 authorization header。
   Future<R> sendRequest<T extends GeneratedMessage, R extends GeneratedMessage>({
     required String method,
     required T request,

@@ -67,9 +67,6 @@ class GrpcCaller {
   /// flush buffer 时实时拉取最新 token;token 持久化在 TokenManager 中。
   final String? Function() _getToken;
 
-  /// 暴露 [GrpcConnection] 供 [GrpcCodec] 读取 `currentToken`（D-08 Connection 持 token）。
-  GrpcConnection get connection => _connection;
-
   /// PendingPool 当前大小（Phase 27 D-04: 供 ConnectionMetricsNotifier 轮询）。
   int get pendingPoolSize => _pool.size;
 

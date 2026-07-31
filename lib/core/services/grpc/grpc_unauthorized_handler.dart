@@ -25,9 +25,10 @@ class GrpcUnauthorizedHandler {
 
   /// 读取「当前最新 token」的回调，由 [grpcCodecProvider] 注入（= `TokenManager.getToken`）。
   ///
-  /// 直接取自 token 持久化源头，而非 [GrpcCaller.connection.currentToken]（caller 也是外部注入的
-  /// 传输镜像，不是 token 的权威来源；刷新链路 [AuthRepository.tokenReconnect] 会把
-  /// 新 token 写回 [TokenManager]，故刷新后此处读到的是权威最新值）。
+  /// token 权威来源（持久化源头）；[GrpcCodec] 主路径与重试路径均复用本回调，
+  /// 不依赖 [GrpcCaller]/[GrpcConnection] 内部镜像。刷新链路
+  /// [AuthRepository.tokenReconnect] 会把新 token 写回 [TokenManager]，
+  /// 故刷新后此处读到的是权威最新值。
   final String? Function() getToken;
 
   GrpcUnauthorizedHandler(
