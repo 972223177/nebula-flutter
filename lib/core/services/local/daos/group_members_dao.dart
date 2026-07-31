@@ -4,6 +4,7 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/tables/group_members_table.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
+import 'package:nebula_flutter/generated/nebula/group/group.pbenum.dart';
 
 part 'group_members_dao.g.dart';
 
@@ -125,7 +126,7 @@ class GroupMembersDao extends DatabaseAccessor<AppDatabase>
       username: Value(m.username),
       displayName: Value(m.displayName),
       avatarUrl: Value(m.avatarUrl),
-      role: Value(m.role),
+      role: Value(m.role.value),
       joinedAt: Value(m.joinedAt),
       updatedAt: Value(m.updatedAtMs),
     );
@@ -138,7 +139,7 @@ class GroupMembersDao extends DatabaseAccessor<AppDatabase>
       username: data.username ?? '',
       displayName: data.displayName,
       avatarUrl: data.avatarUrl,
-      role: data.role.isEmpty ? 'member' : data.role,
+      role: GroupMemberRole.valueOf(data.role) ?? GroupMemberRole.MEMBER,
       joinedAt: data.joinedAt,
       updatedAtMs: data.updatedAt,
     );

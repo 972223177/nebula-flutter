@@ -15,6 +15,22 @@ import 'dart:convert' as $convert;
 import 'dart:core' as $core;
 import 'dart:typed_data' as $typed_data;
 
+@$core.Deprecated('Use riskLevelDescriptor instead')
+const RiskLevel$json = {
+  '1': 'RiskLevel',
+  '2': [
+    {'1': 'RISK_LEVEL_UNKNOWN', '2': 0},
+    {'1': 'LOW', '2': 1},
+    {'1': 'MID', '2': 2},
+    {'1': 'HIGH', '2': 3},
+  ],
+};
+
+/// Descriptor for `RiskLevel`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List riskLevelDescriptor = $convert.base64Decode(
+    'CglSaXNrTGV2ZWwSFgoSUklTS19MRVZFTF9VTktOT1dOEAASBwoDTE9XEAESBwoDTUlEEAISCA'
+    'oESElHSBAD');
+
 @$core.Deprecated('Use weatherRequestDescriptor instead')
 const WeatherRequest$json = {
   '1': 'WeatherRequest',
@@ -139,7 +155,14 @@ const ServiceDescriptor$json = {
       '5': 9,
       '10': 'outputSchemaJson'
     },
-    {'1': 'risk_level', '3': 7, '4': 1, '5': 9, '10': 'riskLevel'},
+    {
+      '1': 'risk_level',
+      '3': 7,
+      '4': 1,
+      '5': 14,
+      '6': '.com.nebula.chat.external.RiskLevel',
+      '10': 'riskLevel'
+    },
     {'1': 'version', '3': 8, '4': 1, '5': 9, '10': 'version'},
     {
       '1': 'requires_user_consent',
@@ -156,9 +179,10 @@ final $typed_data.Uint8List serviceDescriptorDescriptor = $convert.base64Decode(
     'ChFTZXJ2aWNlRGVzY3JpcHRvchIOCgJpZBgBIAEoCVICaWQSEgoEbmFtZRgCIAEoCVIEbmFtZR'
     'IgCgtkZXNjcmlwdGlvbhgDIAEoCVILZGVzY3JpcHRpb24SGgoIY2F0ZWdvcnkYBCABKAlSCGNh'
     'dGVnb3J5EioKEWlucHV0X3NjaGVtYV9qc29uGAUgASgJUg9pbnB1dFNjaGVtYUpzb24SLAoSb3'
-    'V0cHV0X3NjaGVtYV9qc29uGAYgASgJUhBvdXRwdXRTY2hlbWFKc29uEh0KCnJpc2tfbGV2ZWwY'
-    'ByABKAlSCXJpc2tMZXZlbBIYCgd2ZXJzaW9uGAggASgJUgd2ZXJzaW9uEjIKFXJlcXVpcmVzX3'
-    'VzZXJfY29uc2VudBgJIAEoCFITcmVxdWlyZXNVc2VyQ29uc2VudA==');
+    'V0cHV0X3NjaGVtYV9qc29uGAYgASgJUhBvdXRwdXRTY2hlbWFKc29uEkIKCnJpc2tfbGV2ZWwY'
+    'ByABKA4yIy5jb20ubmVidWxhLmNoYXQuZXh0ZXJuYWwuUmlza0xldmVsUglyaXNrTGV2ZWwSGA'
+    'oHdmVyc2lvbhgIIAEoCVIHdmVyc2lvbhIyChVyZXF1aXJlc191c2VyX2NvbnNlbnQYCSABKAhS'
+    'E3JlcXVpcmVzVXNlckNvbnNlbnQ=');
 
 @$core.Deprecated('Use listServicesRequestDescriptor instead')
 const ListServicesRequest$json = {

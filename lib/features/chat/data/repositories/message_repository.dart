@@ -107,14 +107,12 @@ class MessageRepository {
     String conversationId, {
     int cursor = 0,
     int limit = 50,
-    required String direction,
     CancelToken? cancelToken,
   }) {
     final request = PullMessagesReq(
       conversationId: conversationId,
       cursor: Int64(cursor),
       limit: limit,
-      direction: direction,
     );
     return _codec.sendRequest<PullMessagesReq, PullMessagesResp>(
       method: ApiMethods.messagePull,

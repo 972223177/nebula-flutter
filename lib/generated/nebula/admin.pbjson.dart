@@ -15,20 +15,46 @@ import 'dart:convert' as $convert;
 import 'dart:core' as $core;
 import 'dart:typed_data' as $typed_data;
 
+@$core.Deprecated('Use deadLetterStatusDescriptor instead')
+const DeadLetterStatus$json = {
+  '1': 'DeadLetterStatus',
+  '2': [
+    {'1': 'DEAD_LETTER_STATUS_UNKNOWN', '2': 0},
+    {'1': 'PENDING', '2': 1},
+    {'1': 'RETRYING', '2': 2},
+    {'1': 'PERMANENT_FAILED', '2': 3},
+    {'1': 'RETRY_SUCCESS', '2': 4},
+  ],
+};
+
+/// Descriptor for `DeadLetterStatus`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List deadLetterStatusDescriptor = $convert.base64Decode(
+    'ChBEZWFkTGV0dGVyU3RhdHVzEh4KGkRFQURfTEVUVEVSX1NUQVRVU19VTktOT1dOEAASCwoHUE'
+    'VORElORxABEgwKCFJFVFJZSU5HEAISFAoQUEVSTUFORU5UX0ZBSUxFRBADEhEKDVJFVFJZX1NV'
+    'Q0NFU1MQBA==');
+
 @$core.Deprecated('Use deadLetterQueryReqDescriptor instead')
 const DeadLetterQueryReq$json = {
   '1': 'DeadLetterQueryReq',
   '2': [
     {'1': 'page', '3': 1, '4': 1, '5': 5, '10': 'page'},
     {'1': 'page_size', '3': 2, '4': 1, '5': 5, '10': 'pageSize'},
-    {'1': 'status', '3': 3, '4': 1, '5': 9, '10': 'status'},
+    {
+      '1': 'status',
+      '3': 3,
+      '4': 1,
+      '5': 14,
+      '6': '.com.nebula.chat.admin.DeadLetterStatus',
+      '10': 'status'
+    },
   ],
 };
 
 /// Descriptor for `DeadLetterQueryReq`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List deadLetterQueryReqDescriptor = $convert.base64Decode(
     'ChJEZWFkTGV0dGVyUXVlcnlSZXESEgoEcGFnZRgBIAEoBVIEcGFnZRIbCglwYWdlX3NpemUYAi'
-    'ABKAVSCHBhZ2VTaXplEhYKBnN0YXR1cxgDIAEoCVIGc3RhdHVz');
+    'ABKAVSCHBhZ2VTaXplEj8KBnN0YXR1cxgDIAEoDjInLmNvbS5uZWJ1bGEuY2hhdC5hZG1pbi5E'
+    'ZWFkTGV0dGVyU3RhdHVzUgZzdGF0dXM=');
 
 @$core.Deprecated('Use deadLetterQueryRespDescriptor instead')
 const DeadLetterQueryResp$json = {
@@ -61,7 +87,14 @@ const DeadLetterItem$json = {
     {'1': 'sender_uid', '3': 4, '4': 1, '5': 3, '10': 'senderUid'},
     {'1': 'fail_reason', '3': 5, '4': 1, '5': 9, '10': 'failReason'},
     {'1': 'fail_count', '3': 6, '4': 1, '5': 5, '10': 'failCount'},
-    {'1': 'status', '3': 7, '4': 1, '5': 9, '10': 'status'},
+    {
+      '1': 'status',
+      '3': 7,
+      '4': 1,
+      '5': 14,
+      '6': '.com.nebula.chat.admin.DeadLetterStatus',
+      '10': 'status'
+    },
     {'1': 'created_at', '3': 8, '4': 1, '5': 3, '10': 'createdAt'},
   ],
 };
@@ -71,8 +104,9 @@ final $typed_data.Uint8List deadLetterItemDescriptor = $convert.base64Decode(
     'Cg5EZWFkTGV0dGVySXRlbRIOCgJpZBgBIAEoA1ICaWQSFQoGbXNnX2lkGAIgASgDUgVtc2dJZB'
     'InCg9jb252ZXJzYXRpb25faWQYAyABKAlSDmNvbnZlcnNhdGlvbklkEh0KCnNlbmRlcl91aWQY'
     'BCABKANSCXNlbmRlclVpZBIfCgtmYWlsX3JlYXNvbhgFIAEoCVIKZmFpbFJlYXNvbhIdCgpmYW'
-    'lsX2NvdW50GAYgASgFUglmYWlsQ291bnQSFgoGc3RhdHVzGAcgASgJUgZzdGF0dXMSHQoKY3Jl'
-    'YXRlZF9hdBgIIAEoA1IJY3JlYXRlZEF0');
+    'lsX2NvdW50GAYgASgFUglmYWlsQ291bnQSPwoGc3RhdHVzGAcgASgOMicuY29tLm5lYnVsYS5j'
+    'aGF0LmFkbWluLkRlYWRMZXR0ZXJTdGF0dXNSBnN0YXR1cxIdCgpjcmVhdGVkX2F0GAggASgDUg'
+    'ljcmVhdGVkQXQ=');
 
 @$core.Deprecated('Use retryDeadLetterReqDescriptor instead')
 const RetryDeadLetterReq$json = {

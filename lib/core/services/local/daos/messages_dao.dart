@@ -4,6 +4,7 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/tables/messages_table.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_search_result.dart';
+import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 
 part 'messages_dao.g.dart';
 
@@ -126,7 +127,7 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
           msgId: row.readNullable<int>('msg_id'),
           senderUid: row.read<int>('sender_uid'),
           content: row.read<String>('content'),
-          messageType: row.read<String>('message_type'),
+          messageType: row.read<int>('message_type'),
           status: status,
           clientTs: row.read<int>('client_ts'),
           serverTs: row.readNullable<int>('server_ts'),
@@ -368,7 +369,7 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
       msgId: Value(m.msgId),
       senderUid: Value(m.senderUid),
       content: Value(m.content),
-      messageType: Value(m.messageType),
+      messageType: Value(m.messageType.value),
       status: Value(m.status), // MessageStatusConverter 自动转换
       clientTs: Value(m.clientTs),
       serverTs: Value(m.serverTs),
@@ -384,7 +385,8 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
       conversationId: data.conversationId,
       senderUid: data.senderUid,
       content: data.content,
-      messageType: data.messageType,
+      messageType:
+          ChatContentType.valueOf(data.messageType) ?? ChatContentType.TEXT,
       status: data.status, // MessageStatusConverter 自动反序列化
       clientTs: data.clientTs,
       serverTs: data.serverTs,

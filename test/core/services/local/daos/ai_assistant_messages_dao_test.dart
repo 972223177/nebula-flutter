@@ -16,9 +16,12 @@ void main() {
     String? content,
     int? createdAt,
     int? tokenCount,
+    String userId = '0',
   }) {
     return AiAssistantMessageRow(
       id: id ?? 'msg-${DateTime.now().microsecondsSinceEpoch}',
+      // 注入用户级隔离键（v10），默认 '0' 与测试账号一致
+      userId: userId,
       role: role ?? 'user',
       content: content ?? 'hello',
       createdAt: createdAt ?? 0,
@@ -38,7 +41,7 @@ void main() {
   group('AiAssistantMessagesDao 单条 upsert', () {
     test('upsert 后 getAll 应返回 1 条', () async {
       await dao.upsert(makeRow(id: 'm1', content: 'first'));
-      final rows = await dao.getAll();
+      final rows = await dao.getAll('0');
       expect(rows, hasLength(1));
       expect(rows.first.id, 'm1');
       expect(rows.first.content, 'first');
@@ -47,7 +50,7 @@ void main() {
     test('同 id upsert 第二次应替换内容（不是新增）', () async {
       await dao.upsert(makeRow(id: 'm1', content: 'first'));
       await dao.upsert(makeRow(id: 'm1', content: 'updated'));
-      final rows = await dao.getAll();
+      final rows = await dao.getAll('0');
       expect(rows, hasLength(1));
       expect(rows.first.content, 'updated');
     });
@@ -55,7 +58,7 @@ void main() {
     test('upsert 应保留 tokenCount', () async {
       await dao.upsert(
           makeRow(id: 'm1', content: 'first', tokenCount: 42));
-      final rows = await dao.getAll();
+      final rows = await dao.getAll('0');
       expect(rows.first.tokenCount, 42);
     });
   });
@@ -67,7 +70,7 @@ void main() {
         makeRow(id: 'm2', createdAt: 200),
         makeRow(id: 'm3', createdAt: 300),
       ]);
-      final rows = await dao.getAll();
+      final rows = await dao.getAll('0');
       expect(rows, hasLength(3));
       // getAll 按 createdAt ASC 排序
       expect(rows.map((r) => r.id), ['m1', 'm2', 'm3']);
@@ -75,7 +78,7 @@ void main() {
 
     test('upsertBatch 空列表应 no-op 不报错', () async {
       await dao.upsertBatch([]);
-      final rows = await dao.getAll();
+      final rows = await dao.getAll('0');
       expect(rows, isEmpty);
     });
 
@@ -87,7 +90,7 @@ void main() {
       await dao.upsertBatch([
         makeRow(id: 'm1', content: 'new1'),
       ]);
-      final rows = await dao.getAll();
+      final rows = await dao.getAll('0');
       expect(rows, hasLength(2));
       final m1 = rows.firstWhere((r) => r.id == 'm1');
       expect(m1.content, 'new1');
@@ -100,14 +103,14 @@ void main() {
         makeRow(id: 'm1'),
         makeRow(id: 'm2'),
       ]);
-      await dao.deleteById('m1');
-      final rows = await dao.getAll();
+      await dao.deleteById('0','m1');
+      final rows = await dao.getAll('0');
       expect(rows.map((r) => r.id), ['m2']);
     });
 
     test('deleteById 不存在的 id 应返回 0 不报错', () async {
       await dao.upsertBatch([makeRow(id: 'm1')]);
-      final affected = await dao.deleteById('nonexistent');
+      final affected = await dao.deleteById('0','nonexistent');
       expect(affected, 0);
     });
 
@@ -117,14 +120,14 @@ void main() {
         makeRow(id: 'm2'),
         makeRow(id: 'm3'),
       ]);
-      await dao.deleteAll();
-      expect(await dao.getAll(), isEmpty);
+      await dao.deleteAll('0');
+      expect(await dao.getAll('0'), isEmpty);
     });
   });
 
   group('AiAssistantMessagesDao watchAll（解决 H1 的关键）', () {
     test('upsert 后 watchAll Stream 应自动推送新数据', () async {
-      final stream = dao.watchAll();
+      final stream = dao.watchAll('0');
       // 第一次 emit（初始空表）
       final initial = await stream.first;
       expect(initial, isEmpty);
@@ -137,7 +140,7 @@ void main() {
     });
 
     test('upsertBatch 后 watchAll 应一次性推所有变更', () async {
-      final stream = dao.watchAll();
+      final stream = dao.watchAll('0');
       await dao.upsertBatch([
         makeRow(id: 'm1'),
         makeRow(id: 'm2'),
@@ -148,9 +151,9 @@ void main() {
 
     test('deleteAll 后 watchAll 应推送空列表', () async {
       await dao.upsertBatch([makeRow(id: 'm1')]);
-      final stream = dao.watchAll();
+      final stream = dao.watchAll('0');
 
-      await dao.deleteAll();
+      await dao.deleteAll('0');
 
       final after = await stream.first;
       expect(after, isEmpty);
@@ -164,17 +167,17 @@ void main() {
         makeRow(id: 'm1', createdAt: 100),
         makeRow(id: 'm2', createdAt: 200),
       ]);
-      final ids = await dao.getIdsAsc();
+      final ids = await dao.getIdsAsc('0');
       expect(ids, ['m1', 'm2', 'm3']);
     });
 
     test('getIdsAsc 空表应返回空列表', () async {
-      expect(await dao.getIdsAsc(), isEmpty);
+      expect(await dao.getIdsAsc('0'), isEmpty);
     });
 
     test('getIdsAsc 不返回 content 等大字段', () async {
       await dao.upsert(makeRow(id: 'm1', content: 'a' * 5000));
-      final ids = await dao.getIdsAsc();
+      final ids = await dao.getIdsAsc('0');
       expect(ids, ['m1']);
       // 仅返回 id 字符串（每条 ~32 字节），节省 IO
       expect(ids.first.length, lessThan(100));

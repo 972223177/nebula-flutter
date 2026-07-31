@@ -13,6 +13,7 @@ import '../../../core/services/llm/llm_providers.dart';
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/services/local/database_provider.dart';
 import '../../../core/utils/providers.dart';
+import '../../auth/providers/auth_provider.dart' show tokenManagerProvider;
 import '../../model_management/data/models/model_info.dart'; // kModelScopeModels
 import '../../model_management/data/repositories/model_scanner.dart';
 import '../../model_management/providers/model_provider.dart';
@@ -130,7 +131,11 @@ class AiAssistantNotifier extends Notifier<AiChatState>
     final prefs = ref.watch(sharedPreferencesProvider);
     final manager = ref.watch(modelManagerProvider);
 
-    _historyRepo = AiChatHistoryRepo(ref.watch(aiAssistantMessagesDaoProvider));
+    // 用户级隔离（v10）：按当前登录用户构造隔离后的历史 Repo，账号切换时
+    // TokenManager.getCurrentUserId() 变化 → Notifier 重建 → 自动加载新账号隔离历史。
+    // 兜底 '0' 与 chat_notifier 等 getCurrentUserId() 为 null 时一致。
+    final userId = ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
+    _historyRepo = AiChatHistoryRepo(ref.watch(aiAssistantMessagesDaoProvider), userId);
     _characterRepo = CharacterRoleRepo();
     _contextBuilder = LlmContextBuilder();
     _sanitizer = InputSanitizer();

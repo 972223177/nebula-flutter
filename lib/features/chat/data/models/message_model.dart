@@ -3,6 +3,8 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
+
 /// 消息状态枚举。
 enum MessageStatus {
   sending,
@@ -41,7 +43,7 @@ class MessageModel {
   final String conversationId;
   final int senderUid;
   final String content;
-  final String messageType; // 'TEXT' 默认
+  final ChatContentType messageType; // ChatContentType.TEXT 默认
   final MessageStatus status;
   final int clientTs;
   final int? serverTs;
@@ -54,7 +56,7 @@ class MessageModel {
     required this.conversationId,
     required this.senderUid,
     required this.content,
-    this.messageType = 'TEXT',
+    this.messageType = ChatContentType.TEXT,
     this.status = MessageStatus.sending,
     required this.clientTs,
     this.serverTs,
@@ -79,7 +81,7 @@ class MessageModel {
       conversationId: msg.conversationId,
       senderUid: msg.senderUid?.toInt() ?? 0,
       content: msg.content ?? '',
-      messageType: _parseMessageType(msg.messageType),
+      messageType: msg.messageType ?? ChatContentType.TEXT,
       status: status,
       clientTs: msg.clientTs?.toInt() ?? serverClock.nowMs(),
       serverTs: msg.serverTs?.toInt(),
@@ -88,14 +90,18 @@ class MessageModel {
     );
   }
 
-  static String _parseMessageType(dynamic type) {
-    if (type == null) return 'TEXT';
-    if (type is int) {
-      // ChatContentType 枚举映射
-      const types = ['TEXT', 'IMAGE', 'FILE', 'SYSTEM'];
-      return type < types.length ? types[type] : 'TEXT';
+  static ChatContentType _parseContentType(dynamic value) {
+    if (value == null) return ChatContentType.TEXT;
+    if (value is int) {
+      return ChatContentType.valueOf(value) ?? ChatContentType.TEXT;
     }
-    return type.toString();
+    if (value is String) {
+      // 兼容旧缓存:历史 'TEXT_AND_IMAGE' 有对应枚举,其余('TEXT'/'IMAGE'/'FILE'/'SYSTEM')→TEXT。
+      return value == 'TEXT_AND_IMAGE'
+          ? ChatContentType.TEXT_AND_IMAGE
+          : ChatContentType.TEXT;
+    }
+    return ChatContentType.TEXT;
   }
 
   // ── Drift ↔ Domain ──
@@ -111,7 +117,7 @@ class MessageModel {
       msgId: Value(msgId),
       senderUid: Value(senderUid),
       content: Value(content),
-      messageType: Value(messageType),
+      messageType: Value(messageType.value),
       status: Value(status),
       clientTs: Value(clientTs),
       serverTs: Value(serverTs),
@@ -128,7 +134,7 @@ class MessageModel {
       conversationId: data.conversationId,
       senderUid: data.senderUid,
       content: data.content,
-      messageType: data.messageType,
+      messageType: ChatContentType.valueOf(data.messageType) ?? ChatContentType.TEXT,
       status: data.status,
       clientTs: data.clientTs,
       serverTs: data.serverTs,
@@ -171,7 +177,7 @@ class MessageModel {
       conversationId: json['conversationId'] as String? ?? '',
       senderUid: json['senderUid'] as int? ?? 0,
       content: json['content'] as String? ?? '',
-      messageType: json['messageType'] as String? ?? 'TEXT',
+      messageType: _parseContentType(json['messageType']),
       status: _parseStatus(json['status'] as String?),
       clientTs: json['clientTs'] as int? ?? serverClock.nowMs(),
       serverTs: json['serverTs'] as int?,
@@ -203,7 +209,7 @@ class MessageModel {
         'conversationId': conversationId,
         'senderUid': senderUid,
         'content': content,
-        'messageType': messageType,
+        'messageType': messageType.value,
         'status': status.name,
         'clientTs': clientTs,
         'serverTs': serverTs,

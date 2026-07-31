@@ -52,7 +52,7 @@ void main() {
         uid: Int64(42),
         username: 'user1',
         displayName: 'Display User',
-        role: 'member',
+        role: GroupMemberRole.MEMBER,
         joinedAt: Int64(1000),
       );
       final model = GroupMemberModel.fromProto(proto, groupId: 'g1');
@@ -60,7 +60,7 @@ void main() {
       expect(model.groupId, equals('g1'));
       expect(model.username, equals('user1'));
       expect(model.displayName, equals('Display User'));
-      expect(model.role, equals('member'));
+      expect(model.role, equals(GroupMemberRole.MEMBER));
       expect(model.joinedAt, equals(1000));
       expect(model.display, equals('Display User'));
       expect(model.isOwner, isFalse);
@@ -71,7 +71,7 @@ void main() {
         uid: Int64(1),
         username: 'user1',
         displayName: '',
-        role: 'owner',
+        role: GroupMemberRole.OWNER,
         joinedAt: Int64(0),
       );
       final model = GroupMemberModel.fromProto(proto, groupId: 'g1');
@@ -90,7 +90,7 @@ void main() {
         username: username,
         displayName: display,
         avatarUrl: avatar,
-        role: 'member',
+        role: GroupMemberRole.MEMBER,
         joinedAt: 0,
       );
     }

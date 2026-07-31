@@ -1,4 +1,3 @@
-import '../../../../core/constants/api_methods.dart';
 import '../../../../core/services/active_chat_registry.dart';
 import '../../../../core/services/grpc/compensation/compensation_step.dart';
 import '../../../../core/services/grpc/connection_config.dart';
@@ -90,7 +89,6 @@ class ActiveChatMessageStep implements CompensationStep {
             convId,
             cursor: cursor,
             limit: _pullLimit,
-            direction: ApiMethods.pullForward,
           )
           .timeout(_pullTimeout);
 

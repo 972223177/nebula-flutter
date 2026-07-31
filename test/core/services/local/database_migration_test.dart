@@ -35,7 +35,7 @@ void main() {
       // 跑真实 onUpgrade(7→8),并校验最终 schema 与 v8 参考一致。
       final db = AppDatabase(schema.newConnection());
       addTearDown(() => db.close());
-      await verifier.migrateAndValidate(db, 8);
+      await verifier.migrateAndValidate(db, 10);
 
       final rows = await db.select(db.conversations).get();
       expect(rows, hasLength(4));
@@ -86,7 +86,7 @@ void main() {
       // 跑真实 onUpgrade(6→8): 先 v7(friend_requests) 再 v8(conversations)。
       final db = AppDatabase(schema.newConnection());
       addTearDown(() => db.close());
-      await verifier.migrateAndValidate(db, 8);
+      await verifier.migrateAndValidate(db, 10);
 
       // friend_requests.status: text → int 枚举值 (PENDING=0/ACCEPTED=1/REQUEST_REJECTED=2)。
       final fr = await db.select(db.friendRequests).get();
@@ -110,6 +110,140 @@ void main() {
         ConversationType.PRIVATE.value,
       );
       expect(rows.singleWhere((r) => r.conversationId == 'c_group').name, '群A');
+    });
+
+    test('v6 → v9: group_members.role 与 messages.messageType text→int 且数据无损 + FTS5 触发器重建', () async {
+      final schema = await verifier.schemaAt(6);
+
+      // v6/v7/v8 阶段 group_members.role 与 messages.message_type 均为 text,
+      // 插入代表性旧字符串数据,验证 CASE 映射回填到 int 枚举值。
+      schema.rawDatabase.execute('''
+        INSERT INTO group_members
+          (group_id, uid, username, display_name, role, joined_at, updated_at)
+        VALUES
+          ('g1', 1, 'alice', 'Alice', 'owner',  1000, 1000),
+          ('g1', 2, 'bob',   'Bob',   'admin',  1001, 1001),
+          ('g1', 3, 'cara',  'Cara',  'member', 1002, 1002),
+          ('g1', 4, 'dan',   'Dan',   'unknown',1003, 1003);
+      ''');
+      schema.rawDatabase.execute('''
+        INSERT INTO messages
+          (local_id, conversation_id, msg_id, sender_uid, content,
+           message_type, status, client_ts, server_ts, receiver_uid, seq)
+        VALUES
+          ('m1', 'c1', 100, 1, 'hi',     'TEXT_AND_IMAGE', 1, 1000, 1000, 2, 1),
+          ('m2', 'c1', 101, 1, 'hello',  'TEXT',           1, 1001, 1001, 2, 2),
+          ('m3', 'c1', 102, 2, 'image',  'IMAGE',          1, 1002, 1002, 1, 3),
+          ('m4', 'c1', 103, 2, 'file',   'FILE',           1, 1003, 1003, 1, 4);
+      ''');
+
+      // 跑真实 onUpgrade(6→9),触发 v7 + v8 + v9 全链路。
+      final db = AppDatabase(schema.newConnection());
+      addTearDown(() => db.close());
+      await verifier.migrateAndValidate(db, 10);
+
+      // group_members.role: 'owner'→1(OWNER)/'admin'→2(ADMIN)/其余→3(MEMBER)。
+      final members = await db.select(db.groupMembers).get();
+      expect(members, hasLength(4));
+      int roleOf(int uid) => members.singleWhere((m) => m.uid == uid).role;
+      expect(roleOf(1), 1); // owner
+      expect(roleOf(2), 2); // admin
+      expect(roleOf(3), 3); // member
+      expect(roleOf(4), 3); // unknown → ELSE MEMBER
+
+      // messages.message_type: 'TEXT_AND_IMAGE'→1,其余→0(TEXT)。
+      final msgs = await db.select(db.messages).get();
+      expect(msgs, hasLength(4));
+      int typeOf(String lid) => msgs.singleWhere((m) => m.localId == lid).messageType;
+      expect(typeOf('m1'), 1); // TEXT_AND_IMAGE → 1
+      expect(typeOf('m2'), 0); // TEXT → 0
+      expect(typeOf('m3'), 0); // IMAGE → ELSE TEXT (0)
+      expect(typeOf('m4'), 0); // FILE  → ELSE TEXT (0)
+
+      // 其余列无损:
+      expect(msgs.singleWhere((m) => m.localId == 'm1').content, 'hi');
+      expect(members.singleWhere((m) => m.uid == 1).displayName, 'Alice');
+
+      // FTS5 触发器重建(v9 BLOCKER 防御):
+      // messages 表被 rename+createTable 后,原 messages_ai/ad/au 触发器
+      // 若失效,新消息将不再同步到 messages_fts,搜索静默失命中。必须断言存在。
+      final triggers = await db.customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+        "AND name IN ('messages_ai', 'messages_ad', 'messages_au')",
+      ).get();
+      expect(triggers.map((r) => r.read<String>('name')).toSet(),
+          {'messages_ai', 'messages_ad', 'messages_au'},
+          reason: 'v9 迁移后必须保留 3 个 FTS5 同步触发器');
+    });
+
+    test('v9→v10 迁移: ai_assistant_messages 加 user_id 列并回填隔离键', () async {
+      // 从 v9 schema 起库（含遗留的无 user_id 的 ai_assistant_messages）。
+      final schema = await verifier.schemaAt(9);
+
+      // 模拟升级前遗留的 AI 助手消息（无 user_id 列）。
+      schema.rawDatabase.execute('''
+        INSERT INTO ai_assistant_messages (id, role, content, created_at, token_count)
+        VALUES
+          ('a1', 'user',      'hi a',   1000, 5),
+          ('a2', 'assistant', 'hi b',   1001, 8),
+          ('a3', 'user',      'hi c',   1002, 3);
+      ''');
+
+      // 跑真实 onUpgrade(9→10): rename→createTable→索引→回填 '0'→DROP old。
+      final db = AppDatabase(schema.newConnection());
+      addTearDown(() => db.close());
+      await verifier.migrateAndValidate(db, 10);
+
+      // 历史遗留数据回填为匿名占位 '0'(与 getCurrentUserId() 为 null 时兜底一致)。
+      final rows = await db
+          .customSelect(
+            'SELECT id, user_id, role, content, created_at, token_count '
+            'FROM ai_assistant_messages ORDER BY created_at',
+          )
+          .get();
+      expect(rows, hasLength(3));
+      expect(rows.map((r) => r.read<String>('user_id')).toSet(), {'0'},
+          reason: 'v10 迁移必须把遗留行的 user_id 回填为 0');
+      expect(rows.map((r) => r.read<String>('id')), {'a1', 'a2', 'a3'});
+      expect(rows.first.read<String>('content'), 'hi a'); // 其余列无损
+
+      // 索引 idx_ai_msg_user_created 必须存在(v10 BLOCKER 防御)。
+      final index = await db.customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'index' "
+        "AND name = 'idx_ai_msg_user_created'",
+      ).get();
+      expect(index, hasLength(1),
+          reason: 'v10 迁移后必须存在 idx_ai_msg_user_created 索引');
+    });
+
+    test('v9→v10 幂等: ai_assistant_messages_old 残留时可重跑不卡死', () async {
+      final schema = await verifier.schemaAt(9);
+
+      // 模拟上次 v10 迁移在 INSERT 阶段失败后的磁盘状态:
+      // 旧数据已落在 ai_assistant_messages_old,新空表已建,user_version 未推进。
+      schema.rawDatabase.execute('''
+        INSERT INTO ai_assistant_messages
+          (id, role, content, created_at, token_count)
+        VALUES ('x1', 'user', 'stuck', 100, 1);
+      ''');
+      schema.rawDatabase.execute(
+        'ALTER TABLE ai_assistant_messages RENAME TO ai_assistant_messages_old',
+      );
+      // 还原真实失败场景: 迁移在 createTable 前 DROP INDEX(删掉 _old 上的索引),
+      // 而 createTable 后走 CREATE INDEX IF NOT EXISTS 重建。
+      schema.rawDatabase.execute('DROP INDEX IF EXISTS idx_ai_msg_user_created');
+
+      // 再次启动进入 v10 分支,必须幂等重跑不报"表已存在"。
+      final db = AppDatabase(schema.newConnection());
+      addTearDown(() => db.close());
+      await verifier.migrateAndValidate(db, 10);
+
+      final rows = await db
+          .customSelect('SELECT id, user_id FROM ai_assistant_messages')
+          .get();
+      expect(rows, hasLength(1));
+      expect(rows.first.read<String>('id'), 'x1');
+      expect(rows.first.read<String>('user_id'), '0');
     });
 
     test('v6 部分失败恢复: friend_requests_old 残留时可重跑不卡死', () async {
@@ -147,7 +281,7 @@ void main() {
       // 守卫应检测到 friend_requests_old 残留 → 还原原始表 → 重跑迁移,不抛异常。
       final db = AppDatabase(schema.newConnection());
       addTearDown(() => db.close());
-      await verifier.migrateAndValidate(db, 8);
+      await verifier.migrateAndValidate(db, 10);
 
       final fr = await db.select(db.friendRequests).get();
       expect(fr, hasLength(1));

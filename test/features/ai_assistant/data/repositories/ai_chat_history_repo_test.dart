@@ -16,7 +16,7 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     db = AppDatabase(NativeDatabase.memory());
-    repo = AiChatHistoryRepo(db.aiAssistantMessagesDao);
+    repo = AiChatHistoryRepo(db.aiAssistantMessagesDao, '0');
   });
 
   tearDown(() async {
@@ -26,9 +26,9 @@ void main() {
   AiMessage mkUser(String content) =>
       AiMessage.create(role: AiMessageRole.user, content: content);
 
-  /// 通过 DAO 直接读取 DB（SSOT 验证）
+  /// 通过 DAO 直接读取 DB（SSOT 验证，限定测试默认 userId '0'）
   Future<List<AiMessage>> readFromDb() async {
-    final rows = await db.aiAssistantMessagesDao.getAll();
+    final rows = await db.aiAssistantMessagesDao.getAll('0');
     return rows.map((row) => AiMessage(
           id: row.id,
           role: AiMessageRole.values.firstWhere(
@@ -138,6 +138,55 @@ void main() {
         await repo.append(mkUser('m$i'));
       }
       expect(await readFromDb(), hasLength(500));
+    });
+  });
+
+  group('用户级隔离（v10 红线）', () {
+    test('两个 userId 各自 append 后互相不可见', () async {
+      final a = AiChatHistoryRepo(db.aiAssistantMessagesDao, 'user_a');
+      final b = AiChatHistoryRepo(db.aiAssistantMessagesDao, 'user_b');
+      await a.append(mkUser('from-a'));
+      await b.append(mkUser('from-b'));
+
+      final aMsgs = await a.loadAll();
+      final bMsgs = await b.loadAll();
+      expect(aMsgs, hasLength(1));
+      expect(aMsgs.first.content, 'from-a');
+      expect(bMsgs, hasLength(1));
+      expect(bMsgs.first.content, 'from-b');
+    });
+
+    test('deleteAll 按 userId 清空不误删他人', () async {
+      final a = AiChatHistoryRepo(db.aiAssistantMessagesDao, 'user_a');
+      final b = AiChatHistoryRepo(db.aiAssistantMessagesDao, 'user_b');
+      await a.append(mkUser('a1'));
+      await a.append(mkUser('a2'));
+      await b.append(mkUser('b1'));
+
+      await a.clear(); // deleteAll('user_a')
+
+      expect(await a.loadAll(), isEmpty);
+      final bMsgs = await b.loadAll();
+      expect(bMsgs, hasLength(1));
+      expect(bMsgs.first.content, 'b1');
+    });
+
+    test('FIFO 淘汰在 userId 作用域内不误删他人', () async {
+      final a = AiChatHistoryRepo(db.aiAssistantMessagesDao, 'user_a');
+      final b = AiChatHistoryRepo(db.aiAssistantMessagesDao, 'user_b');
+      // 先给 user_b 塞满 500 条，再给 user_a append 触发 a 的 FIFO
+      for (var i = 0; i < 500; i++) {
+        await b.append(mkUser('b$i'));
+      }
+      for (var i = 0; i < 500; i++) {
+        await a.append(mkUser('a$i'));
+      }
+      // a append 第 501 条应触发 a 的 FIFO，b 不受影响
+      await a.append(mkUser('a-last'));
+
+      final bMsgs = await b.loadAll();
+      expect(bMsgs, hasLength(500), reason: 'user_b 的 500 条不应被 user_a 的 FIFO 误删');
+      expect(bMsgs.first.content, 'b0');
     });
   });
 }

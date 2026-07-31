@@ -15,7 +15,11 @@ import 'dart:core' as $core;
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
+import 'admin.pbenum.dart';
+
 export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
+
+export 'admin.pbenum.dart';
 
 /// ---- admin/dead_letters 死信查询 ----
 /// 死信查询请求：分页查询死信记录，可选按状态过滤
@@ -23,7 +27,7 @@ class DeadLetterQueryReq extends $pb.GeneratedMessage {
   factory DeadLetterQueryReq({
     $core.int? page,
     $core.int? pageSize,
-    $core.String? status,
+    DeadLetterStatus? status,
   }) {
     final result = create();
     if (page != null) result.page = page;
@@ -48,7 +52,8 @@ class DeadLetterQueryReq extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..aI(1, _omitFieldNames ? '' : 'page')
     ..aI(2, _omitFieldNames ? '' : 'pageSize')
-    ..aOS(3, _omitFieldNames ? '' : 'status')
+    ..aE<DeadLetterStatus>(3, _omitFieldNames ? '' : 'status',
+        enumValues: DeadLetterStatus.values)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -89,9 +94,9 @@ class DeadLetterQueryReq extends $pb.GeneratedMessage {
   void clearPageSize() => $_clearField(2);
 
   @$pb.TagNumber(3)
-  $core.String get status => $_getSZ(2);
+  DeadLetterStatus get status => $_getN(2);
   @$pb.TagNumber(3)
-  set status($core.String value) => $_setString(2, value);
+  set status(DeadLetterStatus value) => $_setField(3, value);
   @$pb.TagNumber(3)
   $core.bool hasStatus() => $_has(2);
   @$pb.TagNumber(3)
@@ -170,7 +175,7 @@ class DeadLetterItem extends $pb.GeneratedMessage {
     $fixnum.Int64? senderUid,
     $core.String? failReason,
     $core.int? failCount,
-    $core.String? status,
+    DeadLetterStatus? status,
     $fixnum.Int64? createdAt,
   }) {
     final result = create();
@@ -205,7 +210,8 @@ class DeadLetterItem extends $pb.GeneratedMessage {
     ..aInt64(4, _omitFieldNames ? '' : 'senderUid')
     ..aOS(5, _omitFieldNames ? '' : 'failReason')
     ..aI(6, _omitFieldNames ? '' : 'failCount')
-    ..aOS(7, _omitFieldNames ? '' : 'status')
+    ..aE<DeadLetterStatus>(7, _omitFieldNames ? '' : 'status',
+        enumValues: DeadLetterStatus.values)
     ..aInt64(8, _omitFieldNames ? '' : 'createdAt')
     ..hasRequiredFields = false;
 
@@ -283,9 +289,9 @@ class DeadLetterItem extends $pb.GeneratedMessage {
   void clearFailCount() => $_clearField(6);
 
   @$pb.TagNumber(7)
-  $core.String get status => $_getSZ(6);
+  DeadLetterStatus get status => $_getN(6);
   @$pb.TagNumber(7)
-  set status($core.String value) => $_setString(6, value);
+  set status(DeadLetterStatus value) => $_setField(7, value);
   @$pb.TagNumber(7)
   $core.bool hasStatus() => $_has(6);
   @$pb.TagNumber(7)

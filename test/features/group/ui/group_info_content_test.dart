@@ -5,6 +5,7 @@ import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/features/group/providers/group_info_view_model.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/features/group/ui/group_info_content.dart';
+import 'package:nebula_flutter/generated/nebula/group/group.pbenum.dart';
 
 void main() {
   testWidgets('群资料页 点击进入群聊 应 触发 onEnterChat 回调', (tester) async {
@@ -94,7 +95,7 @@ void main() {
         groupId: 'group:55',
         username: 'alice',
         displayName: 'Alice',
-        role: 'owner',
+        role: GroupMemberRole.OWNER,
         joinedAt: 0,
       ),
       GroupMemberModel(

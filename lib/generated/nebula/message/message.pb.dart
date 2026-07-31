@@ -26,13 +26,11 @@ class PullMessagesReq extends $pb.GeneratedMessage {
     $core.String? conversationId,
     $fixnum.Int64? cursor,
     $core.int? limit,
-    $core.String? direction,
   }) {
     final result = create();
     if (conversationId != null) result.conversationId = conversationId;
     if (cursor != null) result.cursor = cursor;
     if (limit != null) result.limit = limit;
-    if (direction != null) result.direction = direction;
     return result;
   }
 
@@ -53,7 +51,6 @@ class PullMessagesReq extends $pb.GeneratedMessage {
     ..aOS(1, _omitFieldNames ? '' : 'conversationId')
     ..aInt64(2, _omitFieldNames ? '' : 'cursor')
     ..aI(3, _omitFieldNames ? '' : 'limit')
-    ..aOS(4, _omitFieldNames ? '' : 'direction')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -101,15 +98,6 @@ class PullMessagesReq extends $pb.GeneratedMessage {
   $core.bool hasLimit() => $_has(2);
   @$pb.TagNumber(3)
   void clearLimit() => $_clearField(3);
-
-  @$pb.TagNumber(4)
-  $core.String get direction => $_getSZ(3);
-  @$pb.TagNumber(4)
-  set direction($core.String value) => $_setString(3, value);
-  @$pb.TagNumber(4)
-  $core.bool hasDirection() => $_has(3);
-  @$pb.TagNumber(4)
-  void clearDirection() => $_clearField(4);
 }
 
 /// 拉取消息响应

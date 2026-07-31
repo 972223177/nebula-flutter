@@ -13,6 +13,7 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository.dart';
@@ -21,7 +22,6 @@ import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/generated/nebula/chat/chat.pb.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
-import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
 import 'package:uuid/uuid.dart';
 
@@ -109,7 +109,6 @@ class _FakeMessageRepository extends MessageRepository {
     String conversationId, {
     int cursor = 0,
     int limit = 50,
-    required String direction,
     CancelToken? cancelToken,
   }) async {
     capturedCursors.add(cursor);
@@ -445,7 +444,7 @@ void main() {
         conversationId: testConvId,
         senderUid: 0,
         content: 'first',
-        messageType: 'TEXT',
+        messageType: ChatContentType.TEXT,
         status: MessageStatus.failed,
         clientTs: serverClock.nowMs(),
       ));
@@ -486,7 +485,7 @@ void main() {
         conversationId: testConvId,
         senderUid: 0,
         content: 'ok',
-        messageType: 'TEXT',
+        messageType: ChatContentType.TEXT,
         status: MessageStatus.sent,
         clientTs: serverClock.nowMs(),
       ));

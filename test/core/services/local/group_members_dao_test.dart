@@ -5,6 +5,7 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/group/group.pb.dart' as proto;
+import 'package:nebula_flutter/generated/nebula/group/group.pbenum.dart';
 
 /// 验证 `GroupMembersDao` SSOT 行为(Phase 7 群信息完整 SSOT)。
 ///
@@ -21,7 +22,7 @@ void main() {
 
   tearDown(() async => await db.close());
 
-  GroupMemberModel mkMember(int uid, String groupId, {String? display, String role = 'member'}) {
+  GroupMemberModel mkMember(int uid, String groupId, {String? display, GroupMemberRole role = GroupMemberRole.MEMBER}) {
     return GroupMemberModel(
       uid: uid,
       groupId: groupId,
@@ -98,14 +99,14 @@ void main() {
         uid: Int64(1),
         username: 'alice',
         displayName: 'Alice Fresh',
-        role: 'member',
+        role: GroupMemberRole.MEMBER,
         joinedAt: Int64(0),
       ),
       proto.GroupMember(
         uid: Int64(3),
         username: 'carol',
         displayName: 'Carol',
-        role: 'admin',
+        role: GroupMemberRole.ADMIN,
         joinedAt: Int64(0),
       ),
     ]);
@@ -114,7 +115,7 @@ void main() {
     final list = await dao.watchByGroup('g1').firstWhere((rows) => rows.length == 2);
     expect(list.map((m) => m.uid).toSet(), equals({1, 3}));
     expect(list.firstWhere((m) => m.uid == 1).displayName, equals('Alice Fresh'));
-    expect(list.firstWhere((m) => m.uid == 3).role, equals('admin'));
+    expect(list.firstWhere((m) => m.uid == 3).role, equals(GroupMemberRole.ADMIN));
     expect(list.firstWhere((m) => m.uid == 1).updatedAtMs, equals(9999));
   });
 

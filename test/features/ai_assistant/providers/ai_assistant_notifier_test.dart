@@ -18,8 +18,29 @@ import 'package:nebula_flutter/features/ai_assistant/data/repositories/ai_chat_h
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/character_role_repo.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_partial_text_provider.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
+    show tokenManagerProvider;
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// 隔离测试用的假 TokenManager：固定返回 uid=100（与 chat_notifier_test 同构）。
+class _FakeTokenManager implements TokenManager {
+  @override
+  int? getCurrentUserId() => 0;
+  @override
+  String? getToken() => 'fake';
+  @override
+  bool hasToken() => true;
+  @override
+  bool isTokenExpired() => false;
+  @override
+  Future<void> saveToken(String t) async {}
+  @override
+  Future<void> clearToken() async {}
+  @override
+  Future<void> saveUserId(int uid) async {}
+}
 
 // ── Fakes（不引入 mockito，手动 Fake） ──
 
@@ -100,7 +121,7 @@ class FakeModelManager extends ModelManager {
 }
 
 AiChatHistoryRepo _repo(ProviderContainer c) =>
-    AiChatHistoryRepo(c.read(aiAssistantMessagesDaoProvider));
+    AiChatHistoryRepo(c.read(aiAssistantMessagesDaoProvider), '0');
 
 void main() {
   late ProviderContainer container;
@@ -122,6 +143,7 @@ void main() {
       aiAssistantMessagesDaoProvider
           .overrideWithValue(db.aiAssistantMessagesDao),
       sharedPreferencesProvider.overrideWithValue(prefs),
+      tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
     ]);
     // 保持 autoDispose notifier 活跃：必须 listen .notifier 子 provider。
     // 若只 listen 父 value provider，.notifier 子 provider 在一次 read 后会被

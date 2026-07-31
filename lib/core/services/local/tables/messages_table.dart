@@ -21,8 +21,10 @@ class Messages extends Table {
   IntColumn get msgId => integer().nullable()();
   IntColumn get senderUid => integer()();
   TextColumn get content => text().withLength(min: 1, max: 8000)();
-  TextColumn get messageType =>
-      text().withLength(min: 1, max: 16).withDefault(const Constant('TEXT'))();
+  /// 消息类型:`ChatContentType` 枚举(TEXT/TEXT_AND_IMAGE),存储枚举 `.value`
+  /// 默认值 0=ChatContentType.TEXT(写入由 DAO 显式提供,此处仅兜底)
+  IntColumn get messageType =>
+      integer().withDefault(const Constant(0))();
   IntColumn get status => integer()
       .map(const MessageStatusConverter())
       .withDefault(const Constant(0))();

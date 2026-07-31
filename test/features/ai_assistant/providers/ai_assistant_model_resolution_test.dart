@@ -23,8 +23,23 @@ import 'package:nebula_flutter/features/model_management/providers/model_provide
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nebula_flutter/core/utils/providers.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
+    show tokenManagerProvider;
+import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 
 // ── Fakes（手动 Fake，不引入 mockito） ──
+
+/// 隔离测试用的假 TokenManager：固定返回 uid=0（与 notifier_test 同构）。
+class _FakeTokenManager implements TokenManager {
+  @override
+  int? getCurrentUserId() => 0;
+  @override
+  String? getToken() => 'fake';
+  @override
+  bool hasToken() => true;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _FakeChannel extends LlmEngineChannel {
   @override
@@ -150,6 +165,7 @@ void main() {
     test('预置 id 应 直接命中 kModelScopeModels', () async {
       final c = ProviderContainer(overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
       ]);
       final result = await c.read(resolveProvider('qwen3'));
       expect(result.id, 'qwen3');
@@ -169,6 +185,7 @@ void main() {
       ]);
       final c = ProviderContainer(overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
         modelStorageRepositoryProvider.overrideWithValue(_FakeStorage(0)),
         modelScanNotifierProvider.overrideWith(() => _FakeScanNotifier(scan)),
       ]);
@@ -184,6 +201,7 @@ void main() {
     test('未知 id 且扫描未覆盖 应 按文件字节数兜底（不再返回 null）', () async {
       final c = ProviderContainer(overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
         modelScanNotifierProvider
             .overrideWith(() => _FakeScanNotifier(const ModelScanDone([]))),
         modelStorageRepositoryProvider.overrideWithValue(_FakeStorage(123)),
@@ -214,6 +232,7 @@ void main() {
         aiAssistantMessagesDaoProvider
             .overrideWithValue(db.aiAssistantMessagesDao),
         sharedPreferencesProvider.overrideWithValue(prefs),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
         modelScanNotifierProvider.overrideWith(() => _FakeScanNotifier(scan)),
         modelProviderProvider.overrideWith(() => _FakeCustomModelProvider()),
       ]);

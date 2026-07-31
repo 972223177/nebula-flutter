@@ -15,7 +15,11 @@ import 'dart:core' as $core;
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
+import 'external_service.pbenum.dart';
+
 export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
+
+export 'external_service.pbenum.dart';
 
 /// external/query_weather 请求。
 class WeatherRequest extends $pb.GeneratedMessage {
@@ -542,7 +546,7 @@ class ServiceDescriptor extends $pb.GeneratedMessage {
     $core.String? category,
     $core.String? inputSchemaJson,
     $core.String? outputSchemaJson,
-    $core.String? riskLevel,
+    RiskLevel? riskLevel,
     $core.String? version,
     $core.bool? requiresUserConsent,
   }) {
@@ -580,7 +584,8 @@ class ServiceDescriptor extends $pb.GeneratedMessage {
     ..aOS(4, _omitFieldNames ? '' : 'category')
     ..aOS(5, _omitFieldNames ? '' : 'inputSchemaJson')
     ..aOS(6, _omitFieldNames ? '' : 'outputSchemaJson')
-    ..aOS(7, _omitFieldNames ? '' : 'riskLevel')
+    ..aE<RiskLevel>(7, _omitFieldNames ? '' : 'riskLevel',
+        enumValues: RiskLevel.values)
     ..aOS(8, _omitFieldNames ? '' : 'version')
     ..aOB(9, _omitFieldNames ? '' : 'requiresUserConsent')
     ..hasRequiredFields = false;
@@ -659,9 +664,9 @@ class ServiceDescriptor extends $pb.GeneratedMessage {
   void clearOutputSchemaJson() => $_clearField(6);
 
   @$pb.TagNumber(7)
-  $core.String get riskLevel => $_getSZ(6);
+  RiskLevel get riskLevel => $_getN(6);
   @$pb.TagNumber(7)
-  set riskLevel($core.String value) => $_setString(6, value);
+  set riskLevel(RiskLevel value) => $_setField(7, value);
   @$pb.TagNumber(7)
   $core.bool hasRiskLevel() => $_has(6);
   @$pb.TagNumber(7)

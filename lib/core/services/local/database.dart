@@ -13,6 +13,8 @@ import 'daos/user_info_dao.dart';
 
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pbenum.dart';
+import 'package:nebula_flutter/generated/nebula/group/group.pbenum.dart';
+import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 import 'tables/ai_assistant_messages_table.dart';
 import 'tables/conversations_table.dart';
 import 'tables/friend_requests_table.dart';
@@ -44,6 +46,13 @@ part 'fts5_setup.dart';
 ///       (PENDING=0/ACCEPTED=1/REQUEST_REJECTED=2),与 proto/SQL DDL 一致。
 /// - v8:conversations.type 由 text 改为 int,存储 ConversationType 枚举值
 ///       (PRIVATE=1/GROUP=2,UNKNOWN=0 为哑值),与 proto/SQL DDL 一致。
+/// - v9:group_members.role 由 text 改为 int,存储 GroupMemberRole 枚举值
+///       (OWNER=1/ADMIN=2/MEMBER=3,UNKNOWN=0 为哑值);
+///       messages.messageType 由 text 改为 int,存储 ChatContentType 枚举值
+///       (TEXT=0/TEXT_AND_IMAGE=1),与 proto/SQL DDL 一致。
+/// - v10:ai_assistant_messages 新增 user_id 列,实现用户级隔离(避免账号切换
+///       历史串扰/隐私泄露),对齐 conversations 表的 user_id 隔离模式;历史数据
+///       回填匿名占位 '0',新数据由 DAO 注入真实 userId。
 @DriftDatabase(
   tables: [
     Conversations,
@@ -69,7 +78,7 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -203,6 +212,128 @@ class AppDatabase extends _$AppDatabase {
               FROM conversations_old
             ''');
             await customStatement('DROP TABLE conversations_old');
+          }
+          // v9:group_members.role 与 messages.messageType 由 text 改为 int(枚举值)。
+          // group_members.role: 'owner'→1(OWNER)/'admin'→2(ADMIN)/其余→3(MEMBER)。
+          // messages.messageType: 'TEXT_AND_IMAGE'→1,其余('TEXT'/'IMAGE'/'FILE'/'SYSTEM'/空)→0(TEXT)。
+          // 采用与 v7/v8 一致的「rename→createTable→重建索引→CASE 映射回填→DROP old」
+          // 幂等重建,并各自防御上次失败残留的 _old 表导致的"表已存在"卡死。
+          if (from < 9) {
+            // ── group_members.role ──
+            if ((await customSelect(
+              "SELECT name FROM sqlite_master "
+              "WHERE type = 'table' AND name = 'group_members_old'",
+            ).get())
+                .isNotEmpty) {
+              await customStatement('DROP TABLE IF EXISTS group_members');
+              await customStatement(
+                'ALTER TABLE group_members_old RENAME TO group_members',
+              );
+            }
+            await customStatement(
+              'ALTER TABLE group_members RENAME TO group_members_old',
+            );
+            await customStatement('DROP INDEX IF EXISTS idx_gm_group');
+            await m.createTable(groupMembers);
+            await customStatement(
+              'CREATE INDEX idx_gm_group ON group_members (group_id)',
+            );
+            await customStatement('''
+              INSERT INTO group_members
+                (group_id, uid, username, display_name, avatar_url, role,
+                 joined_at, updated_at)
+              SELECT
+                group_id, uid, username, display_name, avatar_url,
+                CASE role
+                  WHEN 'owner' THEN ${GroupMemberRole.OWNER.value}
+                  WHEN 'admin' THEN ${GroupMemberRole.ADMIN.value}
+                  ELSE ${GroupMemberRole.MEMBER.value}
+                END,
+                joined_at, updated_at
+              FROM group_members_old
+            ''');
+            await customStatement('DROP TABLE group_members_old');
+
+            // ── messages.messageType ──
+            if ((await customSelect(
+              "SELECT name FROM sqlite_master "
+              "WHERE type = 'table' AND name = 'messages_old'",
+            ).get())
+                .isNotEmpty) {
+              await customStatement('DROP TABLE IF EXISTS messages');
+              await customStatement(
+                'ALTER TABLE messages_old RENAME TO messages',
+              );
+            }
+            await customStatement(
+              'ALTER TABLE messages RENAME TO messages_old',
+            );
+            await customStatement('DROP INDEX IF EXISTS idx_msg_conv_seq');
+            await m.createTable(messages);
+            await customStatement(
+              'CREATE INDEX idx_msg_conv_seq ON messages (conversation_id, seq)',
+            );
+            await customStatement('''
+              INSERT INTO messages
+                (local_id, conversation_id, msg_id, sender_uid, content,
+                 message_type, status, client_ts, server_ts, receiver_uid, seq)
+              SELECT
+                local_id, conversation_id, msg_id, sender_uid, content,
+                CASE message_type
+                  WHEN 'TEXT_AND_IMAGE' THEN ${ChatContentType.TEXT_AND_IMAGE.value}
+                  ELSE ${ChatContentType.TEXT.value}
+                END,
+                status, client_ts, server_ts, receiver_uid, seq
+              FROM messages_old
+            ''');
+            await customStatement('DROP TABLE messages_old');
+            // FTS5 触发器重建:messages 表被 rename + createTable 后,
+            // 原 messages_ai/ad/au 触发器可能仍指向 messages_old 残留引用而失效,
+            // 重建确保新消息 INSERT/UPDATE/DELETE 能继续同步到 messages_fts。
+            // backfill 用 'rebuild' 全量替换 FTS 内容,保证与新 messages 表一致。
+            // (与 v5 tokenize 改造采用相同修复模式)
+            await Fts5Setup.create(this);
+            await Fts5Setup.backfill(this);
+          }
+          // v10:ai_assistant_messages 新增 userId 列,实现用户级隔离(避免账号切换
+          // 历史串扰/隐私泄露)。采用与 v7/v8/v9 一致的「rename→createTable→重建索引
+          // →回填→DROP old」幂等重建,防御上次失败残留的 _old 表导致的"表已存在"卡死。
+          // 历史遗留(升级前)数据无 userId,回填为匿名占位 '0'(与 chat_notifier 等
+          // getCurrentUserId() 为 null 时兜底 '0' 一致);新数据由 DAO 注入真实 userId。
+          if (from < 10) {
+            if ((await customSelect(
+              "SELECT name FROM sqlite_master "
+              "WHERE type = 'table' AND name = 'ai_assistant_messages_old'",
+            ).get())
+                .isNotEmpty) {
+              await customStatement('DROP TABLE IF EXISTS ai_assistant_messages');
+              await customStatement(
+                'ALTER TABLE ai_assistant_messages_old '
+                'RENAME TO ai_assistant_messages',
+              );
+            }
+            await customStatement(
+              'ALTER TABLE ai_assistant_messages RENAME TO ai_assistant_messages_old',
+            );
+            // rename 会把旧索引 idx_ai_msg_user_created 一并带到 _old,导致下方
+            // createTable 的 CREATE INDEX IF NOT EXISTS 因同名已存在而跳过,最终
+            // DROP 旧表时一并删除 → 新表丢失索引。先清掉残留索引。
+            await customStatement(
+              'DROP INDEX IF EXISTS idx_ai_msg_user_created',
+            );
+            await m.createTable(aiAssistantMessages);
+            await customStatement(
+              'CREATE INDEX idx_ai_msg_user_created '
+              'ON ai_assistant_messages (user_id, created_at)',
+            );
+            await customStatement('''
+              INSERT INTO ai_assistant_messages
+                (id, user_id, role, content, created_at, token_count)
+              SELECT
+                id, '0', role, content, created_at, token_count
+              FROM ai_assistant_messages_old
+            ''');
+            await customStatement('DROP TABLE ai_assistant_messages_old');
           }
         },
       );

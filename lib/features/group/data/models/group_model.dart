@@ -84,7 +84,7 @@ class GroupMemberModel {
   final String username;
   final String? displayName;
   final String? avatarUrl;
-  final String role; // owner / admin / member
+  final GroupMemberRole role; // owner / admin / member
   final int joinedAt;
 
   /// 入库时间戳(毫秒,serverClock.nowMs())— 仅供诊断("此条数据是不是过老"),
@@ -97,13 +97,13 @@ class GroupMemberModel {
     required this.username,
     this.displayName,
     this.avatarUrl,
-    this.role = 'member',
+    this.role = GroupMemberRole.MEMBER,
     required this.joinedAt,
     this.updatedAtMs = 0,
   });
 
   String get display => displayName ?? username;
-  bool get isOwner => role == 'owner';
+  bool get isOwner => role == GroupMemberRole.OWNER;
 
   // ── Proto → Domain ──
 
@@ -118,7 +118,9 @@ class GroupMemberModel {
       username: m.username,
       displayName: m.displayName.isEmpty ? null : m.displayName,
       avatarUrl: m.avatarUrl.isEmpty ? null : m.avatarUrl,
-      role: m.role.isEmpty ? 'member' : m.role,
+      role: m.role == GroupMemberRole.GROUP_MEMBER_ROLE_UNKNOWN
+          ? GroupMemberRole.MEMBER
+          : m.role,
       joinedAt: m.joinedAt.toInt(),
       updatedAtMs: updatedAtMs,
     );

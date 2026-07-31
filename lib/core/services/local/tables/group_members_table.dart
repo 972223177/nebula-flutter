@@ -46,9 +46,10 @@ class GroupMembers extends Table {
   /// 头像 URL
   TextColumn get avatarUrl => text().withLength(max: 512).nullable()();
 
-  /// 角色:owner / admin / member(字符串,非枚举,服务端原样)
-  TextColumn get role =>
-      text().withLength(min: 1, max: 16).withDefault(const Constant('member'))();
+  /// 角色:`GroupMemberRole` 枚举(owner/admin/member),存储枚举 `.value`
+  /// 默认值 3=GroupMemberRole.MEMBER(写入由 DAO 显式提供,此处仅兜底)
+  IntColumn get role =>
+      integer().withDefault(const Constant(3))();
 
   /// 入群时间(毫秒)
   IntColumn get joinedAt => integer()();

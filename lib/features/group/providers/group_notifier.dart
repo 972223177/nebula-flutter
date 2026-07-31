@@ -9,6 +9,7 @@ import '../../../core/services/local/database_provider.dart';
 import '../../../core/services/push/push_event_dispatcher.dart';
 import '../../../core/services/server_clock.dart';
 import '../../../generated/nebula/conversation/conversation.pb.dart';
+import '../../../generated/nebula/group/group.pbenum.dart';
 import '../../profile/data/models/user_info_model.dart';
 import '../data/models/group_model.dart';
 import '../data/repositories/group_repository_provider.dart';
@@ -167,7 +168,7 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
     // 操作入口(编辑群信息/解散群等)，直到调用接口才暴露 1404 权限错误。
     int? resolvedOwnerUid;
     for (final m in resp.members) {
-      if (m.role == 'owner') {
+      if (m.role == GroupMemberRole.OWNER) {
         resolvedOwnerUid = m.uid.toInt();
         break;
       }

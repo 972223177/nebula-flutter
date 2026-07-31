@@ -15,7 +15,11 @@ import 'dart:core' as $core;
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
+import 'group.pbenum.dart';
+
 export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
+
+export 'group.pbenum.dart';
 
 /// 群成员信息
 class GroupMember extends $pb.GeneratedMessage {
@@ -24,7 +28,7 @@ class GroupMember extends $pb.GeneratedMessage {
     $core.String? username,
     $core.String? displayName,
     $core.String? avatarUrl,
-    $core.String? role,
+    GroupMemberRole? role,
     $fixnum.Int64? joinedAt,
   }) {
     final result = create();
@@ -55,7 +59,8 @@ class GroupMember extends $pb.GeneratedMessage {
     ..aOS(2, _omitFieldNames ? '' : 'username')
     ..aOS(3, _omitFieldNames ? '' : 'displayName')
     ..aOS(4, _omitFieldNames ? '' : 'avatarUrl')
-    ..aOS(5, _omitFieldNames ? '' : 'role')
+    ..aE<GroupMemberRole>(5, _omitFieldNames ? '' : 'role',
+        enumValues: GroupMemberRole.values)
     ..aInt64(6, _omitFieldNames ? '' : 'joinedAt')
     ..hasRequiredFields = false;
 
@@ -115,9 +120,9 @@ class GroupMember extends $pb.GeneratedMessage {
   void clearAvatarUrl() => $_clearField(4);
 
   @$pb.TagNumber(5)
-  $core.String get role => $_getSZ(4);
+  GroupMemberRole get role => $_getN(4);
   @$pb.TagNumber(5)
-  set role($core.String value) => $_setString(4, value);
+  set role(GroupMemberRole value) => $_setField(5, value);
   @$pb.TagNumber(5)
   $core.bool hasRole() => $_has(4);
   @$pb.TagNumber(5)

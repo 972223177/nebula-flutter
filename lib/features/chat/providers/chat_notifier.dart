@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/active_chat_registry.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
@@ -22,6 +21,7 @@ import 'package:nebula_flutter/features/conversation/providers/conversation_list
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/core/utils/list_content_equality.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
+import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 import 'package:uuid/uuid.dart';
 
 // ==========================================================================
@@ -105,15 +105,16 @@ class ChatError extends ChatState {
 // 消息渲染相关字段投影(供 .distinctContent 后台比对去重用)。
 ///
 /// 仅投影影响渲染的字段(localId/msgId/senderUid/content/messageType/status/
-/// sortKey),比全字段 [listEquals] 更贴合"是否需重建"语义。枚举用 `.index` 投影
-/// 为 int,保证能安全跨 isolate 发送(Drift 每次 emit 产出全新 [MessageModel]
-/// 实例,故不能依赖元素 identity 比较)。
+/// sortKey),比全字段 [listEquals] 更贴合"是否需重建"语义。枚举统一投影为 int:
+/// Dart enum 用 `.index`(如 [MessageStatus]),protobuf enum 用 `.value`
+/// (如 [ChatContentType])。保证能安全跨 isolate 发送(Drift 每次 emit 产出
+/// 全新 [MessageModel] 实例,故不能依赖元素 identity 比较)。
 List<Object?> _messageKeys(MessageModel m) => [
       m.localId,
       m.msgId,
       m.senderUid,
       m.content,
-      m.messageType,
+      m.messageType.value,
       m.status.index,
       m.sortKey,
     ];
@@ -372,7 +373,6 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       conversationId,
       cursor: 0,
       limit: 20,
-      direction: ApiMethods.pullBackward,
       cancelToken: token,
     ).timeout(const Duration(seconds: 10));
     await _writeMessagesToDb(resp, cancelToken: token);
@@ -455,7 +455,7 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       conversationId: conversationId,
       senderUid: int.tryParse(_userId) ?? 0,
       content: content,
-      messageType: 'TEXT',
+      messageType: ChatContentType.TEXT,
       status: MessageStatus.sending,
       clientTs: now,
     );
@@ -521,7 +521,6 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
         conversationId,
         cursor: earliest.sortKey,
         limit: 20,
-        direction: ApiMethods.pullBackward,
         cancelToken: token,
       ).timeout(const Duration(seconds: 10));
 

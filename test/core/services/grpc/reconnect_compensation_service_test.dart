@@ -54,7 +54,6 @@ class FakeMessageRepository implements MessageRepository {
       String conversationId,
       int cursor,
       int limit,
-      String direction,
     })
   >
   getSeqCalls = [];
@@ -64,7 +63,6 @@ class FakeMessageRepository implements MessageRepository {
       String conversationId,
       int cursor,
       int limit,
-      String direction,
     })
   >
   pullCalls = [];
@@ -82,7 +80,6 @@ class FakeMessageRepository implements MessageRepository {
       conversationId: conversationId,
       cursor: 0,
       limit: 0,
-      direction: '',
     ));
     if (getSeqError != null) throw getSeqError!;
     return Future.value(
@@ -95,7 +92,6 @@ class FakeMessageRepository implements MessageRepository {
     String conversationId, {
     int cursor = 0,
     int limit = 50,
-    required String direction,
     CancelToken? cancelToken,
   }) {
     pullCalls.add((
@@ -103,7 +99,6 @@ class FakeMessageRepository implements MessageRepository {
       conversationId: conversationId,
       cursor: cursor,
       limit: limit,
-      direction: direction,
     ));
     if (pullError != null) throw pullError!;
     if (pullByConvFn != null) {
@@ -322,11 +317,6 @@ void main() {
       // D 任务后 pull 只在 service 步 2 调 forward(补偿 gap),不绕道 chatNotifier
       // → 2 次:conv-1 / conv-2 各 1 次 forward pull
       expect(messageRepo.pullCalls, hasLength(2));
-      expect(
-        messageRepo.pullCalls.every((c) => c.direction == 'forward'),
-        isTrue,
-        reason: '补偿只走 forward',
-      );
       // friendRepo 4 次:service 步 3 (req+list) + ContactNotifier build (req+list)
       expect(friendRepo.calls.map((c) => c.method).toList(), [
         'requests',
@@ -480,14 +470,12 @@ void main() {
 
         // D 任务后:service 步 2 只调 1 次 forward pull(补偿 gap)
         // 不再触发 chatNotifier build,所以没有 backward pull
-        expect(messageRepo.pullCalls, hasLength(1));
-        final forwardCall = messageRepo.pullCalls.first;
-        expect(forwardCall.direction, equals('forward'),
-            reason: '补偿只走 forward');
-        expect(forwardCall.conversationId, equals('conv-1'));
-        expect(forwardCall.cursor, equals(0),
+      expect(messageRepo.pullCalls, hasLength(1));
+      final call = messageRepo.pullCalls.first;
+      expect(call.conversationId, equals('conv-1'));
+        expect(call.cursor, equals(0),
             reason: 'cursor 是本地 max(seq),表空时为 0');
-        expect(forwardCall.limit, equals(50));
+        expect(call.limit, equals(50));
       },
     );
 

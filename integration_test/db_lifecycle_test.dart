@@ -1,7 +1,8 @@
 // Database 生命周期集成测试
 //
 // **目标**:
-// - 验证 NativeDatabase.memory() 启动后,schema v6 完整创建 7 张表(含 v6 新增 ai_assistant_messages)
+// - 验证 NativeDatabase.memory() 启动后,schema v10 完整创建 7 张表(含 v6 新增、
+//   v10 起带 user_id 列做用户级隔离的 ai_assistant_messages)
 // - 验证 group_members 表(群成员 SSOT)的写入 → watch → 读取全链路
 // - 这是 group_members SSOT 的端到端验证
 //
@@ -23,6 +24,7 @@ import 'package:integration_test/integration_test.dart';
 
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
+import 'package:nebula_flutter/generated/nebula/group/group.pbenum.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -45,7 +47,7 @@ void main() {
       groupId: 'g1',
       username: 'alice',
       displayName: 'Alice',
-      role: 'member',
+      role: GroupMemberRole.MEMBER,
       joinedAt: 1000,
       updatedAtMs: 0,
     ));
@@ -63,7 +65,7 @@ void main() {
       groupId: 'g1',
       username: 'alice',
       displayName: 'Alice',
-      role: 'owner',
+      role: GroupMemberRole.OWNER,
       joinedAt: 1000,
       updatedAtMs: 100,
     ));
@@ -72,7 +74,7 @@ void main() {
       groupId: 'g1',
       username: 'bob',
       displayName: 'Bob',
-      role: 'member',
+      role: GroupMemberRole.MEMBER,
       joinedAt: 2000,
       updatedAtMs: 200,
     ));
@@ -127,15 +129,17 @@ void main() {
     }
   });
 
-  test('ai_assistant_messages 表存在且可写入(v6 新增)', () async {
-    // 触发 db open 并验证 v6 新增表存在
+  test('ai_assistant_messages 表存在且可写入(v6 新增，v10 用户级隔离)', () async {
+    // 触发 db open 并验证 v6 新增表存在（v10 起含 user_id 列）
     await db.customSelect('SELECT count(*) FROM ai_assistant_messages').get();
     // 写入一条 → 读回,验证端到端可用(替代原 SP 全量序列化)
     await db.customInsert(
-      'INSERT INTO ai_assistant_messages (id, role, content, created_at, token_count) '
-      'VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO ai_assistant_messages '
+      '(id, user_id, role, content, created_at, token_count) '
+      'VALUES (?, ?, ?, ?, ?, ?)',
       variables: [
         Variable.withString('m1'),
+        Variable.withString('100'),
         Variable.withString('user'),
         Variable.withString('hello'),
         Variable.withInt(1000),
@@ -143,14 +147,58 @@ void main() {
       ],
     );
     final row = await db.customSelect(
-      'SELECT id, role, content, created_at, token_count '
+      'SELECT id, user_id, role, content, created_at, token_count '
       'FROM ai_assistant_messages WHERE id = ?',
       variables: [Variable.withString('m1')],
     ).getSingle();
     expect(row.read<String>('id'), equals('m1'));
+    expect(row.read<String>('user_id'), equals('100'));
     expect(row.read<String>('role'), equals('user'));
     expect(row.read<String>('content'), equals('hello'));
     expect(row.read<int>('created_at'), equals(1000));
     expect(row.read<int>('token_count'), equals(5));
+  });
+
+  test('ai_assistant_messages 用户级隔离(v10): 两账号互不串扰', () async {
+    // 账号 A 写一条
+    await db.customInsert(
+      'INSERT INTO ai_assistant_messages '
+      '(id, user_id, role, content, created_at, token_count) '
+      'VALUES (?, ?, ?, ?, ?, ?)',
+      variables: [
+        Variable.withString('a1'),
+        Variable.withString('user_a'),
+        Variable.withString('user'),
+        Variable.withString('from-a'),
+        Variable.withInt(2000),
+        Variable.withInt(3),
+      ],
+    );
+    // 账号 B 写一条
+    await db.customInsert(
+      'INSERT INTO ai_assistant_messages '
+      '(id, user_id, role, content, created_at, token_count) '
+      'VALUES (?, ?, ?, ?, ?, ?)',
+      variables: [
+        Variable.withString('b1'),
+        Variable.withString('user_b'),
+        Variable.withString('user'),
+        Variable.withString('from-b'),
+        Variable.withInt(3000),
+        Variable.withInt(4),
+      ],
+    );
+    // 账号 A 只能看到自己的
+    final aRows = await db.customSelect(
+      'SELECT id FROM ai_assistant_messages WHERE user_id = ?',
+      variables: [Variable.withString('user_a')],
+    ).get();
+    expect(aRows.map((r) => r.read<String>('id')).toList(), equals(['a1']));
+    // 账号 B 只能看到自己的
+    final bRows = await db.customSelect(
+      'SELECT id FROM ai_assistant_messages WHERE user_id = ?',
+      variables: [Variable.withString('user_b')],
+    ).get();
+    expect(bRows.map((r) => r.read<String>('id')).toList(), equals(['b1']));
   });
 }

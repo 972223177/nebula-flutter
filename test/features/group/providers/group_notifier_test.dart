@@ -20,6 +20,7 @@ import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
 import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/group/group.pb.dart' as proto;
+import 'package:nebula_flutter/generated/nebula/group/group.pbenum.dart';
 
 class _FakeEngine extends FakeGrpcCaller {
   _FakeEngine();
@@ -140,8 +141,8 @@ void main() {
       // 当前用户是 100，真实群主是 999。旧实现把 ownerUid 错写成当前用户，
       // 导致所有成员都被误判为群主、看到仅群主可见的入口。
       final members = [
-        proto.GroupMember(uid: Int64(100), username: 'u100', role: 'member'),
-        proto.GroupMember(uid: Int64(999), username: 'u999', role: 'owner'),
+        proto.GroupMember(uid: Int64(100), username: 'u100', role: GroupMemberRole.MEMBER),
+        proto.GroupMember(uid: Int64(999), username: 'u999', role: GroupMemberRole.OWNER),
       ];
       final repoWithMembers = _FakeGroupRepository(members: members);
       final c = ProviderContainer(overrides: [
@@ -198,7 +199,7 @@ void main() {
           uid: 200,
           groupId: 'g-test',
           username: 'bob',
-          role: 'member',
+          role: GroupMemberRole.MEMBER,
           joinedAt: 0,
         ),
       );
@@ -225,7 +226,7 @@ void main() {
           groupId: 'g1',
           uid: 100,
           username: 'me',
-          role: 'member',
+          role: GroupMemberRole.MEMBER,
           joinedAt: 0,
         ),
       );
@@ -247,7 +248,7 @@ void main() {
             uid: Int64(1),
             username: 'alice',
             displayName: 'Alice',
-            role: 'member',
+            role: GroupMemberRole.MEMBER,
             joinedAt: Int64(0),
           ),
         ]),
@@ -298,7 +299,7 @@ void main() {
           username: 'alice',
           displayName: 'Alice Fresh',
           avatarUrl: 'avatar-fresh',
-          role: 'member',
+          role: GroupMemberRole.MEMBER,
           joinedAt: Int64(0),
         ),
       ]);
@@ -326,7 +327,7 @@ void main() {
           username: 'bob',
           displayName: 'Bob Proto',
           avatarUrl: 'avatar-bob',
-          role: 'member',
+          role: GroupMemberRole.MEMBER,
           joinedAt: Int64(0),
         ),
       ]);
@@ -349,7 +350,7 @@ void main() {
           uid: Int64(1),
           username: 'alice',
           displayName: 'Alice',
-          role: 'member',
+          role: GroupMemberRole.MEMBER,
           joinedAt: Int64(0),
         ),
       ]);

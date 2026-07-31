@@ -22,15 +22,16 @@ const PullMessagesReq$json = {
     {'1': 'conversation_id', '3': 1, '4': 1, '5': 9, '10': 'conversationId'},
     {'1': 'cursor', '3': 2, '4': 1, '5': 3, '10': 'cursor'},
     {'1': 'limit', '3': 3, '4': 1, '5': 5, '10': 'limit'},
-    {'1': 'direction', '3': 4, '4': 1, '5': 9, '10': 'direction'},
+  ],
+  '9': [
+    {'1': 4, '2': 5},
   ],
 };
 
 /// Descriptor for `PullMessagesReq`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List pullMessagesReqDescriptor = $convert.base64Decode(
     'Cg9QdWxsTWVzc2FnZXNSZXESJwoPY29udmVyc2F0aW9uX2lkGAEgASgJUg5jb252ZXJzYXRpb2'
-    '5JZBIWCgZjdXJzb3IYAiABKANSBmN1cnNvchIUCgVsaW1pdBgDIAEoBVIFbGltaXQSHAoJZGly'
-    'ZWN0aW9uGAQgASgJUglkaXJlY3Rpb24=');
+    '5JZBIWCgZjdXJzb3IYAiABKANSBmN1cnNvchIUCgVsaW1pdBgDIAEoBVIFbGltaXRKBAgEEAU=');
 
 @$core.Deprecated('Use pullMessagesRespDescriptor instead')
 const PullMessagesResp$json = {
