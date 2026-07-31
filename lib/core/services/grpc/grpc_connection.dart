@@ -8,7 +8,6 @@ import '../../errors/heartbeat_failure.dart';
 import '../../utils/nebula_logger.dart';
 import '../server_clock.dart';
 import 'connection_event_bus.dart';
-import 'connection_lifecycle.dart';
 import 'connection_target.dart';
 import 'grpc_host_resolver.dart';
 import 'grpc_isolate_command.dart';
@@ -25,14 +24,30 @@ import 'reconnect_strategy.dart';
 ///   不触发离线补偿（无离线窗口，避免跨 host 串数据 / 登出后无谓重同步）。
 enum ReconnectReason { recovery, hardReset }
 
+/// 连接生命周期 phase（原独立 ConnectionLifecycle 子组件，已合并回 facade）。
+///
+/// - [initial]：从未建立过连接
+/// - [connected]：当前 channel 已 up
+/// - [dropped]：曾连上后掉线
+///
+/// 仅承载连接 phase 转移（无副作用）；副作用（广播 onConnectionEvent、
+/// 派发 ReconnectSuccessEvent、启动宽限期）由 facade 在调用转移方法后编排。
+enum LifecyclePhase {
+  initial,
+  connected,
+  dropped,
+}
+
 /// gRPC 连接层门面（facade / 编排者）。
 ///
-/// 经过拆分后，本类只负责**编排**，底层职责下沉到 4 个独立子组件：
+/// 经过拆分后，本类只负责**编排**，底层职责下沉到独立子组件：
 /// - [ConnectionTarget]    配置（host/port/默认解析）
 /// - [IsolateLifecycle]    isolate 生命周期（spawn / 握手 / 清理）
-/// - [ConnectionLifecycle] 连接状态机（[LifecyclePhase] 纯状态转移）
 /// - [ConnectionEventBus]  事件总线（7 个 typed 流 + 入站事件路由）
 /// - [ReconnectStrategy] / [GrpcReconnectHandler] 重连（已独立）
+///
+/// 连接 phase 状态机（[LifecyclePhase]）体量薄、方法本质是 facade 编排步骤，
+/// 合并回本类而非独立子组件——避免薄包装 + 跨文件跳转，且无独立单测覆盖。
 ///
 /// 所有对外 getter / 方法签名与拆分前 1:1 一致，外部调用方（grpc_caller /
 /// connection_health_monitor / connection_guard_service / 各 debug 页 / 测试）
@@ -57,7 +72,6 @@ class GrpcConnection {
 
   // ── 子组件 ──────────────────────────────────────────────────────
   final ConnectionTarget _target = ConnectionTarget();
-  final ConnectionLifecycle _lifecycle = ConnectionLifecycle();
   final ConnectionEventBus _bus = ConnectionEventBus();
   late final IsolateLifecycle _isolate = IsolateLifecycle(log: _log.info);
   late final ReconnectStrategy _strategy = ReconnectStrategy();
@@ -97,7 +111,7 @@ class GrpcConnection {
         break; // 仅记日志
 
       case ConnectionStateType.connected:
-        final isRecovery = _lifecycle.markConnected();
+        final isRecovery = _markConnected();
         _strategy.onConnected();
         if (isRecovery) {
           _bus.emitReconnectSuccess(
@@ -111,7 +125,7 @@ class GrpcConnection {
           '连接断开/出错: ${event.type.name}, '
           'message=${event.message}, ${_strategy.detail}',
         );
-        _lifecycle.markDisconnected();
+        _markDisconnected();
         if (event.isGoAway) {
           _log.info('GOAWAY 触发的 error，跳过 5s 宽限期，立即 forceReconnect');
           forceReconnect(reason: ReconnectReason.recovery);
@@ -121,7 +135,7 @@ class GrpcConnection {
 
       case ConnectionStateType.fatal:
         _log.error('收到 FATAL 事件: ${event.message}');
-        _lifecycle.markDisconnected();
+        _markDisconnected();
     }
   }
 
@@ -134,8 +148,38 @@ class GrpcConnection {
   Stream<DecodedPushEvent> get onDecodedPushEvent => _bus.onDecodedPushEvent;
   Stream<ErrorEvent> get onErrorEvent => _bus.onErrorEvent;
 
+  // ── 连接生命周期 phase（合并自原 ConnectionLifecycle 子组件） ──
+  LifecyclePhase _phase = LifecyclePhase.initial;
+
+  /// 当前是否处于 connected phase（拉取式快照）。
+  ///
+  /// 与 [onConnectionEvent] 流描述同一事实：流负责推送变化、本 getter 负责
+  /// 查询当前态。外部（grpc_caller / connection_guard_service）据此拉取当前态。
+  bool get isConnected => _phase == LifecyclePhase.connected;
+
+  /// 标记已连接，返回是否「重连恢复」（曾 connected 后 dropped 再 connected）。
+  ///
+  /// 仅当此前处于 [LifecyclePhase.dropped] 才视为恢复，触发离线补偿。
+  bool _markConnected() {
+    final isRecovery = _phase == LifecyclePhase.dropped;
+    _phase = LifecyclePhase.connected;
+    return isRecovery;
+  }
+
+  /// 标记断开（connected → dropped）。仅在已连接态有效；
+  /// [LifecyclePhase.initial] / [LifecyclePhase.dropped] 下的掉线忽略，避免重复转移。
+  void _markDisconnected() {
+    if (_phase == LifecyclePhase.connected) {
+      _phase = LifecyclePhase.dropped;
+    }
+  }
+
+  /// 硬重置：复位到初始态（登出 / 切换 host）。
+  void _resetPhaseToInitial() {
+    _phase = LifecyclePhase.initial;
+  }
+
   // ── 连接状态查询（委托子组件） ──────────────────────────────────
-  bool get isConnected => _lifecycle.isConnected;
   bool get isReconnectBlocked => _strategy.isBlocked;
   int get currentRetryCount => _strategy.currentRetryCount;
   int get hourlyRetryCount => _strategy.hourlyRetryCount;
@@ -190,7 +234,7 @@ class GrpcConnection {
     } catch (e) {
       // spawn / 握手 / send 任何一步失败都回退到未连接态，调度重连下次再试。
       _log.error('启动 GrpcIsolate 失败: $e', error: e);
-      _lifecycle.markDisconnected();
+      _markDisconnected();
       _bus.emitConnectionEvent(
         ConnectionStateEvent(type: ConnectionStateType.error, message: '$e'),
       );
@@ -232,10 +276,10 @@ class GrpcConnection {
   /// 触发 [ReconnectCompensationService] 离线补偿。
   void forceReconnect({required ReconnectReason reason}) {
     _log.info('forceReconnect(reason=${reason.name})');
-    _lifecycle.markDisconnected(); // 广播 false（connected→dropped；initial/dropped 不动）
+    _markDisconnected(); // 广播 false（connected→dropped；initial/dropped 不动）
     if (reason == ReconnectReason.hardReset) {
       // 硬重置：让随后的连接被当作"首次连接"（initial），不触发离线补偿。
-      _lifecycle.resetToInitial();
+      _resetPhaseToInitial();
     }
     _reconnectHandler.forceReconnect();
   }
@@ -316,7 +360,7 @@ class GrpcConnection {
     _strategy.dispose(); // 清理 connectivity_plus 订阅
     _isolate.sendPort?.send(const DisconnectCommand());
     await _isolate.stop();
-    _lifecycle.markDisconnected();
+    _markDisconnected();
     await _bus.close();
   }
 }
