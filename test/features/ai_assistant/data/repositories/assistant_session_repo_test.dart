@@ -1,6 +1,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/character_role_repo.dart';
 
@@ -123,6 +124,170 @@ void main() {
       expect(a, b);
       final sessions = await repo.watchSessions().first;
       expect(sessions.where((s) => s.personaId.isEmpty).length, 1);
+    });
+  });
+
+  group('会话消息持久化（Drift SSOT，H1 等价回归）', () {
+    const sessionId = 's1';
+
+    AssistantSessionMessage mkUser(String content) => AssistantSessionMessage.create(
+          userId: 'u1',
+          sessionId: sessionId,
+          role: AssistantMessageRole.user,
+          content: content,
+        );
+
+    Future<List<AssistantSessionMessage>> readFromDb(String sid) =>
+        repo.loadMessages(sid);
+
+    test('初始会话 DB 应为空', () async {
+      expect(await readFromDb(sessionId), isEmpty);
+    });
+
+    test('appendMessage 应单条 INSERT（无全表序列化）', () async {
+      await repo.appendMessage(mkUser('hello'));
+      final db1 = await readFromDb(sessionId);
+      expect(db1, hasLength(1));
+      expect(db1.first.content, 'hello');
+    });
+
+    test('多次 appendMessage 应全部持久化', () async {
+      for (var i = 0; i < 5; i++) {
+        await repo.appendMessage(mkUser('m$i'));
+      }
+      final rows = await readFromDb(sessionId);
+      expect(rows, hasLength(5));
+      expect(rows.map((m) => m.content).toList(),
+          ['m0', 'm1', 'm2', 'm3', 'm4']);
+    });
+
+    test('clearSession 应清空指定会话', () async {
+      await repo.appendMessage(mkUser('x'));
+      await repo.appendMessage(mkUser('y'));
+      await repo.clearSession(sessionId);
+      expect(await readFromDb(sessionId), isEmpty);
+    });
+
+    test('saveAll 应完全覆盖指定会话内容', () async {
+      await repo.appendMessage(mkUser('old'));
+      await repo.saveAll(sessionId, [mkUser('new1'), mkUser('new2')]);
+      final rows = await readFromDb(sessionId);
+      expect(rows, hasLength(2));
+      final contents = rows.map((m) => m.content).toList()..sort();
+      expect(contents, ['new1', 'new2']);
+    });
+
+    test('DB 即 SSOT（无 cache race）：append 后立即 loadMessages 应包含',
+        () async {
+      await repo.appendMessage(mkUser('first'));
+      final messages = await repo.loadMessages(sessionId);
+      expect(messages, hasLength(1));
+      expect(messages.first.content, 'first');
+    });
+
+    test('saveAll 后立即 loadMessages 应包含新消息', () async {
+      await repo.saveAll(sessionId, [mkUser('a'), mkUser('b')]);
+      final messages = await repo.loadMessages(sessionId);
+      expect(messages.map((m) => m.content), ['a', 'b']);
+    });
+
+    test('clearSession 后立即 loadMessages 应返回空', () async {
+      await repo.appendMessage(mkUser('x'));
+      await repo.clearSession(sessionId);
+      expect(await repo.loadMessages(sessionId), isEmpty);
+    });
+  });
+
+  group('用户级隔离（v10 红线，userId 维度）', () {
+    const sessionId = 'shared';
+
+    AssistantSessionMessage mk(String userId, String content) =>
+        AssistantSessionMessage.create(
+          userId: userId,
+          sessionId: sessionId,
+          role: AssistantMessageRole.user,
+          content: content,
+        );
+
+    test('两个 userId 各自 append 后互相不可见', () async {
+      final a = AssistantSessionRepo(
+          db.assistantSessionsDao, db.assistantPersonasDao,
+          db.assistantSessionMessagesDao, 'user_a');
+      final b = AssistantSessionRepo(
+          db.assistantSessionsDao, db.assistantPersonasDao,
+          db.assistantSessionMessagesDao, 'user_b');
+      await a.appendMessage(mk('user_a', 'from-a'));
+      await b.appendMessage(mk('user_b', 'from-b'));
+
+      final aMsgs = await a.loadMessages(sessionId);
+      final bMsgs = await b.loadMessages(sessionId);
+      expect(aMsgs, hasLength(1));
+      expect(aMsgs.first.content, 'from-a');
+      expect(bMsgs, hasLength(1));
+      expect(bMsgs.first.content, 'from-b');
+    });
+
+    test('clearSession 按 userId 清空不误删他人', () async {
+      final a = AssistantSessionRepo(
+          db.assistantSessionsDao, db.assistantPersonasDao,
+          db.assistantSessionMessagesDao, 'user_a');
+      final b = AssistantSessionRepo(
+          db.assistantSessionsDao, db.assistantPersonasDao,
+          db.assistantSessionMessagesDao, 'user_b');
+      await a.appendMessage(mk('user_a', 'a1'));
+      await a.appendMessage(mk('user_a', 'a2'));
+      await b.appendMessage(mk('user_b', 'b1'));
+
+      await a.clearSession(sessionId);
+
+      expect(await a.loadMessages(sessionId), isEmpty);
+      final bMsgs = await b.loadMessages(sessionId);
+      expect(bMsgs, hasLength(1));
+      expect(bMsgs.first.content, 'b1');
+    });
+  });
+
+  group('会话级隔离（新架构增量，sessionId 维度）', () {
+    late AssistantSessionRepo a;
+    late AssistantSessionRepo b;
+
+    setUp(() {
+      a = AssistantSessionRepo(db.assistantSessionsDao,
+          db.assistantPersonasDao, db.assistantSessionMessagesDao, 'u1');
+      b = AssistantSessionRepo(db.assistantSessionsDao,
+          db.assistantPersonasDao, db.assistantSessionMessagesDao, 'u1');
+    });
+
+    test('同一用户不同 session 互不串扰', () async {
+      await a.appendMessage(AssistantSessionMessage.create(
+          userId: 'u1', sessionId: 'sess_x',
+          role: AssistantMessageRole.user, content: 'x-msg'));
+      await b.appendMessage(AssistantSessionMessage.create(
+          userId: 'u1', sessionId: 'sess_y',
+          role: AssistantMessageRole.user, content: 'y-msg'));
+
+      final x = await a.loadMessages('sess_x');
+      final y = await b.loadMessages('sess_y');
+      expect(x, hasLength(1));
+      expect(x.first.content, 'x-msg');
+      expect(y, hasLength(1));
+      expect(y.first.content, 'y-msg');
+    });
+
+    test('clearSession 只清本会话不波及同用户其他会话', () async {
+      await a.appendMessage(AssistantSessionMessage.create(
+          userId: 'u1', sessionId: 'sess_x',
+          role: AssistantMessageRole.user, content: 'x1'));
+      await b.appendMessage(AssistantSessionMessage.create(
+          userId: 'u1', sessionId: 'sess_y',
+          role: AssistantMessageRole.user, content: 'y1'));
+
+      await a.clearSession('sess_x');
+
+      expect(await a.loadMessages('sess_x'), isEmpty);
+      final y = await b.loadMessages('sess_y');
+      expect(y, hasLength(1));
+      expect(y.first.content, 'y1');
     });
   });
 }

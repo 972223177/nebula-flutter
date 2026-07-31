@@ -7,7 +7,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_sessi
 ///
 /// ## 解耦设计
 ///
-/// 原实现耦合 [AiChatHistoryRepo]（saveAll 直写 DB），现改为纯函数风格：
+/// 纯函数风格，不依赖任何 Repository：
 /// - 输入：完整消息列表
 /// - 输出：原列表（无需压缩）或压缩后的新列表
 /// - 无副作用：调用方决定是否持久化 / 何时持久化
@@ -15,7 +15,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_sessi
 /// 调用方（[AiAssistantNotifier]）应在 `_lock.synchronized` 内执行压缩+保存，
 /// 与其他写操作串行化，避免 race。
 ///
-/// 模型基于 T7 [AssistantSessionMessage]（[AiMessage] 已废弃）。
+/// 模型基于 T7 [AssistantSessionMessage]。
 class ContextCompressor {
   final ModelManager _manager;
 

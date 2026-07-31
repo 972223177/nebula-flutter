@@ -2,8 +2,6 @@ import 'package:drift/drift.dart';
 
 /// AI 助手消息表 — Drift 表定义
 ///
-/// 字段对齐 [AiMessage]
-/// (lib/features/ai_assistant/data/models/ai_message.dart)
 /// 主键 id（UUID v4）
 ///
 /// ## 用户级隔离（v10）
@@ -11,6 +9,11 @@ import 'package:drift/drift.dart';
 /// `userId` 列把每条 AI 助手消息绑定到其产生账号，避免账号切换时历史串扰/隐私泄露。
 /// 与 `conversations` 表（v8 起）的 `user_id` 隔离模式保持一致。
 /// 所有 DAO 读写都必须带 `userId` 条件（见 [AiAssistantMessagesDao]）。
+///
+/// ## v12 兼容保留
+///
+/// 新架构消息落 `assistant_session_messages`（带 sessionId 维度）；
+/// 本表保留作为 v12 历史搬迁的安全回退源（见 [AppDatabase.migrateAiAssistantHistory]）。
 @DataClassName('AiAssistantMessageRow')
 class AiAssistantMessages extends Table {
   @override

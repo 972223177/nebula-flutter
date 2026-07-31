@@ -42,9 +42,10 @@ import 'package:nebula_flutter/features/model_management/data/models/model_info.
 ///
 /// 模型基于 T7 [AssistantPersona] / [AssistantSessionMessage]。
 ///
-/// 注：[CharacterRole] / [AiMessage] 仍由播种层（[CharacterRoleRepo]）与
-/// [LlmContextBuilder] 活跃使用，并非真正废弃——本 Notifier 自身不再直接
-/// 构造它们，但跨层复用依旧存在，清理需同步改造上述依赖。
+/// 注：[CharacterRole] 仍由播种层（[CharacterRoleRepo]）活跃使用，并非废弃。
+/// 旧 [AiMessage] 模型与 [AiChatHistoryRepo] 已在本次重构中移除，活跃链路统一
+/// 切到 [AssistantSessionMessage] / [AssistantSessionRepo]，本 Notifier 与编排层
+/// 均不再引用任何旧模型。
 ///
 /// 说明：Riverpod 3.3.2 已移除 `FamilyNotifier`，本 Notifier 改为单例
 /// [NotifierProvider]（AI 助手当前为单会话，默认 session 由 [AssistantSessionRepo]

@@ -136,7 +136,7 @@ class AssistantSessionMessage {
     );
   }
 
-  /// 估算 token 数（与 AiMessage 同算法，中文 1.5/char + 其他 0.3/char）。
+  /// 估算 token 数（中文 1.5/char + 其他 0.3/char）。
   static int _estimateTokens(String text) => estimateTokens(text);
 }
 

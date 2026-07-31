@@ -15,7 +15,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/models/character_role.
 ///
 /// ### 设计取舍
 ///
-/// 加 in-memory cache，但与 H1 不同（见 `ai_chat_history_repo.dart` 注释）：
+/// 加 in-memory cache，但与消息层不同（消息层见 [AssistantSessionRepo] 去 cache、走 Drift SSOT）：
 ///
 /// | 维度 | H1 消息（去除 cache） | H3 角色（保留 cache） |
 /// |------|---------------------|---------------------|

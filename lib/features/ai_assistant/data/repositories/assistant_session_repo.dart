@@ -25,7 +25,7 @@ abstract class AssistantSessionStore {
 ///
 /// ## 设计决策：单源 DB
 ///
-/// 同 [AiChatHistoryRepo]：移除双源 cache，所有操作直接走 DAO。
+/// 移除双源 cache，所有操作直接走 DAO（DB 即 SSOT）。
 /// Notifier 通过 `ref.watch(assistantSessionsDaoProvider).watchAll(userId)` 订阅
 /// Stream 推 UI，无需手动 loadAll。
 ///
