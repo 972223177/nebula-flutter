@@ -18,6 +18,13 @@ import 'grpc_connection.dart';
 /// ## D-18 反向构造顺序 dispose (Riverpod 隐式保证)
 /// 后构造的 Provider 先 dispose;Caller (Plan-2) watch 本 Provider 构造顺序晚于本 Provider,
 /// 故 dispose 顺序自动反向。
+///
+/// 触发时机补充：本 Provider 非 autoDispose（构造未传 isAutoDispose，默认 false），
+/// 运行期不会因无人 watch 而自动销毁，也不存在 invalidate/refresh/overrideWith 路径
+/// （已核查全仓库 0 命中）。故 `ref.onDispose(() => connection.dispose())` 注册的回调
+/// 仅在**整个 ProviderContainer 销毁（App 退出）时触发一次**，由 Riverpod 隐式保证
+/// Caller 先于 Connection dispose —— 这正满足 grpc_caller.dart 「Caller 自身不调
+/// _connection.dispose()，交由 Connection 自己的 onDispose 处理」的约定。
 final grpcConnectionProvider = Provider<GrpcConnection>((ref) {
   final connection = GrpcConnection(
     getToken: () => ref.read(tokenManagerProvider).getToken(),
