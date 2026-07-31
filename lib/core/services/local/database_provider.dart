@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'daos/ai_assistant_messages_dao.dart';
+import 'daos/assistant_personas_dao.dart';
+import 'daos/assistant_session_messages_dao.dart';
+import 'daos/assistant_sessions_dao.dart';
 import 'daos/conversations_dao.dart';
 import 'daos/friend_requests_dao.dart';
 import 'daos/friends_dao.dart';
@@ -45,4 +48,17 @@ final groupMembersDaoProvider = Provider<GroupMembersDao>(
 /// AI 助手消息改用 Drift 持久化：每条独立 INSERT，无全表序列化开销。
 final aiAssistantMessagesDaoProvider = Provider<AiAssistantMessagesDao>(
   (ref) => ref.watch(appDatabaseProvider).aiAssistantMessagesDao,
+);
+
+/// Phase 7 人格化聊天：会话 / 人格 / 会话消息 DAO Provider（均带 userId 隔离）。
+final assistantSessionsDaoProvider = Provider<AssistantSessionsDao>(
+  (ref) => ref.watch(appDatabaseProvider).assistantSessionsDao,
+);
+
+final assistantPersonasDaoProvider = Provider<AssistantPersonasDao>(
+  (ref) => ref.watch(appDatabaseProvider).assistantPersonasDao,
+);
+
+final assistantSessionMessagesDaoProvider = Provider<AssistantSessionMessagesDao>(
+  (ref) => ref.watch(appDatabaseProvider).assistantSessionMessagesDao,
 );

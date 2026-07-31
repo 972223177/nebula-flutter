@@ -4,6 +4,9 @@ import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'daos/ai_assistant_messages_dao.dart';
+import 'daos/assistant_personas_dao.dart';
+import 'daos/assistant_session_messages_dao.dart';
+import 'daos/assistant_sessions_dao.dart';
 import 'daos/conversations_dao.dart';
 import 'daos/friend_requests_dao.dart';
 import 'daos/friends_dao.dart';
@@ -16,6 +19,9 @@ import 'package:nebula_flutter/generated/nebula/friend/friend.pbenum.dart';
 import 'package:nebula_flutter/generated/nebula/group/group.pbenum.dart';
 import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 import 'tables/ai_assistant_messages_table.dart';
+import 'tables/assistant_personas_table.dart';
+import 'tables/assistant_session_messages_table.dart';
+import 'tables/assistant_sessions_table.dart';
 import 'tables/conversations_table.dart';
 import 'tables/friend_requests_table.dart';
 import 'tables/friends_table.dart';
@@ -29,10 +35,12 @@ part 'fts5_setup.dart';
 
 /// Drift 数据库入口
 ///
-/// 7 张表(Conversations / Messages / Friends / FriendRequests / UserInfos /
-///       GroupMembers / AiAssistantMessages)
-/// 7 个 DAO(ConversationsDao / MessagesDao / FriendsDao / FriendRequestsDao /
-///       UserInfoDao / GroupMembersDao / AiAssistantMessagesDao)
+/// 10 张表(Conversations / Messages / Friends / FriendRequests / UserInfos /
+///       GroupMembers / AiAssistantMessages / AssistantSessions /
+///       AssistantPersonas / AssistantSessionMessages)
+/// 10 个 DAO(ConversationsDao / MessagesDao / FriendsDao / FriendRequestsDao /
+///       UserInfoDao / GroupMembersDao / AiAssistantMessagesDao /
+///       AssistantSessionsDao / AssistantPersonasDao / AssistantSessionMessagesDao)
 /// 1 个 FTS5 virtual table(messages_fts,由 Fts5Setup 创建)
 ///
 /// **版本演进**:
@@ -53,6 +61,9 @@ part 'fts5_setup.dart';
 /// - v10:ai_assistant_messages 新增 user_id 列,实现用户级隔离(避免账号切换
 ///       历史串扰/隐私泄露),对齐 conversations 表的 user_id 隔离模式;历史数据
 ///       回填匿名占位 '0',新数据由 DAO 注入真实 userId。
+/// - v11:新增 assistant_sessions / assistant_personas / assistant_session_messages
+///       三张表(Phase 7 人格化聊天持久化 SSOT),全部带 user_id 用户级隔离,对齐
+///       v10 的隔离模式;新装用户直接建表,无历史数据回填。
 @DriftDatabase(
   tables: [
     Conversations,
@@ -62,6 +73,9 @@ part 'fts5_setup.dart';
     UserInfos,
     GroupMembers,
     AiAssistantMessages,
+    AssistantSessions,
+    AssistantPersonas,
+    AssistantSessionMessages,
   ],
   daos: [
     ConversationsDao,
@@ -71,6 +85,9 @@ part 'fts5_setup.dart';
     UserInfoDao,
     GroupMembersDao,
     AiAssistantMessagesDao,
+    AssistantSessionsDao,
+    AssistantPersonasDao,
+    AssistantSessionMessagesDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -78,7 +95,7 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -334,6 +351,27 @@ class AppDatabase extends _$AppDatabase {
               FROM ai_assistant_messages_old
             ''');
             await customStatement('DROP TABLE ai_assistant_messages_old');
+          }
+          // v11:新增 assistant_sessions / assistant_personas / assistant_session_messages
+          // 三张表(Phase 7 人格化聊天持久化 SSOT)。全部带 user_id 用户级隔离。
+          // 新装用户直接 CREATE,无历史数据回填;旧用户升级时 createTable 建空表,
+          // 后续由 Repo 注入真实 userId 写入。createTable 不建索引,需显式建 3 个索引。
+          if (from < 11) {
+            await m.createTable(assistantSessions);
+            await m.createTable(assistantPersonas);
+            await m.createTable(assistantSessionMessages);
+            await customStatement(
+              'CREATE INDEX idx_as_session_user_updated '
+              'ON assistant_sessions (user_id, updated_at)',
+            );
+            await customStatement(
+              'CREATE INDEX idx_ap_user_order '
+              'ON assistant_personas (user_id, sort_order)',
+            );
+            await customStatement(
+              'CREATE INDEX idx_asm_session_created '
+              'ON assistant_session_messages (user_id, session_id, created_at)',
+            );
           }
         },
       );
