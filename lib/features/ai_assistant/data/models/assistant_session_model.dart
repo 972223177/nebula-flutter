@@ -127,10 +127,15 @@ class AssistantSessionMessage {
   }
 
   /// 估算 token 数（与 AiMessage 同算法，中文 1.5/char + 其他 0.3/char）。
-  static int _estimateTokens(String text) {
-    final chineseChars =
-        RegExp(r'[\u4e00-\u9fff\u3400-\u4dbf]').allMatches(text).length;
-    final otherChars = text.length - chineseChars;
-    return (chineseChars * 1.5 + otherChars * 0.3).ceil();
-  }
+  static int _estimateTokens(String text) => estimateTokens(text);
+}
+
+/// 估算 token 数（与 [AssistantSessionMessage._estimateTokens] 同算法）。
+///
+/// 作为公开顶层函数供上下文管理器/检索器复用，避免重复实现 token 估算。
+int estimateTokens(String text) {
+  final chineseChars =
+      RegExp(r'[\u4e00-\u9fff\u3400-\u4dbf]').allMatches(text).length;
+  final otherChars = text.length - chineseChars;
+  return (chineseChars * 1.5 + otherChars * 0.3).ceil();
 }
