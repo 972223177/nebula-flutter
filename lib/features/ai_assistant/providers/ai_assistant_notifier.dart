@@ -1,12 +1,20 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart' show Navigator, showDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/services/llm/approval/approval_manager.dart';
+import '../../../core/services/llm/approval/approval_dialog.dart';
+import '../../../features/ai/providers/smart_reply_service_provider.dart'
+    show approvalManagerProvider;
 import '../../../core/services/llm/llm_providers.dart' show modelManagerProvider;
 import '../../../core/services/llm/model_manager.dart';
 import '../../../core/services/llm/rag/context_window_manager.dart';
 import '../../../core/services/llm/rag/retriever.dart';
+import '../../../core/widgets/top_notification.dart'
+    show globalNavigatorKeyProvider;
+import '../../../core/services/llm/core/skill_context_deps.dart' show AgentTracer;
 import '../../../core/services/local/database_provider.dart';
 import '../../../core/utils/providers.dart' show sharedPreferencesProvider;
 import '../../../features/auth/providers/auth_provider.dart'
@@ -18,9 +26,11 @@ import '../data/services/external_service_repository.dart'
     show ExternalServiceGateway, externalServiceRepositoryProvider;
 import '../data/memory/in_session_memory_store.dart';
 import '../data/services/assistant_service.dart';
+import '../data/services/assistant_llm_skill.dart';
 import '../data/services/context_compressor.dart';
 import '../data/services/llm_context_builder.dart';
 import '../providers/ai_assistant_partial_text_provider.dart';
+import '../providers/ai_assistant_tracer_provider.dart';
 import '../../model_management/data/models/model_info.dart' show modelInfoById;
 
 /// AI 助手对话 Notifier（T7 体系全量迁移版）。
@@ -52,6 +62,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   late ModelManager _modelManager;
   late LlmContextBuilder _contextBuilder;
   late ExternalServiceGateway _externalService;
+  late AgentTracer _tracer;
 
   // 当前会话
   String _sessionId = '';
@@ -92,6 +103,24 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     _modelManager = ref.watch(modelManagerProvider);
     _externalService = ref.watch(externalServiceRepositoryProvider);
     _contextBuilder = const LlmContextBuilder();
+    _tracer = ref.watch(aiAssistantTracerProvider);
+
+    // T11：审批桥接——经 globalNavigatorKeyProvider 弹 ApprovalDialog（仿
+    // smart_reply_provider），使人格化聊天首调经 ApprovalManager 决策。
+    // 涉 LLM 的 AssistantLlmSkill（involvesLLM=true）默认需审批；
+    // 全局信任 / 永久信任模式直接放行。
+    ref.read(approvalManagerProvider).dialogHandler = (call) async {
+      final navCtx = ref.read(globalNavigatorKeyProvider).currentContext;
+      if (navCtx == null) return const ApprovalRejected();
+      final decision = await showDialog<ApprovalDecision>(
+        context: navCtx,
+        builder: (_) => ApprovalDialog(
+          call: call,
+          onResult: (d) => Navigator.of(navCtx).pop(d),
+        ),
+      );
+      return decision ?? const ApprovalRejected();
+    };
 
     final userId =
         ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '0';
@@ -384,8 +413,39 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         userQuery: userQuery,
       );
 
+      // T11：审批拦截（SkillCall 挂 AssistantLlmSkill，involvesLLM=true 默认需审批）
+      _tracer.trace('assistant_llm.approve.start', data: {
+        'personaId': _currentPersona!.id,
+        'query': userQuery,
+      });
+      final approval = await ref
+          .read(approvalManagerProvider)
+          .request(SkillCall(AssistantLlmSkill.instance, {
+            'personaId': _currentPersona!.id,
+            'query': userQuery,
+          }));
+      if (approval is! ApprovalApproved) {
+        _tracer.trace('assistant_llm.approve.rejected', data: {
+          'personaId': _currentPersona!.id,
+        });
+        // 用户拒绝 → 回到就绪态，不消耗本轮推理
+        state = AiReady(
+          sessionId: _sessionId,
+          messages: List.of(_messages),
+          character: _currentPersona!,
+        );
+        return;
+      }
+      _tracer.trace('assistant_llm.approve.granted', data: {
+        'personaId': _currentPersona!.id,
+      });
+
       // 2. 流式生成
       final full = StringBuffer();
+      _tracer.trace('assistant_llm.generate.start', data: {
+        'personaId': _currentPersona!.id,
+        'maxTokens': _currentPersona!.maxTokens,
+      });
       final stream = _modelManager.generateStream(
         request.messages,
         maxTokens: _currentPersona!.maxTokens,
@@ -400,10 +460,17 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         },
         onDone: () async {
           if (_disposed || token != _idToken) return;
+          _tracer.trace('assistant_llm.generate.done', data: {
+            'personaId': _currentPersona!.id,
+          });
           await _finalizeAssistant(token, full.toString());
         },
         onError: (e) async {
           if (_disposed || token != _idToken) return;
+          _tracer.trace('assistant_llm.generate.error', data: {
+            'personaId': _currentPersona!.id,
+            'error': e.toString(),
+          });
           await _handleError(e);
         },
         cancelOnError: true,
