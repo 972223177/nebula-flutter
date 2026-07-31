@@ -46,6 +46,7 @@ void main() {
         isBuiltin: false,
         sortOrder: 0,
         createdAt: 1,
+        maxTokens: 2048,
       ));
       await messagesDao.upsert(const AssistantSessionMessageRow(
         id: 'm1',
@@ -129,6 +130,7 @@ void main() {
         isBuiltin: false,
         sortOrder: 0,
         createdAt: 1,
+        maxTokens: 2048,
       ));
       expect(await personasDao.getAll('u2'), isEmpty);
       expect(await personasDao.getAll('u1'), hasLength(1));
@@ -145,6 +147,7 @@ void main() {
         isBuiltin: true,
         sortOrder: 0,
         createdAt: 1,
+        maxTokens: 2048,
       ));
       await personasDao.upsert(const AssistantPersonaRow(
         id: 'mine',
@@ -156,6 +159,7 @@ void main() {
         isBuiltin: false,
         sortOrder: 0,
         createdAt: 1,
+        maxTokens: 2048,
       ));
       expect(await personasDao.getAll('u1'), hasLength(1));
       expect(await personasDao.getAll('0'), hasLength(1));

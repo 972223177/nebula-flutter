@@ -5,19 +5,19 @@ import '../../../../core/theme/aurora_colors.dart';
 import '../../../../core/theme/section_bg.dart';
 import '../../../../core/widgets/nebula_avatar.dart';
 import '../../../../core/widgets/nebula_sheet.dart';
-import '../../../ai_assistant/data/models/character_role.dart';
+import '../../../ai_assistant/data/models/assistant_session_model.dart';
 
 /// 角色选择底部弹窗。
 ///
 /// 软分组（plan 极光主题 C）：所有角色 tile 共享 [groupColor] + 圆角归属
 /// 形成 M3 软分组容器，替代原 [NebulaDivider.indent(64)] 硬分割线。
 class CharacterPicker extends StatelessWidget {
-  final List<CharacterRole> characters;
-  final String currentId;
-  final void Function(CharacterRole role) onSelect;
+  final List<AssistantPersona> characters;
+  final String? currentId;
+  final void Function(AssistantPersona persona) onSelect;
   final VoidCallback? onCreateTap;
-  final void Function(CharacterRole role)? onEditTap;
-  final void Function(CharacterRole role)? onDeleteTap;
+  final void Function(AssistantPersona persona)? onEditTap;
+  final void Function(AssistantPersona persona)? onDeleteTap;
 
   const CharacterPicker({
     super.key,
@@ -65,7 +65,7 @@ class CharacterPicker extends StatelessWidget {
     );
   }
 
-  void _showRoleActions(BuildContext context, CharacterRole role) {
+  void _showRoleActions(BuildContext context, AssistantPersona role) {
     final scheme = Theme.of(context).colorScheme;
     NebulaSheet.show<void>(
       context: context,
@@ -103,7 +103,7 @@ class CharacterPicker extends StatelessWidget {
 /// 软分组底色（[groupColor]）+ 圆角归属（[isFirstInGroup] /
 /// [isLastInGroup]）由调用方传入。
 class _CharacterTile extends StatelessWidget {
-  final CharacterRole role;
+  final AssistantPersona role;
   final bool isCurrent;
   final bool isFirstInGroup;
   final bool isLastInGroup;
@@ -162,7 +162,7 @@ class _CharacterTile extends StatelessWidget {
             glowOpacity: 0.28,
             glowBlur: 16,
             glowSpread: -6,
-            initials: role.icon,
+            initials: role.avatarEmoji,
             textStyle: const TextStyle(fontSize: 20),
           ),
           title: Text(role.name),

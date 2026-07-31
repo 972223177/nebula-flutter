@@ -4,6 +4,7 @@ import 'package:nebula_flutter/core/services/local/daos/assistant_sessions_dao.d
 import 'package:nebula_flutter/core/services/local/database.dart';
 
 import '../models/assistant_session_model.dart';
+import 'character_role_repo.dart';
 
 /// 会话消息持久化抽象（可测性接缝）。
 ///
@@ -78,6 +79,47 @@ class AssistantSessionRepo implements AssistantSessionStore {
 
   Future<void> deleteAllPersonas() => _personasDao.deleteAll(userId);
 
+  /// 内置人格播种（T10 全量迁移用）。
+  ///
+  /// 把 [CharacterRoleRepo.builtins] 的 5 个内置语气角色映射为
+  /// [AssistantPersona] 写入 Drift，[user_id] 固定为 `'0'`（全局共享，
+  /// 与旧 SP 内置角色语义一致）。每个 persona 沿用旧 `CharacterRole.id`
+  /// 保证升级后 currentCharacter 选择不漂。
+  ///
+  /// 幂等：仅当 `user_id='0'` 的 persona 为空时播种，避免重跑重复插入。
+  Future<void> seedBuiltinPersonas() async {
+    final existing = await _personasDao.getAll('0');
+    if (existing.isNotEmpty) return;
+    for (var i = 0; i < CharacterRoleRepo.builtins.length; i++) {
+      final role = CharacterRoleRepo.builtins[i];
+      final persona = AssistantPersona(
+        id: role.id,
+        userId: '0',
+        name: role.name,
+        description: role.description,
+        systemPrompt: role.systemPrompt,
+        avatarEmoji: role.icon,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+        isBuiltin: true,
+        sortOrder: i,
+        maxTokens: role.maxTokens,
+      );
+      await _personasDao.upsert(_personaToRow(persona));
+    }
+  }
+
+  /// 确保当前用户存在至少一个 default session（personaId=''）。
+  ///
+  /// 用于 Notifier 初始化时拿到主会话 id；无则创建一个。返回该 session id。
+  Future<String> ensureDefaultSession() async {
+    final sessions = await _sessionsDao.getAll(userId);
+    final existing = sessions.where((r) => r.personaId.isEmpty);
+    if (existing.isNotEmpty) return existing.first.id;
+    final session = AssistantSession.create(userId: userId, title: '默认会话');
+    await _sessionsDao.upsert(_sessionToRow(session));
+    return session.id;
+  }
+
   // ── 会话消息（SSOT 落盘入口，T8 MemoryStore 经此写） ──
 
   Stream<List<AssistantSessionMessage>> watchMessages(String sessionId) =>
@@ -99,6 +141,24 @@ class AssistantSessionRepo implements AssistantSessionStore {
 
   Future<void> deleteAllMessages(String sessionId) =>
       _messagesDao.deleteAll(userId, sessionId);
+
+  /// 清空指定会话的全部消息（用于「清空历史」）。
+  Future<void> clearSession(String sessionId) =>
+      _messagesDao.deleteAll(userId, sessionId);
+
+  /// 批量覆盖写入会话消息（用于历史压缩后整体落盘）。
+  ///
+  /// 采用「删旧 + 批量插」的事务语义：先删除该会话全部消息，再批量插入
+  /// [messages]，保证压缩后的窗口与 DB 完全一致（无孤儿残留）。
+  Future<void> saveAll(
+    String sessionId,
+    List<AssistantSessionMessage> messages,
+  ) async {
+    await _messagesDao.deleteAll(userId, sessionId);
+    if (messages.isNotEmpty) {
+      await _messagesDao.upsertBatch(messages.map(_messageToRow).toList());
+    }
+  }
 
   // ── 模型 ↔ Row 转换 ──
 
@@ -138,6 +198,7 @@ class AssistantSessionRepo implements AssistantSessionStore {
         createdAt: row.createdAt as int,
         isBuiltin: row.isBuiltin as bool,
         sortOrder: row.sortOrder as int,
+        maxTokens: row.maxTokens as int,
       );
 
   AssistantPersonaRow _personaToRow(AssistantPersona p) => AssistantPersonaRow(
@@ -150,6 +211,7 @@ class AssistantSessionRepo implements AssistantSessionStore {
         createdAt: p.createdAt,
         isBuiltin: p.isBuiltin,
         sortOrder: p.sortOrder,
+        maxTokens: p.maxTokens,
       );
 
   List<AssistantSessionMessage> _rowsToMessages(List<dynamic> rows) =>

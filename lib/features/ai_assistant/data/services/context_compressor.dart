@@ -1,24 +1,21 @@
 import 'package:llamadart/llamadart.dart';
 
 import '../../../../core/services/llm/model_manager.dart';
-import '../models/ai_message.dart';
+import '../models/assistant_session_model.dart';
 
 /// 上下文自动压缩器（纯函数风格：输入 messages，输出压缩后的新列表）。
 ///
 /// ## 解耦设计
 ///
-/// 原实现耦合 [AiChatHistoryRepo]（saveAll 直写 DB），导致：
-/// 1. Repository 反向被 Service 依赖（违反分层）
-/// 2. Compressor fire-and-forget 调用时与 notifier 其他操作（clearHistory
-///    等）并发，可能把已清空的列表又写回
-///
-/// 现改为纯函数风格：
+/// 原实现耦合 [AiChatHistoryRepo]（saveAll 直写 DB），现改为纯函数风格：
 /// - 输入：完整消息列表
 /// - 输出：原列表（无需压缩）或压缩后的新列表
 /// - 无副作用：调用方决定是否持久化 / 何时持久化
 ///
 /// 调用方（[AiAssistantNotifier]）应在 `_lock.synchronized` 内执行压缩+保存，
 /// 与其他写操作串行化，避免 race。
+///
+/// 模型基于 T7 [AssistantSessionMessage]（[AiMessage] 已废弃）。
 class ContextCompressor {
   final ModelManager _manager;
 
@@ -35,8 +32,8 @@ class ContextCompressor {
   /// - 硬裁剪 → 后 6 条（keepPairs=3 = 3 对 user/assistant）
   /// - 软压缩 → [system 摘要, ...后 8 条]
   /// - LLM 摘要失败 → 降级为硬裁剪
-  Future<List<AiMessage>> compressIfNeeded({
-    required List<AiMessage> messages,
+  Future<List<AssistantSessionMessage>> compressIfNeeded({
+    required List<AssistantSessionMessage> messages,
     required int maxTokens,
     required int systemPromptTokens,
   }) async {
@@ -57,7 +54,8 @@ class ContextCompressor {
   }
 
   /// 软压缩：调用 LLM 摘要旧消息，保留最近 4 轮。
-  Future<List<AiMessage>> _softCompress(List<AiMessage> messages) async {
+  Future<List<AssistantSessionMessage>> _softCompress(
+      List<AssistantSessionMessage> messages) async {
     const keepPairs = 4; // 保留最近 4 对 user/assistant
     if (messages.length <= keepPairs * 2) return messages;
 
@@ -67,9 +65,14 @@ class ContextCompressor {
 
     final summary = await _summarize(oldMessages);
     return [
-      AiMessage.create(
-        role: AiMessageRole.system,
+      AssistantSessionMessage(
+        id: 'system_summary',
+        userId: '',
+        sessionId: '',
+        role: AssistantMessageRole.system,
         content: summary,
+        tokenCount: estimateTokens(summary),
+        createdAt: oldMessages.last.createdAt,
       ),
       ...recentMessages,
     ];
@@ -78,16 +81,17 @@ class ContextCompressor {
   /// 硬裁剪：直接丢弃旧消息，保留最近 3 轮。
   ///
   /// 纯函数：返回新 sublist，不修改原 messages。
-  List<AiMessage> _hardTruncate(List<AiMessage> messages) {
+  List<AssistantSessionMessage> _hardTruncate(
+      List<AssistantSessionMessage> messages) {
     const keepPairs = 3;
     if (messages.length <= keepPairs * 2) return messages;
     return messages.sublist(messages.length - keepPairs * 2);
   }
 
   /// 调用 LLM 生成摘要。
-  Future<String> _summarize(List<AiMessage> oldMessages) async {
+  Future<String> _summarize(List<AssistantSessionMessage> oldMessages) async {
     final lines = oldMessages
-        .where((m) => m.role != AiMessageRole.system)
+        .where((m) => m.role != AssistantMessageRole.system)
         .map((m) => '${m.role.name}: ${m.content}')
         .join('\n');
     final prompt =
@@ -105,7 +109,8 @@ class ContextCompressor {
   }
 
   /// Token 估算（中文 1.5/char + 其他 0.3/char + system prompt）。
-  int _estimateTotal(List<AiMessage> messages, int systemTokens) {
+  int _estimateTotal(
+      List<AssistantSessionMessage> messages, int systemTokens) {
     int total = systemTokens;
     for (final m in messages) {
       final chineseChars =

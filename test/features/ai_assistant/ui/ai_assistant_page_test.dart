@@ -4,21 +4,36 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
-import 'package:nebula_flutter/features/ai_assistant/data/models/ai_message.dart';
-import 'package:nebula_flutter/features/ai_assistant/data/models/character_role.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_partial_text_provider.dart';
-import 'package:nebula_flutter/features/ai_assistant/providers/character_role_provider.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/ai_assistant_page.dart';
 
 /// 固定处于生成态的假 Notifier，避免引入整套推理 / 模型管理依赖。
 ///
 /// 直接覆盖 [build] 返回 [AiGenerating]，使页面渲染出消息列表 +
 /// 流式 bubble，从而可在 Widget 层验证「流式跟随」滚动行为。
-class _FakeAiNotifier extends AiAssistantNotifier {
+class _FakeAiNotifier extends AIAssistantNotifier {
   @override
-  AiChatState build() => AiGenerating(
-        messages: [AiMessage.create(role: AiMessageRole.user, content: '你好')],
+  AiChatState build() => const AiGenerating(
+        sessionId: 's1',
+        character: AssistantPersona(
+          id: 'builtin_default',
+          userId: '0',
+          name: '默认',
+          avatarEmoji: '🤖',
+          createdAt: 0,
+        ),
+        messages: [
+          AssistantSessionMessage(
+            id: 'u1',
+            userId: '0',
+            sessionId: 's1',
+            role: AssistantMessageRole.user,
+            content: '你好',
+            createdAt: 0,
+          ),
+        ],
       );
 }
 
@@ -26,14 +41,6 @@ final _longText = '流式生成内容 ' * 200; // 超出测试视口，使列表
 
 ProviderContainer _makeContainer() => ProviderContainer(overrides: [
       aiAssistantNotifierProvider.overrideWith(() => _FakeAiNotifier()),
-      currentCharacterProvider.overrideWithValue(const CharacterRole(
-        id: 'builtin_default',
-        name: '默认',
-        icon: '🤖',
-        description: '',
-        systemPrompt: '',
-        isBuiltin: true,
-      )),
     ]);
 
 ScrollController _controller(WidgetTester tester) =>

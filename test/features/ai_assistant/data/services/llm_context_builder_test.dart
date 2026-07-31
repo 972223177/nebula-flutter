@@ -8,7 +8,7 @@ void main() {
     late LlmContextBuilder builder;
 
     setUp(() {
-      builder = LlmContextBuilder();
+      builder = const LlmContextBuilder();
     });
 
     group('buildSystemPrompt', () {

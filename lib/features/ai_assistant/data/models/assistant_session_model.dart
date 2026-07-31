@@ -53,6 +53,13 @@ class AssistantPersona {
   final bool isBuiltin;
   final int sortOrder;
 
+  /// 该人格的上下文窗口硬上限（token 数）。
+  ///
+  /// 在 [AiAssistantNotifier] 压缩逻辑中作为窗口上限的"人格侧"约束，
+  /// 与运行期加载模型的真实 contextSize 取 min 作为实际压缩阈值。
+  /// 默认 2048（与 [CharacterRole.maxTokens] 历史默认值对齐）。
+  final int maxTokens;
+
   const AssistantPersona({
     required this.id,
     required this.userId,
@@ -63,6 +70,7 @@ class AssistantPersona {
     required this.createdAt,
     this.isBuiltin = false,
     this.sortOrder = 0,
+    this.maxTokens = 2048,
   });
 
   factory AssistantPersona.create({
@@ -73,6 +81,7 @@ class AssistantPersona {
     String avatarEmoji = '',
     bool isBuiltin = false,
     int sortOrder = 0,
+    int maxTokens = 2048,
   }) {
     return AssistantPersona(
       id: const Uuid().v4(),
@@ -84,6 +93,7 @@ class AssistantPersona {
       createdAt: DateTime.now().millisecondsSinceEpoch,
       isBuiltin: isBuiltin,
       sortOrder: sortOrder,
+      maxTokens: maxTokens,
     );
   }
 }

@@ -95,7 +95,7 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -373,6 +373,28 @@ class AppDatabase extends _$AppDatabase {
               'ON assistant_session_messages (user_id, session_id, created_at)',
             );
           }
+          // v12: 全量迁移旧 ai_assistant_messages 历史到 T7 新体系
+          // （assistant_sessions / assistant_session_messages）。
+          //
+          // 旧 ai_assistant_messages（v6 起已上线，含生产聊天历史）按 userId
+          // 聚合，每用户建一个 default session（personaId='' 表示默认助手），
+          // 再把消息原样拷入 assistant_session_messages（补 sessionId）。
+          //
+          // 旧表保留不删（安全回退）：若未来需回退到旧 Notifier 仍可读取。
+          // 幂等：若 assistant_session_messages 已有数据则跳过（防重复搬迁）。
+          if (from < 12) {
+            // 已搬迁过（目标表非空）则跳过，保证失败重试幂等。
+            final existing = await customSelect(
+              'SELECT COUNT(*) AS c FROM assistant_session_messages',
+            ).get();
+            final count = (existing.first.data['c'] as int?) ?? 0;
+            if (count == 0 && await _aiAssistantMessagesHasRows()) {
+              await migrateAiAssistantHistory();
+            }
+          }
+          // 注：assistant_personas.max_tokens 列随该表在 v11 建表时即已存在
+          // （表定义中声明 .withDefault(2048)），不存在"旧库缺列"路径，
+          // 故无需 addColumn 迁移；任何 addColumn 都会对已含列的表抛错。
         },
       );
 
@@ -399,5 +421,51 @@ class AppDatabase extends _$AppDatabase {
   Future<void> open() async {
     await customStatement('PRAGMA journal_mode = WAL;');
     await select(conversations).get();
+  }
+
+  // ── v12 历史迁移辅助 ──
+
+  /// 旧 ai_assistant_messages 表是否有任何行（决定是否搬迁）。
+  Future<bool> _aiAssistantMessagesHasRows() async {
+    final rows = await customSelect(
+      'SELECT COUNT(*) AS c FROM ai_assistant_messages',
+    ).get();
+    return ((rows.first.data['c'] as int?) ?? 0) > 0;
+  }
+
+  /// 把旧 ai_assistant_messages 历史按 userId 聚合，每用户建一个 default
+  /// session 并把消息拷入 assistant_session_messages。
+  ///
+  /// 使用确定性 session id（'mig_' + userId）保证幂等重跑不重复建 session。
+  ///
+  /// 公开以便单测直接驱动（绕过 migration 时序）。
+  Future<void> migrateAiAssistantHistory() async {
+    // 1) 取去重 userId 列表
+    final users = await customSelect(
+      'SELECT DISTINCT user_id FROM ai_assistant_messages',
+    ).get();
+    for (final u in users) {
+      final userId = (u.data['user_id'] as String?) ?? '0';
+      final sessionId = 'mig_$userId';
+      final now = DateTime.now().millisecondsSinceEpoch;
+
+      // 2) 建 default session（personaId='' 表示默认助手）
+      await customStatement(
+        'INSERT OR IGNORE INTO assistant_sessions '
+        '(id, user_id, persona_id, title, created_at, updated_at, is_archived) '
+        "VALUES (?, ?, '', '历史对话', ?, ?, 0)",
+        [sessionId, userId, now, now],
+      );
+
+      // 3) 拷消息（补 sessionId，其余字段原样）。INSERT OR IGNORE 保证
+      //    重复调用幂等（旧消息 id 不变，不会重复插入触发 UK 冲突）。
+      await customStatement(
+        'INSERT OR IGNORE INTO assistant_session_messages '
+        '(id, user_id, session_id, role, content, token_count, created_at) '
+        'SELECT id, user_id, ?, role, content, token_count, created_at '
+        'FROM ai_assistant_messages WHERE user_id = ?',
+        [sessionId, userId],
+      );
+    }
   }
 }

@@ -31,4 +31,7 @@ class AssistantPersonas extends Table {
   IntColumn get createdAt => integer()();
   BoolColumn get isBuiltin => boolean().withDefault(const Constant(false))();
   IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+  // 上下文窗口硬上限（token 数），对齐 AssistantPersona.maxTokens。
+  // 默认 2048 与 CharacterRole.maxTokens 历史默认值对齐。
+  IntColumn get maxTokens => integer().withDefault(const Constant(2048))();
 }

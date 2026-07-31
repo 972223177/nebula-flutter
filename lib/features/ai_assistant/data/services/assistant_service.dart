@@ -283,7 +283,10 @@ class AssistantService {
     return result;
   }
 
-  /// 写入用户消息并刷新易失记忆（单源落盘由 memoryStore.append 负责）。
+  /// 写入用户消息并刷新易失记忆。
+  ///
+  /// 落盘由 [memoryStore.append] 内部经 [sessionRepo] 单源完成
+  /// （[InSessionMemoryStore] 已与 [sessionRepo] 绑定，禁止双源漂移）。
   Future<AssistantSessionMessage> recordUserMessage({
     required AssistantSessionMessage message,
   }) async {
@@ -292,6 +295,8 @@ class AssistantService {
   }
 
   /// 写入助手消息并刷新易失记忆（[toolEnriched] 为工具回填后的最终内容）。
+  ///
+  /// 落盘由 [memoryStore.append] 内部经 [sessionRepo] 单源完成。
   Future<AssistantSessionMessage> recordAssistantMessage({
     required AssistantSessionMessage message,
     String? toolEnriched,

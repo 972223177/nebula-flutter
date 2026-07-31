@@ -1,6 +1,8 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 
 /// 外部服务（天气 / 网页搜索 / 服务发现与通用调用）Repository。
@@ -126,3 +128,12 @@ class ExternalServiceRepository implements ExternalServiceGateway {
         .then((resp) => resp.resultJson);
   }
 }
+
+/// 外部服务仓库 Provider（依赖 [grpcCodecProvider]）。
+///
+/// [AIAssistantNotifier] 经此获取 [ExternalServiceGateway] 注入 [AssistantService]，
+/// 用于 AI 助手的天气 / 搜索等 Agent 工具调用。测试可 override 为 Fake 实现，
+/// 避免构造 [GrpcCodec] / 发起真实请求。
+final externalServiceRepositoryProvider = Provider<ExternalServiceGateway>(
+  (ref) => ExternalServiceRepository(ref.watch(grpcCodecProvider)),
+);

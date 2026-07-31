@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
-import 'package:nebula_flutter/features/ai_assistant/data/models/ai_message.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/context_compressor.dart';
 
 /// ContextCompressor 纯函数测试。
@@ -28,10 +28,12 @@ class _FakeModelManager implements ModelManager {
 
 ContextCompressor newCompressor() => ContextCompressor(_FakeModelManager());
 
-AiMessage mkMsg(String content, {int idx = 0}) {
-  return AiMessage(
+AssistantSessionMessage mkMsg(String content, {int idx = 0}) {
+  return AssistantSessionMessage(
     id: 'm$idx',
-    role: AiMessageRole.user,
+    userId: 'u1',
+    sessionId: 's1',
+    role: AssistantMessageRole.user,
     content: content,
     createdAt: idx * 1000,
     tokenCount: 5,
@@ -97,7 +99,7 @@ void main() {
   });
 
   group('ContextCompressor 返回纯数据', () {
-    test('返回 List<AiMessage> 不是 db 相关类型', () async {
+    test('返回 List<AssistantSessionMessage> 不是 db 相关类型', () async {
       final compressor = newCompressor();
       final messages = List.generate(20, (i) => mkMsg('y' * 50, idx: i));
       final result = await compressor.compressIfNeeded(
@@ -105,9 +107,9 @@ void main() {
         maxTokens: 1,
         systemPromptTokens: 0,
       );
-      expect(result, isA<List<AiMessage>>());
+      expect(result, isA<List<AssistantSessionMessage>>());
       for (final m in result) {
-        expect(m, isA<AiMessage>());
+        expect(m, isA<AssistantSessionMessage>());
       }
     });
 

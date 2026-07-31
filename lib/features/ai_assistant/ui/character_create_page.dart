@@ -6,14 +6,16 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/aurora_colors.dart';
 import '../../../core/widgets/nebula_app_bar.dart';
 import '../../../core/widgets/nebula_scaffold.dart';
-import '../data/models/character_role.dart';
-import '../providers/character_role_provider.dart';
+import '../../../features/auth/providers/auth_provider.dart'
+    show tokenManagerProvider;
+import '../data/models/assistant_session_model.dart';
+import '../providers/persona_provider.dart';
 
-/// 自定义角色创建/编辑页。
+/// 自定义角色（人格）创建/编辑页（T7 体系：基于 AssistantPersona）。
 class CharacterCreatePage extends ConsumerStatefulWidget {
-  final CharacterRole? editRole; // null = 创建模式
+  final AssistantPersona? editPersona; // null = 创建模式
 
-  const CharacterCreatePage({super.key, this.editRole});
+  const CharacterCreatePage({super.key, this.editPersona});
 
   @override
   ConsumerState<CharacterCreatePage> createState() =>
@@ -26,47 +28,29 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
   late final TextEditingController _promptCtrl;
   String _selectedEmoji = '🤖';
   bool _valid = false;
-  // 仅在字段被用户触碰过（输入/失焦）后才展示 errorText，避免全新表单一打开就报红。
   bool _nameTouched = false;
   bool _promptTouched = false;
 
   static const _emojis = [
-    '🤖',
-    '🥶',
-    '📚',
-    '💫',
-    '😏',
-    '🤗',
-    '😎',
-    '🧐',
-    '🥳',
-    '😇',
-    '🤓',
-    '🦊',
-    '🐱',
-    '🐶',
-    '🦄',
-    '🐼',
-    '🌟',
-    '🔥',
-    '💡',
-    '🎯',
+    '🤖', '🥶', '📚', '💫', '😏', '🤗', '😎', '🧐', '🥳', '😇',
+    '🤓', '🦊', '🐱', '🐶', '🦄', '🐼', '🌟', '🔥', '💡', '🎯',
   ];
 
   @override
   void initState() {
     super.initState();
-    _nameCtrl = TextEditingController(text: widget.editRole?.name ?? '');
-    _descCtrl = TextEditingController(text: widget.editRole?.description ?? '');
-    _promptCtrl = TextEditingController(
-      text: widget.editRole?.systemPrompt ?? '',
-    );
-    if (widget.editRole != null) {
-      _selectedEmoji = widget.editRole!.icon;
+    _nameCtrl =
+        TextEditingController(text: widget.editPersona?.name ?? '');
+    _descCtrl =
+        TextEditingController(text: widget.editPersona?.description ?? '');
+    _promptCtrl =
+        TextEditingController(text: widget.editPersona?.systemPrompt ?? '');
+    if (widget.editPersona != null) {
+      _selectedEmoji = widget.editPersona!.avatarEmoji;
     }
     _nameCtrl.addListener(_validate);
     _promptCtrl.addListener(_validate);
-    _validate(); // 预填（编辑模式）时立即纠正 _valid，避免保存按钮误禁用
+    _validate();
   }
 
   void _markNameTouched() {
@@ -95,43 +79,28 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
   }
 
   Future<void> _save() async {
-    final role = CharacterRole(
-      id: widget.editRole?.id ?? const Uuid().v4(),
+    final userId = ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ??
+        '0';
+    final persona = AssistantPersona(
+      id: widget.editPersona?.id ?? const Uuid().v4(),
+      userId: userId,
       name: _sanitize(_nameCtrl.text.trim()),
-      icon: _selectedEmoji,
+      createdAt: widget.editPersona?.createdAt ??
+          DateTime.now().millisecondsSinceEpoch,
+      avatarEmoji: _selectedEmoji,
       description: _sanitize(_descCtrl.text.trim()),
       systemPrompt: _sanitizePrompt(_promptCtrl.text.trim()),
       isBuiltin: false,
+      sortOrder: widget.editPersona?.sortOrder ?? 0,
+      maxTokens: widget.editPersona?.maxTokens ?? 2048,
     );
 
-    final repo = ref.read(characterRoleRepoProvider);
-    final isEdit = widget.editRole != null;
-
-    final bool success;
-    if (isEdit) {
-      success = await repo.update(role);
-    } else {
-      // 创建模式必须落库：原实现漏调 addCustom，导致新建角色无法持久化。
-      await repo.addCustom(role);
-      success = true; // addCustom 仅在 SP 写入失败时无效（不影响 UI）
-    }
-
+    final repo = ref.read(assistantSessionRepoProvider);
+    await repo.upsertPersona(persona);
     if (!mounted) return;
 
-    if (!success) {
-      // race 窗口：用户在 createPage 编辑期间，另一个流程（理论）删除了该角色
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('该角色已不存在，无法保存修改'),
-          duration: Duration(seconds: 3),
-        ),
-      );
-      // 不 pop — 用户在 prompt 查看错误信息
-      return;
-    }
-
-    // 返回创建/编辑后的角色，便于调用方（角色选择面板）自动切换。
-    Navigator.of(context).pop(role);
+    // 返回创建/编辑后的人格，便于调用方（角色选择面板）自动切换。
+    Navigator.of(context).pop(persona);
   }
 
   String _sanitize(String text) {
@@ -150,11 +119,9 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    // 终极扫尾: 与 phase 21 ai_assistant_page 模式一致——暗色下用 seedDeep 主场，
-    // light 保持 scheme.surface（M3 规范）。
     final auroraColors = theme.extension<AuroraColors>();
     final isDark = theme.brightness == Brightness.dark;
-    final isEdit = widget.editRole != null;
+    final isEdit = widget.editPersona != null;
 
     return NebulaScaffold(
       backgroundColor: isDark && auroraColors != null
@@ -163,7 +130,10 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
       appBar: NebulaAppBar(
         titleText: isEdit ? '编辑角色' : '创建角色',
         actions: [
-          TextButton(onPressed: _valid ? _save : null, child: const Text('保存')),
+          TextButton(
+            onPressed: _valid ? _save : null,
+            child: const Text('保存'),
+          ),
         ],
       ),
       body: SingleChildScrollView(
@@ -171,7 +141,6 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Emoji 选择
             Text('图标', style: Theme.of(context).textTheme.titleSmall),
             AppSpacing.gapSm,
             Wrap(
@@ -185,9 +154,6 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
                     width: 48,
                     height: 48,
                     decoration: BoxDecoration(
-                      // emoji 选中态全栈级派生：暗色下走 onDeep@0.16
-                      // （leading 容器已激活同源），未选中保持 surfaceContainerHighest
-                      // （M3 规范骨架色不动）。light 完全保持 M3 规范。
                       color: selected
                           ? (isDark && auroraColors != null
                               ? auroraColors.onDeep.withValues(alpha: 0.16)
@@ -204,7 +170,6 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
             ),
             AppSpacing.gapMd,
 
-            // 名称
             TextField(
               controller: _nameCtrl,
               maxLength: 10,
@@ -220,7 +185,6 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
             ),
             AppSpacing.gapSm,
 
-            // 描述
             TextField(
               controller: _descCtrl,
               maxLength: 30,
@@ -231,7 +195,6 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
             ),
             AppSpacing.gapMd,
 
-            // System Prompt
             Text(
               'System Prompt（必填，≤2000 字）',
               style: Theme.of(context).textTheme.titleSmall,
