@@ -126,10 +126,13 @@ class GrpcCaller {
     this._overflowStrategy = BufferOverflowStrategy.rejectNew,
   }) {
     // 构造末尾同步启动 4 个订阅 (D-08/D-17/D-01)。
-    // 失败时回滚已建 subscription 避免泄漏 (Pitfall #6)。
+    // 失败时回滚已建 subscription 避免泄漏 (Pitfall #6)：catch 用 subs 列表只 cancel
+    // 已成功建立的订阅——此时 late final 字段可能尚未全部初始化，不能调 _cancelAll
+    // 实例方法（会触 LateInitializationError）。
     // 注: Dart 自动剥离 `_` 前缀,外部调用仍用 `connection:` / `getToken:`。
+    // subs 在 try 外声明,供 catch 回滚已建立的订阅（此时 late final 字段可能未全初始化）。
+    final subs = <StreamSubscription<dynamic>>[];
     try {
-      final subs = <StreamSubscription<dynamic>>[];
       _responseSub = _connection.onResponseEvent.listen(_onResponseEvent);
       subs.add(_responseSub);
       _pushSub = _connection.onDecodedPushEvent.listen(_onPushEvent);
@@ -154,16 +157,24 @@ class GrpcCaller {
       // onConnectionEvent 覆盖，避免双流重复处理 connected）。
       _eventSub = _connection.onConnectionEvent.listen(_onConnectionEvent);
       subs.add(_eventSub);
-      // 全部成功: 清空追踪列表
-      subs.clear();
-
-      // D-09a: TTL Timer 延迟到首次 buffer 请求时启动（_ensureTtlTimer）
-      // 避免构造时即启动 Timer 在测试中泄漏（widget_test 不调 dispose）
     } catch (e, st) {
       _log.error('GrpcCaller 构造失败: $e', error: e, stackTrace: st);
-      // 不需要显式 cancel: 构造失败时本对象无引用, Stream 持有者消失后
-      // 订阅会自然终止。Caller 实例不会被外部持有,垃圾回收即可清理。
+      // 真实回滚：cancel 已成功建立的订阅，避免泄漏（Caller 实例可能在 facade
+      // 持有下继续存活，不会因"无引用"被 GC 自然清理）。
+      _cancelAll(subs);
       rethrow;
+    }
+  }
+
+  /// 取消一组订阅（构造失败回滚 + dispose 复用）。
+  ///
+  /// 纯 cancel 逻辑，不含任何状态判断——调用方负责确保传入的订阅已初始化。
+  /// 构造 catch 传 [subs] 局部列表（只含成功建立的，规避 late final 未初始化）；
+  /// dispose 传 4 个实例字段（此时已 fully constructed）。
+  /// 不 await cancel 的 Future——fire-and-forget 即可，无副作用。
+  void _cancelAll(Iterable<StreamSubscription<dynamic>> subs) {
+    for (final s in subs) {
+      s.cancel();
     }
   }
 
@@ -346,11 +357,11 @@ class GrpcCaller {
   /// 销毁 Caller。
   ///
   /// D-18 dispose 流程 (5 步):
-  /// 1. cancel _stateSub
-  /// 2. cancel 3 个 inbound subscription (_responseSub / _pushSub / _errorSub)
-  /// 3. drain pool (Future 不挂起)
-  /// 4. close 3 inbound controller
-  /// 5. close _subscribers controllers + clear + mark _disposed
+  /// 1. cancel 4 个订阅 (_responseSub / _pushSub / _errorSub / _eventSub)，复用
+  ///    [_cancelAll]（与构造失败回滚同一逻辑）
+  /// 2. drain pool (Future 不挂起)
+  /// 3. close 3 inbound controller
+  /// 4. close _subscribers controllers + clear + mark _disposed
   ///
   /// 注: 不调 _connection.dispose() — Connection 由 grpcConnectionProvider
   /// 自己的 `ref.onDispose` 处理 (D-18 反向构造顺序, Riverpod 自动保证 Caller 先 dispose)。
@@ -412,13 +423,9 @@ class GrpcCaller {
     _ttlTimer?.cancel();
     _ttlTimer = null;
 
-    // 步骤 1: cancel _eventSub (onConnectionEvent，统一处理 connected/disconnect)
-    await _eventSub.cancel();
-
-    // 步骤 2: cancel 3 个 inbound subscription
-    await _responseSub.cancel();
-    await _pushSub.cancel();
-    await _errorSub.cancel();
+    // 步骤 1: cancel 4 个订阅（复用 _cancelAll，与构造失败回滚同一逻辑）
+    // 顺序保持语义: 先断事件入口 (_eventSub)，再断 3 个 inbound 数据订阅。
+    _cancelAll([_eventSub, _responseSub, _pushSub, _errorSub]);
 
     // 步骤 3: drain pool + sendBuffer
     // 行为与 Plan-1 Connection._cleanupIsolate 等价:
