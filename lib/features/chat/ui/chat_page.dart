@@ -97,13 +97,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
   ///
   /// 键盘互斥：展开面板时收起键盘（`FocusScope.unfocus`），panel 占用键盘位置
   /// 把输入框顶上去；收起面板时焦点回输入框（唤起键盘）。
+  ///
+  /// 用 `ref.read` 每次取当前活跃 notifier，而非缓存的 `_smartReplyNotifier`：
+  /// provider 是 autoDispose，ChatPage 初始 ChatLoading 阶段 line 276 的 watch
+  /// 未建立时 provider 可能被 dispose 重建，缓存的旧实例 `ref.mounted=false`，
+  /// 导致 `openPanel`/`closePanel` 静默失效（不触发生成、panelOpen 恒 false）。
   void _toggleAiPanel() {
-    debugPrint('[SmartReply] _toggleAiPanel: open=${_aiPanelOpen.value} '
-        'notifier=${_smartReplyNotifier != null ? 'ok' : 'NULL'}');
     if (_aiPanelOpen.value) {
       _collapseAiPanel(keepFocus: false);
     } else {
-      _smartReplyNotifier?.openPanel();
+      ref.read(smartReplyProvider(widget.conversationId).notifier).openPanel();
       _aiPanelOpen.value = true;
       FocusScope.of(context).unfocus();
     }
@@ -115,7 +118,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   void _collapseAiPanel({bool keepFocus = true}) {
     if (_aiPanelOpen.value) {
       _aiPanelOpen.value = false;
-      _smartReplyNotifier?.closePanel();
+      ref.read(smartReplyProvider(widget.conversationId).notifier).closePanel();
     }
     if (keepFocus) {
       _inputFocusNode?.requestFocus();

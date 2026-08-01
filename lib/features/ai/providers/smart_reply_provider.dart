@@ -178,7 +178,6 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     // 此处强制读最新草稿，避免一直停在 Idle 不生成）。
     if (_mode == ReplyMode.inputPolish) {
       final fresh = ref.read(chatInputControllerProvider(conversationId)).text;
-      _log.info('generate: mode=inputPolish lastInput=<${_lastInput ?? 'null'}> fresh=<$fresh>');
       if (fresh.trim().isNotEmpty) {
         _lastInput = fresh;
       }
@@ -593,7 +592,6 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     if (!ref.mounted) return;
     _panelOpen = true;
     _lastInput = ref.read(chatInputControllerProvider(conversationId)).text;
-    _log.info('openPanel: lastInput=<${_lastInput ?? 'null'}> mode=$_mode');
     _fallbackModeIfNeeded();
     refresh();
   }
@@ -663,7 +661,6 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _polishStyle = s;
     // 兜底：从 controller 同步最新草稿到 _lastInput（防止 controller 实例变化
     // / setInput 路径未触发导致 _lastInput 失同步，切风格后停在 Idle 不生成）。
-    _log.info('setPolishStyle: style=${s?.name} mode=$_mode panelOpen=$_panelOpen lastInput=<${_lastInput ?? 'null'}>');
     if (_mode == ReplyMode.inputPolish && _panelOpen) {
       final fresh = ref.read(chatInputControllerProvider(conversationId)).text;
       if (fresh.trim().isNotEmpty) _lastInput = fresh;
