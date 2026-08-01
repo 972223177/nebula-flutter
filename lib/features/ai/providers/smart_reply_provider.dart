@@ -425,8 +425,11 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       state = SmartReplyModelLoading(ModelLoadStage.oomRetry, _mode, _polishStyle);
     } on TimeoutException {
       state = SmartReplyError('生成超时', _mode, _polishStyle, _genElapsed());
-    } on Object catch (e) {
-      state = SmartReplyError('$e', _mode, _polishStyle, _genElapsed());
+    } on Object catch (e, st) {
+      // 真实异常通过 logger 完整输出（含堆栈），便于排查 Native 层问题。
+      _log.error('润色执行异常', error: e, stackTrace: st);
+      // 面向用户给出友好文案，不直接暴露底层 LlamaException/Native 错误。
+      state = SmartReplyError('润色失败，请稍后重试', _mode, _polishStyle, _genElapsed());
     }
   }
 
@@ -452,11 +455,14 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         // 终态一次性产出：listen 仅累积结果，保持 Loading，待 onDone 转 Ready。
         _currentResult = result;
       },
-      onError: (e) {
+      onError: (e, st) {
         _timeout?.cancel();
         _timeout = null;
         if (!ref.mounted || !_panelOpen) return;
-        state = SmartReplyError('$e', _mode, _polishStyle, _genElapsed());
+        // 真实异常通过 logger 完整输出（含堆栈）。
+        _log.error('回复生成异常', error: e, stackTrace: st);
+        // 面向用户给出友好文案。
+        state = SmartReplyError('生成失败，请稍后重试', _mode, _polishStyle, _genElapsed());
       },
       onDone: () {
         _timeout?.cancel();

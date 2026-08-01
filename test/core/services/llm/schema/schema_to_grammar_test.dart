@@ -36,6 +36,19 @@ void main() {
     expect(g, contains('"}"'));
   });
 
+  test('枚举作为对象字段时 | 必须括号分组（根因回归）', () {
+    // 回归：之前生成的 `: "formal" | "casual"` 中 `|` 与外层对象序列冲突，
+    // 会让 llama.cpp 编译 grammar 失败（failed to initialize the requested
+    // grammar sampler）。必须用括号把枚举分支框住。
+    final g = SchemaToGrammar.toGBNF(_polishSchema);
+    final toneIdx = g.indexOf('tone');
+    final nextColon = g.indexOf(':', toneIdx);
+    final afterColon = g.substring(nextColon + 1).trim();
+    expect(afterColon, startsWith('('),
+        reason: '枚举字段取值应以括号分组，避免 | 提升优先级破坏对象规则');
+    expect(afterColon, contains('|'));
+  });
+
   test('PolishSkill outputSchema 端到端生成非空 GBNF', () {
     final g = SchemaToGrammar.toGBNF(_polishSchema);
     expect(g, isNotEmpty);
@@ -55,9 +68,9 @@ void main() {
           'root ::= [0-9]+ ("." [0-9]+)?');
     });
 
-    test('SchemaBool → "true" | "false"', () {
+    test('SchemaBool → ( "true" | "false" )', () {
       expect(SchemaToGrammar.toGBNF(const SchemaBool()),
-          'root ::= "true" | "false"');
+          'root ::= ( "true" | "false" )');
     });
   });
 }

@@ -39,12 +39,17 @@ class SchemaToGrammar {
     return '"{" ${parts.join(' ')} "}"';
   }
 
-  /// 枚举文法：各取值字面量用 `|` 连接（如 `"a" | "b" | "c"`）。
+  /// 枚举文法：各取值字面量用 `|` 连接（如 `( "a" | "b" | "c" )`）。
+  ///
+  /// 必须用括号分组：GBNF 中 `|` 是优先级最低的交替操作符，若不加括号，
+  /// 当枚举作为对象字段取值被嵌入到 `root ::= ...` 对象规则里时，`|` 会与
+  /// 外层对象序列冲突，导致 llama.cpp 编译 grammar 失败（报
+  /// `failed to initialize the requested grammar sampler`）。括号保证 `|`
+  /// 仅作用于枚举内部，不影响外层结构。
   static String _enumGBNF(SchemaEnum schema) {
     if (schema.values.isEmpty) return '';
-    return schema.values
-        .map((v) => '"$v"')
-        .join(' | ');
+    final alt = schema.values.map((v) => '"$v"').join(' | ');
+    return '( $alt )';
   }
 
   /// 基础类型文法（string / number / bool）。
@@ -57,7 +62,9 @@ class SchemaToGrammar {
       // 数字通配：整数或小数（弱模型可靠子集）。
       return '[0-9]+ ("." [0-9]+)?';
     }
-    if (schema is SchemaBool) return '"true" | "false"';
+    // 同枚举：bool 的 `|` 表达式必须用括号分组，避免破坏外层对象规则（见
+    // [_enumGBNF] 注释）。
+    if (schema is SchemaBool) return '( "true" | "false" )';
     // 未知基础节点（不应出现）退化为 string 通配，避免文法为空使采样失控。
     return 'string';
   }
