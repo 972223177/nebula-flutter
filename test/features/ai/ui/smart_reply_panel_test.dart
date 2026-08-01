@@ -122,7 +122,8 @@ void main() {
     expect(applied, 1, reason: '候选点击应触发外层面板收起回调');
   });
 
-  testWidgets('Idle 态面板内容应隐藏（不占空间）', (tester) async {
+  testWidgets('Idle 态面板整体应隐藏（包括 AIGC 标签，不占空间）',
+      (tester) async {
     const conversationId = 'conv_test';
 
     await tester.pumpWidget(
@@ -144,8 +145,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // 回归保护：Idle 态下面板整体应返回 SizedBox.shrink（不仅是 SmartReplyContent
+    // 内部隐藏，连外层 Container 与 AIGC 标签都不渲染），否则会出现「仅 AIGC
+    // 标签的孤儿空面板」视觉残留。
+    expect(find.byType(SmartReplyPanel), findsOneWidget);
+    final panelSize = tester.getSize(find.byType(SmartReplyPanel));
+    expect(panelSize.height, equals(0),
+        reason: 'Idle 态 SmartReplyPanel 应整体隐藏（height=0）');
+
     expect(find.text('建议'), findsNothing,
         reason: 'Idle 态下模式切换与候选均不渲染');
     expect(find.text('好的，下午3点见'), findsNothing);
+    expect(find.textContaining('AI 生成'), findsNothing,
+        reason: 'Idle 态下 AIGC 标签也不渲染（避免孤儿空面板）');
   });
 }
