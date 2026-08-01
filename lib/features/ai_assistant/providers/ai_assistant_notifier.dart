@@ -28,6 +28,12 @@ import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provide
     show approvalManagerProvider;
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart'
+    show ModelInfo;
+import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart'
+    show ModelScanDone, ModelScanIdle, ScannedModel, modelScanNotifierProvider;
+import 'package:nebula_flutter/features/model_management/providers/model_provider.dart'
+    show ModelProviderReady, modelProviderProvider;
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
@@ -494,11 +500,91 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
           character: _currentPersona!,
         );
       }
+      // 7.5+ 真正修复版：页面进入后异步懒加载默认 chat 模型。
+      // 上一版（revert e97eb19）误用 kModelScopeModels 预置常量（无本地 filePath），
+      // 导致用户自带 GGUF / 仅选中未下载时静默失败。正确路径见 [_ensureChatLoaded]。
+      // 不阻塞 _seedAndInit：模型加载耗时（大模型数秒~数十秒）在后台进行，
+      // 用户先看到 AiReady 可浏览历史；加载完成 isReady=true 后即可发消息。
+      // sendMessage 仍保留 isReady 防御（用户极快发消息时仍走 AiError 引导）。
+      unawaited(_ensureChatLoaded());
     });
   }
 
   /// 重试（从错误态重发最后一条 user）。
   Future<void> retry() => regenerate();
+
+  /// 7.5+ 懒加载默认 chat 模型到 ModelManager（真正修复版）。
+  ///
+  /// 上一版（revert e97eb19）误用 [kModelScopeModels]（预置常量，只有 url 无本地路径）
+  /// + `getDefaultModelId` + `ModelInfo` 查找，导致用户自带 GGUF 或仅选中未下载时
+  /// `_resolveChatModelInfo` 抛错被 catch 静默，isReady 永远 false。
+  ///
+  /// 正确路径：
+  /// 1. 触发 [ModelScanNotifier.scan] 扫描应用私有 `models/` 目录，拿 [ModelScanDone]
+  ///    （真实已下载到本地的 [ScannedModel] 列表，含 fileName/sizeBytes）
+  /// 2. 从 [ModelProviderReady.defaultModelId] 取用户已设的默认 id
+  /// 3. 在 [ModelScanDone.models] 找匹配（必须是已下载到本地 + 非 embedding）
+  /// 4. 用 [ScannedModel] 构造 [ModelInfo]（id = scanned.id，让
+  ///    [ModelManager.load] 内的 `_storage.finalPathFor` 解析到
+  ///    `models/{id}.gguf` — 文件存在即可加载成功）
+  /// 5. 经 [LocalLlmResourceManager.ensureChatLoaded] 加载（槽位互斥 + 幂等复用）
+  ///
+  /// 失败/无默认/未下载：仅 warning 日志，sendMessage 走 AiError 引导。
+  Future<void> _ensureChatLoaded() async {
+    final mgr = ref.read(modelManagerProvider);
+    if (mgr.isReady) return;
+    try {
+      // 1. 确保 scan 已跑（拿真实已下载文件）
+      if (ref.read(modelScanNotifierProvider) is ModelScanIdle) {
+        await ref.read(modelScanNotifierProvider.notifier).scan();
+      }
+      final scanState = ref.read(modelScanNotifierProvider);
+      if (scanState is! ModelScanDone) {
+        _log.warning('_ensureChatLoaded: scan 状态非 Done ($scanState)');
+        return;
+      }
+
+      // 2. 取用户默认模型 id
+      final mpState = ref.read(modelProviderProvider);
+      if (mpState is! ModelProviderReady || mpState.defaultModelId == null) {
+        _log.warning('_ensureChatLoaded: ModelProvider 未 Ready 或无默认模型');
+        return;
+      }
+      final defaultId = mpState.defaultModelId!;
+
+      // 3. 在已下载文件中匹配（必须非 embedding）
+      ScannedModel? match;
+      for (final s in scanState.models) {
+        if (s.id == defaultId && !s.isEmbedding) {
+          match = s;
+          break;
+        }
+      }
+      if (match == null) {
+        _log.warning(
+          '_ensureChatLoaded: 默认模型 $defaultId 未在扫描结果中找到'
+          '（可能未下载或 id 不匹配；请到「设置 → 模型设置」下载该模型）',
+        );
+        return;
+      }
+
+      // 4. 构造 ModelInfo（id = scanned.id，让 storage 解析到 models/{id}.gguf）
+      final model = ModelInfo(
+        id: match.id,
+        name: match.fileName.replaceAll('.gguf', ''),
+        sizeBytes: match.sizeBytes,
+        quant: match.quant ?? 'unknown',
+        url: '',
+        isEmbedding: false,
+      );
+      _log.info('懒加载 chat 模型: id=${model.id} file=${match.fileName}');
+      await ref.read(localLlmResourceManagerProvider).ensureChatLoaded(model);
+    } catch (e) {
+      _log.warning(
+        '_ensureChatLoaded failed: $e（sendMessage 仍走 isReady 早退引导用户去设置）',
+      );
+    }
+  }
 
   // --- 内部推理流程（7.5c：经 AgentHub 编排） ---
 
@@ -515,6 +601,21 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     void Function()? onApproved,
   }) async {
     if (_disposed || _currentPersona == null) return;
+
+    // 7.5+ 防御：模型未就绪时直接走 _handleError 设 AiError，避免
+    // AssistantChatSkill.executeStream -> generateStream 在 channel 未加载时 hang
+    // （llamadart 内部不抛异常也不 done，listen 永远 pending，导致 regenerate 后
+    // state 永远卡在 AiGenerating 的 loading spinner）。sendMessage 已有同款前置检查；
+    // regenerate 走 _runInference 必须同样防御。
+    if (!_modelManager.isReady) {
+      _log.warning(
+        '_runInference: model not ready (isReady=false, persona=${_currentPersona!.id})',
+      );
+      await _handleError(
+        StateError('模型未加载，请先在「设置 → 模型设置」中下载并加载模型'),
+      );
+      return;
+    }
 
     // 构造真实取消令牌（D-10：替代 noop）
     _cancelToken = _RealCancellationToken();
