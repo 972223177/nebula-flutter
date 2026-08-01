@@ -97,16 +97,6 @@ void main() {
       expect(resp.message, '连接断开');
     });
 
-    test('forceReconnect 排空 buffer（drainSendBufferForForceReconnect）', () async {
-      final future = caller.send('test/method', [1, 2, 3]);
-
-      caller.drainSendBufferForForceReconnect();
-
-      final resp = await future;
-      expect(resp.code, GrpcErrorCode.connectionReset);
-      expect(resp.message, '连接重置');
-    });
-
     test('connected 事件触发 flush 不抛错（isolateSendPort 为空时回退 drain）', () async {
       caller.send('test/method', [1, 2, 3]); // fire-and-forget
 

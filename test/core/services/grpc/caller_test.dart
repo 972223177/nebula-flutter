@@ -235,25 +235,6 @@ void main() {
       });
     });
 
-    // ── drainSendBufferForForceReconnect ──
-
-    group('drainSendBufferForForceReconnect()', () {
-      test('空 buffer 不抛错', () {
-        expect(() => caller.drainSendBufferForForceReconnect(), returnsNormally);
-      });
-
-      test('排空 buffer 返回 connectionReset + 连接重置', () async {
-        connection.isConnectedValue = false;
-        connection.isolateValue = Isolate.current;
-
-        final future = caller.send('test/method', [1, 2, 3]);
-        caller.drainSendBufferForForceReconnect();
-
-        final resp = await future;
-        expect(resp.code, GrpcErrorCode.connectionReset);
-        expect(resp.message, '连接重置');
-      });
-    });
   });
 
   // ── 响应完成链路回归 (Phase 22-27 审查遗漏: code=1008 超时根因) ──

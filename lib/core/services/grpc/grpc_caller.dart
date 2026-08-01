@@ -387,15 +387,6 @@ class GrpcCaller {
     return _subscribers[eventType]!.stream;
   }
 
-  /// 主动排空缓冲队列 — 由外部调用方在 forceReconnect 场景调用。
-  ///
-  /// Plan-1 行为: `_reconnectHandler.drainBuffer('连接重置')` 同步排空所有
-  /// buffered request, 自动触发 [_handleDisconnect] 排空 pool + sendBuffer。
-  ///
-  void drainSendBufferForForceReconnect() {
-    _drainSendBuffer('连接重置');
-  }
-
   // ════════════════════════════════════════════════════════════════
   // 公开 Stream getter (Caller 内部 inbound controller 暴露)
   // ════════════════════════════════════════════════════════════════
