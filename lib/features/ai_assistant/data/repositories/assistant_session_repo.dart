@@ -175,8 +175,23 @@ class AssistantSessionRepo implements AssistantSessionStore {
       _messagesDao.upsert(_messageToRow(message));
 
   @override
-  Future<void> appendMessages(List<AssistantSessionMessage> messages) =>
-      _messagesDao.upsertBatch(messages.map(_messageToRow).toList());
+  Future<void> appendMessages(List<AssistantSessionMessage> messages) {
+    // 摘要消息（ContextCompressor._softCompress 设计，sessionId=''，注释声明
+    // "落库时由 AssistantSessionRepo 强制覆写为当前 userId/sessionId"）需覆写。
+    // 从 batch 中已存在的真实 sessionId 推断 fallback：recentMessages 均带真实
+    // sessionId（同一会话），summary 与其同批落库。
+    final fallback = messages
+        .map((m) => m.sessionId)
+        .firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    return _messagesDao.upsertBatch(
+      messages
+          .map((m) => _messageToRow(
+                m,
+                sessionIdOverride: m.sessionId.isEmpty ? fallback : null,
+              ))
+          .toList(),
+    );
+  }
 
   Future<void> deleteMessage(String id) => _messagesDao.deleteById(userId, id);
 
@@ -271,12 +286,18 @@ class AssistantSessionRepo implements AssistantSessionStore {
         tokenCount: row.tokenCount as int,
       );
 
-  AssistantSessionMessageRow _messageToRow(AssistantSessionMessage m) =>
+  AssistantSessionMessageRow _messageToRow(
+    AssistantSessionMessage m, {
+    String? sessionIdOverride,
+  }) =>
       AssistantSessionMessageRow(
         id: m.id,
         // 注入当前账号 userId 实现隔离；缺失则编译报错（不允许无 userId 落库）
         userId: userId,
-        sessionId: m.sessionId,
+        // 摘要消息（_softCompress）sessionId 为空，由调用方传入真实 sessionId 覆写，
+        // 否则用消息自带值（普通消息均带真实 sessionId）。Drift 列要求 sessionId
+        // 非空（>=1 字符），空值会抛 InvalidDataException。
+        sessionId: sessionIdOverride ?? m.sessionId,
         role: m.role.name,
         content: m.content,
         createdAt: m.createdAt,
