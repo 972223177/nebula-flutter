@@ -259,8 +259,11 @@ class GrpcCaller {
         }
       }
 
-      // 挂载取消回调：cancel 时不 complete（与 PendingPool 行为一致），
-      // 仅从 _sendBuffer 移除，让 completer 永远 pending。
+      // 挂载取消回调：请求仍在缓冲区（尚未发出）时 cancel，仅从 _sendBuffer
+      // 移除并让 completer 永远 pending —— 调用方已 cancel 不会再关心结果。
+      // 注意：此处**有意**与 PendingPool 不同（PendingPool 会 complete(requestCancelled)
+      // 让 Future 被 resolve），因为缓冲期请求尚未发出、无响应可对应，complete 反而
+      // 会让缺少 isCancelled 守卫的调用方误把取消当成成功结果处理。
       if (cancelToken != null) {
         cancelToken.whenCancel
             .then((_) {
