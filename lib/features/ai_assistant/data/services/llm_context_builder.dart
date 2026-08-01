@@ -10,11 +10,12 @@ import 'package:nebula_flutter/features/ai_assistant/data/models/character_role.
 class LlmContextBuilder {
   const LlmContextBuilder();
 
-  /// 构建完整 System Prompt（角色 + 边界 + 天气技能 + 守卫）。
+  /// 构建完整 System Prompt（角色 + 边界 + 数学输出 + 天气技能 + 守卫）。
   String buildSystemPrompt(CharacterRole character) {
     return [
       character.systemPrompt,
       AiAssistantPrompts.capabilityBoundary,
+      AiAssistantPrompts.mathOutput,
       AiAssistantPrompts.weatherSkill,
       AiAssistantPrompts.searchSkill,
       AiAssistantPrompts.antiInjectionGuard,

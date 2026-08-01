@@ -6,6 +6,7 @@ import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/generating_markdown_body.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/latex_protect.dart';
 
 /// AI 消息气泡（左对齐，Markdown 渲染）。纯展示组件，不含动画逻辑；
 /// 生成态光标由 [GeneratingMarkdownBody] 独立持有。
@@ -161,12 +162,17 @@ class AiMessageBubble extends StatelessWidget {
       ),
     );
 
+    // 方案 B：渲染前保护 LaTeX 反斜杠，避免 `\frac` 被 markdown 转义吃成乱码。
+    final safeContent = protectLatex(content);
     if (isGenerating) {
-      return GeneratingMarkdownBody(content: content, styleSheet: styleSheet);
+      return GeneratingMarkdownBody(
+        content: safeContent,
+        styleSheet: styleSheet,
+      );
     }
     return MarkdownBody(
       selectable: true,
-      data: content,
+      data: safeContent,
       styleSheet: styleSheet,
     );
   }
