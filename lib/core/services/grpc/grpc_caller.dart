@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/services/grpc/buffer_overflow_bus.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_binding.dart';
 import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_config.dart';
@@ -345,29 +346,18 @@ class GrpcCaller {
     if (overflow != null) return Future.value(overflow);
 
     // 挂载取消回调：请求仍在缓冲区（尚未发出）时 cancel。
-    // 与 PendingPool 路径对齐 —— complete(requestCancelled) 让 Future 被 resolve，
-    // 而非永久 pending（详见 pending_pool.dart 注释：不 complete 会导致 await 链
-    // 永久挂起）。remove 仍执行，避免后续 _flushSendBuffer 把它派发出去。
+    // 委托共享取消骨架（bindCancel）与 PendingPool 路径对齐 —— complete(requestCancelled)
+    // 让 Future 被 resolve，而非永久 pending（不 complete 会导致 await 链永久挂起）。
+    // onCancelled 从 _sendBuffer 移除，避免后续 _flushSendBuffer 把它派发出去。
     if (cancelToken != null) {
-      cancelToken.whenCancel
-          .then((_) {
-            _sendBuffer.removeWhere((r) => r.completer == completer);
-            if (!completer.isCompleted) {
-              completer.complete(
-                const GrpcResponse(
-                  code: GrpcErrorCode.requestCancelled,
-                  message: '请求已取消',
-                ),
-              );
-            }
-          })
-          .catchError((Object e, StackTrace st) {
-            _log.error(
-              'send() buffer cancel 回调异常: $e',
-              error: e,
-              stackTrace: st,
-            );
-          });
+      bindCancel(
+        cancelToken,
+        completer,
+        onCancelled: () {
+          _sendBuffer.removeWhere((r) => r.completer == completer);
+        },
+        logger: _log,
+      );
     }
 
     _ensureTtlTimer(); // D-09a: 懒启动 TTL Timer

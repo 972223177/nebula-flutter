@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_binding.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_response.dart';
@@ -73,27 +74,18 @@ class PendingPool {
     completer.future.whenComplete(onDone);
 
     if (cancelToken != null) {
-      // whenCancel 回调必须显式捕获异常：CancelToken 触发后 onDone() 内部如抛错
-      // （例如 dispose 后的 Map 访问），未捕获会冒泡到 PendingPool 调用方，
-      // 影响整个 gRPC 通道稳定性。
-      cancelToken.whenCancel.then((_) {
-        try {
-          if (!completer.isCompleted) {
-            // 标记为"已 forceComplete":服务端晚到的响应仍需走 _lateWindow 分支
-            // 正确分类。同时 complete completer,避免调用方 await 永久挂起。
-            // onDone() 先行清理 _pending/_sentAt,因此后续晚到响应走 _lateWindow 分支。
-            _lateWindow.add(id);
-            onDone();
-            completer.complete(
-              const GrpcResponse(code: GrpcErrorCode.requestCancelled, message: '请求已取消'),
-            );
-          }
-        } catch (e, st) {
-          _log.error('cancelToken 回调执行失败: $e', error: e, stackTrace: st);
-        }
-      }).catchError((Object e, StackTrace st) {
-        _log.error('cancelToken whenCancel 异常: $e', error: e, stackTrace: st);
-      });
+      // 委托共享取消骨架：cancel 后以 requestCancelled 完成 completer（resolve 而非
+      // 永久 pending）。onCancelled 标记 _lateWindow + onDone() 清理 _pending/_sentAt，
+      // 使服务端晚到的响应走"窗口过期后晚到响应"分支，避免误报"未注册"。
+      bindCancel(
+        cancelToken,
+        completer,
+        onCancelled: () {
+          _lateWindow.add(id);
+          onDone();
+        },
+        logger: _log,
+      );
     }
 
     return id;
