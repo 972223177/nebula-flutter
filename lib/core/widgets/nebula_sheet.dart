@@ -220,6 +220,68 @@ class NebulaSheet {
 
   // ── 新增工厂 ──
 
+  /// 表单 Sheet（scroll-controlled，内容超高时可滚动）。
+  ///
+  /// 与 [show] 的区别：`show` 用 `isScrollControlled: false`，内容被钳制在
+  /// 约 9/16 屏高，表单字段较多时会在 `_SheetScaffold` 的 Column 里
+  /// `RenderFlex overflowed`。本工厂用 `isScrollControlled: true` +
+  /// [SingleChildScrollView] + 最大高度约束，内容超高时滚动而非溢出。
+  ///
+  /// [builder] 接收 `(context, close)`；[maxHeightFraction] 限制 sheet 最大
+  /// 高度（默认 0.9 屏高），避免全屏。
+  static Future<T?> form<T>({
+    required BuildContext context,
+    String? title,
+    required Widget Function(BuildContext context, VoidCallback close) builder,
+    double maxHeightFraction = 0.9,
+    bool isDismissible = true,
+    Color? barrierColor,
+  }) {
+    return showModalBottomSheet<T>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      isDismissible: isDismissible,
+      barrierColor: barrierColor ??
+          Theme.of(context).extension<AuroraColors>()?.barrier,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppShape.sheet)),
+      ),
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * maxHeightFraction,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (title != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+                  child: Text(
+                    title,
+                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                      color: Theme.of(ctx).colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+              Flexible(
+                child: SingleChildScrollView(
+                  // 让 TextField 光标不被键盘遮挡。
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: builder(ctx, () => Navigator.pop(ctx)),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// 搜索面板。顶部固定搜索框 + 底部可定制结果区。
   ///
   /// [searchBuilder] 接收 [TextEditingController]，由调用方构建搜索输入框。

@@ -375,13 +375,26 @@ class _AiSection extends ConsumerWidget {
           child: NebulaListTile(
             backgroundColor: bg,
             isFirstInGroup: false,
-            isLastInGroup: true,
+            isLastInGroup: false,
             leading:
                 Icon(Icons.verified_user, color: scheme.onSurfaceVariant),
             title: const Text('AI Skill 信任管理'),
             subtitle: const Text('管理各 AI 能力的调用授权'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push(RoutePaths.aiSkills),
+          ),
+        ),
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: NebulaListTile(
+            backgroundColor: bg,
+            isFirstInGroup: false,
+            isLastInGroup: true,
+            leading: Icon(Icons.cloud_outlined, color: scheme.onSurfaceVariant),
+            title: const Text('云端 AI 提供商'),
+            subtitle: const Text('配置云端模型提供商与默认策略'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push(RoutePaths.aiProviders),
           ),
         ),
       ],
