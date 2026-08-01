@@ -199,8 +199,31 @@ class GrpcCaller {
     Map<String, String> metadata = const {},
     CancelToken? cancelToken,
     RequestPriority priority = RequestPriority.normal,
-  }) async {
-    // ── 边界校验 ──
+  }) {
+    // 前置校验：非法 method / 超大请求 → 同步返回错误，不入缓冲也不发。
+    final invalid = _validateRequest(method, requestBytes);
+    if (invalid != null) return Future.value(invalid);
+
+    // 分支编排：未连接走缓冲、已连接走即时派发。
+    if (!_connection.isConnected) {
+      return _enqueueBuffered(
+        method,
+        requestBytes,
+        metadata: metadata,
+        cancelToken: cancelToken,
+        priority: priority,
+      );
+    }
+    return _dispatchImmediate(
+      method,
+      requestBytes,
+      metadata: metadata,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// 前置校验：返回 null 表示通过；否则返回应直接回传给调用方的错误响应。
+  GrpcResponse? _validateRequest(String method, List<int> requestBytes) {
     if (!_methodPattern.hasMatch(method)) {
       _log.warning('send() 拒绝非法 method: "$method"');
       return const GrpcResponse(
@@ -217,98 +240,124 @@ class GrpcCaller {
         message: '请求过大: ${requestBytes.length} bytes（上限 $_maxRequestBytes）',
       );
     }
+    return null;
+  }
 
-    // ── 未连接 → 缓冲请求 + 触发重连 ──
-    if (!_connection.isConnected) {
-      // Isolate 未启动，缓冲请求无处可去（会永久挂起），直接返回错误。
-      if (_connection.isolate == null) {
-        return const GrpcResponse(
+  /// 未连接分支：缓冲请求 + 触发重连，返回调用方 await 的 future。
+  Future<GrpcResponse> _enqueueBuffered(
+    String method,
+    List<int> requestBytes, {
+    required Map<String, String> metadata,
+    CancelToken? cancelToken,
+    required RequestPriority priority,
+  }) {
+    // Isolate 未启动，缓冲请求无处可去（会永久挂起），直接返回错误。
+    if (_connection.isolate == null) {
+      return Future.value(
+        const GrpcResponse(
           code: GrpcErrorCode.internalError,
           message: '连接未初始化',
-        );
-      }
-      _log.warning('send() 连接未就绪: method=$method → 缓冲等待');
-      _connection.reconnectHandler.userPokeReconnect();
-
-      final completer = Completer<GrpcResponse>();
-
-      // D-02/D-03: 溢出检查（在 cancelToken 注册前，避免 rejectNew 时无效回调）
-      if (_sendBuffer.length >= _maxBufferSize) {
-        if (_overflowStrategy == BufferOverflowStrategy.rejectNew) {
-          _log.warning('send() 缓冲区已满 ($_maxBufferSize) -> rejectNew');
-          // §3 W2 修复：emit 到 BufferOverflowBus，让 ConnectionMetricsNotifier
-          // 累加 bufferOverflowRejectCount（DebugToolFab 展示 + 业务可观测性）。
-          BufferOverflowBus.emit(BufferOverflowKind.rejectNew);
-          return const GrpcResponse(
-            code: GrpcErrorCode.bufferFull,
-            message: '缓冲区已满',
-          );
-        } else {
-          final oldest = _sendBuffer.removeFirst();
-          if (!oldest.completer.isCompleted) {
-            oldest.completer.complete(
-              const GrpcResponse(
-                code: GrpcErrorCode.connectionReset,
-                message: '缓冲区溢出，丢弃最老请求',
-              ),
-            );
-          }
-          _log.info('send() 缓冲区已满 -> dropOldest, 丢弃: ${oldest.method}');
-          // §3 W2 修复：emit dropOldest 到 metrics 总线。
-          BufferOverflowBus.emit(BufferOverflowKind.dropOldest);
-        }
-      }
-
-      // 挂载取消回调：请求仍在缓冲区（尚未发出）时 cancel，仅从 _sendBuffer
-      // 移除并让 completer 永远 pending —— 调用方已 cancel 不会再关心结果。
-      // 注意：此处**有意**与 PendingPool 不同（PendingPool 会 complete(requestCancelled)
-      // 让 Future 被 resolve），因为缓冲期请求尚未发出、无响应可对应，complete 反而
-      // 会让缺少 isCancelled 守卫的调用方误把取消当成成功结果处理。
-      if (cancelToken != null) {
-        cancelToken.whenCancel
-            .then((_) {
-              _sendBuffer.removeWhere((r) => r.completer == completer);
-            })
-            .catchError((Object e, StackTrace st) {
-              _log.error(
-                'send() buffer cancel 回调异常: $e',
-                error: e,
-                stackTrace: st,
-              );
-            });
-      }
-
-      _ensureTtlTimer(); // D-09a: 懒启动 TTL Timer
-      _sendBuffer.add(
-        BufferedRequest(
-          completer: completer,
-          method: method,
-          requestBytes: requestBytes,
-          metadata: metadata,
-          cancelToken: cancelToken,
-          priority: priority,
         ),
       );
-      return completer.future;
+    }
+    _log.warning('send() 连接未就绪: method=$method → 缓冲等待');
+    _connection.reconnectHandler.userPokeReconnect();
+
+    final completer = Completer<GrpcResponse>();
+
+    // D-02/D-03: 溢出检查（在 cancelToken 注册前，避免 rejectNew 时无效回调）
+    final overflow = _handleBufferOverflow(method);
+    if (overflow != null) return Future.value(overflow);
+
+    // 挂载取消回调：请求仍在缓冲区（尚未发出）时 cancel，仅从 _sendBuffer
+    // 移除并让 completer 永远 pending —— 调用方已 cancel 不会再关心结果。
+    // 注意：此处**有意**与 PendingPool 不同（PendingPool 会 complete(requestCancelled)
+    // 让 Future 被 resolve），因为缓冲期请求尚未发出、无响应可对应，complete 反而
+    // 会让缺少 isCancelled 守卫的调用方误把取消当成成功结果处理。
+    if (cancelToken != null) {
+      cancelToken.whenCancel
+          .then((_) {
+            _sendBuffer.removeWhere((r) => r.completer == completer);
+          })
+          .catchError((Object e, StackTrace st) {
+            _log.error(
+              'send() buffer cancel 回调异常: $e',
+              error: e,
+              stackTrace: st,
+            );
+          });
     }
 
+    _ensureTtlTimer(); // D-09a: 懒启动 TTL Timer
+    _sendBuffer.add(
+      BufferedRequest(
+        completer: completer,
+        method: method,
+        requestBytes: requestBytes,
+        metadata: metadata,
+        cancelToken: cancelToken,
+        priority: priority,
+      ),
+    );
+    return completer.future;
+  }
+
+  /// 缓冲区溢出处理：返回 null 表示未溢出、继续入队；否则返回应直接回传的错误响应。
+  GrpcResponse? _handleBufferOverflow(String method) {
+    if (_sendBuffer.length < _maxBufferSize) return null;
+
+    if (_overflowStrategy == BufferOverflowStrategy.rejectNew) {
+      _log.warning('send() 缓冲区已满 ($_maxBufferSize) -> rejectNew');
+      // §3 W2 修复：emit 到 BufferOverflowBus，让 ConnectionMetricsNotifier
+      // 累加 bufferOverflowRejectCount（DebugToolFab 展示 + 业务可观测性）。
+      BufferOverflowBus.emit(BufferOverflowKind.rejectNew);
+      return const GrpcResponse(
+        code: GrpcErrorCode.bufferFull,
+        message: '缓冲区已满',
+      );
+    }
+
+    final oldest = _sendBuffer.removeFirst();
+    if (!oldest.completer.isCompleted) {
+      oldest.completer.complete(
+        const GrpcResponse(
+          code: GrpcErrorCode.connectionReset,
+          message: '缓冲区溢出，丢弃最老请求',
+        ),
+      );
+    }
+    _log.info('send() 缓冲区已满 -> dropOldest, 丢弃: ${oldest.method}');
+    // §3 W2 修复：emit dropOldest 到 metrics 总线。
+    BufferOverflowBus.emit(BufferOverflowKind.dropOldest);
+    return null;
+  }
+
+  /// 已连接分支：刷新 token + 哨兵检查 + 注册 pending + 即时派发，返回调用方 await 的 future。
+  Future<GrpcResponse> _dispatchImmediate(
+    String method,
+    List<int> requestBytes, {
+    required Map<String, String> metadata,
+    CancelToken? cancelToken,
+  }) {
     // ── 刷新 token（仅当上层已注入 authorization 时才更新为最新） ──
     final hasToken =
         metadata[ApiMethods.authorizationHeader]?.isNotEmpty == true;
     final token = _getToken();
-    if (token != null && token.isNotEmpty && hasToken) {
-      metadata = <String, String>{
-        ...metadata,
-        ApiMethods.authorizationHeader: token,
-      };
-    }
+    final effectiveMetadata = (token != null && token.isNotEmpty && hasToken)
+        ? <String, String>{
+            ...metadata,
+            ApiMethods.authorizationHeader: token,
+          }
+        : metadata;
 
     // ── Isolate 未就绪 → 立即拒绝 ──
     if (_connection.isolateSendPort == null) {
       _log.warning('send() Isolate 未就绪: method=$method');
-      return const GrpcResponse(
-        code: GrpcErrorCode.internalError,
-        message: '连接已断开',
+      return Future.value(
+        const GrpcResponse(
+          code: GrpcErrorCode.internalError,
+          message: '连接已断开',
+        ),
       );
     }
 
@@ -321,7 +370,7 @@ class GrpcCaller {
       requestId: requestId,
       method: method,
       requestBytes: requestBytes,
-      metadata: metadata,
+      metadata: effectiveMetadata,
     );
 
     return completer.future;
