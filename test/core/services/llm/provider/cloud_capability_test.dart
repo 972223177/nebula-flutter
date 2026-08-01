@@ -29,7 +29,11 @@ void main() {
 
     test('Custom 可显式置 true', () {
       expect(
-        const CustomEndpointProvider(null, 'custom', true).supportsStructuredOutput,
+        const CustomEndpointProvider(
+          null,
+          'custom',
+          true,
+        ).supportsStructuredOutput,
         isTrue,
       );
     });
@@ -47,7 +51,10 @@ void main() {
 
     test('CustomRuntime 可注入 true', () {
       expect(
-        CustomRuntime(config, supportsStructuredOutput: true).supportsStructuredOutput,
+        CustomRuntime(
+          config,
+          supportsStructuredOutput: true,
+        ).supportsStructuredOutput,
         isTrue,
       );
     });
@@ -61,8 +68,13 @@ void main() {
         endpoint: 'https://api.example.com/v1',
         modelName: 'm',
       );
-      final runtime = const CustomEndpointProvider(null, 'custom', true)
-          .createRuntime(secureConfig) as CustomRuntime;
+      final runtime =
+          const CustomEndpointProvider(
+                null,
+                'custom',
+                true,
+              ).createRuntime(secureConfig)
+              as CustomRuntime;
       expect(runtime.supportsStructuredOutput, isTrue);
     });
   });
@@ -84,6 +96,5 @@ void main() {
     test('无法解析的 URL 应报错', () {
       expect(validateEndpointScheme('not a url'), isNotNull);
     });
-  });
   });
 }

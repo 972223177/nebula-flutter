@@ -54,10 +54,13 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
 
   /// 生成候选的流订阅（终态一次性产出）。
   StreamSubscription<SmartReplyResult>? _sub;
+
   /// 键盘输入去抖计时器。
   Timer? _debounce;
+
   /// L-1：在途生成 30s 超时保护（见 [_runGenerate]）。
   Timer? _timeout;
+
   /// 本次推理起始时间：[_generate] 置位，onDone/onError/超时据此算出
   /// [SmartReplyState.elapsed]；cancel/setMode 归零使 UI 隐藏耗时。
   DateTime? _genStart;
@@ -97,7 +100,8 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         .where((ModelInfo m) => !m.isEmbedding)
         .map((ModelInfo m) => m.id)
         .toSet();
-    final hasChatModel = aiState is ModelProviderReady &&
+    final hasChatModel =
+        aiState is ModelProviderReady &&
         aiState.downloadedIds.any(chatModelIds.contains);
     // 模式回退：上下文回复不可用时回退到输入润色。
     _fallbackModeIfNeeded();
@@ -134,17 +138,15 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       _currentResult = null;
     });
 
-    _log.debug('SmartReply 可用性: aiEnabled=$aiEnabled hasChatModel=$hasChatModel');
+    _log.debug(
+      'SmartReply 可用性: aiEnabled=$aiEnabled hasChatModel=$hasChatModel',
+    );
     if (!aiEnabled) {
       // reason null → 隐藏（全局开关关）。
       return SmartReplyUnavailable(null, _mode, _polishStyle);
     }
     if (!hasChatModel) {
-      return SmartReplyUnavailable(
-        '聊天模型未下载',
-        _mode,
-        _polishStyle,
-      );
+      return SmartReplyUnavailable('聊天模型未下载', _mode, _polishStyle);
     }
 
     // build 不自动预取（b6）：可用性就绪即返回 Idle，生成由面板交互触发。
@@ -194,7 +196,9 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       final hasHistory = chat is ChatLoaded && chat.messages.isNotEmpty;
       final disableCtx = ref.read(aiContextPrefProvider);
       if (!canUseContextReply(
-          disableChatContext: disableCtx, hasHistory: hasHistory)) {
+        disableChatContext: disableCtx,
+        hasHistory: hasHistory,
+      )) {
         state = SmartReplyIdle(_mode, _polishStyle);
         return;
       }
@@ -218,7 +222,10 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     final hasHistory = chat is ChatLoaded && chat.messages.isNotEmpty;
     final disableCtx = ref.read(aiContextPrefProvider);
     if (_mode == ReplyMode.contextReply &&
-        !canUseContextReply(disableChatContext: disableCtx, hasHistory: hasHistory)) {
+        !canUseContextReply(
+          disableChatContext: disableCtx,
+          hasHistory: hasHistory,
+        )) {
       _mode = ReplyMode.inputPolish;
     }
   }
@@ -247,13 +254,20 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     final resources = ref.read(localLlmResourceManagerProvider);
     // 阶段1：冷加载展示 loading 阶段（已加载经 isChatLoaded 短路，跳过）。
     if (!resources.isChatLoaded) {
-      state = SmartReplyModelLoading(ModelLoadStage.loading, _mode, _polishStyle);
+      state = SmartReplyModelLoading(
+        ModelLoadStage.loading,
+        _mode,
+        _polishStyle,
+      );
       try {
         await _ensureChatLoaded();
       } on OomException {
         if (!ref.mounted || !_panelOpen) return;
-        state =
-            SmartReplyModelLoading(ModelLoadStage.oomRetry, _mode, _polishStyle);
+        state = SmartReplyModelLoading(
+          ModelLoadStage.oomRetry,
+          _mode,
+          _polishStyle,
+        );
         return;
       } on ModelLoadException catch (e) {
         if (!ref.mounted || !_panelOpen) return;
@@ -292,10 +306,12 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// 解析当前应加载的 chat 模型 id（优先用户默认，回退到任一已下载非 embedding 模型）。
   Future<String> _chatModelId() async {
     final aiState = ref.read(modelProviderProvider);
-    final downloaded =
-        aiState is ModelProviderReady ? aiState.downloadedIds : const <String>[];
-    final defaultId =
-        await ref.read(modelProviderProvider.notifier).getDefaultModelId();
+    final downloaded = aiState is ModelProviderReady
+        ? aiState.downloadedIds
+        : const <String>[];
+    final defaultId = await ref
+        .read(modelProviderProvider.notifier)
+        .getDefaultModelId();
     return downloaded.contains(defaultId)
         ? defaultId
         : downloaded.firstWhere(
@@ -355,13 +371,17 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       return;
     }
     // 模型加载完成后、调用 Skill 前经 ApprovalManager 决策（D3）。
-    _log.info('润色进入: 风格=${_polishStyle?.name ?? 'natural'} 输入=${_safeInput?.trim().isEmpty == true ? '<空>' : '非空'}');
-    final approval = await ref.read(approvalManagerProvider).request(
-      SkillCall(
-        skill,
-        {'text': _safeInput ?? '', 'style': _polishStyle?.name ?? 'natural'},
-      ),
+    _log.info(
+      '润色进入: 风格=${_polishStyle?.name ?? 'natural'} 输入=${_safeInput?.trim().isEmpty == true ? '<空>' : '非空'}',
     );
+    final approval = await ref
+        .read(approvalManagerProvider)
+        .request(
+          SkillCall(skill, {
+            'text': _safeInput ?? '',
+            'style': _polishStyle?.name ?? 'natural',
+          }),
+        );
     if (!approval.approved) {
       // 拒绝 → 不调模型，回到空闲态（AC5）。
       _log.info('润色被审批拦截: approved=false（未调用 LLM）');
@@ -396,14 +416,21 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       if (!ref.mounted || !_panelOpen) return;
       if (result is SkillFailure) {
         _log.info('润色 SkillFailure: ${result.error}');
-        state = SmartReplyError(result.error, _mode, _polishStyle, _genElapsed());
+        state = SmartReplyError(
+          result.error,
+          _mode,
+          _polishStyle,
+          _genElapsed(),
+        );
         return;
       }
       final parsed = SkillInput(result.value);
       final action = parsed.getString('action');
       final text = parsed.getStringOrNull('text');
       final reason = parsed.getStringOrNull('reason');
-      _log.info('润色结果: action=$action ${action == 'skip' ? 'reason=$reason' : 'text=$text'}');
+      _log.info(
+        '润色结果: action=$action ${action == 'skip' ? 'reason=$reason' : 'text=$text'}',
+      );
       if (action == 'skip') {
         state = SmartReplyReady(
           const [],
@@ -422,7 +449,11 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       }
     } on OomException {
       if (!ref.mounted || !_panelOpen) return; // 与 contextReply 路径一致：面板关闭后不写状态
-      state = SmartReplyModelLoading(ModelLoadStage.oomRetry, _mode, _polishStyle);
+      state = SmartReplyModelLoading(
+        ModelLoadStage.oomRetry,
+        _mode,
+        _polishStyle,
+      );
     } on TimeoutException {
       state = SmartReplyError('生成超时', _mode, _polishStyle, _genElapsed());
     } on Object catch (e, st) {
@@ -450,55 +481,60 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
           conversationId: conversationId,
         )
         .listen(
-      (result) {
-        if (!ref.mounted || !_panelOpen) return;
-        // 终态一次性产出：listen 仅累积结果，保持 Loading，待 onDone 转 Ready。
-        _currentResult = result;
-      },
-      onError: (e, st) {
-        _timeout?.cancel();
-        _timeout = null;
-        if (!ref.mounted || !_panelOpen) return;
-        // 真实异常通过 logger 完整输出（含堆栈）。
-        _log.error('回复生成异常', error: e, stackTrace: st);
-        // 面向用户给出友好文案。
-        state = SmartReplyError('生成失败，请稍后重试', _mode, _polishStyle, _genElapsed());
-      },
-      onDone: () {
-        _timeout?.cancel();
-        _timeout = null;
-        if (!ref.mounted || !_panelOpen) return;
-        final result = _currentResult;
-        // 无结果 / 候选为空且无 skipReason：生成失败。
-        if (result == null ||
-            (result.candidates.isEmpty && result.skipReason == null)) {
-          state = SmartReplyError(
-            'AI 生成失败，点击重试',
-            _mode,
-            _polishStyle,
-            _genElapsed(),
-          );
-        } else if (result.skipReason != null) {
-          // 模型判定原文无需润色，展示原因而非候选列表。
-          _log.info('润色跳过: 原因=${result.skipReason}');
-          state = SmartReplyReady(
-            const [],
-            _mode,
-            _polishStyle,
-            _genElapsed(),
-            result.skipReason,
-          );
-        } else {
-          _log.info('生成就绪: 模式=$_mode 候选数=${result.candidates.length}');
-          state = SmartReplyReady(
-            List.of(result.candidates),
-            _mode,
-            _polishStyle,
-            _genElapsed(),
-          );
-        }
-      },
-    );
+          (result) {
+            if (!ref.mounted || !_panelOpen) return;
+            // 终态一次性产出：listen 仅累积结果，保持 Loading，待 onDone 转 Ready。
+            _currentResult = result;
+          },
+          onError: (e, st) {
+            _timeout?.cancel();
+            _timeout = null;
+            if (!ref.mounted || !_panelOpen) return;
+            // 真实异常通过 logger 完整输出（含堆栈）。
+            _log.error('回复生成异常', error: e, stackTrace: st);
+            // 面向用户给出友好文案。
+            state = SmartReplyError(
+              '生成失败，请稍后重试',
+              _mode,
+              _polishStyle,
+              _genElapsed(),
+            );
+          },
+          onDone: () {
+            _timeout?.cancel();
+            _timeout = null;
+            if (!ref.mounted || !_panelOpen) return;
+            final result = _currentResult;
+            // 无结果 / 候选为空且无 skipReason：生成失败。
+            if (result == null ||
+                (result.candidates.isEmpty && result.skipReason == null)) {
+              state = SmartReplyError(
+                'AI 生成失败，点击重试',
+                _mode,
+                _polishStyle,
+                _genElapsed(),
+              );
+            } else if (result.skipReason != null) {
+              // 模型判定原文无需润色，展示原因而非候选列表。
+              _log.info('润色跳过: 原因=${result.skipReason}');
+              state = SmartReplyReady(
+                const [],
+                _mode,
+                _polishStyle,
+                _genElapsed(),
+                result.skipReason,
+              );
+            } else {
+              _log.info('生成就绪: 模式=$_mode 候选数=${result.candidates.length}');
+              state = SmartReplyReady(
+                List.of(result.candidates),
+                _mode,
+                _polishStyle,
+                _genElapsed(),
+              );
+            }
+          },
+        );
   }
 
   /// 由 [_genStart] 推算本次推理耗时；未置位（如模型加载失败早退）返回 null。
@@ -546,15 +582,10 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       }
     }
     // 兜底：扫描未覆盖时按真实文件字节数合成（size 仅供内存预检）。
-    final size =
-        await ref.read(modelStorageRepositoryProvider).sizeBytesForId(id);
-    return ModelInfo(
-      id: id,
-      name: id,
-      sizeBytes: size,
-      quant: '未知',
-      url: '',
-    );
+    final size = await ref
+        .read(modelStorageRepositoryProvider)
+        .sizeBytesForId(id);
+    return ModelInfo(id: id, name: id, sizeBytes: size, quant: '未知', url: '');
   }
 
   /// 由聊天历史构造推理上下文（LlamaChatMessage 列表，单条 user 消息承载转写文本）。
@@ -586,10 +617,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         .join('\n');
     if (transcript.isEmpty) return const [];
     return [
-      LlamaChatMessage.fromText(
-        role: LlamaChatRole.user,
-        text: transcript,
-      ),
+      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: transcript),
     ];
   }
 
@@ -646,14 +674,26 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     }
     state = switch (state) {
       SmartReplyIdle() => SmartReplyIdle(m, _polishStyle),
-      SmartReplyModelLoading(:final stage) =>
-        SmartReplyModelLoading(stage, m, _polishStyle),
-      SmartReplyReady(:final candidates) =>
-        SmartReplyReady(candidates, m, _polishStyle),
-      SmartReplyError(:final message) =>
-        SmartReplyError(message, m, _polishStyle),
-      SmartReplyUnavailable(:final reason) =>
-        SmartReplyUnavailable(reason, m, _polishStyle),
+      SmartReplyModelLoading(:final stage) => SmartReplyModelLoading(
+        stage,
+        m,
+        _polishStyle,
+      ),
+      SmartReplyReady(:final candidates) => SmartReplyReady(
+        candidates,
+        m,
+        _polishStyle,
+      ),
+      SmartReplyError(:final message) => SmartReplyError(
+        message,
+        m,
+        _polishStyle,
+      ),
+      SmartReplyUnavailable(:final reason) => SmartReplyUnavailable(
+        reason,
+        m,
+        _polishStyle,
+      ),
     };
     if (_panelOpen) _schedulePrefetch();
   }
@@ -673,13 +713,22 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     }
     state = switch (state) {
       SmartReplyIdle() => SmartReplyIdle(_mode, s),
-      SmartReplyModelLoading(:final stage) =>
-        SmartReplyModelLoading(stage, _mode, s),
-      SmartReplyReady(:final candidates) =>
-        SmartReplyReady(candidates, _mode, s),
+      SmartReplyModelLoading(:final stage) => SmartReplyModelLoading(
+        stage,
+        _mode,
+        s,
+      ),
+      SmartReplyReady(:final candidates) => SmartReplyReady(
+        candidates,
+        _mode,
+        s,
+      ),
       SmartReplyError(:final message) => SmartReplyError(message, _mode, s),
-      SmartReplyUnavailable(:final reason) =>
-        SmartReplyUnavailable(reason, _mode, s),
+      SmartReplyUnavailable(:final reason) => SmartReplyUnavailable(
+        reason,
+        _mode,
+        s,
+      ),
     };
     if (_mode == ReplyMode.inputPolish && _panelOpen) _schedulePrefetch();
   }
@@ -738,6 +787,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
 ///
 /// 注意：因 [ChatPage] 常驻 `ref.watch(smartReplyProvider)` 使 provider 常驻，
 /// autoDispose 实际失效；生命周期由 `openPanel` / `closePanel` 而非 dispose 管理。
-final smartReplyProvider =
-    NotifierProvider.autoDispose.family<SmartReplyNotifier, SmartReplyState,
-        String>(SmartReplyNotifier.new);
+final smartReplyProvider = NotifierProvider.autoDispose
+    .family<SmartReplyNotifier, SmartReplyState, String>(
+      SmartReplyNotifier.new,
+    );

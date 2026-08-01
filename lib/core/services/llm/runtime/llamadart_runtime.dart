@@ -43,10 +43,10 @@ class LlamadartRuntime implements LlmRuntime {
   }) {
     // 将本地轻量 ChatMessage 映射为 llamadart 的 LlamaChatMessage。
     final history = messages
-        .map((m) => LlamaChatMessage.fromText(
-              role: _role(m.role),
-              text: m.content,
-            ))
+        .map(
+          (m) =>
+              LlamaChatMessage.fromText(role: _role(m.role), text: m.content),
+        )
         .toList(growable: false);
 
     // outputSchema → GBNF 受控解码串；空串表示无约束（交由 SchemaParser 兜底）。
@@ -109,8 +109,8 @@ class LlamadartRuntime implements LlmRuntime {
 
   /// 将本地角色名映射为 llamadart 枚举（未知角色回退 user）。
   LlamaChatRole _role(String role) => switch (role) {
-        'system' => LlamaChatRole.system,
-        'assistant' => LlamaChatRole.assistant,
-        _ => LlamaChatRole.user,
-      };
+    'system' => LlamaChatRole.system,
+    'assistant' => LlamaChatRole.assistant,
+    _ => LlamaChatRole.user,
+  };
 }
