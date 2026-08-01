@@ -58,6 +58,20 @@ void main() {
     expect(g, startsWith('root ::='));
   });
 
+  test('对象字段间必须空格分隔（不含逗号，根因回归）', () {
+    // 回归：GBNF（llama.cpp）不支持逗号作为分隔符，字段间只能空格分隔。
+    // 之前用 `, ` 分隔会触发原生解析 `error parsing grammar: expecting
+    // newline or end`，进而 `failed to initialize the requested grammar
+    // sampler`。断言生成的 grammar 中不存在 `, ` 这样的字段分隔。
+    final g = SchemaToGrammar.toGBNF(_polishSchema);
+    expect(g, isNot(contains(', ')),
+        reason: 'GBNF 对象字段间不能用逗号分隔，只能用空格');
+    // 字段之间确有空格分隔（而非挤在一起）。
+    expect(g, contains(' : '));
+    // 单字段枚举值内部允许 `| ` 但字段边界不允许逗号。
+    expect(g, isNot(contains('", "')));
+  });
+
   group('G6 标量类型 GBNF（Phase 1a Nyquist 补测）', () {
     test('SchemaString → string', () {
       expect(SchemaToGrammar.toGBNF(const SchemaString()), 'root ::= string');

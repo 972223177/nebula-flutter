@@ -23,7 +23,13 @@ class SchemaToGrammar {
     return _baseGBNF(schema);
   }
 
-  /// 对象文法：`{ "k1" : <v1>, "k2" : <v2>, ... }`，最后一个字段后无逗号。
+  /// 对象文法：`{ "k1" : <v1> "k2" : <v2> ... }`，字段间仅用空格分隔。
+  ///
+  /// 注意：GBNF（llama.cpp）**不支持逗号 `,` 作为分隔符**——序列元素直接以空格
+  /// 分隔。之前用 `, ` 分隔字段会让原生解析器在第一个逗号处报
+  /// `error parsing grammar: expecting newline or end`（进而导致
+  /// `failed to initialize the requested grammar sampler`）。字段间统一靠
+  /// [parts.join] 的空格拼接，末尾不留逗号。
   static String _objectGBNF(SchemaObject schema) {
     final entries = schema.properties.entries.toList();
     if (entries.isEmpty) return '"{ }"';
@@ -31,11 +37,9 @@ class SchemaToGrammar {
     for (var i = 0; i < entries.length; i++) {
       final key = entries[i].key;
       final value = _generateGBNF(entries[i].value.node);
-      // 字段间逗号 + 可选空白；末字段后无逗号。
-      final sep = i < entries.length - 1 ? ', ' : '';
-      parts.add('"\\"" $key "\\"" : $value$sep');
+      parts.add('"\\"" $key "\\"" : $value');
     }
-    // 引号内的 JSON 对象：用字面量 `"{"` / `"}"` 包裹字段序列。
+    // 引号内的 JSON 对象：用字面量 `"{"` / `"}"` 包裹字段序列（空格分隔）。
     return '"{" ${parts.join(' ')} "}"';
   }
 
