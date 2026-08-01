@@ -358,23 +358,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
               ),
             ),
             if (!chat.isDissolved) ...[
-              // AI 面板（输入框下方的内嵌单行紧凑条）：展开态显示，收起态高度 0。
-              // 用 AnimatedSize 平滑展开/收起；展开时把输入框顶上去（占键盘位置）。
-              ValueListenableBuilder<bool>(
-                valueListenable: _aiPanelOpen,
-                builder: (context, open, _) => AnimatedSize(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOut,
-                  alignment: Alignment.bottomCenter,
-                  child: open
-                      ? SmartReplyPanel(
-                          conversationId: convId,
-                          onCandidateApplied: () =>
-                              _collapseAiPanel(keepFocus: true),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ),
               // 仅输入栏子树订阅模型状态：[Consumer] 局部 watch [aiChatAvailableProvider]，
               // 模型下载/启用变化只重建输入栏，不再触发整个 ChatPage 顶层 build。
               Consumer(
@@ -402,6 +385,24 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     onAiUnavailableTap: () =>
                         context.push(RoutePaths.modelSetup),
                   ),
+                ),
+              ),
+              // AI 面板（ChatInputBar 下方的内嵌单行紧凑条）：展开态显示，收起态高度 0。
+              // 用 AnimatedSize 平滑展开/收起；panel 占键盘位置（屏幕底部），
+              // 展开时把输入框顶到 panel 上方（面板与键盘互斥）。
+              ValueListenableBuilder<bool>(
+                valueListenable: _aiPanelOpen,
+                builder: (context, open, _) => AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                  alignment: Alignment.topCenter,
+                  child: open
+                      ? SmartReplyPanel(
+                          conversationId: convId,
+                          onCandidateApplied: () =>
+                              _collapseAiPanel(keepFocus: true),
+                        )
+                      : const SizedBox.shrink(),
                 ),
               ),
             ],

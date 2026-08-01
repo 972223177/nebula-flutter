@@ -10,10 +10,12 @@ import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/features/ai/data/oom_monitor.dart';
 import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
+import 'package:nebula_flutter/features/ai/providers/ai_context_pref_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/chat_input_controller_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/oom_monitor_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
+import 'package:nebula_flutter/features/ai/ui/smart_reply_panel.dart';
 import 'package:nebula_flutter/core/widgets/nebula_chat_banner.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
@@ -82,6 +84,32 @@ class FakeSmartReplyNotifier extends SmartReplyNotifier {
   void cancel({bool resetState = true}) => cancelCalled = true;
 }
 
+/// 假 AiContextPref：默认启用上下文（false），避免 _CompactModeSwitch 级联到
+/// AppInit / SharedPreferences 初始化。
+class FakeAiContextPrefNotifier extends AiContextPrefNotifier {
+  @override
+  bool build() => false;
+}
+
+/// 可变 state 的假 SmartReplyNotifier：openPanel 时把 state 改为 [SmartReplyReady]
+/// （模拟"输入文字 → 生成候选"），用于验证 ChatPage 展开面板后 panel 保持可见、
+/// 不被输入框失焦竞态立即收起。
+class MutableSmartReplyNotifier extends SmartReplyNotifier {
+  MutableSmartReplyNotifier(super.conversationId);
+
+  @override
+  SmartReplyState build() => const SmartReplyIdle(ReplyMode.inputPolish);
+
+  @override
+  void openPanel() {
+    // 模拟真实 openPanel 后状态进入 Ready（有候选可展示），触发 panel 内容渲染。
+    state = const SmartReplyReady(
+      [SmartReplyCandidate(text: '好的，下午3点见', index: 0)],
+      ReplyMode.inputPolish,
+    );
+  }
+}
+
 /// 已就绪的 ModelProvider（aiEnabled=true，已下载 chat 模型）。
 class FakeModelProvider extends ModelProvider {
   @override
@@ -145,17 +173,20 @@ List<MessageModel> _fakeMessages(int n) => List.generate(
   SmartReplyState smartReplyState, {
   TextEditingController? inputController,
   ChatNotifier Function()? chatNotifierFactory,
+  SmartReplyNotifier Function(String)? smartReplyNotifierBuilder,
 }) {
   final container = ProviderContainer(overrides: [
     chatNotifierProvider(_kConvId).overrideWith(
       chatNotifierFactory ?? () => FakeChatNotifier(_kConvId),
     ),
     smartReplyProvider.overrideWith2(
-      (id) => FakeSmartReplyNotifier(smartReplyState, id),
+      smartReplyNotifierBuilder ??
+          (id) => FakeSmartReplyNotifier(smartReplyState, id),
     ),
     modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
     modelProviderProvider.overrideWith(() => FakeModelProvider()),
     oomMonitorProvider.overrideWithValue(FakeOomMonitor()),
+    aiContextPrefProvider.overrideWith(() => FakeAiContextPrefNotifier()),
     if (inputController != null)
       chatInputControllerProvider(_kConvId).overrideWithValue(inputController),
   ]);
@@ -214,6 +245,54 @@ void main() {
     await tester.pump();
     expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('集成：输入内容后点 AI 图标 → panel 展开且保持可见（不被失焦竞态收起）',
+      (tester) async {
+    final input = TextEditingController();
+    final (container, widget) = _build(
+      const SmartReplyIdle(ReplyMode.inputPolish),
+      inputController: input,
+      // openPanel → Ready（模拟生成候选），验证 panel 展开后内容可见。
+      smartReplyNotifierBuilder: (id) => MutableSmartReplyNotifier(id),
+    );
+    await tester.pumpWidget(widget);
+    await tester.pump();
+
+    // 输入"你好"（TextField 获得焦点，键盘互斥展开前输入框有焦点）。
+    await tester.enterText(find.byType(TextField), '你好');
+    await tester.pump();
+
+    // 点 AI 图标展开 panel。
+    await tester.tap(find.byIcon(Icons.auto_awesome));
+    // 展开 + 失焦竞态 + AnimatedSize 动画，分帧冲刷。
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    // panel 展开后 AI 图标切换为 ✕（关闭态）。
+    expect(find.byIcon(Icons.close), findsOneWidget,
+        reason: '展开态 AI 图标应为 ✕（关闭面板图标）');
+    // 候选内容渲染（MutableSmartReplyNotifier.openPanel → Ready 候选）。
+    expect(find.text('好的，下午3点见'), findsOneWidget,
+        reason: '展开后应显示候选内容（panel 不被失焦竞态收起）');
+    // panel 容器在树中且可见（非 0 高度）。
+    expect(find.byType(SmartReplyPanel), findsOneWidget);
+
+    // 布局顺序：panel 必须在 ChatInputBar 下方（panel 占键盘位置，把输入框顶起），
+    // 而非 panel 在输入框上方——否则 AIGC 标签会孤立显示在输入框上方。
+    final inputBottom = tester.getBottomLeft(find.byType(ChatInputBar)).dy;
+    final panelTop = tester.getTopLeft(find.byType(SmartReplyPanel)).dy;
+    expect(panelTop, greaterThanOrEqualTo(inputBottom),
+        reason: 'SmartReplyPanel 应在 ChatInputBar 下方（占键盘位置）');
+    // panel 贴屏幕底部（占键盘位置，键盘互斥）。
+    final screenBottom = tester.view.physicalSize.height /
+        tester.view.devicePixelRatio;
+    final panelBottom = tester.getBottomLeft(find.byType(SmartReplyPanel)).dy;
+    expect((screenBottom - panelBottom).abs(), lessThan(1),
+        reason: '展开后 panel 应贴屏幕底部（占键盘位置）');
+
+    await tester.pump(const Duration(milliseconds: 400));
   });
 
   testWidgets('集成：发消息 → smartReplyProvider 回到 Idle（取消链）',
