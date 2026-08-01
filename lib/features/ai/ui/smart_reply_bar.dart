@@ -60,14 +60,9 @@ class _Body extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Idle / Unavailable(reason==null) → 完全隐藏（不占空间）。
-    if (state is SmartReplyIdle) return const SizedBox.shrink();
-    if (state is SmartReplyUnavailable) {
-      final reason = (state as SmartReplyUnavailable).reason;
-      if (reason == null) return const SizedBox.shrink();
-      return _UnavailableRow(reason: reason);
-    }
-
+    // Idle / Unavailable(reason==null) 同样渲染模式切换 + 占位提示（不渲染候选），
+    // 保证 panel 展开后核心功能「建议/润色 + 润色风格」始终可见，避免出现
+    // "仅 AIGC 标签 + AI 就绪提示"丢失核心交互的回归。
     final mode = _CompactModeSwitch(
       state: state,
       conversationId: conversationId,
@@ -83,11 +78,13 @@ class _Body extends StatelessWidget {
             ),
       SmartReplyError(:final message) =>
         _ErrorRow(message: message, conversationId: conversationId),
-      _ => const SizedBox.shrink(),
+      SmartReplyUnavailable(:final reason) =>
+        _UnavailableRow(reason: reason ?? 'AI 不可用'),
+      _ => _ReadyHintInline(),
     };
 
     // 单行紧凑条：左侧模式切换（固定宽，避免无界约束），
-    // 右侧 Expanded 内容（横向滚动候选 / loading / error），
+    // 右侧 Expanded 内容（横向滚动候选 / loading / error / 就绪提示），
     // 尾部推理耗时（elapsed 为 null 时 `_ElapsedChip` 返回 shrink 不占位）。
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
@@ -100,6 +97,23 @@ class _Body extends StatelessWidget {
           _ElapsedChip(elapsed: state.elapsed),
         ],
       ),
+    );
+  }
+}
+
+/// Idle/Unavailable-null 时的内联就绪提示（替代候选区位置，不破坏单行紧凑布局）。
+/// 与 [SmartReplyPanel] 的 `_ReadyHintRow` 不同：此处嵌入在 Row 内，宽度由
+/// Expanded 约束，因此使用单行省略号 + onSurfaceVariant，与 chip 候选区风格一致。
+class _ReadyHintInline extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    return Text(
+      '输入内容以获取 AI 建议 / 润色',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
     );
   }
 }

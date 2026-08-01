@@ -42,10 +42,6 @@ class SmartReplyPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(smartReplyProvider(conversationId));
-    final isEmpty = state is SmartReplyIdle ||
-        (state is SmartReplyUnavailable && (state).reason == null);
-
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     // 面板浮起底色全栈级派生：暗色下走 onDeep@0.08（Card 容器），
@@ -75,16 +71,13 @@ class SmartReplyPanel extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (isEmpty)
-            // 激活态占位行：panel 已展开但尚无内容（未输入 / 模型未就绪）。
-            // 保持 panel 区域稳定有内容高度 + 给用户明确"AI 就绪"反馈。
-            _ReadyHintRow(state: state)
-          else
-            // 单行紧凑条内容（模式切换 + 横向候选 / 状态反馈）。
-            SmartReplyContent(
-              conversationId: conversationId,
-              onCandidateApplied: onCandidateApplied,
-            ),
+          // 单行紧凑条内容（模式切换 + 横向候选 / loading / error / 就绪提示）。
+          // `_Body` 在所有 state（包括 Idle）下均渲染模式切换，保证核心功能
+          // 「建议/润色」始终可见；Idle 时内容区显示"输入内容以获取 AI 建议/润色"。
+          SmartReplyContent(
+            conversationId: conversationId,
+            onCandidateApplied: onCandidateApplied,
+          ),
           // AIGC 合规标识（AI 生成标识，面板常驻底部）。
           const SmartReplyAiTag(),
         ],
@@ -93,48 +86,4 @@ class SmartReplyPanel extends ConsumerWidget {
   }
 }
 
-/// 激活态占位行：panel 已展开但内容为空（Idle / Unavailable-null）时渲染。
-///
-/// 单一可见提示（图标 + 一句话），避免出现"仅 AIGC 标签的孤儿空面板"
-/// 或"panel 不可见但 ChatInputBar 被顶"的两种旧 bug 形态。
-class _ReadyHintRow extends StatelessWidget {
-  /// 当前 state（用于派生提示文案：Idle → "输入内容以获取 AI 建议"，
-  /// Unavailable(null) → "AI 尚未启用"，其它隐藏本组件）。
-  final SmartReplyState state;
 
-  const _ReadyHintRow({required this.state});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final (icon, label) = switch (state) {
-      SmartReplyIdle() => (Icons.auto_awesome_outlined, 'AI 已就绪，输入内容以获取建议'),
-      SmartReplyUnavailable() => (Icons.info_outline, 'AI 尚未启用'),
-      _ => (Icons.info_outline, 'AI 已就绪'),
-    };
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: AppSpacing.sm,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: scheme.onSurfaceVariant),
-          AppSpacing.gapSm,
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

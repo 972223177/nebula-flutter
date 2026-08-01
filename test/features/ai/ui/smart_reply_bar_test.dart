@@ -365,7 +365,7 @@ void main() {
     expect(find.text('润色'), findsOneWidget);
   });
 
-  testWidgets('五态切换 应 触发 AnimatedSize 收缩（候选 3 条 → Idle 隐藏）',
+  testWidgets('五态切换：Ready 候选 3 条 → Idle 内容区仍可见（模式切换 + 内联提示）',
       (tester) async {
     final notifier = _MutableSmartReplyNotifier(
       const SmartReplyReady(
@@ -386,11 +386,19 @@ void main() {
     final sizeWithCandidates = tester.getSize(find.byType(AnimatedSize));
     expect(sizeWithCandidates.height, greaterThan(0));
 
-    // 切到 Idle（内容体返回 SizedBox.shrink）→ 等待 200ms 动画收缩至 0。
+    // 切到 Idle：核心功能（模式切换 + 内联提示）保持可见，panel 不再收缩为 0
+    // （旧设计 Idle 时内容体 shrink，导致 panel 高度跳变错位）。
     notifier.update(const SmartReplyIdle(ReplyMode.contextReply));
     await tester.pumpAndSettle();
 
     final sizeIdle = tester.getSize(find.byType(AnimatedSize));
-    expect(sizeIdle.height, equals(0));
+    expect(sizeIdle.height, greaterThan(0),
+        reason: 'Idle 态内容区仍渲染（模式切换 + 内联提示），panel 不可收缩为 0');
+    // 核心功能 1：模式切换可见。
+    expect(find.text('建议'), findsOneWidget);
+    expect(find.text('润色'), findsOneWidget);
+    // 候选不渲染（Idle 无候选），改用内联就绪提示。
+    expect(find.text('回复一'), findsNothing);
+    expect(find.textContaining('输入内容以获取 AI 建议'), findsOneWidget);
   });
 }
