@@ -7,23 +7,29 @@ import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/widgets/nebula_segmented.dart';
 import 'package:nebula_flutter/core/widgets/notice_box.dart';
-import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
 import 'package:nebula_flutter/features/ai/providers/ai_context_pref_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
 
-/// 智能回复面板内容体（原内联建议栏，面板化改造后作为半屏面板的内容组件）。
+/// 智能回复面板内容体（输入框下方内嵌单行紧凑条的核心内容组件）。
 ///
 /// 纯展示 [ConsumerWidget]：仅 `ref.watch(smartReplyProvider)`，渲染 sealed
 /// 五态；无任何业务逻辑 / Stream 订阅（错误传播铁律 + 组件禁用清单）。
-/// 面板负责尺寸与滚动容器，本组件只渲染态（[C1] 职责切分）。
+/// 单行紧凑条：左侧模式切换（含润色风格），右侧横向滚动候选 / 状态反馈。
 class SmartReplyContent extends ConsumerWidget {
   /// 会话标识（与 chatNotifier / smartReplyProvider 同 family key）。
   final String conversationId;
 
-  const SmartReplyContent({super.key, required this.conversationId});
+  /// 候选点击填入后的回调（外层 ChatPage 据此收起面板 + 焦点回输入框）。
+  final VoidCallback? onCandidateApplied;
+
+  const SmartReplyContent({
+    super.key,
+    required this.conversationId,
+    this.onCandidateApplied,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -31,27 +37,25 @@ class SmartReplyContent extends ConsumerWidget {
     return AnimatedSize(
       duration: const Duration(milliseconds: 200),
       alignment: Alignment.topCenter,
-      child: OrientationBuilder(
-        builder: (context, orientation) => _Body(
-          state: state,
-          orientation: orientation,
-          conversationId: conversationId,
-        ),
+      child: _Body(
+        state: state,
+        conversationId: conversationId,
+        onCandidateApplied: onCandidateApplied,
       ),
     );
   }
 }
 
-/// 五态映射主体（竖屏 Column / 横屏 Row）。
+/// 五态映射主体（单行紧凑条）。
 class _Body extends StatelessWidget {
   final SmartReplyState state;
-  final Orientation orientation;
   final String conversationId;
+  final VoidCallback? onCandidateApplied;
 
   const _Body({
     required this.state,
-    required this.orientation,
     required this.conversationId,
+    this.onCandidateApplied,
   });
 
   @override
@@ -64,7 +68,10 @@ class _Body extends StatelessWidget {
       return _UnavailableRow(reason: reason);
     }
 
-    final mode = _ModeSwitch(state: state, conversationId: conversationId);
+    final mode = _CompactModeSwitch(
+      state: state,
+      conversationId: conversationId,
+    );
     final content = switch (state) {
       SmartReplyModelLoading(:final stage) => _ModelLoadingBody(stage: stage),
       SmartReplyReady(:final candidates, :final skipReason) => skipReason != null
@@ -72,54 +79,24 @@ class _Body extends StatelessWidget {
           : _CandidateList(
               candidates: candidates,
               conversationId: conversationId,
+              onCandidateApplied: onCandidateApplied,
             ),
       SmartReplyError(:final message) =>
         _ErrorRow(message: message, conversationId: conversationId),
       _ => const SizedBox.shrink(),
     };
 
-    return orientation == Orientation.landscape
-        ? _buildLandscape(mode: mode, content: content)
-        : _buildPortrait(mode: mode, content: content);
-  }
-
-  /// 横屏：模式段与内容左右分栏（mode 必须包 Expanded，否则其内部
-  /// `Row(Expanded tab)` 会因无限宽约束报 unbounded 布局错误）。
-  Widget _buildLandscape({
-    required Widget mode,
-    required Widget content,
-  }) {
+    // 单行紧凑条：左侧模式切换（固定宽，避免无界约束），
+    // 右侧 Expanded 内容（横向滚动候选 / loading / error），
+    // 尾部推理耗时（elapsed 为 null 时 `_ElapsedChip` 返回 shrink 不占位）。
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(flex: 1, child: mode),
-          AppSpacing.gapXl,
-          Expanded(
-            flex: 2,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [content, _ElapsedChip(elapsed: state.elapsed)],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 竖屏：模式段在上、内容在下。
-  Widget _buildPortrait({required Widget mode, required Widget content}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           mode,
           AppSpacing.gapSm,
-          content,
+          Expanded(child: content),
           _ElapsedChip(elapsed: state.elapsed),
         ],
       ),
@@ -127,22 +104,27 @@ class _Body extends StatelessWidget {
   }
 }
 
-/// 模式切换 SegmentedButton + inputPolish 润色风格 ChoiceChip + 语义降级提示。
+/// 单行紧凑模式切换：建议/润色 SegmentedButton（固定宽避免无界约束）
+/// + inputPolish 润色风格 ChoiceChip（内联）。
 ///
 /// b1：建议（上下文回复）段在「禁用聊天记录上下文」或「无历史」时**置灰保留可见**
 /// （`enabled: false`），不再整段移除。
-class _ModeSwitch extends ConsumerWidget {
+///
+/// 紧凑化：相对旧半屏面板，语义降级 / embedding 提示等说明文字不再占据面板空间
+/// （禁用段置灰本身已传达「建议不可用」），模式与润色风格横向内联于单行。
+class _CompactModeSwitch extends ConsumerWidget {
   final SmartReplyState state;
   final String conversationId;
 
-  const _ModeSwitch({required this.state, required this.conversationId});
+  /// 模式切换固定宽度（NebulaSegmented 内部 `Expanded` tab 需有界宽，
+  /// 放在无界 Row 中若不加宽会报 unbounded 布局错误）。
+  static const double _width = 132;
+
+  const _CompactModeSwitch({required this.state, required this.conversationId});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final textTheme = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
     final notifier = ref.read(smartReplyProvider(conversationId).notifier);
-    final embeddingReady = ref.watch(embeddingReadyProvider).value ?? false;
     final chat = ref.watch(chatNotifierProvider(conversationId));
     final hasHistory = chat is ChatLoaded && chat.messages.isNotEmpty;
     // C2：建议可用性单一事实源。
@@ -150,57 +132,43 @@ class _ModeSwitch extends ConsumerWidget {
     final contextReplyEnabled =
         canUseContextReply(disableChatContext: disableCtx, hasHistory: hasHistory);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        NebulaSegmented<ReplyMode>(
-          tabs: [
-            (
-              value: ReplyMode.contextReply,
-              label: '建议',
-              enabled: contextReplyEnabled,
-            ),
-            (
-              value: ReplyMode.inputPolish,
-              label: '润色',
-              enabled: true,
-            ),
-          ],
-          selected: state.mode,
-          onChanged: (m) => notifier.setMode(m),
-        ),
-        if (!contextReplyEnabled) ...[
-          AppSpacing.gapXs,
-          Text(
-            disableCtx ? '已禁用聊天记录上下文' : '暂无聊天记录可供参考',
-            style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+        SizedBox(
+          width: _width,
+          height: 32,
+          child: NebulaSegmented<ReplyMode>(
+            height: 32,
+            tabs: [
+              (
+                value: ReplyMode.contextReply,
+                label: '建议',
+                enabled: contextReplyEnabled,
+              ),
+              (
+                value: ReplyMode.inputPolish,
+                label: '润色',
+                enabled: true,
+              ),
+            ],
+            selected: state.mode,
+            onChanged: (m) => notifier.setMode(m),
           ),
-        ],
+        ),
         if (state.mode == ReplyMode.inputPolish) ...[
           AppSpacing.gapSm,
-          Wrap(
-            spacing: AppSpacing.sm,
-            children: [
-              for (final style in PolishStyle.values)
-                ChoiceChip(
-                  label: Text(_polishLabel(style)),
-                  selected: state.polishStyle == style,
-                  onSelected: (_) => notifier.setPolishStyle(style),
-                ),
-            ],
-          ),
-        ],
-        if (!embeddingReady &&
-            state is! SmartReplyError &&
-            state.mode != ReplyMode.inputPolish) ...[
-          AppSpacing.gapXs,
-          Text(
-            '语义增强未启用：内置 Embedding 模型将在首次使用时加载',
-            style: textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
+          for (final style in PolishStyle.values)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.xs),
+              child: ChoiceChip(
+                label: Text(_polishLabel(style)),
+                selected: state.polishStyle == style,
+                onSelected: (_) => notifier.setPolishStyle(style),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
             ),
-          ),
         ],
       ],
     );
@@ -213,66 +181,88 @@ class _ModeSwitch extends ConsumerWidget {
       };
 }
 
-/// 候选纵向卡片列表（点击填入输入框，b5 冻结重算）。
+/// 候选单行横向滚动 chip 列表（点击填入输入框，b5 冻结重算）。
+///
+/// 微信风格：一行建议 chip 左右滑动查看更多，简洁不占高。
+/// 面板收起（焦点回输入框）由外层 ChatPage 通过 onCandidateApplied 通知处理，
+/// 本组件只负责 applyCandidate 写入输入框（不再 maybePop — 已无 BottomSheet）。
 class _CandidateList extends ConsumerWidget {
   final List<SmartReplyCandidate> candidates;
   final String conversationId;
+  final VoidCallback? onCandidateApplied;
 
   const _CandidateList({
     required this.candidates,
     required this.conversationId,
+    this.onCandidateApplied,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(smartReplyProvider(conversationId).notifier);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final c in candidates) ...[
+            _CandidateChip(
+              text: c.text,
+              onTap: () {
+                notifier.applyCandidate(c.text);
+                onCandidateApplied?.call();
+              },
+            ),
+            AppSpacing.gapSm,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 单个候选 chip（紧凑胶囊，独立浮起底色）。
+class _CandidateChip extends StatelessWidget {
+  final String text;
+  final VoidCallback onTap;
+
+  const _CandidateChip({required this.text, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final textTheme = theme.textTheme;
     final scheme = theme.colorScheme;
-    // _CandidateList 卡片全栈级派生：暗色下走 onDeep@0.06（与 sectionBg 派生
+    // 候选 chip 卡片底色全栈级派生：暗色下走 onDeep@0.06（与 sectionBg 派生
     // 模式一致），light 保持 M3 规范 surfaceContainerLow。
     final auroraColors = theme.extension<AuroraColors>();
     final isDark = theme.brightness == Brightness.dark;
     final candidateBg = isDark && auroraColors != null
         ? auroraColors.onDeep.withValues(alpha: 0.06)
         : scheme.surfaceContainerLow;
-    final notifier = ref.read(smartReplyProvider(conversationId).notifier);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final c in candidates) ...[
-          Card(
-            margin: EdgeInsets.zero,
-            elevation: 0,
-            color: candidateBg,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+    return Material(
+      color: candidateBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 32),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.xs,
             ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-              // UX4：整卡可点保证最小触摸目标 48dp。
-              onTap: () {
-                notifier.applyCandidate(c.text);
-                Navigator.of(context).maybePop();
-              },
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.sm,
-                  ),
-                  child: Text(
-                    c.text,
-                    style: textTheme.bodyMedium?.copyWith(color: scheme.onSurface),
-                  ),
-                ),
-              ),
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.bodyMedium?.copyWith(color: scheme.onSurface),
             ),
           ),
-          AppSpacing.gapSm,
-        ],
-      ],
+        ),
+      ),
     );
   }
 }
@@ -517,11 +507,10 @@ class _UnavailableRow extends StatelessWidget {
             ),
           ),
           TextButton(
-            // 关闭半屏面板后跳转模型下载页（router 内部持有 navigator key，
-            // 不依赖当前已弹出的 bottom sheet 上下文）。
+            // 内嵌面板已无 BottomSheet，直接跳转模型下载页（不再 maybePop，
+            // 否则会误弹走整个 ChatPage 路由）。
             onPressed: () {
               final router = GoRouter.of(context);
-              Navigator.of(context).maybePop();
               router.push(RoutePaths.modelSetup);
             },
             child: const Text('去下载'),

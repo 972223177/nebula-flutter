@@ -54,6 +54,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// 使智能回复栏在用户键入时显示（否则永远 Idle → Bar 隐藏）。
   TextEditingController? _inputController;
 
+  /// AI 面板是否展开（输入框下方内嵌紧凑条）。
+  ///
+  /// 用 [ValueNotifier] 管理：ChatPage 是大 Widget（消息列表 + 输入栏），若用
+  /// setState 重建整棵子树会重建消息列表，性能代价高。输入框图标与面板分别用
+  /// `ValueListenableBuilder` 局部监听，只重建受影响的小子树（大 Widget 禁 setState）。
+  final ValueNotifier<bool> _aiPanelOpen = ValueNotifier<bool>(false);
+
+  /// 提升的输入框 FocusNode（键盘互斥：聚焦输入框 → 收起面板 + 唤起键盘）。
+  FocusNode? _inputFocusNode;
+
   @override
   void initState() {
     super.initState();
@@ -64,10 +74,50 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _inputController = ref.read(
       chatInputControllerProvider(widget.conversationId),
     );
+    // 提升的 FocusNode：键盘互斥（聚焦输入框 → 收起 AI 面板 + 唤起键盘）。
+    final focusNode = ref.read(
+      chatInputFocusProvider(widget.conversationId),
+    );
+    _inputFocusNode = focusNode;
+    focusNode.addListener(_onInputFocusChanged);
     // 注册监听：键入驱动 setInput；发送 clear() 触发空串 → setInput(null) → cancel()。
     _inputController!.addListener(_onInputChanged);
     // 分页：滚动到顶部（更旧消息一侧）自动加载历史。
     _scrollController.addListener(_onScroll);
+  }
+
+  /// 输入框聚焦变化：聚焦（键盘弹出）→ 收起 AI 面板（面板与键盘互斥）。
+  void _onInputFocusChanged() {
+    if (_inputFocusNode?.hasFocus ?? false) {
+      _collapseAiPanel(keepFocus: false);
+    }
+  }
+
+  /// 展开 / 收起 AI 面板（点输入框左侧 ✨ 图标 toggle）。
+  ///
+  /// 键盘互斥：展开面板时收起键盘（`FocusScope.unfocus`），panel 占用键盘位置
+  /// 把输入框顶上去；收起面板时焦点回输入框（唤起键盘）。
+  void _toggleAiPanel() {
+    if (_aiPanelOpen.value) {
+      _collapseAiPanel(keepFocus: false);
+    } else {
+      _smartReplyNotifier?.openPanel();
+      _aiPanelOpen.value = true;
+      FocusScope.of(context).unfocus();
+    }
+  }
+
+  /// 收起 AI 面板（候选填入 / 输入框聚焦 / 点 ✨ 收起时调用）。
+  ///
+  /// [keepFocus] 为 true 时焦点回输入框（唤起键盘继续输入）。
+  void _collapseAiPanel({bool keepFocus = true}) {
+    if (_aiPanelOpen.value) {
+      _aiPanelOpen.value = false;
+      _smartReplyNotifier?.closePanel();
+    }
+    if (keepFocus) {
+      _inputFocusNode?.requestFocus();
+    }
   }
 
   /// controller 文本变化回调：把当前输入推给 SmartReplyNotifier（C-1 修复）。
@@ -115,6 +165,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
     // 移除输入监听并清空输入（取消 AI 流 + 避免悬挂引用，UI-05 dispose 场景）。
     _inputController?.removeListener(_onInputChanged);
     _inputController = null;
+    // 移除输入框焦点监听，避免悬挂引用。
+    _inputFocusNode?.removeListener(_onInputFocusChanged);
+    _inputFocusNode = null;
+    _aiPanelOpen.dispose();
     // ChatPage 销毁：取消在途 AI 流（UI-05，dispose 场景）。
     // 使用 initState 缓存的 notifier 引用，避免在 dispose 中经 ref 访问已 unmount 的 widget。
     // 传 resetState: false —— dispose 阶段禁止同步修改 provider 状态（Riverpod 在
@@ -304,29 +358,50 @@ class _ChatPageState extends ConsumerState<ChatPage>
               ),
             ),
             if (!chat.isDissolved) ...[
+              // AI 面板（输入框下方的内嵌单行紧凑条）：展开态显示，收起态高度 0。
+              // 用 AnimatedSize 平滑展开/收起；展开时把输入框顶上去（占键盘位置）。
+              ValueListenableBuilder<bool>(
+                valueListenable: _aiPanelOpen,
+                builder: (context, open, _) => AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                  alignment: Alignment.bottomCenter,
+                  child: open
+                      ? SmartReplyPanel(
+                          conversationId: convId,
+                          onCandidateApplied: () =>
+                              _collapseAiPanel(keepFocus: true),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ),
               // 仅输入栏子树订阅模型状态：[Consumer] 局部 watch [aiChatAvailableProvider]，
               // 模型下载/启用变化只重建输入栏，不再触发整个 ChatPage 顶层 build。
               Consumer(
-                builder: (context, ref, _) => ChatInputBar(
-                  onSend: (content) {
-                    // 返回 Future 供输入栏展示「发送中」状态（2.4 反馈补全）。
-                    final future = ref
-                        .read(chatNotifierProvider(convId).notifier)
-                        .sendMessage(content);
-                    // 用户发消息 → 取消 AI 流 + 清空候选（UI-05，发消息场景）。
-                    ref.read(smartReplyProvider(convId).notifier).cancel();
-                    return future;
-                  },
-                  controller: ref.watch(
-                    chatInputControllerProvider(widget.conversationId),
+                builder: (context, ref, _) => ValueListenableBuilder<bool>(
+                  valueListenable: _aiPanelOpen,
+                  builder: (context, open, _) => ChatInputBar(
+                    onSend: (content) {
+                      // 返回 Future 供输入栏展示「发送中」状态（2.4 反馈补全）。
+                      final future = ref
+                          .read(chatNotifierProvider(convId).notifier)
+                          .sendMessage(content);
+                      // 用户发消息 → 取消 AI 流 + 清空候选（UI-05，发消息场景）。
+                      ref.read(smartReplyProvider(convId).notifier).cancel();
+                      return future;
+                    },
+                    controller: ref.watch(
+                      chatInputControllerProvider(widget.conversationId),
+                    ),
+                    focusNode: ref.watch(
+                      chatInputFocusProvider(widget.conversationId),
+                    ),
+                    aiAvailable: ref.watch(aiChatAvailableProvider),
+                    aiPanelOpen: open,
+                    onAiTap: _toggleAiPanel,
+                    onAiUnavailableTap: () =>
+                        context.push(RoutePaths.modelSetup),
                   ),
-                  focusNode: ref.watch(
-                    chatInputFocusProvider(widget.conversationId),
-                  ),
-                  aiAvailable: ref.watch(aiChatAvailableProvider),
-                  onAiTap: () =>
-                      showSmartReplyPanel(context, conversationId: convId),
-                  onAiUnavailableTap: () => context.push(RoutePaths.modelSetup),
                 ),
               ),
             ],

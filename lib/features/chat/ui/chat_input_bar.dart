@@ -23,13 +23,16 @@ class ChatInputBar extends StatefulWidget {
   ///
   /// 非 null 时复用外部实例（如 [chatInputFocusProvider] 提升的焦点节点），
   /// 由注入方负责 dispose；null 时 [TextField] 内部自管焦点。
-  /// AI 半屏面板「去输入」经此把焦点交回输入框、弹出键盘。
+  /// AI 面板收起 / 候选填入后经此把焦点交回输入框、弹出键盘。
   final FocusNode? focusNode;
 
   /// AI 图标是否可用（AI 已启用且已下载 chat 模型）。不可用时置灰。
   final bool aiAvailable;
 
-  /// 点击 AI 图标回调（弹出 AI 建议半屏面板）。为 null 时不渲染图标。
+  /// AI 面板是否展开（输入框左侧图标据此切换高亮/关闭态）。
+  final bool aiPanelOpen;
+
+  /// 点击 AI 图标回调（展开/收起 AI 面板）。为 null 时不渲染图标。
   final VoidCallback? onAiTap;
 
   /// AI 图标不可用（如未下载聊天模型）时的点击回调（跳转模型下载页）。
@@ -42,6 +45,7 @@ class ChatInputBar extends StatefulWidget {
     this.controller,
     this.focusNode,
     this.aiAvailable = false,
+    this.aiPanelOpen = false,
     this.onAiTap,
     this.onAiUnavailableTap,
   });
@@ -128,6 +132,52 @@ class _ChatInputBarState extends State<ChatInputBar> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
+          // M3: 输入字段与发送按钮间距 8dp
+          if (widget.onAiTap != null || widget.onAiUnavailableTap != null)
+            Container(
+              // M3: FAB mini 40dp
+              width: AppSpacing.fabMiniSize,
+              height: AppSpacing.fabMiniSize,
+              margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+              decoration: BoxDecoration(
+                color: aiBtnBg,
+                shape: BoxShape.circle,
+                // AI 可用且面板展开时：品牌色实底高亮，示意「关闭面板」。
+                // 展开时 boxShadow 增强；未展开时保持可用微光（终极扫尾已走 aurora）。
+                boxShadow: (widget.aiAvailable && widget.aiPanelOpen)
+                    ? AppElevation.glow(
+                        loadingColor,
+                        opacity: 0.5,
+                        blur: 16,
+                        spread: -4,
+                      )
+                    : widget.aiAvailable
+                        ? AppElevation.glow(loadingColor, opacity: 0.3, blur: 12)
+                        : null,
+              ),
+              child: IconButton(
+                tooltip: widget.aiAvailable
+                    ? (widget.aiPanelOpen ? '关闭 AI 面板' : 'AI 建议')
+                    : '需先下载聊天模型',
+                onPressed: widget.aiAvailable
+                    ? widget.onAiTap
+                    : widget.onAiUnavailableTap,
+                icon: Icon(
+                  widget.aiAvailable && widget.aiPanelOpen
+                      ? Icons.close
+                      : Icons.auto_awesome,
+                  size: 18,
+                  // AI 可用态走 loadingColor（暗色下 aurora）；展开态改用实底对比色。
+                  color: widget.aiAvailable
+                      ? (widget.aiPanelOpen
+                          ? Theme.of(context).colorScheme.onPrimary
+                          : loadingColor)
+                      : scheme.onSurfaceVariant,
+                ),
+                padding: EdgeInsets.zero,
+              ),
+            ),
+          AppSpacing.gapSm,
           Expanded(
             child: TextField(
               controller: _controller,
@@ -161,38 +211,6 @@ class _ChatInputBarState extends State<ChatInputBar> {
             ),
           ),
           // M3: 输入字段与发送按钮间距 8dp
-          AppSpacing.gapSm,
-          if (widget.onAiTap != null || widget.onAiUnavailableTap != null)
-            Container(
-              // M3: FAB mini 40dp
-              width: AppSpacing.fabMiniSize,
-              height: AppSpacing.fabMiniSize,
-              margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-              decoration: BoxDecoration(
-                color: aiBtnBg,
-                shape: BoxShape.circle,
-                // AI 可用时给品牌主色微光，引导用户使用 AI 建议。
-                // 终极扫尾: 暗色下光晕走 auroraColors.aurora（与 P3 一致）。
-                boxShadow: widget.aiAvailable
-                    ? AppElevation.glow(loadingColor, opacity: 0.3, blur: 12)
-                    : null,
-              ),
-              child: IconButton(
-                tooltip: widget.aiAvailable ? 'AI 建议' : '需先下载聊天模型',
-                onPressed: widget.aiAvailable
-                    ? widget.onAiTap
-                    : widget.onAiUnavailableTap,
-                icon: Icon(
-                  Icons.auto_awesome,
-                  size: 18,
-                  // 终极扫尾: AI 可用态走 loadingColor（暗色下 aurora）。
-                  color: widget.aiAvailable
-                      ? loadingColor
-                      : scheme.onSurfaceVariant,
-                ),
-                padding: EdgeInsets.zero,
-              ),
-            ),
           AppSpacing.gapSm,
           NebulaIconCta(
             icon: Icons.send_rounded,

@@ -4,31 +4,59 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
-import 'package:nebula_flutter/features/ai/providers/chat_input_controller_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/ai_context_pref_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
 import 'package:nebula_flutter/features/ai/ui/smart_reply_panel.dart';
+import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 
-/// 固定处于 idle（输入框为空，mode=inputPolish）态的假 Notifier，隔离真实
-/// 生成 / 模型依赖，仅用于验证面板「去输入」交互：打开即呈 idlePolish、关闭
-/// 置 idle。
+/// 固定处于 Ready（候选列表，contextReply 模式）的假 Notifier，隔离真实
+/// 生成 / 模型依赖，仅用于验证内嵌面板的候选 chip 渲染与 onCandidateApplied 回调。
 class _FakeSmartReplyNotifier extends SmartReplyNotifier {
   _FakeSmartReplyNotifier(super.conversationId);
 
   @override
+  SmartReplyState build() => const SmartReplyReady(
+        [
+          SmartReplyCandidate(text: '好的，下午3点见', index: 0),
+          SmartReplyCandidate(text: '可以，我准时到', index: 1),
+        ],
+        ReplyMode.contextReply,
+      );
+
+  @override
+  void applyCandidate(String text) {}
+}
+
+/// 固定处于 Idle（inputPolish 模式）的假 Notifier，验证内嵌面板 Idle 态隐藏。
+class _IdleNotifier extends SmartReplyNotifier {
+  _IdleNotifier(super.conversationId);
+
+  @override
   SmartReplyState build() => const SmartReplyIdle(ReplyMode.inputPolish);
+}
+
+/// 假 AiContextPref：默认启用上下文（`false`），避免级联到 AppInit/auth。
+class _FakeAiContextPrefNotifier extends AiContextPrefNotifier {
+  @override
+  bool build() => false;
+}
+
+/// 假 ChatNotifier：返回 [ChatLoading]，供 `_CompactModeSwitch` 读 history 用
+/// （避免级联到真实 dao/auth）。
+class _FakeChatNotifier extends ChatNotifier {
+  _FakeChatNotifier(super.conversationId);
 
   @override
-  void openPanel() => state = const SmartReplyIdle(ReplyMode.inputPolish);
-
-  @override
-  void closePanel() => state = const SmartReplyIdle(ReplyMode.inputPolish);
+  ChatState build() => ChatLoading(
+        conversationId: conversationId,
+        displayTitle: conversationId,
+      );
 }
 
 void main() {
-  testWidgets('方案A 空输入时「去输入」应关闭面板并聚焦聊天输入框',
+  testWidgets('SmartReplyPanel 渲染候选单行 chip + 模式切换（内嵌紧凑条）',
       (tester) async {
-    final inputFocus = FocusNode();
     const conversationId = 'conv_test';
 
     await tester.pumpWidget(
@@ -36,42 +64,88 @@ void main() {
         overrides: [
           smartReplyProvider(conversationId)
               .overrideWith(() => _FakeSmartReplyNotifier(conversationId)),
-          chatInputFocusProvider(conversationId).overrideWithValue(inputFocus),
+          aiContextPrefProvider.overrideWith(_FakeAiContextPrefNotifier.new),
+          chatNotifierProvider(conversationId)
+              .overrideWith(() => _FakeChatNotifier(conversationId)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(
+            body: SmartReplyPanel(conversationId: 'conv_test'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 候选 chip 渲染（单行横向滚动）。
+    expect(find.text('好的，下午3点见'), findsOneWidget,
+        reason: '候选 chip 应渲染');
+    expect(find.text('可以，我准时到'), findsOneWidget,
+        reason: '候选 chip 应渲染');
+    // 模式切换「建议 / 润色」段渲染。
+    expect(find.text('建议'), findsOneWidget);
+    expect(find.text('润色'), findsOneWidget);
+    // AIGC 合规标识渲染。
+    expect(find.textContaining('AI 生成'), findsOneWidget);
+  });
+
+  testWidgets('点击候选 chip 应触发 onCandidateApplied 回调', (tester) async {
+    const conversationId = 'conv_test';
+    var applied = 0;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          smartReplyProvider(conversationId)
+              .overrideWith(() => _FakeSmartReplyNotifier(conversationId)),
+          aiContextPrefProvider.overrideWith(_FakeAiContextPrefNotifier.new),
+          chatNotifierProvider(conversationId)
+              .overrideWith(() => _FakeChatNotifier(conversationId)),
         ],
         child: MaterialApp(
           theme: AppTheme.dark,
           home: Scaffold(
-            body: Column(
-              children: [
-                Builder(
-                  builder: (context) => ElevatedButton(
-                    onPressed: () => showSmartReplyPanel(
-                      context,
-                      conversationId: conversationId,
-                    ),
-                    child: const Text('open'),
-                  ),
-                ),
-                // 模拟聊天输入框：把被 override 的 focusNode 挂到真实 widget 上，
-                // 否则 requestFocus 对未 attached 的节点无效（无法验证 hasFocus）。
-                Focus(focusNode: inputFocus, child: const SizedBox.shrink()),
-              ],
+            body: SmartReplyPanel(
+              conversationId: conversationId,
+              onCandidateApplied: () => applied++,
             ),
           ),
         ),
       ),
     );
-
-    // 打开面板 → idlePolish 提示「去输入 ›」可见，输入框尚未聚焦
-    await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(find.text('去输入 ›'), findsOneWidget);
-    expect(inputFocus.hasFocus, isFalse);
 
-    // 点击「去输入」→ 面板关闭 + 焦点交回聊天输入框（弹出键盘）
-    await tester.tap(find.text('去输入 ›'));
+    await tester.tap(find.text('好的，下午3点见'));
     await tester.pumpAndSettle();
-    expect(find.text('去输入 ›'), findsNothing);
-    expect(inputFocus.hasFocus, isTrue);
+
+    expect(applied, 1, reason: '候选点击应触发外层面板收起回调');
+  });
+
+  testWidgets('Idle 态面板内容应隐藏（不占空间）', (tester) async {
+    const conversationId = 'conv_test';
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          smartReplyProvider(conversationId)
+              .overrideWith(() => _IdleNotifier(conversationId)),
+          aiContextPrefProvider.overrideWith(_FakeAiContextPrefNotifier.new),
+          chatNotifierProvider(conversationId)
+              .overrideWith(() => _FakeChatNotifier(conversationId)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(
+            body: SmartReplyPanel(conversationId: 'conv_test'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('建议'), findsNothing,
+        reason: 'Idle 态下模式切换与候选均不渲染');
+    expect(find.text('好的，下午3点见'), findsNothing);
   });
 }

@@ -186,12 +186,29 @@ void main() {
     expect(find.text(_kAiTag), findsNothing);
   });
 
-  testWidgets('Unavailable → 点击「去下载」跳转模型设置页', (tester) async {
+  testWidgets('Unavailable → 点击「去下载」跳转模型设置页（不弹走会话页）', (tester) async {
+    // 回归保护：内嵌面板无 BottomSheet，「去下载」应仅 push 模型设置页；
+    // 若残留 maybePop 会误弹走承载 SmartReplyContent 的会话页路由。
+    // 真实场景 ChatPage 是被 push 的顶层路由（其下还有会话列表页），故测试
+    // 从根路由 push 到 /chat（模拟 ChatPage），再触发「去下载」，以捕获该回归。
     final router = GoRouter(
       initialLocation: '/',
       routes: [
         GoRoute(
           path: '/',
+          builder: (_, _) => Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: ElevatedButton(
+                  onPressed: () => context.push('/chat'),
+                  child: const Text('进入会话'),
+                ),
+              ),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/chat',
           builder: (_, _) => const Scaffold(
             body: SmartReplyContent(conversationId: _kConversationId),
           ),
@@ -220,6 +237,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+
+    // 从根路由 push 进入 /chat（模拟 ChatPage 为可弹走的顶层路由）。
+    await tester.tap(find.text('进入会话'));
+    await tester.pumpAndSettle();
     expect(find.text('聊天模型未下载'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(TextButton, '去下载'));
@@ -228,6 +249,12 @@ void main() {
     // 已跳转至模型设置页（原不可用态文案不再渲染）。
     expect(find.text('模型设置页'), findsOneWidget);
     expect(find.text('聊天模型未下载'), findsNothing);
+
+    // 回归保护：从模型设置页返回应回到会话页（证明会话路由未被 maybePop 弹走）。
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('聊天模型未下载'), findsOneWidget,
+        reason: '会话页（SmartReplyContent 所在路由）不应被 maybePop 弹走');
   });
 
   testWidgets('Loading → 显示「AI 推理中...」', (tester) async {
@@ -291,17 +318,18 @@ void main() {
     expect(find.widgetWithText(ChoiceChip, '更友好'), findsOneWidget);
   });
 
-  testWidgets('embedding 未就绪 → 语义降级提示', (tester) async {
+  testWidgets('单行紧凑条不再渲染 embedding 语义降级提示（紧凑化设计）',
+      (tester) async {
     await tester.pumpWidget(
       _build(const SmartReplyReady(
         [SmartReplyCandidate(text: '你好', index: 0)],
         ReplyMode.contextReply,
       )),
     );
-    expect(
-      find.text('语义增强未启用：内置 Embedding 模型将在首次使用时加载'),
-      findsOneWidget,
-    );
+    // 内嵌单行紧凑条：为保持单行高度，原半屏面板的 embedding 提示被有意移除
+    // （禁用段置灰本身已传达语义，不再占面板空间）。
+    expect(find.text('语义增强未启用：内置 Embedding 模型将在首次使用时加载'),
+        findsNothing);
   });
 
   testWidgets('点击候选 → applyCandidate 填入输入框（冻结重算）', (tester) async {
