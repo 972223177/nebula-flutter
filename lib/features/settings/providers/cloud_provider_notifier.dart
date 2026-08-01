@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
 import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storage.dart';
 
@@ -45,16 +48,54 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
   CloudProviderRegistry get _registry => ref.read(cloudProviderRegistryProvider);
   SecureProviderStorage get _storage => ref.read(secureProviderStorageProvider);
 
-  /// 初始即返回已加载态（registry 为内存同步读取，**不触网络**）。
-  ///
-  /// 修复：此前 `build()` 返回 [CloudProviderLoading] 且 `loadProviders` 仅由
-  /// 添加/删除后调用，页面进入时状态停在 Loading → 永久「progressing」。
+  /// 初始即返回已加载态：从 SharedPreferences **恢复持久化的配置元数据**到
+  /// registry（解决 hot reload/重启后已配置 Provider 消失），纯内存读取不触网络。
   @override
-  CloudProviderState build() => CloudProviderLoaded(_registry.configuredProviders());
+  CloudProviderState build() {
+    _restoreConfigs();
+    return CloudProviderLoaded(_registry.configuredProviders());
+  }
 
   /// 刷新已配置 Providers 元数据（非 Key；纯内存读取，不触网络）。
   Future<void> loadProviders() async {
+    _restoreConfigs();
     state = CloudProviderLoaded(_registry.configuredProviders());
+  }
+
+  /// 从 SharedPreferences 恢复已配置 Provider 的 endpoint/model 元数据。
+  void _restoreConfigs() {
+    final raw = ref.read(sharedPreferencesProvider).getString(kCloudProviderConfigsKey);
+    if (raw == null) return;
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final restored = <String, ProviderConfig>{};
+      for (final entry in decoded.entries) {
+        final e = (entry.value as Map).cast<String, dynamic>();
+        restored[entry.key] = ProviderConfig(
+          providerId: entry.key,
+          endpoint: (e['endpoint'] as String?) ?? '',
+          modelName: (e['modelName'] as String?) ?? '',
+        );
+      }
+      _registry.restoreConfigs(restored);
+    } catch (_) {
+      // 存储损坏：静默忽略，走空配置。
+    }
+  }
+
+  /// 持久化当前配置元数据到 SharedPreferences（不含 API Key）。
+  Future<void> _persistConfigs() async {
+    final configs = _registry.persistableConfigs();
+    final payload = <String, dynamic>{};
+    for (final entry in configs.entries) {
+      payload[entry.key] = {
+        'endpoint': entry.value.endpoint,
+        'modelName': entry.value.modelName,
+      };
+    }
+    await ref
+        .read(sharedPreferencesProvider)
+        .setString(kCloudProviderConfigsKey, jsonEncode(payload));
   }
 
   /// 保存 Provider：写 Registry（custom 经 addCustom）+ 加密存 Key。
@@ -69,6 +110,7 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
     if (config.apiKey.isNotEmpty) {
       await _storage.saveApiKey(config.providerId, config.apiKey);
     }
+    await _persistConfigs();
     state = CloudProviderLoaded(_registry.configuredProviders());
   }
 
@@ -77,7 +119,10 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
     if (_registry.isBuiltin(id)) return false;
     await _storage.deleteApiKey(id);
     final removed = _registry.remove(id);
-    if (removed) state = CloudProviderLoaded(_registry.configuredProviders());
+    if (removed) {
+      await _persistConfigs();
+      state = CloudProviderLoaded(_registry.configuredProviders());
+    }
     return removed;
   }
 
@@ -102,6 +147,9 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
   Future<String?> readApiKey(String providerId) =>
       _storage.readApiKey(providerId);
 }
+
+/// 配置元数据持久化 key（存 endpoint/model，不含 API Key）。
+const String kCloudProviderConfigsKey = 'cloud_provider_configs';
 
 /// Cloud Provider 注册表 Provider（全局共享）。
 final cloudProviderRegistryProvider = Provider<CloudProviderRegistry>((ref) {

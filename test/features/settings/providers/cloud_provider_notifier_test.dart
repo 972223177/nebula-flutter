@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nebula_flutter/core/services/app_init.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
 import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storage.dart';
@@ -9,7 +11,7 @@ import 'package:nebula_flutter/features/settings/providers/cloud_provider_notifi
 void main() {
   test('saveProvider 应写 Registry + SecureStorage 并更新 state', () async {
     final store = FakeSecureStore();
-    final container = _container(store: store);
+    final container = await _container(store: store);
     final config = const ProviderConfig(
       providerId: 'custom-vllm',
       apiKey: 'sk-test-custom',
@@ -31,7 +33,7 @@ void main() {
   });
 
   test('testConnection 应 ≤1s 返回 TestResult（Fake provider 固定结果）', () async {
-    final container = _container();
+    final container = await _container();
     final notifier = container.read(cloudProviderNotifierProvider.notifier);
     final result = await notifier.testConnection('openai');
     expect(result, isNotNull);
@@ -42,7 +44,7 @@ void main() {
 
   test('deleteProvider custom 成功删除，builtin 被拒绝', () async {
     final store = FakeSecureStore();
-    final container = _container(store: store);
+    final container = await _container(store: store);
     final notifier = container.read(cloudProviderNotifierProvider.notifier);
 
     await notifier.saveProvider(
@@ -59,7 +61,7 @@ void main() {
   });
 
   test('state 不暴露明文 Key（CloudProviderLoaded 无 apiKey 字段）', () async {
-    final container = _container();
+    final container = await _container();
     await container.read(cloudProviderNotifierProvider.notifier).saveProvider(
       const ProviderConfig(providerId: 'openai', apiKey: 'sk-secret'),
     );
@@ -71,11 +73,31 @@ void main() {
   });
 
   test('loadProviders 应回到 data 态', () async {
-    final container = _container();
+    final container = await _container();
     final notifier = container.read(cloudProviderNotifierProvider.notifier);
     await notifier.loadProviders();
     final state = container.read(cloudProviderNotifierProvider);
     expect(state, isA<CloudProviderLoaded>());
+  });
+
+  test('保存后配置持久化，重建容器（模拟 hot reload）仍恢复该 Provider', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    // 第一次：保存 DeepSeek-anthropic 配置。
+    final c1 = await _container(prefs: prefs);
+    await c1.read(cloudProviderNotifierProvider.notifier).saveProvider(
+      const ProviderConfig(
+        providerId: 'openai',
+        endpoint: 'https://api.deepseek.com/anthropic',
+        modelName: 'deepseek-chat',
+      ),
+    );
+    // 第二次：新容器（registry 全新，无内存配置）→ build 应从同一 prefs 恢复。
+    final c2 = await _container(prefs: prefs);
+    final state = c2.read(cloudProviderNotifierProvider);
+    final loaded = state as CloudProviderLoaded;
+    // openai 被配置过 endpoint，configuredProviders 应包含它（恢复成功）。
+    expect(loaded.providers.map((p) => p.id), contains('openai'));
   });
 }
 
@@ -84,11 +106,22 @@ void main() {
 /// - 注入 [secureProviderStorageProvider] 的内存 Fake 存储。
 /// - 注入含 Fake Provider（openai 返回固定 TestResult）的 [cloudProviderRegistryProvider]，
 ///   避免 `testConnection` 触真实网络。
-ProviderContainer _container({FakeSecureStore? store}) {
+Future<ProviderContainer> _container({
+  FakeSecureStore? store,
+  SharedPreferences? prefs,
+}) async {
   final storage = SecureProviderStorage(store ?? FakeSecureStore());
   final registry = CloudProviderRegistry(
     builtins: [FakeOpenAiProvider()],
   );
+  // sharedPreferencesProvider 由 notifier.build() 读取；测试注入 mock prefs。
+  // 传入同一 prefs 实例可跨容器共享（验证持久化恢复）。
+  final sp = prefs ?? (() {
+    SharedPreferences.setMockInitialValues({});
+    return null;
+  })();
+  final resolved = sp ?? await SharedPreferences.getInstance();
+  AppInit.debugSetPrefs(resolved);
   final container = ProviderContainer(
     overrides: [
       secureProviderStorageProvider.overrideWithValue(storage),

@@ -20,7 +20,7 @@ void main() {
             const SecureProviderStorage(_FakeStore()),
           ),
         ],
-        child: MaterialApp(
+        child: const MaterialApp(
           home: Scaffold(
             body: ProviderEditSheet(existing: null, initialType: null),
           ),

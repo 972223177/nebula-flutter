@@ -59,6 +59,16 @@ final class CloudProviderRegistry {
   /// 未配置的内置 Provider 返回 null（由调用方回退 [CloudProvider.defaultEndpoint]）。
   ProviderConfig? configFor(String id) => _configs[id];
 
+  /// 从持久化存储恢复已配置 Provider 元数据（endpoint/model，非 Key）。
+  void restoreConfigs(Map<String, ProviderConfig> configs) {
+    _configs
+      ..clear()
+      ..addAll(configs);
+  }
+
+  /// 可持久化的配置元数据快照（endpoint/model，**不含** API Key）。
+  Map<String, ProviderConfig> persistableConfigs() => Map.of(_configs);
+
   /// 按 id 取 Provider；不存在返回 null。
   CloudProvider? get(String id) {
     for (final p in list()) {
@@ -74,7 +84,9 @@ final class CloudProviderRegistry {
   bool remove(String id) {
     final target = _custom.where((p) => p.id == id).toList();
     if (target.isEmpty) return false; // builtin 或不存在 → 拒绝
-    return _custom.remove(target.first);
+    _custom.remove(target.first);
+    _configs.remove(id); // 同步清除配置元数据
+    return true;
   }
 
   /// 是否包含指定 id 的 Provider。
