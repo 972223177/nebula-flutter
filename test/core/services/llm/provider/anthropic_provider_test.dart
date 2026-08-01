@@ -1,0 +1,125 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nebula_flutter/core/services/llm/provider/anthropic_provider.dart';
+import 'package:nebula_flutter/core/services/llm/provider/anthropic_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+
+import 'dio_test_adapter.dart';
+
+void main() {
+  const config = ProviderConfig(
+    providerId: 'anthropic',
+    apiKey: 'sk-ant-test',
+    endpoint: 'https://api.anthropic.com/v1',
+    modelName: 'claude-3-5-sonnet',
+  );
+
+  group('AnthropicProvider', () {
+    test('testConnection 成功分支应返回 ok=true', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {
+            'id': 'msg_123',
+            'content': [
+              {'type': 'text', 'text': 'pong'},
+            ],
+          },
+        ),
+      );
+      final provider = AnthropicProvider(buildTestDio(adapter));
+      final result = await provider.testConnection(config);
+      expect(result.ok, isTrue);
+      expect(result.error, isNull);
+      expect(adapter.lastUri, contains('/messages'));
+    });
+
+    test('testConnection 失败分支应返回 ok=false', () async {
+      final adapter = FakeDioAdapter(handler: (_) async => null);
+      final provider = AnthropicProvider(buildTestDio(adapter));
+      final result = await provider.testConnection(config);
+      expect(result.ok, isFalse);
+      expect(result.error, isNotNull);
+    });
+
+    test('listModels 应返回空列表（平台无公开接口）', () async {
+      final provider = const AnthropicProvider();
+      final models = await provider.listModels(config);
+      expect(models, isEmpty);
+    });
+
+    test('createRuntime 应返回 isPlanningImplemented=true 的 AnthropicRuntime',
+        () {
+      final provider = const AnthropicProvider();
+      final runtime = provider.createRuntime(config);
+      expect(runtime, isA<AnthropicRuntime>());
+      expect(runtime.supportsPlanning, isTrue);
+      expect(runtime.isPlanningImplemented, isTrue);
+    });
+  });
+
+  group('AnthropicRuntime', () {
+    test('generate 应拼接 Messages API 请求并产出文本', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {
+            'content': [
+              {'type': 'text', 'text': 'hello from claude'},
+            ],
+          },
+        ),
+      );
+      final runtime = AnthropicRuntime(config, dio: buildTestDio(adapter));
+      final chunks = await runtime
+          .generate(
+            messages: const [
+              ChatMessage(role: 'user', content: 'hi'),
+            ],
+          )
+          .toList();
+      expect(chunks.join(''), contains('hello from claude'));
+      expect(adapter.lastBody!['model'], 'claude-3-5-sonnet');
+    });
+
+    test('generate 请求体不应含 Anthropic 不支持的 penalty 参数（回归 CR）', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {'content': <dynamic>[]},
+        ),
+      );
+      final runtime = AnthropicRuntime(config, dio: buildTestDio(adapter));
+      await runtime
+          .generate(
+            messages: const [ChatMessage(role: 'user', content: 'hi')],
+            penalty: 1.5,
+          )
+          .toList();
+      // Anthropic Messages API 不支持 presence_penalty/frequency_penalty，
+      // 发送未知参数会返回 400。白名单断言防回归。
+      final body = adapter.lastBody!;
+      expect(body.containsKey('presence_penalty'), isFalse);
+      expect(body.containsKey('frequency_penalty'), isFalse);
+    });
+
+    test('generate 带 outputSchema 应构造 tools 字段', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {'content': <dynamic>[]},
+        ),
+      );
+      final runtime = AnthropicRuntime(config, dio: buildTestDio(adapter));
+      await runtime
+          .generate(
+            messages: const [ChatMessage(role: 'user', content: 'x')],
+            outputSchema: const SchemaObject(properties: {}),
+          )
+          .toList();
+      final tools = adapter.lastBody!['tools'] as List<dynamic>;
+      expect(tools, isNotEmpty);
+    });
+  });
+}

@@ -103,6 +103,10 @@ class LlamadartRuntime implements LlmRuntime {
   @override
   bool get isPlanningImplemented => false;
 
+  /// 本地 GBNF 在采样层强约束，保证结构化输出干净 JSON。
+  @override
+  bool get supportsStructuredOutput => true;
+
   /// 将本地角色名映射为 llamadart 枚举（未知角色回退 user）。
   LlamaChatRole _role(String role) => switch (role) {
         'system' => LlamaChatRole.system,

@@ -46,4 +46,8 @@ class CloudRuntime implements LlmRuntime {
   /// 与 [LlmRuntime] 硬化后的默认 `=> false` 对齐，路由层据此回落 [IntentMapStrategy]。
   @override
   bool get isPlanningImplemented => false;
+
+  /// 占位态无法保证结构化输出（真实规划未实现）。
+  @override
+  bool get supportsStructuredOutput => false;
 }

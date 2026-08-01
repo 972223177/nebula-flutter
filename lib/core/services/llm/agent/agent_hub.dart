@@ -82,10 +82,19 @@ class AgentHub {
   }
 
   /// C1 选策略：弱模型/规划未实现 → IntentMap；强模型且已规划实现 → Adaptive。
+  ///
+  /// **CLOUD-08 capability gate（Phase 8）**：即便 runtime 声称已实现规划
+  /// （`isPlanningImplemented`），若其不保证结构化输出
+  /// （`supportsStructuredOutput == false`，如 Custom 弱模型忽略
+  /// `response_format`），也强制回落 [IntentMapStrategy]——否则
+  /// [LlmPlannerStrategy] 用 `outputSchema: planSchema` 时，`SchemaParser.parse`
+  /// 对带标签的脏输出静默返回空计划，导致功能静默缺失。
   RoutingStrategy _selectStrategy() {
     // C1 兜底：supportsPlanning==true 但规划未真实实现 → 强制回落 IntentMap。
     if (!runtime.supportsPlanning) return intentMap;
     if (!runtime.isPlanningImplemented) return intentMap;
+    // CLOUD-08：不保证结构化输出（Custom 弱模型）→ 不路由结构化规划。
+    if (!runtime.supportsStructuredOutput) return intentMap;
     return AdaptiveRoutingStrategy(intentMap, planner);
   }
 

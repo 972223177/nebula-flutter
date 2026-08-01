@@ -1,0 +1,88 @@
+/// Cloud Provider 注册表（CLOUD-04 / C2 确定性）。
+///
+/// 进程启动经 [registerBuiltins] 注册 OpenAI + Anthropic 两个内置 Provider，
+/// **不注册** [CustomEndpointProvider]（C2：Custom 默认不注册，用户须经
+/// [addCustom] 显式添加后才进入运行集合）。builtin 不可删除仅可编辑。
+library;
+
+import 'package:nebula_flutter/core/services/llm/provider/anthropic_provider.dart';
+import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
+import 'package:nebula_flutter/core/services/llm/provider/custom_endpoint_provider.dart';
+import 'package:nebula_flutter/core/services/llm/provider/openai_provider.dart';
+
+/// Cloud Provider 注册表。
+final class CloudProviderRegistry {
+  final List<CloudProvider> _builtins;
+  final List<CloudProvider> _custom = [];
+
+  /// custom Provider 的配置元数据（id → config），供 `testConnection` /
+  /// `createRuntime` 读取 endpoint / modelName（Key 不在其中）。
+  final Map<String, ProviderConfig> _configs = {};
+  bool _builtinsRegistered = false;
+
+  CloudProviderRegistry({List<CloudProvider>? builtins})
+      : _builtins = builtins ?? <CloudProvider>[] {
+    registerBuiltins();
+  }
+
+  /// 注册内置 Provider（OpenAI + Anthropic，**不注册** Custom——C2 确定性）。
+  ///
+  /// 幂等：多次调用不重复注册。若 [builtins] 注入已含同 id Provider 则跳过
+  /// 重复注册（测试可用 Fake Provider 覆盖内置实现，避免真实网络）。
+  void registerBuiltins() {
+    if (_builtinsRegistered) return;
+    if (!_builtins.any((p) => p.id == 'openai')) {
+      _builtins.add(const OpenAiProvider());
+    }
+    if (!_builtins.any((p) => p.id == 'anthropic')) {
+      _builtins.add(const AnthropicProvider());
+    }
+    _builtinsRegistered = true;
+  }
+
+  /// 用户显式添加 Custom Provider（默认-off 的显式入口）。
+  void addCustom(ProviderConfig config) {
+    if (_custom.any((p) => p.id == config.providerId)) return;
+    _custom.add(CustomEndpointProvider(null, config.providerId));
+    _configs[config.providerId] = config; // 保留 endpoint/model 元数据（非 Key）。
+  }
+
+  /// 更新已存在 Provider（builtin 或 custom）的配置元数据（endpoint/model）。
+  ///
+  /// WR-02：builtin Provider 编辑 endpoint/model 时不再静默丢弃，写入 `_configs`。
+  void updateMeta(String id, ProviderConfig config) {
+    _configs[id] = config;
+  }
+
+  /// 读取指定 Provider 的配置元数据（endpoint / modelName；Key 不在其中）。
+  ///
+  /// 未配置的内置 Provider 返回 null（由调用方回退 [CloudProvider.defaultEndpoint]）。
+  ProviderConfig? configFor(String id) => _configs[id];
+
+  /// 按 id 取 Provider；不存在返回 null。
+  CloudProvider? get(String id) {
+    for (final p in list()) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  /// 全部 Provider（builtins + 显式添加的 custom）。
+  List<CloudProvider> list() => [..._builtins, ..._custom];
+
+  /// 移除 Provider；仅允许移除 custom，builtin 移除被拒绝并返回 false。
+  bool remove(String id) {
+    final target = _custom.where((p) => p.id == id).toList();
+    if (target.isEmpty) return false; // builtin 或不存在 → 拒绝
+    return _custom.remove(target.first);
+  }
+
+  /// 是否包含指定 id 的 Provider。
+  bool contains(String id) => get(id) != null;
+
+  /// 是否为内置 Provider（builtin 不可删除，仅可编辑）。
+  bool isBuiltin(String id) => _builtins.any((p) => p.id == id);
+
+  /// 默认（builtin）Provider 列表，供 UI「已配置 Providers」渲染。
+  List<CloudProvider> defaultProviders() => List.unmodifiable(_builtins);
+}

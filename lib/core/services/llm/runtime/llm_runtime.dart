@@ -58,4 +58,17 @@ abstract class LlmRuntime {
   /// override。真实实现后 override 为 true 即可令 [AgentHub] 自动升级
   /// [AdaptiveRoutingStrategy]（AgentHub 零改动）。
   bool get isPlanningImplemented => false;
+
+  /// 是否保证结构化输出（capability gate，Phase 8 CLOUD-08）。
+  ///
+  /// 结构化规划依赖 [outputSchema] 被**从源头受控约束**（本地 GBNF / OpenAI
+  /// Structured Outputs / Anthropic tools）——模型不会吐出带标签的脏 JSON。
+  /// 对忽略 `response_format` 的第三方/Custom 弱模型，无法保证结构化，故默认
+  /// `true`（接口契约假设可约束），无法保证的 runtime（如 [CustomRuntime] 的
+  /// 弱模型）override 为 `false`。
+  ///
+  /// [AgentHub._selectStrategy] 据此在 `supportsStructuredOutput == false` 时
+  /// 回落 [IntentMapStrategy]，避免走 [LlmPlannerStrategy]（其用
+  /// `outputSchema: planSchema`）时 `SchemaParser.parse` 对脏输出静默返回空计划。
+  bool get supportsStructuredOutput => true;
 }

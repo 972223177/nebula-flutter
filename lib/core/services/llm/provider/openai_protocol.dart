@@ -1,0 +1,104 @@
+/// OpenAI-compatible HTTP 协议共享逻辑（CLOUD-02/04）。
+///
+/// 供 [OpenAiProvider] 与 [CustomEndpointProvider] 复用 `testConnection` /
+/// `listModels` 的 HTTP 实现，避免重复（规范：重复 ≥3 次抽到 core）。
+/// 统一使用 **dio**（已在 pubspec.yaml 声明），禁止引入 `http` 包。
+///
+/// 本文件为纯 Dart，**不 import package:flutter**，**不引 AgentTracer**
+/// （D1 安全红线：避免泄露 API Key）。
+library;
+
+import 'package:dio/dio.dart';
+import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
+
+/// 测试连接的 1 秒超时阈值（≤1s 返回成功/失败）。
+const Duration kTestConnectionTimeout = Duration(seconds: 1);
+
+/// 用 OpenAI-compatible 协议测试连接：发最小 hello，≤1s 超时。
+///
+/// [endpoint] 为 provider 根端点（如 `https://api.openai.com/v1`），
+/// [apiKey] 放 `Authorization: Bearer` 头（不拼 URL，防泄露），
+/// [modelName] 用于 chat completion 的 `model` 字段。
+Future<TestResult> openAiTestConnection({
+  required String endpoint,
+  required String apiKey,
+  required String modelName,
+  Dio? dio,
+}) async {
+  final stopwatch = Stopwatch()..start();
+  final client = dio ?? Dio();
+  try {
+    // WR-03：connect/receive 为分阶段超时，叠加 `.timeout()` 保证整体 ≤1s。
+    final request = client.post<Map<String, dynamic>>(
+      '$endpoint/chat/completions',
+      data: {
+        'model': modelName.isNotEmpty ? modelName : 'gpt-3.5-turbo',
+        'messages': [
+          {'role': 'system', 'content': 'ping'},
+        ],
+        'max_tokens': 1,
+      },
+      options: Options(
+        headers: {
+          'Authorization': 'Bearer $apiKey',
+          'Content-Type': 'application/json',
+        },
+        sendTimeout: kTestConnectionTimeout,
+        connectTimeout: kTestConnectionTimeout,
+        receiveTimeout: kTestConnectionTimeout,
+      ),
+    );
+    await request.timeout(kTestConnectionTimeout);
+    stopwatch.stop();
+    return TestResult(ok: true, latency: stopwatch.elapsed);
+  } on DioException catch (e) {
+    stopwatch.stop();
+    return TestResult(
+      ok: false,
+      latency: stopwatch.elapsed,
+      error: e.message ?? 'connection failed',
+    );
+  } catch (e) {
+    stopwatch.stop();
+    return TestResult(ok: false, latency: stopwatch.elapsed, error: '$e');
+  }
+}
+
+/// 用 OpenAI-compatible 协议拉取模型列表。
+Future<List<CloudModelInfo>> openAiListModels({
+  required String endpoint,
+  required String apiKey,
+  Dio? dio,
+}) async {
+  final client = dio ?? Dio();
+  try {
+    final response = await client.get<Map<String, dynamic>>(
+      '$endpoint/models',
+      options: Options(
+        headers: {
+          'Authorization': 'Bearer $apiKey',
+          'Content-Type': 'application/json',
+        },
+        connectTimeout: kTestConnectionTimeout,
+        receiveTimeout: kTestConnectionTimeout,
+      ),
+    );
+    final data = response.data;
+    if (data == null) return const [];
+    final list = data['data'] as List<dynamic>? ?? const [];
+    final out = <CloudModelInfo>[];
+    for (final item in list) {
+      if (item is Map<String, dynamic>) {
+        final id = item['id'];
+        if (id is String) {
+          out.add(CloudModelInfo(id: id, label: id));
+        }
+      }
+    }
+    return out;
+  } on DioException {
+    return const [];
+  } catch (_) {
+    return const [];
+  }
+}
