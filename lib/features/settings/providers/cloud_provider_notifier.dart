@@ -45,12 +45,15 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
   CloudProviderRegistry get _registry => ref.read(cloudProviderRegistryProvider);
   SecureProviderStorage get _storage => ref.read(secureProviderStorageProvider);
 
+  /// 初始即返回已加载态（registry 为内存同步读取，**不触网络**）。
+  ///
+  /// 修复：此前 `build()` 返回 [CloudProviderLoading] 且 `loadProviders` 仅由
+  /// 添加/删除后调用，页面进入时状态停在 Loading → 永久「progressing」。
   @override
-  CloudProviderState build() => const CloudProviderLoading();
+  CloudProviderState build() => CloudProviderLoaded(_registry.list());
 
-  /// 加载已配置 Providers 元数据（非 Key）。
+  /// 刷新已配置 Providers 元数据（非 Key；纯内存读取，不触网络）。
   Future<void> loadProviders() async {
-    state = const CloudProviderLoading();
     state = CloudProviderLoaded(_registry.list());
   }
 
