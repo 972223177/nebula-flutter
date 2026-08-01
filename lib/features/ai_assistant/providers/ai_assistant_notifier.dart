@@ -299,6 +299,23 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     }
     if (text.isEmpty || _currentPersona == null) return;
 
+    // 防御：模型未加载（用户尚未在「模型设置」选模型 + loadModel）时，
+    // generateStream 会抛 LLamaException 'Engine not ready'。在 _runSerialized
+    // 前前置检查 isReady，未就绪转换为友好 AiError 引导用户去模型设置加载，
+    // 不让原生异常上浮导致整页卡在错误态。
+    if (!_modelManager.isReady) {
+      _log.warning(
+        'sendMessage: model not ready (isReady=false, persona=${_currentPersona!.id})',
+      );
+      state = AiError(
+        sessionId: _sessionId,
+        messages: List.of(_messages),
+        errorMessage: '模型未加载，请先在「设置 → 模型设置」中选择并加载模型后再开始对话',
+        character: _currentPersona!,
+      );
+      return;
+    }
+
     final token = ++_idToken;
 
     await _runSerialized(() async {

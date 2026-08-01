@@ -56,6 +56,8 @@ class _FakeModelManager extends ModelManager {
   String? get loadedModelId => 'test-model';
   bool get isModelLoaded => true;
   @override
+  bool get isReady => true; // sendMessage 前置 isReady 检查；默认就绪
+  @override
   Stream<String> generateStream(
     List<LlamaChatMessage> history, {
     int maxTokens = 256,

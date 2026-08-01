@@ -49,6 +49,10 @@ class FakeModelManager extends ModelManager {
   @override
   String? get loadedModelId => 'test-model';
   bool get isModelLoaded => true;
+  // 回归测试用：mutable 标志，默认 true 保持现有测试；未就绪场景见下。
+  bool isReadyFlag = true;
+  @override
+  bool get isReady => isReadyFlag;
   @override
   Stream<String> generateStream(
     List<LlamaChatMessage> history, {
@@ -101,6 +105,7 @@ void main() {
   late AppDatabase db;
   late AssistantSessionRepo repo;
   late AIAssistantNotifier notifier;
+  late FakeModelManager fakeModelManager;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -116,7 +121,8 @@ void main() {
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
-        modelManagerProvider.overrideWithValue(FakeModelManager()),
+        modelManagerProvider
+            .overrideWithValue(fakeModelManager = FakeModelManager()),
         externalServiceRepositoryProvider
             .overrideWithValue(_FakeExternalService()),
         sharedPreferencesProvider.overrideWithValue(prefs),
@@ -543,6 +549,29 @@ void main() {
       final newAssistants = storedAfter
           .where((m) => m.role == AssistantMessageRole.assistant);
       expect(newAssistants.length, 1);
+    });
+
+    // 回归：用户真机场景——进入 AI 助手页未先在「模型设置」加载模型，
+    // approve 弹窗选永久信任后 sendMessage 会抛 LLamaException 'Engine not ready'
+    // 污染整页。Phase 7 FakeModelManager 默认继承 _channel.isReady=false 掩盖。
+    test('sendMessage 模型未就绪 -> 设 AiError(模型未加载...) 不进生成流程', () async {
+      fakeModelManager.isReadyFlag = false;
+      await notifier.ready;
+      await notifier.sendMessage('你好');
+
+      expect(notifier.state, isA<AiError>(),
+          reason: '模型未就绪时 sendMessage 应设 AiError 而非上抛异常');
+      final aiError = notifier.state as AiError;
+      expect(aiError.errorMessage, contains('模型未加载'),
+          reason: '应给用户友好引导文案');
+      expect(aiError.errorMessage, contains('模型设置'),
+          reason: '应引导去「设置 → 模型设置」加载模型');
+      expect(notifier.state, isNot(isA<AiGenerating>()),
+          reason: '不应触发 AgentHub 推理流程');
+      expect(aiError.messages, isEmpty,
+          reason: 'isReady=false 早退时不应 recordUserMessage 落库');
+
+      fakeModelManager.isReadyFlag = true; // 恢复默认
     });
   });
 }
