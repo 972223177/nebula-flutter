@@ -11,6 +11,25 @@ library;
 import 'package:dio/dio.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 
+/// 校验端点是否为 HTTPS（AR-1 安全红线）。
+///
+/// Custom 端点默认仅允许 `https`（含本地回环 `http://localhost` /
+/// `http://127.0.0.1` 例外，便于本地 vLLM 调试）。返回 null 表示合法；
+/// 否则返回面向用户的错误提示。
+String? validateEndpointScheme(String endpoint) {
+  final uri = Uri.tryParse(endpoint);
+  if (uri == null) return '端点 URL 无法解析';
+  final scheme = uri.scheme.toLowerCase();
+  final host = uri.host.toLowerCase();
+  if (scheme == 'https') return null;
+  // 允许本地回环（调试用），其余 http 一律阻止。
+  if (scheme == 'http' &&
+      (host == 'localhost' || host == '127.0.0.1' || host == '::1')) {
+    return null;
+  }
+  return '出于安全考虑，自定义端点仅支持 HTTPS（本机调试可用 http://localhost）';
+}
+
 /// 测试连接的 1 秒超时阈值（≤1s 返回成功/失败）。
 const Duration kTestConnectionTimeout = Duration(seconds: 1);
 

@@ -13,8 +13,9 @@ import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 /// 等原始串）；返回面向用户的中文引导。
 String formatTestError(String? raw) {
   final detail = raw ?? '';
-  // 原始详情只经 NebulaLogger 进控制台，不展示给用户。
-  const NebulaLogger('CloudProvider').error('[testConnection] $detail');
+  // AR-2：原始详情只经 NebulaLogger 进控制台，且**先脱敏**疑似 Key/鉴权头，
+  // 避免第三方端点回显鉴权信息时入日志。界面仍给引导提示。
+  const NebulaLogger('CloudProvider').error('[testConnection] ${redactSensitive(detail)}');
 
   if (detail.isEmpty) return '连接失败，请检查网络后重试';
   final d = detail.toLowerCase();
@@ -58,11 +59,22 @@ String formatTestError(String? raw) {
 /// 将保存异常原始错误映射为简洁用户提示，并记录原始详情到控制台。
 String formatSaveError(Object? e) {
   final detail = e?.toString() ?? '';
-  const NebulaLogger('CloudProvider').error('[save] $detail');
+  const NebulaLogger('CloudProvider').error('[save] ${redactSensitive(detail)}');
   if (detail.contains('-34018') ||
       detail.contains('keychain') ||
       detail.contains('entitlement')) {
     return '保存失败：macOS 未配置 Keychain 权限（需 keychain-access-groups entitlement）';
   }
   return '保存失败：请稍后重试';
+}
+
+/// 脱敏疑似敏感信息（API Key / Bearer token / x-api-key 头值），防止日志泄露。
+String redactSensitive(String s) {
+  // 掩码 Bearer/<x-api-key> 后的值。
+  final r1 = RegExp(r'(bearer\s+|x-api-key\s*[:=]\s*)([A-Za-z0-9._-]+)', caseSensitive: false);
+  var out = s.replaceAllMapped(r1, (m) => '${m.group(1)}[REDACTED]');
+  // 掩码裸的 sk- 前缀 Key（OpenAI 风格 / DeepSeek / Anthropic 等）。
+  final r2 = RegExp(r'\bsk-[A-Za-z0-9_-]{4,}', caseSensitive: false);
+  out = out.replaceAllMapped(r2, (_) => 'sk-[REDACTED]');
+  return out;
 }

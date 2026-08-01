@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
+import 'package:nebula_flutter/core/services/llm/provider/openai_protocol.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/theme/section_bg.dart';
@@ -264,6 +265,13 @@ class _ProviderEditSheetState extends ConsumerState<ProviderEditSheet> {
                   labelText: '端点 URL',
                   hintText: widget.existing?.defaultEndpoint ?? '',
                 ),
+                // AR-1：非 HTTPS 端点（非本机回环）保存前阻止，给引导提示。
+                validator: (v) {
+                  final url = v?.trim() ?? '';
+                  if (url.isEmpty) return null;
+                  final err = validateEndpointScheme(url);
+                  return err;
+                },
               ),
               const SizedBox(height: AppSpacing.md),
               _buildModelField(context),

@@ -53,5 +53,26 @@ void main() {
     test('其他异常 → 通用重试提示', () {
       expect(formatSaveError('boom'), contains('重试'));
     });
+
+  group('redactSensitive (AR-2 日志脱敏)', () {
+    test('Bearer token 应被掩码', () {
+      expect(redactSensitive('Authorization: Bearer sk-secret123'), contains('[REDACTED]'));
+      expect(redactSensitive('Authorization: Bearer sk-secret123'), isNot(contains('sk-secret123')));
+    });
+
+    test('x-api-key 头值应被掩码', () {
+      expect(redactSensitive('x-api-key: sk-ant-secret'), contains('[REDACTED]'));
+      expect(redactSensitive('x-api-key: sk-ant-secret'), isNot(contains('sk-ant-secret')));
+    });
+
+    test('裸 sk- 前缀 Key 应被掩码', () {
+      expect(redactSensitive('http 401 sk-abcdefgh'), contains('sk-[REDACTED]'));
+      expect(redactSensitive('http 401 sk-abcdefgh'), isNot(contains('sk-abcdefgh')));
+    });
+
+    test('无敏感信息应原样保留', () {
+      expect(redactSensitive('status code 404'), 'status code 404');
+    });
+  });
   });
 }

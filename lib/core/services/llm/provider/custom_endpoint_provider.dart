@@ -40,7 +40,13 @@ class CustomEndpointProvider implements CloudProvider {
 
   @override
   Future<TestResult> testConnection(ProviderConfig config) {
-    // endpoint 由用户输入（custom 无默认端点）。
+    // AR-1：Custom 端点先校验 HTTPS，非法端点直接返回错误，不发起请求。
+    final schemeErr = validateEndpointScheme(config.endpoint);
+    if (schemeErr != null) {
+      return Future.value(
+        TestResult(ok: false, latency: Duration.zero, error: schemeErr),
+      );
+    }
     return openAiTestConnection(
       endpoint: config.endpoint,
       apiKey: config.apiKey,
@@ -51,6 +57,7 @@ class CustomEndpointProvider implements CloudProvider {
 
   @override
   Future<List<CloudModelInfo>> listModels(ProviderConfig config) {
+    if (validateEndpointScheme(config.endpoint) != null) return Future.value(const []);
     return openAiListModels(
       endpoint: config.endpoint,
       apiKey: config.apiKey,
@@ -60,6 +67,10 @@ class CustomEndpointProvider implements CloudProvider {
 
   @override
   LlmRuntime createRuntime(ProviderConfig config) {
+    final schemeErr = validateEndpointScheme(config.endpoint);
+    if (schemeErr != null) {
+      throw ArgumentError(schemeErr);
+    }
     return CustomRuntime(
       config,
       dio: _dio,
