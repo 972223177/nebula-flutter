@@ -93,7 +93,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
   }
 
-  /// 展开 / 收起 AI 面板（点输入框左侧 ✨ 图标 toggle）。
+  /// 展开 / 收起 AI 面板（点发送按钮左侧 ✨ 图标 toggle）。
   ///
   /// 键盘互斥：展开面板时收起键盘（`FocusScope.unfocus`），panel 占用键盘位置
   /// 把输入框顶上去；收起面板时焦点回输入框（唤起键盘）。

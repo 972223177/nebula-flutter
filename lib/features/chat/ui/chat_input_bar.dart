@@ -132,7 +132,41 @@ class _ChatInputBarState extends State<ChatInputBar> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          // M3: 输入字段与发送按钮间距 8dp
+          Expanded(
+            child: TextField(
+              controller: _controller,
+              focusNode: widget.focusNode,
+              maxLines: 5,
+              minLines: 1,
+              // 回车=发送（IM 惯例），与 onSubmitted 语义一致，避免 newline 下
+              // 部分输入法「既换行又发送 / 回车被拦截为发送而非换行」的语义冲突（1.9）。
+              textInputAction: TextInputAction.send,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
+              decoration: InputDecoration(
+                hintText: '输入消息...',
+                hintStyle: TextStyle(color: scheme.onSurfaceVariant),
+                filled: true,
+                fillColor: inputBg,
+                // M3: 输入字段 24dp 圆角 (full round for compact chat input)
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppSpacing.xl),
+                  borderSide: BorderSide.none,
+                ),
+                // M3: 16dp 水平 / 12dp 垂直
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                  vertical: AppSpacing.md,
+                ),
+              ),
+              onChanged: (v) => setState(() => _hasText = v.trim().isNotEmpty),
+              onSubmitted: (_) => _onSend(),
+            ),
+          ),
+          // M3: 输入字段与 AI 图标间距 8dp
+          AppSpacing.gapSm,
+          // AI 图标保持在 send 发送按钮左侧（与重构前一致）。
           if (widget.onAiTap != null || widget.onAiUnavailableTap != null)
             Container(
               // M3: FAB mini 40dp
@@ -177,40 +211,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                 padding: EdgeInsets.zero,
               ),
             ),
-          AppSpacing.gapSm,
-          Expanded(
-            child: TextField(
-              controller: _controller,
-              focusNode: widget.focusNode,
-              maxLines: 5,
-              minLines: 1,
-              // 回车=发送（IM 惯例），与 onSubmitted 语义一致，避免 newline 下
-              // 部分输入法「既换行又发送 / 回车被拦截为发送而非换行」的语义冲突（1.9）。
-              textInputAction: TextInputAction.send,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
-              decoration: InputDecoration(
-                hintText: '输入消息...',
-                hintStyle: TextStyle(color: scheme.onSurfaceVariant),
-                filled: true,
-                fillColor: inputBg,
-                // M3: 输入字段 24dp 圆角 (full round for compact chat input)
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(AppSpacing.xl),
-                  borderSide: BorderSide.none,
-                ),
-                // M3: 16dp 水平 / 12dp 垂直
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.lg,
-                  vertical: AppSpacing.md,
-                ),
-              ),
-              onChanged: (v) => setState(() => _hasText = v.trim().isNotEmpty),
-              onSubmitted: (_) => _onSend(),
-            ),
-          ),
-          // M3: 输入字段与发送按钮间距 8dp
+          // M3: AI 图标与发送按钮间距 8dp
           AppSpacing.gapSm,
           NebulaIconCta(
             icon: Icons.send_rounded,
