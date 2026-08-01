@@ -108,6 +108,31 @@ final class SkillFailure extends SkillResult {
   const SkillFailure(this.error, [this.cause]);
 }
 
+/// Skill 流式执行事件（sealed：token chunk / 完成两态）。
+///
+/// 流式 Skill 通过 [Skill.executeStream] 产出 [SkillEvent] 流：
+/// 0 或多个 [SkillTokenEvent]（逐 token 输出） -> 末尾 1 个 [SkillDoneEvent]（最终结果）。
+/// 非流式 Skill 不直接使用此类型（[executeStream] 默认实现仅 yield 一个 [SkillDoneEvent]）。
+sealed class SkillEvent {
+  const SkillEvent();
+}
+
+/// 流式 token 事件：携带一段文本 chunk（可拼接为完整输出）。
+final class SkillTokenEvent extends SkillEvent {
+  /// 本次产出的文本片段。
+  final String chunk;
+
+  const SkillTokenEvent(this.chunk);
+}
+
+/// 流式完成事件：携带最终 [SkillResult]（成功或失败）。
+final class SkillDoneEvent extends SkillEvent {
+  /// Skill 执行最终结果。
+  final SkillResult result;
+
+  const SkillDoneEvent(this.result);
+}
+
 /// Skill 输入便捷读取器。
 ///
 /// 由 [Skill.execute] 接收，提供类型安全的取参助手。实现只做读取，
@@ -220,6 +245,21 @@ abstract class Skill {
   /// [SkillRiskLevel.low] 且 [involvesLLM] == false 的纯计算 Skill 免审；
   /// 中/高风险或触发 LLM 推理的 Skill 需经 [ApprovalManager] 决策。
   bool get requiresApproval => riskLevel != SkillRiskLevel.low || involvesLLM;
+
+  /// 是否流式输出（默认 false：走 [execute] 同步路径）。
+  ///
+  /// 子类覆盖为 `true` 时，[Executor] 会调 [executeStream] 逐 token 转发。
+  /// 非流式 Skill 无需覆盖此 getter 或 [executeStream]。
+  bool get isStreaming => false;
+
+  /// 流式执行 Skill：产出 [SkillEvent] 流（token chunks -> 最终结果）。
+  ///
+  /// 默认实现：调 [execute] 获取结果后 yield 单个 [SkillDoneEvent]。
+  /// 流式子类覆盖此方法，逐个 yield [SkillTokenEvent]，末尾 yield [SkillDoneEvent]。
+  Stream<SkillEvent> executeStream(SkillInput input, SkillContext ctx) async* {
+    final result = await execute(input, ctx);
+    yield SkillDoneEvent(result);
+  }
 
   /// 执行 Skill。
   Future<SkillResult> execute(SkillInput input, SkillContext ctx);

@@ -72,3 +72,15 @@ final class ErrorEvent extends AgentEvent {
 
   const ErrorEvent(this.error, [this.cause]);
 }
+
+/// 流式 token 事件：携带一段文本 chunk（经 Executor 从 [SkillTokenEvent] 转发）。
+///
+/// 当 Skill.isStreaming == true 时，Executor 遍历 [Skill.executeStream] 产出的
+/// [SkillTokenEvent]，逐个转发为 [TokenEvent] 供下游（UI / 持久化）逐 token 渲染。
+/// 非 token 事件（[SkillStartEvent] / [SkillResultEvent] / [DoneEvent]）不受影响。
+final class TokenEvent extends AgentEvent {
+  /// 本次产出的文本片段。
+  final String chunk;
+
+  const TokenEvent(this.chunk);
+}

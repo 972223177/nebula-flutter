@@ -78,7 +78,9 @@ class ContextWindowManager {
     List<AssistantSessionMessage> pinned = const [],
     List<AssistantSessionMessage> retrieved = const [],
     List<AssistantSessionMessage> recent = const [],
+    ContextWindowConfig? config,
   }) {
+    final effectiveConfig = config ?? this.config;
     final layerTokens = <String, int>{};
     final out = <AssistantSessionMessage>[];
     var used = 0;
@@ -117,14 +119,14 @@ class ContextWindowManager {
     // —— 3. 检索片段（retrieved，受 retrievedBudget 约束）——
     var retrievedTokens = 0;
     for (final m in retrieved) {
-      if (retrievedTokens + m.tokenCount > config.retrievedBudget) continue;
+      if (retrievedTokens + m.tokenCount > effectiveConfig.retrievedBudget) continue;
       retrievedTokens += m.tokenCount;
       pushChunk(m, 'retrieved');
     }
 
     // —— 4. 最近对话（recent，受剩余预算 + recentBudget 约束）——
     // 从最新往最旧填，保留最近的对话；超预算则丢弃最旧部分。
-    final remainingForRecent = config.recentBudget - retrievedTokens;
+    final remainingForRecent = effectiveConfig.recentBudget - retrievedTokens;
     final budgetForRecent = remainingForRecent < 0 ? 0 : remainingForRecent;
     var recentTokens = 0;
     final recentKept = <AssistantSessionMessage>[];
@@ -142,20 +144,20 @@ class ContextWindowManager {
 
     // —— 5. 硬上限（Hard Cap）最后兜底 ——
     var truncatedByHardCap = false;
-    if (used > config.hardCap) {
+    if (used > effectiveConfig.hardCap) {
       // 从尾端（最新端）开始丢弃动态内容（跳过 system），直到不超 hardCap。
       // 动态层（pinned/retrieved/recent）token 统一从 'dynamic' 诊断项扣减，
       // 保证总量正确；分层明细在硬上限路径极少触发，不影响主流程正确性。
       for (var i = out.length - 1; i >= 0; i--) {
         if (out[i].role == AssistantMessageRole.system) continue;
-        if (used <= config.hardCap) break;
+        if (used <= effectiveConfig.hardCap) break;
         final dropped = out.removeAt(i);
         used -= dropped.tokenCount;
         layerTokens['dynamic'] =
             ((layerTokens['dynamic'] ?? 0) - dropped.tokenCount)
                 .clamp(0, layerTokens['dynamic'] ?? 0);
       }
-      truncatedByHardCap = used > config.hardCap;
+      truncatedByHardCap = used > effectiveConfig.hardCap;
     }
 
     return BuiltContext(

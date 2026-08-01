@@ -37,15 +37,34 @@ class Executor {
       // 取消透传：占位 noop token 恒成立；真实 token 取消时抛异常（上浮，不吞）。
       token.throwIfCanceled();
       final args = c.args ?? inputParams;
-      yield SkillStartEvent(c.skill.name, args);
-      // Phase 4：每步 Skill 调用前过审批；拒绝则短路（不执行 LLM），发拒绝事件。
+      // 7.5c：审批拦截 + Tracer 打点（approve.start/granted/rejected）。
+      // SkillStartEvent 移到审批通过后，使 Notifier 的 onApproved 时机正确
+      //（审批后、executeStream 前；拒绝时不触发 onApproved，旧 assistant 不误删）。
+      ctx.tracer.trace('${c.skill.name}.approve.start');
       final decision = await approval.request(SkillCall(c.skill, args));
       if (!decision.approved) {
+        ctx.tracer.trace('${c.skill.name}.approve.rejected');
         yield SkillResultEvent(c.skill.name, const SkillFailure('用户拒绝'));
         continue;
       }
-      final result = await c.skill.execute(SkillInput(args), ctx);
-      yield SkillResultEvent(c.skill.name, result);
+      ctx.tracer.trace('${c.skill.name}.approve.granted');
+      yield SkillStartEvent(c.skill.name, args);
+      // 7.5a：流式 Skill 走 executeStream，逐 token 转发 TokenEvent；
+      // 非流式 Skill 走原 execute 路径，行为不变。
+      if (c.skill.isStreaming) {
+        await for (final event in c.skill.executeStream(SkillInput(args), ctx)) {
+          token.throwIfCanceled();
+          switch (event) {
+            case SkillTokenEvent(:final chunk):
+              yield TokenEvent(chunk);
+            case SkillDoneEvent(:final result):
+              yield SkillResultEvent(c.skill.name, result);
+          }
+        }
+      } else {
+        final result = await c.skill.execute(SkillInput(args), ctx);
+        yield SkillResultEvent(c.skill.name, result);
+      }
     }
   }
 }

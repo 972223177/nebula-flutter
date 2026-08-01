@@ -4,13 +4,14 @@ import 'package:nebula_flutter/core/services/llm/agent/agent.dart';
 import 'package:nebula_flutter/core/services/llm/agent/agent_event.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 
-/// 穷尽消费全部 6 个 AgentEvent 子类（无 default）；编译通过即证明 sealed 穷尽。
+/// 穷尽消费全部 AgentEvent 子类（无 default）；编译通过即证明 sealed 穷尽。
 String describe(AgentEvent e) => switch (e) {
       ThinkingEvent(:final thought) => 'thinking: $thought',
       SkillStartEvent(:final skill, :final input) => 'start: $skill $input',
       SkillResultEvent(:final skill, :final result) =>
         'result: $skill ${result.isSuccess}',
       MessageEvent(:final message) => 'message: $message',
+      TokenEvent(:final chunk) => 'token: $chunk',
       DoneEvent(:final result) => 'done: ${result.runtimeType}',
       ErrorEvent(:final error) => 'error: $error',
     };
@@ -24,12 +25,13 @@ String describeResult(AgentResult r) => switch (r) {
 
 void main() {
   group('AgentEvent', () {
-    test('switch 穷尽匹配 应 编译通过且覆盖全部 6 子类', () {
+    test('switch 穷尽匹配 应 编译通过且覆盖全部 7 子类', () {
       final events = <AgentEvent>[
         const ThinkingEvent('routing...'),
         const SkillStartEvent('PolishSkill', {'text': 'x'}),
         const SkillResultEvent('PolishSkill', SkillSuccess({'ok': true})),
         const MessageEvent('done'),
+        const TokenEvent('hello'),
         const DoneEvent(AgentEmpty()),
         const ErrorEvent('boom'),
       ];

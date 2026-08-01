@@ -8,7 +8,7 @@
 ///
 /// 落地与收口状态（设计意图非 bug）：
 /// - ✅ Approval（[ApprovalManager] 已注入，决策经 [Executor] 落地，非缺失项）；
-/// - ⏳ Tracer 实质逻辑（Phase 5 接 [AgentTracer]）；
+/// - ✅ Tracer 实质逻辑（Phase 5 [AgentTracer] 经构造注入，透传至 [SkillContext]）；
 /// - ⏳ 持久化（Phase 7 接 [AssistantSession]）。
 ///
 /// 本文件为纯 Dart，**不 import package:flutter**。
@@ -45,6 +45,10 @@ class AgentHub {
   /// LLM 规划策略（强模型且已规划实现时使用）。
   final LlmPlannerStrategy planner;
 
+  /// Phase 5（W4 fix）：执行轨迹追踪器，透传给 [DefaultAgent] -> [SkillContext]。
+  /// 为 null 时回落 noop（保持向后兼容）。
+  final AgentTracer? _tracer;
+
   late final Agent _agent;
 
   AgentHub({
@@ -56,6 +60,7 @@ class AgentHub {
     IntentMapStrategy? intentMap,
     MessagesDao? messages,
     ToolRuntime? tools,
+    this._tracer,
   })  : intentMap = intentMap ?? IntentMapStrategy(),
         planner = LlmPlannerStrategy() {
     // Phase 3（T-B1）：组合根注入 MessagesDao 时，自注册 Reply / Search 两 Skill，
@@ -72,6 +77,7 @@ class AgentHub {
       resources: resources,
       tools: tools ?? const ToolRuntime.noop(),
       chatModel: chatModel,
+      tracer: _tracer,
     );
   }
 

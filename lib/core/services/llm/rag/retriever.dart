@@ -26,6 +26,12 @@ class RagRetriever {
   final double semanticWeight;
   final double keywordWeight;
 
+  /// TF-IDF 候选分缓存（D-12）。候选集引用未变时复用，避免重复全量计算。
+  List<double>? _cachedCandScores;
+
+  /// 缓存对应的候选集引用（identical 判断用，不做深比较）。
+  List<AssistantSessionMessage>? _cachedCandRef;
+
   RagRetriever(
     this.modelManager, {
     this.semanticWeight = 0.6,
@@ -106,12 +112,24 @@ class RagRetriever {
   }
 
   /// 关键词通道：TF-IDF 打分（归一化到 [0,1]）。
+  ///
+  /// 候选集（candidates）引用未变时复用缓存的 TF-IDF 候选分（D-12），
+  /// query score 每次重新计算（query 每次不同）。
   List<double> _keywordScores(
     String query,
     List<AssistantSessionMessage> candidates,
   ) {
     final texts = candidates.map((m) => m.content).toList();
-    final candScores = computeTfidfScores(texts);
+    // 缓存命中：候选集引用相同（identical）时复用，避免重复全量 TF-IDF 计算。
+    final List<double> candScores;
+    if (identical(candidates, _cachedCandRef) && _cachedCandScores != null) {
+      candScores = _cachedCandScores!;
+    } else {
+      candScores = computeTfidfScores(texts);
+      _cachedCandRef = candidates;
+      _cachedCandScores = candScores;
+    }
+    // query score 每次算（query 每次不同）。
     final queryTokenScore = _queryKeywordScore(query, texts);
     // 候选分 × query 与候选集的整体相关性（query 在集合中的 TF-IDF 显著性），
     // 使完全无关 query 的所有候选分趋近 0，避免误召回。

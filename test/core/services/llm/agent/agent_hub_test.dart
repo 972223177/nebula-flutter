@@ -230,8 +230,9 @@ void main() {
         error = e;
       }
 
-      // 取消令牌在首个 Skill 前 throwIfCanceled 抛 StateError；异常传播不吞。
-      expect(error, isA<StateError>());
+      // D-10：取消静默终止流（DefaultAgent.run catch 后 token.isCanceled 时 return，
+      // 不抛 StateError、不产 ErrorEvent，避免触发 Notifier 的 onError）。
+      expect(error, isNull, reason: '取消应静默终止，不以上抛异常');
       // 因取消在 SkillStart 之前（DefaultAgent 先 route，Executor 内首个 throwIfCanceled），
       // 已发出的 ThinkingEvent 存在，但 Skill 未执行。
       expect(events.whereType<ThinkingEvent>(), hasLength(1));

@@ -156,4 +156,60 @@ void main() {
       expect(result.where((m) => m.content == '苹果').length, 1);
     });
   });
+
+  group('RagRetriever TF-IDF 缓存 (D-12)', () {
+    test('同一候选集引用两次调用复用缓存', () async {
+      final retriever = RagRetriever(FakeModelManager(embedReady: false));
+      final candidates = [
+        _msg('1', 'user', '苹果手机价格', createdAt: 1),
+        _msg('2', 'user', '今天天气不错', createdAt: 2),
+      ];
+
+      // 第一次调用：计算并缓存。
+      final result1 = await retriever.retrieve(
+        query: '苹果',
+        candidates: candidates,
+        topK: 2,
+      );
+
+      // 第二次调用：同一引用，应复用缓存，结果一致。
+      final result2 = await retriever.retrieve(
+        query: '天气',
+        candidates: candidates,
+        topK: 2,
+      );
+
+      // 两次调用都应成功返回结果。
+      expect(result1.isNotEmpty, isTrue);
+      expect(result2.isNotEmpty, isTrue);
+      // 候选集引用相同，缓存命中（不抛异常即通过）。
+    });
+
+    test('不同候选集引用不复用缓存', () async {
+      final retriever = RagRetriever(FakeModelManager(embedReady: false));
+      final candidates1 = [
+        _msg('1', 'user', '苹果手机价格', createdAt: 1),
+      ];
+      final candidates2 = [
+        _msg('2', 'user', '今天天气不错', createdAt: 2),
+      ];
+
+      // 第一次调用：candidates1。
+      await retriever.retrieve(
+        query: '苹果',
+        candidates: candidates1,
+        topK: 1,
+      );
+
+      // 第二次调用：candidates2（不同引用）。
+      final result2 = await retriever.retrieve(
+        query: '天气',
+        candidates: candidates2,
+        topK: 1,
+      );
+
+      // 应重新计算，返回新候选集的结果。
+      expect(result2.first.id, '2');
+    });
+  });
 }

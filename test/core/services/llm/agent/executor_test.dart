@@ -87,6 +87,46 @@ final class _NoopRegistry implements SkillRegistry {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// 流式 Skill：isStreaming=true，executeStream yield 两个 token + done；
+/// execute 方法不应被调用（若被调则抛 UnimplementedError）。
+class _StreamingSkill extends Skill {
+  int executeStreamCount = 0;
+
+  @override
+  String get name => 'StreamingSkill';
+
+  @override
+  String get version => '1.0.0';
+
+  @override
+  String get description => '流式 Skill 测试';
+
+  @override
+  bool get involvesLLM => true;
+
+  @override
+  bool get isStreaming => true;
+
+  @override
+  SchemaSchema get inputSchema => const SchemaObject(properties: {});
+
+  @override
+  SchemaSchema get outputSchema => const SchemaObject(properties: {});
+
+  @override
+  Future<SkillResult> execute(SkillInput input, SkillContext ctx) {
+    throw UnimplementedError('流式 Skill 不应走 execute 路径');
+  }
+
+  @override
+  Stream<SkillEvent> executeStream(SkillInput input, SkillContext ctx) async* {
+    executeStreamCount++;
+    yield const SkillTokenEvent('hello');
+    yield const SkillTokenEvent(' world');
+    yield const SkillDoneEvent(SkillSuccess({'reply': 'hello world'}));
+  }
+}
+
 void main() {
   group('Executor 审批短路', () {
     test('自动批准（trustAll）时 Skill 正常执行并产出 Success', () async {
@@ -125,6 +165,94 @@ void main() {
       expect(results.length, 1);
       expect(results.single.result, isA<SkillFailure>());
       expect((results.single.result as SkillFailure).error, '用户拒绝');
+    });
+  });
+
+  group('Executor 流式分支', () {
+    test('流式 Skill 审批通过时应产出 SkillStartEvent -> TokenEvent* -> SkillResultEvent',
+        () async {
+      final skill = _StreamingSkill();
+      final executor = Executor(approval: ApprovalManager(trustAll: true));
+      final events = <AgentEvent>[];
+      await for (final e in executor.execute(
+        [SkillCandidate(skill, args: {'q': 'hi'})],
+        _noopContext(),
+        token: const CancellationToken.noop(),
+        inputParams: const {},
+      )) {
+        events.add(e);
+      }
+
+      // executeStream 被调用一次
+      expect(skill.executeStreamCount, 1, reason: '流式 Skill 应走 executeStream');
+
+      // 事件序列：SkillStartEvent -> TokenEvent(hello) -> TokenEvent(world) -> SkillResultEvent
+      expect(events.length, 4);
+      expect(events[0], isA<SkillStartEvent>());
+      expect(events[1], isA<TokenEvent>());
+      expect((events[1] as TokenEvent).chunk, 'hello');
+      expect(events[2], isA<TokenEvent>());
+      expect((events[2] as TokenEvent).chunk, ' world');
+      expect(events[3], isA<SkillResultEvent>());
+
+      final result = (events[3] as SkillResultEvent).result;
+      expect(result, isA<SkillSuccess>());
+      expect((result as SkillSuccess).value['reply'], 'hello world');
+    });
+
+    test('流式 Skill 审批拒绝时应短路且不调 executeStream', () async {
+      final skill = _StreamingSkill();
+      final executor = Executor(approval: ApprovalManager());
+      final events = <AgentEvent>[];
+      await for (final e in executor.execute(
+        [SkillCandidate(skill, args: {'q': 'hi'})],
+        _noopContext(),
+        token: const CancellationToken.noop(),
+        inputParams: const {},
+      )) {
+        events.add(e);
+      }
+
+      // 审批拒绝 -> executeStream 不被调用
+      expect(skill.executeStreamCount, 0,
+          reason: '审批拒绝应短路，不调 executeStream');
+
+      // 7.5c：SkillStartEvent 移到审批通过后；拒绝时不发 SkillStartEvent，
+      // 仅发 SkillResultEvent(SkillFailure)。事件序列：SkillResultEvent。
+      expect(events.length, 1);
+      expect(events[0], isA<SkillResultEvent>());
+      final result = (events[0] as SkillResultEvent).result;
+      expect(result, isA<SkillFailure>());
+      expect((result as SkillFailure).error, '用户拒绝');
+
+      // 不应有 TokenEvent
+      expect(events.whereType<TokenEvent>(), isEmpty,
+          reason: '审批拒绝不应产出任何 TokenEvent');
+    });
+
+    test('非流式 Skill（isStreaming=false）应走 execute 路径不产出 TokenEvent', () async {
+      final skill = _CountingSkill();
+      final executor = Executor(approval: ApprovalManager(trustAll: true));
+      final events = <AgentEvent>[];
+      await for (final e in executor.execute(
+        [SkillCandidate(skill, args: {'a': 1})],
+        _noopContext(),
+        token: const CancellationToken.noop(),
+        inputParams: const {},
+      )) {
+        events.add(e);
+      }
+
+      // 非流式 Skill 走 execute（executeCount=1），不产出 TokenEvent
+      expect(skill.executeCount, 1);
+      expect(events.whereType<TokenEvent>(), isEmpty,
+          reason: '非流式 Skill 不应产出 TokenEvent');
+
+      // 事件序列：SkillStartEvent -> SkillResultEvent
+      expect(events.length, 2);
+      expect(events[0], isA<SkillStartEvent>());
+      expect(events[1], isA<SkillResultEvent>());
+      expect((events[1] as SkillResultEvent).result, isA<SkillSuccess>());
     });
   });
 }
