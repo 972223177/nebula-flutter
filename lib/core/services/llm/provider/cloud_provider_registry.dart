@@ -85,4 +85,15 @@ final class CloudProviderRegistry {
 
   /// 默认（builtin）Provider 列表，供 UI「已配置 Providers」渲染。
   List<CloudProvider> defaultProviders() => List.unmodifiable(_builtins);
+
+  /// 已配置 Provider 列表（仅用户在添加/编辑流程中保存过 endpoint/model 的）。
+  ///
+  /// 供页面「已配置 Providers」渲染：**不含**仅内置但未配置的占位 Provider
+  /// （无 Key 的 OpenAI/Anthropic 对用户无用且不可连接）。
+  List<CloudProvider> configuredProviders() {
+    return _configs.keys
+        .map((id) => get(id))
+        .whereType<CloudProvider>()
+        .toList();
+  }
 }

@@ -68,5 +68,30 @@ void main() {
       final defaults = registry.defaultProviders();
       expect(defaults.map((p) => p.id), containsAll(['openai', 'anthropic']));
     });
+
+    test('configuredProviders 初始应空（不展示未配置的内置占位）', () {
+      final registry = CloudProviderRegistry();
+      expect(registry.configuredProviders(), isEmpty);
+    });
+
+    test('addCustom 后 configuredProviders 应包含该 custom', () {
+      final registry = CloudProviderRegistry();
+      registry.addCustom(
+        const ProviderConfig(providerId: 'custom-vllm', endpoint: 'http://x'),
+      );
+      expect(
+        registry.configuredProviders().map((p) => p.id),
+        contains('custom-vllm'),
+      );
+    });
+
+    test('updateMeta 内置后 configuredProviders 应包含该内置', () {
+      final registry = CloudProviderRegistry();
+      registry.updateMeta(
+        'openai',
+        const ProviderConfig(providerId: 'openai', endpoint: 'http://openai'),
+      );
+      expect(registry.configuredProviders().map((p) => p.id), contains('openai'));
+    });
   });
 }
