@@ -39,7 +39,7 @@ class InSessionMemoryStore {
   InSessionMemoryStore(
     this._repo, {
     required this.sessionId,
-    this.recentWindowSize = 20,
+    this.recentWindowSize = 40,
   });
 
   /// 当前最近窗口（拷贝，非 unmodifiable 视图）。

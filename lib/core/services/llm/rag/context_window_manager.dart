@@ -30,8 +30,8 @@ class ContextWindowConfig {
   final int hardCap;
 
   const ContextWindowConfig({
-    this.recentBudget = 1400,
-    this.retrievedBudget = 700,
+    this.recentBudget = 2400,
+    this.retrievedBudget = 500,
     this.hardCap = 4096,
   });
 

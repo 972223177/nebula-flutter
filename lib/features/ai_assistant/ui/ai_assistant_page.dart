@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import 'package:nebula_flutter/core/constants/route_paths.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/widgets/entrance.dart';
@@ -150,6 +152,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       onRetry: isError
           ? () => ref.invalidate(aiAssistantNotifierProvider)
           : null,
+      actions: isError ? _errorActions(state) : const [],
       child: Stack(
         children: [
           switch (state) {
@@ -165,6 +168,26 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
         ],
       ),
     );
+  }
+
+  /// 根据 [AiError.guide] 构建引导动作按钮（去设置下载 / 清理运存）。
+  List<Widget> _errorActions(AiError error) {
+    return switch (error.guide) {
+      AiErrorGuide.goToModelSetup => [
+          TextButton(
+            onPressed: () => context.push(RoutePaths.modelSetup),
+            child: const Text('去设置下载模型'),
+          ),
+        ],
+      AiErrorGuide.freeUpMemory => [
+          // 运存不足无独立路由，用说明性按钮提示用户释放运存后重试。
+          TextButton(
+            onPressed: () => ref.invalidate(aiAssistantNotifierProvider),
+            child: const Text('清理运存后重试'),
+          ),
+        ],
+      AiErrorGuide.none => const [],
+    };
   }
 
   Widget? _buildInputSection(AiChatState state, AIAssistantNotifier notifier) {

@@ -57,16 +57,29 @@ class AiReady extends AiChatState {
   });
 }
 
+/// 错误态引导动作：根据失败原因给用户可操作的引导按钮。
+///
+/// 进入初始化或发送消息时，模型加载失败按原因区分，引导用户解决而非只报错：
+/// - [goToModelSetup]：未配置默认模型 / 模型未下载 → 引导去「设置 → 模型设置」。
+/// - [freeUpMemory]：运存不足（[ModelManager.load] 预检拒绝）→ 引导清理运存。
+/// - [none]：通用错误，仅显示错误 + 重试。
+enum AiErrorGuide { none, goToModelSetup, freeUpMemory }
+
 /// 错误态。
 class AiError extends AiChatState {
   final String sessionId;
   final List<AssistantSessionMessage> messages;
   final String errorMessage;
   final AssistantPersona character;
+
+  /// 引导动作（[AiErrorGuide.none] 时无引导，仅重试）。
+  final AiErrorGuide guide;
+
   const AiError({
     required this.sessionId,
     required this.messages,
     required this.errorMessage,
     required this.character,
+    this.guide = AiErrorGuide.none,
   });
 }

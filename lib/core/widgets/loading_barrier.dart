@@ -31,6 +31,12 @@ class LoadingBarrier extends StatelessWidget {
   /// 重试回调（错误态可用）。
   final VoidCallback? onRetry;
 
+  /// 附加动作按钮（错误态可用，渲染在重试按钮之后）。
+  ///
+  /// 用于承载「去设置 / 清理运存」等按失败原因区分的引导动作，
+  /// 与 [onRetry] 正交：onRetry 固定渲染"重试"，actions 渲染业务引导。
+  final List<Widget> actions;
+
   /// 遮罩提示文本。
   final String message;
 
@@ -43,6 +49,7 @@ class LoadingBarrier extends StatelessWidget {
     required this.isError,
     required this.child,
     this.onRetry,
+    this.actions = const [],
     this.message = '',
   });
 
@@ -92,12 +99,18 @@ class LoadingBarrier extends StatelessWidget {
                     color: isError ? scheme.error : onBarrier,
                   ),
                 ),
-                if (isError && onRetry != null) ...[
-                  AppSpacing.gapSm,
-                  TextButton(
-                    onPressed: onRetry,
-                    child: const Text('重试'),
-                  ),
+                if (isError) ...[
+                  if (onRetry != null) ...[
+                    AppSpacing.gapSm,
+                    TextButton(
+                      onPressed: onRetry,
+                      child: const Text('重试'),
+                    ),
+                  ],
+                  if (actions.isNotEmpty) ...[
+                    AppSpacing.gapSm,
+                    ...actions,
+                  ],
                 ],
               ],
             ),

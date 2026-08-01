@@ -554,7 +554,7 @@ void main() {
     // 回归：用户真机场景——进入 AI 助手页未先在「模型设置」加载模型，
     // approve 弹窗选永久信任后 sendMessage 会抛 LLamaException 'Engine not ready'
     // 污染整页。Phase 7 FakeModelManager 默认继承 _channel.isReady=false 掩盖。
-    test('sendMessage 模型未就绪 -> 设 AiError(模型未加载...) 不进生成流程', () async {
+    test('sendMessage 模型未就绪 -> 设 AiError(带引导) 不进生成流程', () async {
       fakeModelManager.isReadyFlag = false;
       await notifier.ready;
       await notifier.sendMessage('你好');
@@ -562,10 +562,10 @@ void main() {
       expect(notifier.state, isA<AiError>(),
           reason: '模型未就绪时 sendMessage 应设 AiError 而非上抛异常');
       final aiError = notifier.state as AiError;
-      expect(aiError.errorMessage, contains('模型未加载'),
-          reason: '应给用户友好引导文案');
       expect(aiError.errorMessage, contains('模型设置'),
-          reason: '应引导去「设置 → 模型设置」加载模型');
+          reason: '应给用户友好引导文案（引导去设置配置/下载）');
+      expect(aiError.guide, AiErrorGuide.goToModelSetup,
+          reason: '未配置/未下载默认模型时应带"去设置"引导');
       expect(notifier.state, isNot(isA<AiGenerating>()),
           reason: '不应触发 AgentHub 推理流程');
       expect(aiError.messages, isEmpty,

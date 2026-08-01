@@ -505,35 +505,51 @@ void main() {
     });
   });
 
-  group('AssistantService normalizeContinuation (架构级延续)', () {
-    test('延续词"下一个"注入上一轮 user 话题', () {
+  group('AssistantService 意图状态机 + normalizeContinuation (架构级延续)', () {
+    test('trackTopic 记录实质 user 意图，延续词不覆盖', () {
+      final svc = _buildService();
+      svc.trackTopic('讲个冷笑话');
+      expect(svc.lastTopic, '讲个冷笑话');
+      // 延续意图不清空 / 不覆盖状态槽（保持上一话题）。
+      svc.trackTopic('下一个');
+      expect(svc.lastTopic, '讲个冷笑话');
+    });
+
+    test('isContinuation 识别高频口语延续变体', () {
+      final svc = _buildService();
+      for (final w in ['下一个', '再来一个', '继续', '继续啊', '接着呢', '往下讲', '再来说说', '还有呢', '然后呢', '再来点']) {
+        expect(svc.isContinuation(w), isTrue, reason: '应识别延续词 "$w"');
+      }
+      for (final w in ['今天天气如何', '讲个冷笑话', '帮我写一段文案']) {
+        expect(svc.isContinuation(w), isFalse, reason: '不应误判 "$w"');
+      }
+    });
+
+    test('延续词注入状态槽中的上一轮 user 话题（不依赖 history）', () {
+      final svc = _buildService();
+      // 状态槽已有意图；history 被裁掉旧对话（只有当前 user），延续仍应生效。
+      svc.trackTopic('讲个冷笑话');
+      final history = [_msg('u1', 'user', '下一个')]; // history 无上一话题
+      final result = svc.normalizeContinuation('下一个', history);
+
+      expect(result, contains('讲个冷笑话'),
+          reason: '应注入状态槽中的上一话题（history 被裁也能延续）');
+      expect(result, contains('继续上一话题'));
+      expect(result, contains('不要反问'));
+    });
+
+    test('状态槽为空时兜底从 history 倒数第二条 user 推导', () {
       final svc = _buildService();
       final history = [
         _msg('u1', 'user', '讲个冷笑话'),
         _msg('a1', 'assistant', '有个程序员...'),
-        _msg('u2', 'user', '下一个'), // 当前 query（最后一条 user）
+        _msg('u2', 'user', '下一个'),
       ];
       final result = svc.normalizeContinuation('下一个', history);
 
       expect(result, contains('讲个冷笑话'),
-          reason: '应注入上一轮 user 话题（倒数第二条 user）');
-      expect(result, contains('继续上一话题'),
-          reason: '应明确"延续"而非反问用户');
-      expect(result, contains('不要反问'),
-          reason: '应阻止模型反问用户要什么');
-    });
-
-    test('延续词"再来一个"延续冷笑话话题', () {
-      final svc = _buildService();
-      final history = [
-        _msg('u1', 'user', '讲个冷笑话'),
-        _msg('a1', 'assistant', '为什么程序员...'),
-        _msg('u2', 'user', '再来一个'),
-      ];
-      final result = svc.normalizeContinuation('再来一个', history);
-
-      expect(result, contains('讲个冷笑话'));
-      expect(result, contains('冷笑话'));
+          reason: '状态槽未 track 时从 history 倒数第二条 user 兜底推导');
+      expect(result, contains('继续上一话题'));
     });
 
     test('普通 query 不归一化（原样返回）', () {
@@ -546,9 +562,9 @@ void main() {
       expect(svc.normalizeContinuation('今天天气如何', history), '今天天气如何');
     });
 
-    test('首轮延续词无上一话题时原样返回', () {
+    test('首轮延续词且状态槽为空时原样返回', () {
       final svc = _buildService();
-      // history 只有当前 user（第一条），无上一轮 user 话题
+      // 状态槽未 track，history 只有当前 user（第一条），无上一轮 user 话题
       final history = [_msg('u1', 'user', '下一个')];
       expect(svc.normalizeContinuation('下一个', history), '下一个');
     });
