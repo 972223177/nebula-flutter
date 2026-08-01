@@ -64,15 +64,35 @@ enum _HandshakeState { probing, established, failed }
 
 /// 在独立线程中运行 gRPC 双向流。
 class GrpcIsolate {
+  /// Isolate 级 logger，标签 'GrpcIsolate'。
   static final _log = const NebulaLogger('GrpcIsolate');
 
+  /// 主 Isolate 的 SendPort，所有对外事件（连接状态 / 响应 / 推送 / 错误）
+  /// 经 [_emit] 由此端口回传主 Isolate。
   final SendPort _mainSendPort;
+
+  /// Isolate 内部命令端口：接收主 Isolate 发来的 ConnectCommand / SendRequestCommand
+  /// / SendPingCommand / DisconnectCommand，由 [_start] 启动监听。
   final ReceivePort _commandPort = ReceivePort();
 
+  /// HTTP/2 客户端通道（dart-grpc 的 ClientChannel）。
+  /// 每次 [_connect] 重建，[_cleanupConnection] 释放；为 null 表示当前无通道。
   ClientChannel? _channel;
+
+  /// 双向流调用句柄（bidi call）。承载 REQUEST/PING 上行与
+  /// RESPONSE/PUSH/PONG 下行；为 null 表示流未建立。
   ClientCall<List<int>, List<int>>? _call;
+
+  /// 上行 Envelope 流控制器：[_sendRequest] / [_sendHandshakePing] / [_sendPong]
+  /// / [_sendApplicationPing] 经此写入双向流。为 null / 已关闭表示不可上行。
   StreamController<List<int>>? _requestController;
+
+  /// 双向流响应订阅（response.listen），回调 [_onEnvelope] / [_onError] / [_onDone]。
+  /// 取消并置 null 即断开下行。
   StreamSubscription<List<int>>? _responseSubscription;
+
+  /// HTTP/2 传输层连接状态订阅（onConnectionStateChanged）。
+  /// ready 态下且处于 probing 时触发 [_sendHandshakePing]。
   StreamSubscription? _channelConnectionSub;
 
   /// Isolate 终止标志--与 [_handshakeState] 跟踪不同层级的生命周期。
