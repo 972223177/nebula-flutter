@@ -355,6 +355,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       return;
     }
     // 模型加载完成后、调用 Skill 前经 ApprovalManager 决策（D3）。
+    _log.info('润色进入: 风格=${_polishStyle?.name ?? 'natural'} 输入=${_safeInput?.trim().isEmpty == true ? '<空>' : '非空'}');
     final approval = await ref.read(approvalManagerProvider).request(
       SkillCall(
         skill,
@@ -363,6 +364,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     );
     if (!approval.approved) {
       // 拒绝 → 不调模型，回到空闲态（AC5）。
+      _log.info('润色被审批拦截: approved=false（未调用 LLM）');
       if (ref.mounted && _panelOpen) {
         state = SmartReplyIdle(_mode, _polishStyle);
       }
@@ -378,6 +380,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       chatModel: await _resolveChatModelInfo(await _chatModelId()),
     );
     try {
+      _log.info('润色调用 PolishSkill.execute（LLM 推理开始）');
       final result = await skill
           .execute(
             SkillInput({
@@ -392,22 +395,26 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
           );
       if (!ref.mounted || !_panelOpen) return;
       if (result is SkillFailure) {
+        _log.info('润色 SkillFailure: ${result.error}');
         state = SmartReplyError(result.error, _mode, _polishStyle, _genElapsed());
         return;
       }
       final parsed = SkillInput(result.value);
       final action = parsed.getString('action');
+      final text = parsed.getStringOrNull('text');
+      final reason = parsed.getStringOrNull('reason');
+      _log.info('润色结果: action=$action ${action == 'skip' ? 'reason=$reason' : 'text=$text'}');
       if (action == 'skip') {
         state = SmartReplyReady(
           const [],
           _mode,
           _polishStyle,
           _genElapsed(),
-          parsed.getStringOrNull('reason'),
+          reason,
         );
       } else {
         state = SmartReplyReady(
-          [SmartReplyCandidate(text: parsed.getStringOrNull('text') ?? '', index: 0)],
+          [SmartReplyCandidate(text: text ?? '', index: 0)],
           _mode,
           _polishStyle,
           _genElapsed(),
