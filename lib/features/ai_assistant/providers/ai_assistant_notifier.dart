@@ -28,9 +28,6 @@ import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provide
     show approvalManagerProvider;
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
-import 'package:nebula_flutter/features/model_management/data/models/model_info.dart'
-    show ModelInfo, kModelScopeModels;
-import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
@@ -497,63 +494,11 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
           character: _currentPersona!,
         );
       }
-      // 7.5+：页面进入后异步懒加载默认 chat 模型（参考 SmartReplyNotifier._ensureChatLoaded）。
-      // 不阻塞 _seedAndInit：模型加载耗时（大模型数秒~数十秒）在后台进行，
-      // 用户先看到 AiReady 可浏览历史；加载完成 isReady=true 后即可发消息。
-      // sendMessage 仍保留 isReady 防御（用户极快发消息时仍走 AiError 引导）。
-      unawaited(_ensureChatLoaded());
     });
   }
 
   /// 重试（从错误态重发最后一条 user）。
   Future<void> retry() => regenerate();
-
-  /// 7.5+：懒加载默认 chat 模型到 ModelManager。
-  ///
-  /// 参考 SmartReplyNotifier._ensureChatLoaded (lib/features/ai/providers/smart_reply_provider.dart:493)。
-  /// 入口时调一次：ModelManager.isReady 已为 true 则跳过；否则从 [modelProviderProvider] 取默认模型 id，
-  /// 解析 [ModelInfo] 后经 [LocalLlmResourceManager.ensureChatLoaded] 加载（槽位互斥 + 幂等复用）。
-  /// 失败/无默认模型：仅 warning 日志，不抛（保持 sendMessage 早退分支的 AiError 引导）。
-  Future<void> _ensureChatLoaded() async {
-    final mgr = ref.read(modelManagerProvider);
-    if (mgr.isReady) return;
-    try {
-      final id = await _chatModelId();
-      final model = _resolveChatModelInfo(id);
-      _log.info('懒加载 chat 模型: id=${model.id}');
-      await ref.read(localLlmResourceManagerProvider).ensureChatLoaded(model);
-    } catch (e) {
-      _log.warning(
-        '_ensureChatLoaded failed: $e（sendMessage 仍走 isReady 早退引导用户去设置）',
-      );
-    }
-  }
-
-  /// 取默认 chat 模型 id：优先默认 id（已下载），否则取第一个非 embedding 的已下载 id。
-  Future<String> _chatModelId() async {
-    final aiState = ref.read(modelProviderProvider);
-    final downloaded = aiState is ModelProviderReady
-        ? aiState.downloadedIds
-        : const <String>[];
-    final defaultId =
-        await ref.read(modelProviderProvider.notifier).getDefaultModelId();
-    return downloaded.contains(defaultId)
-        ? defaultId
-        : downloaded.firstWhere(
-            (id) => id != 'minilm_embed',
-            orElse: () => defaultId,
-          );
-  }
-
-  /// 解析 chat 加载用 [ModelInfo]：已知预置模型（[kModelScopeModels]）直接返回；
-  /// 未知 id（用户自带 GGUF，未在预置列表）抛错由 [_ensureChatLoaded] catch 兜底，
-  /// 保持 isReady=false，由 sendMessage 走 AiError 引导去「模型设置」下载。
-  ModelInfo _resolveChatModelInfo(String id) {
-    for (final m in kModelScopeModels) {
-      if (m.id == id) return m;
-    }
-    throw StateError('预置列表未找到模型 $id（请确认已在「模型设置」下载该模型）');
-  }
 
   // --- 内部推理流程（7.5c：经 AgentHub 编排） ---
 
@@ -570,21 +515,6 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     void Function()? onApproved,
   }) async {
     if (_disposed || _currentPersona == null) return;
-
-    // 7.5+ 防御：模型未就绪时直接走 _handleError 设 AiError，避免
-    // AssistantChatSkill.executeStream -> generateStream 在 channel 未加载时 hang
-    // （llamadart 内部不抛异常也不 done，listen 永远 pending，导致 regenerate 后
-    // state 永远卡在 AiGenerating 的 loading spinner）。sendMessage 已有同款前置检查；
-    // regenerate 走 _runInference 必须同样防御（之前漏掉，是问题 2 卡 loading 根因）。
-    if (!_modelManager.isReady) {
-      _log.warning(
-        '_runInference: model not ready (isReady=false, persona=${_currentPersona!.id})',
-      );
-      await _handleError(
-        StateError('模型未加载，请先在「设置 → 模型设置」中选择并加载模型'),
-      );
-      return;
-    }
 
     // 构造真实取消令牌（D-10：替代 noop）
     _cancelToken = _RealCancellationToken();
