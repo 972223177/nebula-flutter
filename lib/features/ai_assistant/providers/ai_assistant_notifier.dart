@@ -246,6 +246,31 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       );
 
       await _loadSession();
+    } catch (e, st) {
+      // 关键修复：原 try 无 catch，异常导致 try 中断 + finally complete ready，
+      // 但 state 永远停留在 AiRestoring（"正在恢复对话"卡死，UI 一直转），
+      // 用户无法恢复（onRetry 只在 AiError 显示，AiRestoring 无入口）。
+      // 改为：异常时设 AiError 暴露给用户，让 onRetry 可用 + 排查具体原因。
+      // _runSerialized 内的 unawaited(_ensureChatLoaded) 自身有 try-catch 不会冒到此处；
+      // 抛出源通常是 _repo DAO（loadPersonas/loadMessages/ensureDefaultSession）。
+      _log.error('_seedAndInit failed: $e\n$st');
+      if (!_disposed) {
+        state = AiError(
+          // catch 分支不依赖 _sessionId（异常可能在线 201 赋值前触发，
+          // 引用未初始化字段会 LateInitializationError 二次冒泡，再被外层吞，
+          // 回到 state 永远 AiRestoring 的死循环）。用空串兜底：AiError 不按
+          // sessionId 业务路由，仅展示给用户用于排查。
+          sessionId: '',
+          messages: const [],
+          errorMessage: 'AI 助手初始化失败：$e',
+          character: const AssistantPersona(
+            id: 'builtin_default',
+            userId: '0',
+            name: '小星',
+            createdAt: 0,
+          ),
+        );
+      }
     } finally {
       if (!_seedCompleter.isCompleted) _seedCompleter.complete();
     }
