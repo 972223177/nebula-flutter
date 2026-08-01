@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:grpc/grpc.dart';
+import 'package:http2/http2.dart' as http2;
 import 'package:nebula_flutter/core/constants/api_methods.dart';
 import 'package:nebula_flutter/generated/nebula/envelope.pb.dart';
 
@@ -422,12 +423,17 @@ class GrpcIsolate {
   void _onError(Object error) {
     if (_disposed) return;
     _log.error('流错误: ${error.runtimeType}: $error');
-    // P0-G1: HTTP/2 GOAWAY 错误码语义化包装。原始 `gRPC Error (code: 2, codeName:
-    // UNKNOWN, message: HTTP/2 error: ... (errorCode: 10) ...)` 晦涩难懂，
-    // 包装为"服务端主动断开连接（HTTP/2 GOAWAY CONNECT_ERROR）"等可读信息。
+    // P0-G1: 异常语义化包装。按异常类型分流（见 Http2ErrorCode.toFriendlyMessage）：
+    // - GrpcError → "gRPC 服务错误（<codeName>）..."
+    // - StreamTransportException（RST_STREAM）→ "数据流被服务端重置（HTTP/2 RST_STREAM ...）"
+    // - TransportConnectionException（GOAWAY）→ "服务端主动断开连接（HTTP/2 GOAWAY）"
     final friendly = Http2ErrorCode.toFriendlyMessage(error);
     final message = friendly ?? '$error';
-    final isGoAway = friendly != null;
+    // isGoAway 仅当连接级 GOAWAY（TransportConnectionException）才为真——
+    // 不能再用 `friendly != null` 代理（friendly 对 GrpcError / RST_STREAM
+    // 也非 null，它们都不是"连接级主动断开"）。直接用 `is` 类型判断
+    // （http2 包已在本文件 import）。
+    final isGoAway = error is http2.TransportConnectionException;
     // F3: 提取 gRPC 状态码用于诊断（friendly 消息不含原始 code）
     final grpcStatusCode = error is GrpcError ? error.code : null;
     switch (_handshakeState) {

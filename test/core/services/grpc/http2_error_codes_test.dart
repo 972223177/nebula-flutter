@@ -7,6 +7,8 @@
 // - 不可识别的错误返回 null（不污染默认行为）
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:grpc/grpc.dart' as grpc;
+import 'package:http2/http2.dart' as http2;
 import 'package:nebula_flutter/core/services/grpc/http2_error_codes.dart';
 
 void main() {
@@ -80,51 +82,82 @@ void main() {
   });
 
   group('Http2ErrorCode.toFriendlyMessage', () {
-    test('errorCode=10 包装为"服务端主动断开连接（HTTP/2 GOAWAY CONNECT 错误…）"', () {
-      const raw = 'gRPC Error (code: 2, codeName: UNKNOWN, '
-          'message: HTTP/2 error: ... (errorCode: 10), ...)';
-      final msg = Http2ErrorCode.toFriendlyMessage(raw);
+    test('GrpcError 用 codeName + message 友好化', () {
+      // ignore: prefer_const_constructors
+      final err = grpc.GrpcError.unavailable('backend down');
+      final msg = Http2ErrorCode.toFriendlyMessage(err);
+      expect(msg, isNotNull);
+      expect(msg, contains('UNAVAILABLE'));
+      expect(msg, contains('backend down'));
+      expect(msg, isNot(contains('GOAWAY')));
+    });
+
+    test('GrpcError 无 message 时仅含 codeName', () {
+      // ignore: prefer_const_constructors
+      final err = grpc.GrpcError.internal();
+      final msg = Http2ErrorCode.toFriendlyMessage(err);
+      expect(msg, equals('gRPC 服务错误（INTERNAL）'));
+    });
+
+    test('StreamTransportException（RST_STREAM）标注 RST_STREAM 而非 GOAWAY', () {
+      // http2 包 _handleRstFrame 抛出的真实类型与文本格式
+      final err = http2.StreamTransportException(
+        'Stream was terminated by peer (errorCode: 11).',
+      );
+      final msg = Http2ErrorCode.toFriendlyMessage(err);
+      expect(msg, isNotNull);
+      expect(msg, contains('RST_STREAM'));
+      expect(msg, contains('请求过快')); // enhanceYourCalm(11) 的描述
+      expect(msg, isNot(contains('GOAWAY')));
+    });
+
+    test('StreamTransportException 未知 errorCode 标注 RST_STREAM + 未知错误', () {
+      final err = http2.StreamTransportException(
+        'Stream was terminated by peer (errorCode: 99).',
+      );
+      final msg = Http2ErrorCode.toFriendlyMessage(err);
+      expect(msg, equals('数据流被服务端重置（HTTP/2 RST_STREAM 未知错误(99)）'));
+    });
+
+    test('TransportConnectionException（GOAWAY）标注连接级主动断开', () {
+      final err = http2.TransportConnectionException(
+        http2.ErrorCode.CONNECT_ERROR,
+        'Connection is being forcefully terminated.',
+      );
+      final msg = Http2ErrorCode.toFriendlyMessage(err);
       expect(msg, isNotNull);
       expect(msg, contains('服务端主动断开连接'));
       expect(msg, contains('HTTP/2 GOAWAY'));
-      expect(msg, contains('CONNECT'));
     });
 
-    test('errorCode=2 包装为"服务端主动断开连接（HTTP/2 GOAWAY 服务端内部错误…）"', () {
-      const raw = 'gRPC Error (... (errorCode: 2), ...)';
-      final msg = Http2ErrorCode.toFriendlyMessage(raw);
-      expect(msg, isNotNull);
-      expect(msg, contains('服务端主动断开连接'));
-      expect(msg, contains('HTTP/2 GOAWAY'));
-      expect(msg, contains('服务端内部错误'));
-    });
-
-    test('noError (0) 返回 null（正常关闭不应包装）', () {
-      const raw = 'gRPC Error (... (errorCode: 0), ...)';
-      expect(Http2ErrorCode.toFriendlyMessage(raw), isNull);
-    });
-
-    test('无法解析 errorCode 时返回 null（不污染默认错误信息）', () {
-      const raw = 'Some random error without errorCode pattern';
-      expect(Http2ErrorCode.toFriendlyMessage(raw), isNull);
+    test('无法识别的异常返回 null（不污染默认错误信息）', () {
+      final err = Exception('Some random error without errorCode pattern');
+      expect(Http2ErrorCode.toFriendlyMessage(err), isNull);
     });
   });
 
-  // 真实场景回归：用户在 §3.0.9 提供的 20:49:57.720 日志
+  // 真实场景回归：用户在 §3.0.9 提供的 20:49:57.720 日志。
+  // 原始日志经 GrpcError 包装后，内部 message 含 "Connection is being forcefully
+  // terminated. (errorCode: 10)"，但 errorCode 来自 RST_STREAM 路径，
+  // 整体作为 GrpcError 应被友好化为 gRPC 服务错误文案，而非谎报 GOAWAY。
   group('§3.0.9 真实日志回归', () {
-    test('用户实测日志中的错误能被正确包装', () {
-      const userLog = 'gRPC Error (code: 2, codeName: UNKNOWN, message: '
-          'HTTP/2 error: Connection error: Connection is being forcefully '
-          'terminated. (errorCode: 10), details: null, rawResponse: null, '
-          'trailers: {})';
+    test('用户实测日志中的 GrpcError 能被正确包装', () {
+      // ignore: prefer_const_constructors
+      final userLog = grpc.GrpcError.custom(
+        grpc.StatusCode.unknown,
+        'HTTP/2 error: Connection error: Connection is being forcefully '
+        'terminated. (errorCode: 10), details: null, rawResponse: null, '
+        'trailers: {}',
+      );
       final friendly = Http2ErrorCode.toFriendlyMessage(userLog);
       expect(friendly, isNotNull);
-      // 关键断言：用户看到的不再是原始 "gRPC Error (code: 2, codeName: UNKNOWN...)"
-      // 而是 "服务端主动断开连接（HTTP/2 GOAWAY CONNECT 错误（异常断开，常见于
-      // 服务端协议层主动终止））"
-      expect(friendly, isNot(equals(userLog)),
-          reason: '必须把晦涩 gRPC Error 包装为可读中文');
-      expect(friendly!.length, lessThan(userLog.length * 2),
+      // 关键断言：不再是原始 "gRPC Error (code: 2, codeName: UNKNOWN...)"
+      final originalMsg = userLog.message ?? '';
+      expect(friendly, isNot(equals(originalMsg)));
+      expect(friendly, contains('UNKNOWN'));
+      // 必须显式 NOT 标注 GOAWAY（该 errorCode 实际来自 RST_STREAM 路径）
+      expect(friendly, isNot(contains('GOAWAY')));
+      expect(friendly!.length, lessThan(originalMsg.length * 2),
           reason: '包装后不应比原信息长太多（避免 UI 撑爆）');
     });
   });

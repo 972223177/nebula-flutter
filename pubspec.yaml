@@ -37,6 +37,7 @@ dependencies:
 
   # ---------- gRPC 通信 ----------
   grpc: ^5.1.0                    # gRPC Dart 客户端
+  http2: ^2.3.1                   # gRPC 底层传输（显式声明：异常类型识别用）
   protobuf: ^6.0.0                # Protobuf 运行时
   fixnum: ^1.1.1                  # Protobuf int64 支持
 
