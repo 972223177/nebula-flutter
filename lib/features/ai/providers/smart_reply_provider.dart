@@ -173,10 +173,18 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// 触发一次完整生成：取消旧流 → 清缓存 → Loading → 懒加载 → 终态 → Ready/Error/Unavailable。
   void _generate() {
     // 仅润色模式需要草稿；建议模式允许空草稿（基于聊天记录生成）。
-    if (_mode == ReplyMode.inputPolish &&
-        (_lastInput == null || _lastInput!.trim().isEmpty)) {
-      state = SmartReplyIdle(_mode, _polishStyle);
-      return;
+    // 实时从 chatInputControllerProvider 同步 _lastInput（兜底：切风格/模式时
+    // setInput 可能未触发或 controller 实例变化导致 _lastInput 失同步，
+    // 此处强制读最新草稿，避免一直停在 Idle 不生成）。
+    if (_mode == ReplyMode.inputPolish) {
+      final fresh = ref.read(chatInputControllerProvider(conversationId)).text;
+      if (fresh.trim().isNotEmpty) {
+        _lastInput = fresh;
+      }
+      if (_lastInput == null || _lastInput!.trim().isEmpty) {
+        state = SmartReplyIdle(_mode, _polishStyle);
+        return;
+      }
     }
     // 安全网：建议模式必须依赖聊天记录上下文。无可用上下文时不调模型，避免凭空臆造
     // 不符合语境的内容。UI 的「建议」tab 已置灰，此处为 provider 级兜底，防止 mode 被
@@ -617,6 +625,12 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _sub?.cancel();
     _genStart = null;
     _currentResult = null;
+    // 兜底：从 controller 同步最新草稿到 _lastInput（防止 controller 实例变化
+    // / setInput 路径未触发导致 _lastInput 失同步，切风格后停在 Idle 不生成）。
+    if (m == ReplyMode.inputPolish && _panelOpen) {
+      final fresh = ref.read(chatInputControllerProvider(conversationId)).text;
+      if (fresh.trim().isNotEmpty) _lastInput = fresh;
+    }
     state = switch (state) {
       SmartReplyIdle() => SmartReplyIdle(m, _polishStyle),
       SmartReplyModelLoading(:final stage) =>
@@ -638,6 +652,12 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   void setPolishStyle(PolishStyle? s) {
     if (!ref.mounted) return;
     _polishStyle = s;
+    // 兜底：从 controller 同步最新草稿到 _lastInput（防止 controller 实例变化
+    // / setInput 路径未触发导致 _lastInput 失同步，切风格后停在 Idle 不生成）。
+    if (_mode == ReplyMode.inputPolish && _panelOpen) {
+      final fresh = ref.read(chatInputControllerProvider(conversationId)).text;
+      if (fresh.trim().isNotEmpty) _lastInput = fresh;
+    }
     state = switch (state) {
       SmartReplyIdle() => SmartReplyIdle(_mode, s),
       SmartReplyModelLoading(:final stage) =>
