@@ -122,7 +122,7 @@ void main() {
     expect(applied, 1, reason: '候选点击应触发外层面板收起回调');
   });
 
-  testWidgets('Idle 态面板整体应隐藏（包括 AIGC 标签，不占空间）',
+  testWidgets('Idle 态面板容器仍渲染，显示激活态占位行 + AIGC 标签',
       (tester) async {
     const conversationId = 'conv_test';
 
@@ -145,18 +145,27 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 回归保护：Idle 态下面板整体应返回 SizedBox.shrink（不仅是 SmartReplyContent
-    // 内部隐藏，连外层 Container 与 AIGC 标签都不渲染），否则会出现「仅 AIGC
-    // 标签的孤儿空面板」视觉残留。
+    // 回归保护：Idle 态下面板容器必须仍渲染（height > 0），保证 ChatInputBar
+    // 位置稳定不被错位顶起；同时内部渲染"AI 已就绪"激活态占位行 + AIGC 标签，
+    // 避免出现"仅 AIGC 标签的孤儿空面板"或"panel 完全隐藏但 input bar 被顶"
+    // 两种旧 bug 形态。
     expect(find.byType(SmartReplyPanel), findsOneWidget);
     final panelSize = tester.getSize(find.byType(SmartReplyPanel));
-    expect(panelSize.height, equals(0),
-        reason: 'Idle 态 SmartReplyPanel 应整体隐藏（height=0）');
+    expect(panelSize.height, greaterThan(0),
+        reason: 'Idle 态 SmartReplyPanel 容器必须仍占据空间（避免 ChatInputBar 错位）');
 
+    // 模式切换 / 候选均不渲染（仍由 _Body 内部 guard）。
     expect(find.text('建议'), findsNothing,
-        reason: 'Idle 态下模式切换与候选均不渲染');
-    expect(find.text('好的，下午3点见'), findsNothing);
-    expect(find.textContaining('AI 生成'), findsNothing,
-        reason: 'Idle 态下 AIGC 标签也不渲染（避免孤儿空面板）');
+        reason: 'Idle 态下模式切换不渲染');
+    expect(find.text('好的，下午3点见'), findsNothing,
+        reason: 'Idle 态下候选不渲染');
+
+    // 激活态占位行渲染（"AI 已就绪，输入内容以获取建议"）。
+    expect(find.textContaining('AI 已就绪'), findsOneWidget,
+        reason: 'Idle 态应显示激活态占位行');
+
+    // AIGC 合规标识仍渲染（panel 常驻底部）。
+    expect(find.textContaining('AI 生成'), findsOneWidget,
+        reason: 'Idle 态 AIGC 标签仍渲染');
   });
 }
