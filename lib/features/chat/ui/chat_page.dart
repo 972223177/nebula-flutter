@@ -98,6 +98,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// 键盘互斥：展开面板时收起键盘（`FocusScope.unfocus`），panel 占用键盘位置
   /// 把输入框顶上去；收起面板时焦点回输入框（唤起键盘）。
   void _toggleAiPanel() {
+    debugPrint('[SmartReply] _toggleAiPanel: open=${_aiPanelOpen.value} '
+        'notifier=${_smartReplyNotifier != null ? 'ok' : 'NULL'}');
     if (_aiPanelOpen.value) {
       _collapseAiPanel(keepFocus: false);
     } else {
