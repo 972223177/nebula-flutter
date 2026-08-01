@@ -111,10 +111,22 @@ class AssistantSessionRepo implements AssistantSessionStore {
   /// 幂等：仅当 `user_id='0'` 的 persona 为空时播种，避免重跑重复插入。
   Future<void> seedBuiltinPersonas() async {
     final existing = await _personasDao.getAll('0');
-    if (existing.isNotEmpty) {
-      _log.info('seedBuiltinPersonas: skip (already have ${existing.length} builtin)');
+    // 升级式播种：内置 persona 内容（systemPrompt/name/描述等）变更时覆盖更新，
+    // 避免已登录用户的 Drift 里旧 prompt 永不生效（需清 DB/重装才能拿到新版）。
+    // 比对 key = systemPrompt 差异；无差异才 skip，有差异 upsert 覆盖。
+    final existingById = {for (final r in existing) r.id: r};
+    final allSame = CharacterRoleRepo.builtins.every((role) {
+      final old = existingById[role.id];
+      return old != null && old.systemPrompt == role.systemPrompt;
+    });
+    if (existing.isNotEmpty && allSame) {
+      _log.info('seedBuiltinPersonas: skip (builtin 内容未变更, count=${existing.length})');
       return;
     }
+    _log.info(
+      'seedBuiltinPersonas: $existing(==${existing.isEmpty ? '空，全量播种' : '内容有变，覆盖更新'}) '
+      'count=${CharacterRoleRepo.builtins.length}',
+    );
     _log.info(
       'seedBuiltinPersonas: start userId=$userId count=${CharacterRoleRepo.builtins.length}',
     );
