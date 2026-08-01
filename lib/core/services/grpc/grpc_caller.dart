@@ -344,15 +344,22 @@ class GrpcCaller {
     final overflow = _handleBufferOverflow(method);
     if (overflow != null) return Future.value(overflow);
 
-    // 挂载取消回调：请求仍在缓冲区（尚未发出）时 cancel，仅从 _sendBuffer
-    // 移除并让 completer 永远 pending —— 调用方已 cancel 不会再关心结果。
-    // 注意：此处**有意**与 PendingPool 不同（PendingPool 会 complete(requestCancelled)
-    // 让 Future 被 resolve），因为缓冲期请求尚未发出、无响应可对应，complete 反而
-    // 会让缺少 isCancelled 守卫的调用方误把取消当成成功结果处理。
+    // 挂载取消回调：请求仍在缓冲区（尚未发出）时 cancel。
+    // 与 PendingPool 路径对齐 —— complete(requestCancelled) 让 Future 被 resolve，
+    // 而非永久 pending（详见 pending_pool.dart 注释：不 complete 会导致 await 链
+    // 永久挂起）。remove 仍执行，避免后续 _flushSendBuffer 把它派发出去。
     if (cancelToken != null) {
       cancelToken.whenCancel
           .then((_) {
             _sendBuffer.removeWhere((r) => r.completer == completer);
+            if (!completer.isCompleted) {
+              completer.complete(
+                const GrpcResponse(
+                  code: GrpcErrorCode.requestCancelled,
+                  message: '请求已取消',
+                ),
+              );
+            }
           })
           .catchError((Object e, StackTrace st) {
             _log.error(

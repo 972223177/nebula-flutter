@@ -3,6 +3,7 @@ import 'dart:isolate';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/grpc/buffer_overflow_bus.dart';
 import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
+import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_caller.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
@@ -410,6 +411,82 @@ void main() {
         conn.sendImmediatelyCount,
         1,
         reason: 'connected 后应重发缓冲请求（never-sent 恰好一次）',
+      );
+
+      await caller.dispose();
+      await conn.dispose();
+    });
+  });
+
+  // ── B 方案：buffer 路径取消对齐 PendingPool（complete(requestCancelled)） ──
+  group('Buffer cancel (B 方案)', () {
+    test('缓冲期 cancel 应 complete(requestCancelled) 而非永久 pending', () async {
+      final conn = FakeGrpcConnection()..isolateValue = Isolate.current..isConnectedValue = false;
+      final caller = GrpcCaller(connection: conn, getToken: () => null);
+
+      final token = CancelToken();
+      final future = caller.send('test/method', [1, 2, 3], cancelToken: token);
+      await Future<void>.delayed(Duration.zero);
+
+      token.cancel();
+      // 不再永久 pending：应 resolve 为 requestCancelled
+      final resp = await future;
+      expect(resp.code, GrpcErrorCode.requestCancelled);
+      expect(resp.message, '请求已取消');
+
+      // 取消后不留在 _sendBuffer（已由 removeWhere 移除），flush 不会重发
+      conn.connectionEventController.add(const ConnectionStateEvent(type: ConnectionStateType.connected));
+      await Future<void>.delayed(Duration.zero);
+      expect(conn.sendImmediatelyCount, 0, reason: '取消的请求不应被 flush 重发');
+
+      await caller.dispose();
+      await conn.dispose();
+    });
+
+    test('cancel 与 TTL 竞态：先 TTL complete 后 cancel 不抛 StateError', () async {
+      final conn = FakeGrpcConnection()..isolateValue = Isolate.current..isConnectedValue = false;
+      final caller = GrpcCaller(
+        connection: conn,
+        getToken: () => null,
+        bufferTtl: const Duration(milliseconds: 100),
+      );
+
+      final token = CancelToken();
+      final future = caller.send('test/method', [1, 2, 3], cancelToken: token);
+      await Future<void>.delayed(Duration.zero);
+
+      // TTL 先触发：complete(connectionReset)
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      caller.scanTtlNow();
+      final r1 = await future;
+      expect(r1.code, GrpcErrorCode.connectionReset);
+
+      // 之后 cancel：守卫 isCompleted 不应二次 complete（不抛 StateError）
+      expect(() => token.cancel(), returnsNormally);
+
+      await caller.dispose();
+      await conn.dispose();
+    });
+
+    test('已 cancel 的请求 flush 时不进入 PendingPool（skip 而非重发）', () async {
+      final conn = _FakeGrpcConnectionWithSendPort()
+        ..isolateValue = Isolate.current
+        ..isConnectedValue = false;
+      final caller = GrpcCaller(connection: conn, getToken: () => null);
+
+      final token = CancelToken();
+      caller.send('test/method', [1, 2, 3], cancelToken: token);
+      await Future<void>.delayed(Duration.zero);
+      token.cancel();
+      await Future<void>.delayed(Duration.zero);
+
+      // connected -> _flushSendBuffer：已 cancel 的请求被 skip（isCancelled 检查）
+      conn.connectionEventController.add(const ConnectionStateEvent(type: ConnectionStateType.connected));
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        conn.sendImmediatelyCount,
+        0,
+        reason: '已 cancel 的缓冲请求不应被 flush 重发',
       );
 
       await caller.dispose();
