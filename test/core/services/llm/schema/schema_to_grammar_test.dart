@@ -58,6 +58,21 @@ void main() {
     expect(g, startsWith('root ::='));
   });
 
+  test('对象字段名必须作为字面量 token（不被当成规则引用，真正的根因回归）', () {
+    // 回归：字段名必须生成 `"\"action\""` 这种整体字面量 token，绝不能写成
+    // `"\"" action "\""` 三段式（会把裸 `action` 暴露为未定义规则引用，触发
+    // 原生解析 `error parsing grammar: expecting newline or end`，进而
+    // `failed to initialize the requested grammar sampler`）。
+    final g = SchemaToGrammar.toGBNF(_polishSchema);
+    // 正确形态：字段名被引号字面量完整包裹，key 两侧紧邻反斜杠转义引号，
+    // 不会被空格孤立成裸规则引用（如 ` action `）。
+    expect(g, isNot(contains(' action ')),
+        reason: '字段名不得暴露为裸规则引用，必须嵌在字面量引号内');
+    expect(g, contains('"\\"tone\\""'),
+        reason: '字段名应整体作为字面量 token："\\"tone\\""');
+    expect(g, contains('"\\"text\\""'));
+  });
+
   test('对象字段间必须空格分隔（不含逗号，根因回归）', () {
     // 回归：GBNF（llama.cpp）不支持逗号作为分隔符，字段间只能空格分隔。
     // 之前用 `, ` 分隔会触发原生解析 `error parsing grammar: expecting

@@ -25,11 +25,12 @@ class SchemaToGrammar {
 
   /// 对象文法：`{ "k1" : <v1> "k2" : <v2> ... }`，字段间仅用空格分隔。
   ///
-  /// 注意：GBNF（llama.cpp）**不支持逗号 `,` 作为分隔符**——序列元素直接以空格
-  /// 分隔。之前用 `, ` 分隔字段会让原生解析器在第一个逗号处报
-  /// `error parsing grammar: expecting newline or end`（进而导致
-  /// `failed to initialize the requested grammar sampler`）。字段间统一靠
-  /// [parts.join] 的空格拼接，末尾不留逗号。
+  /// 字段名必须作为**单个字面量 token** 生成（如 `"\"action\""`），即把 key
+  /// 整体嵌入引号字面量内部，绝不能写成 `"\"" action "\""` 这种三段式——后者
+  /// 会把裸 `action` 暴露为 GBNF **规则引用**（且 `action` 从未被定义），原生
+  /// 解析器随即报 `error parsing grammar: expecting newline or end`，进而
+  /// `failed to initialize the requested grammar sampler`。同理 GBNF 不支持逗号
+  /// 分隔，字段间仅靠 [parts.join] 的空格拼接。
   static String _objectGBNF(SchemaObject schema) {
     final entries = schema.properties.entries.toList();
     if (entries.isEmpty) return '"{ }"';
@@ -37,7 +38,9 @@ class SchemaToGrammar {
     for (var i = 0; i < entries.length; i++) {
       final key = entries[i].key;
       final value = _generateGBNF(entries[i].value.node);
-      parts.add('"\\"" $key "\\"" : $value');
+      // 字段名整体包进字面量引号：`"\"<key>\""`（一个连续 token，表示字符串
+      // 字面量 "<key>"），避免 key 被当成未定义规则引用。
+      parts.add('"\\"$key\\"" : $value');
     }
     // 引号内的 JSON 对象：用字面量 `"{"` / `"}"` 包裹字段序列（空格分隔）。
     return '"{" ${parts.join(' ')} "}"';
