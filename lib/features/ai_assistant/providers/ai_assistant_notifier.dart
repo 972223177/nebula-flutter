@@ -382,7 +382,12 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       );
     });
 
-    await _runInference(token, text);
+    // 架构级延续归一化：query 是"下一个/继续"等延续词时，注入上一轮 user 意图
+    // （_service.normalizeContinuation 用 _messages，此时已含当前 user，倒数第二条
+    // user = 上一话题），把跨轮意图推断从模型（0.5B 弱项）转移到代码显式指令。
+    // 只影响模型输入；UI / recordUserMessage 仍存原始 text。
+    final modelQuery = _service.normalizeContinuation(text, _messages);
+    await _runInference(token, modelQuery);
   }
 
   /// 停止当前生成（取消流式订阅 + 回到就绪态）。

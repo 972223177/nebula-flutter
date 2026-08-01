@@ -206,6 +206,37 @@ class AssistantService {
         maxTokens: persona.maxTokens,
       );
 
+  /// 延续词表：用户说这些词时意图是"延续上一话题"，而非新问题。
+  /// 只匹配独立短词（避免误伤正常长句里的"继续"）。
+  static final RegExp _continuationPattern = RegExp(
+    r'^(下一个|再来一个|换一个|换条|别的|下一条|再一个|再讲|再来|继续|接着|还有吗|还有没|就这些吗|那再来说说|下个笑话|再来点)$',
+  );
+
+  /// 归一化延续指令（架构级缓解 0.5B 小模型"下一个"不延续，替代堵 prompt 漏洞）。
+  ///
+  /// 用户 query 是延续词（如"下一个"）时，从 [history] 提取上一轮 user 意图，
+  /// 明确告诉模型"延续上一话题，不要反问"，把跨轮意图推断从模型转移到代码。
+  /// [history] 应为已含当前 user 消息的全量列表（其倒数第二条 user = 上一话题）；
+  /// 首轮（无上一话题）原样返回 query，不强制延续。
+  String normalizeContinuation(
+    String query,
+    List<AssistantSessionMessage> history,
+  ) {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty || !_continuationPattern.hasMatch(trimmed)) {
+      return query; // 非延续词，原样
+    }
+    // 排除最后一条 user（当前 query），取倒数第二条 user 作为上一话题
+    final userMsgs =
+        history.where((m) => m.role == AssistantMessageRole.user).toList();
+    if (userMsgs.length < 2) return query; // 首轮无上一话题
+    final topic = userMsgs[userMsgs.length - 2].content.trim();
+    if (topic.isEmpty) return query;
+    return '继续上一话题。你上一轮用户说的是："$topic"，请延续这个话题'
+        '（如话题是冷笑话就再讲一个，是故事就继续往下讲），直接回答，'
+        '不要反问用户要什么、不要重新开始自我介绍。';
+  }
+
   /// 构建单轮推理上下文。
   ///
   /// 流程：persona + 系统提示（LlmContextBuilder）→ 易失最近窗口

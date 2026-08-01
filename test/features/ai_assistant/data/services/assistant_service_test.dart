@@ -504,4 +504,53 @@ void main() {
       expect(finalMsg.content, '北京 晴');
     });
   });
+
+  group('AssistantService normalizeContinuation (架构级延续)', () {
+    test('延续词"下一个"注入上一轮 user 话题', () {
+      final svc = _buildService();
+      final history = [
+        _msg('u1', 'user', '讲个冷笑话'),
+        _msg('a1', 'assistant', '有个程序员...'),
+        _msg('u2', 'user', '下一个'), // 当前 query（最后一条 user）
+      ];
+      final result = svc.normalizeContinuation('下一个', history);
+
+      expect(result, contains('讲个冷笑话'),
+          reason: '应注入上一轮 user 话题（倒数第二条 user）');
+      expect(result, contains('继续上一话题'),
+          reason: '应明确"延续"而非反问用户');
+      expect(result, contains('不要反问'),
+          reason: '应阻止模型反问用户要什么');
+    });
+
+    test('延续词"再来一个"延续冷笑话话题', () {
+      final svc = _buildService();
+      final history = [
+        _msg('u1', 'user', '讲个冷笑话'),
+        _msg('a1', 'assistant', '为什么程序员...'),
+        _msg('u2', 'user', '再来一个'),
+      ];
+      final result = svc.normalizeContinuation('再来一个', history);
+
+      expect(result, contains('讲个冷笑话'));
+      expect(result, contains('冷笑话'));
+    });
+
+    test('普通 query 不归一化（原样返回）', () {
+      final svc = _buildService();
+      final history = [
+        _msg('u1', 'user', '讲个冷笑话'),
+        _msg('a1', 'assistant', '有个程序员...'),
+        _msg('u2', 'user', '今天天气如何'),
+      ];
+      expect(svc.normalizeContinuation('今天天气如何', history), '今天天气如何');
+    });
+
+    test('首轮延续词无上一话题时原样返回', () {
+      final svc = _buildService();
+      // history 只有当前 user（第一条），无上一轮 user 话题
+      final history = [_msg('u1', 'user', '下一个')];
+      expect(svc.normalizeContinuation('下一个', history), '下一个');
+    });
+  });
 }
