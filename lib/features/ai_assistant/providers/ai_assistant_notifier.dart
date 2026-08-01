@@ -22,6 +22,7 @@ import 'package:nebula_flutter/core/widgets/top_notification.dart'
 import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart'
     show AgentTracer, CancellationToken;
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
 import 'package:nebula_flutter/core/utils/providers.dart' show sharedPreferencesProvider;
 import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart'
     show approvalManagerProvider;
@@ -79,6 +80,8 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   late ExternalServiceGateway _externalService;
   late AgentTracer _tracer;
   late AgentHub _agentHub;
+
+  static final _log = const AiSmartReplyLog('AIAssistantNotifier');
 
   // 当前会话
   String _sessionId = '';
@@ -169,8 +172,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       if (!_seedCompleter.isCompleted) _seedCompleter.complete();
       return;
     }
+    _log.info('_seedAndInit start userId=${_repo.userId}');
     try {
       await _repo.seedBuiltinPersonas();
+      _log.info('seedBuiltinPersonas done');
       _sessionId = await _repo.ensureDefaultSession();
       _memoryStore = InSessionMemoryStore(_repo, sessionId: _sessionId);
       _ragRetriever = RagRetriever(_modelManager);
@@ -208,7 +213,11 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       final prefs = ref.read(sharedPreferencesProvider);
       final savedPersonaId = prefs.getString('ai_assistant_current_persona');
       final personas = await _repo.loadPersonas();
+      _log.info(
+        'loadPersonas returned ${personas.length} (savedPersonaId=$savedPersonaId)',
+      );
       if (personas.isEmpty) {
+        _log.warning('personas empty -> AiError(人格加载失败)');
         state = AiError(
           sessionId: _sessionId,
           messages: const [],

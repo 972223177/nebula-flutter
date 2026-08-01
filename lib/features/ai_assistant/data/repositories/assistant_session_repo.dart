@@ -2,6 +2,7 @@ import 'package:nebula_flutter/core/services/local/daos/assistant_personas_dao.d
 import 'package:nebula_flutter/core/services/local/daos/assistant_session_messages_dao.dart';
 import 'package:nebula_flutter/core/services/local/daos/assistant_sessions_dao.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
 
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/character_role_repo.dart';
@@ -40,6 +41,8 @@ class AssistantSessionRepo implements AssistantSessionStore {
   final AssistantSessionMessagesDao _messagesDao;
   final String userId;
 
+  static final _log = const AiSmartReplyLog('AssistantSessionRepo');
+
   AssistantSessionRepo(
     this._sessionsDao,
     this._personasDao,
@@ -68,8 +71,27 @@ class AssistantSessionRepo implements AssistantSessionStore {
   Stream<List<AssistantPersona>> watchPersonas() =>
       _personasDao.watchAll(userId).map(_rowsToPersonas);
 
-  Future<List<AssistantPersona>> loadPersonas() async =>
-      _rowsToPersonas(await _personasDao.getAll(userId));
+  /// 加载全部可用 persona：内置全局共享（user_id='0'）+ 当前用户自定义（user_id=userId）。
+  ///
+  /// 内置人格由 [seedBuiltinPersonas] 写入 user_id='0'（全局共享，与旧 SP 内置角色语义一致），
+  /// 当前用户自定义人格写入 user_id=userId（隔离）。真机登录后 userId != '0'，
+  /// 仅查 userId 会丢失内置人格 → "人格加载失败"。故此处合并两份并按 sortOrder 排序去重。
+  Future<List<AssistantPersona>> loadPersonas() async {
+    final builtinRows = await _personasDao.getAll('0');
+    final customRows = userId == '0'
+        ? const <AssistantPersonaRow>[]
+        : await _personasDao.getAll(userId);
+    final merged = <String, AssistantPersonaRow>{
+      for (final r in builtinRows) r.id: r,
+      for (final r in customRows) r.id: r,
+    }.values.toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    _log.info(
+      'loadPersonas: userId=$userId builtin=${builtinRows.length} '
+      'custom=${customRows.length} merged=${merged.length}',
+    );
+    return _rowsToPersonas(merged);
+  }
 
   Future<void> upsertPersona(AssistantPersona persona) =>
       _personasDao.upsert(_personaToRow(persona));
@@ -89,7 +111,13 @@ class AssistantSessionRepo implements AssistantSessionStore {
   /// 幂等：仅当 `user_id='0'` 的 persona 为空时播种，避免重跑重复插入。
   Future<void> seedBuiltinPersonas() async {
     final existing = await _personasDao.getAll('0');
-    if (existing.isNotEmpty) return;
+    if (existing.isNotEmpty) {
+      _log.info('seedBuiltinPersonas: skip (already have ${existing.length} builtin)');
+      return;
+    }
+    _log.info(
+      'seedBuiltinPersonas: start userId=$userId count=${CharacterRoleRepo.builtins.length}',
+    );
     for (var i = 0; i < CharacterRoleRepo.builtins.length; i++) {
       final role = CharacterRoleRepo.builtins[i];
       final persona = AssistantPersona(
@@ -106,6 +134,7 @@ class AssistantSessionRepo implements AssistantSessionStore {
       );
       await _personasDao.upsert(_personaToRow(persona));
     }
+    _log.info('seedBuiltinPersonas: done (seeded ${CharacterRoleRepo.builtins.length})');
   }
 
   /// 确保当前用户存在至少一个 default session（personaId=''）。
