@@ -72,6 +72,8 @@ class _ProviderEditSheetState extends ConsumerState<ProviderEditSheet> {
   bool _loadingModels = false;
   bool _saving = false;
   bool _testing = false;
+  // API Key 明文切换（确认输入正确）。
+  bool _obscureKey = true;
 
   bool get _isNew => widget.existing == null;
 
@@ -234,10 +236,21 @@ class _ProviderEditSheetState extends ConsumerState<ProviderEditSheet> {
               if (_isNew) const SizedBox(height: AppSpacing.md),
               TextFormField(
                 controller: _apiKeyController,
-                obscureText: true,
-                decoration: const InputDecoration(
+                obscureText: _obscureKey,
+                decoration: InputDecoration(
                   labelText: 'API Key',
                   hintText: 'sk-...',
+                  // 显示/隐藏密钥切换，便于确认输入的 API Key 是否正确。
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscureKey
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 20,
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscureKey = !_obscureKey),
+                  ),
                 ),
                 // WR-06：Key 为必填，空 Key 无法完成鉴权，保存前强校验。
                 validator: (v) => (v == null || v.trim().isEmpty)
