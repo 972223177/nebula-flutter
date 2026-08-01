@@ -41,6 +41,7 @@ const Map<String, String> _defaultIntentMap = {
   'reply': 'ReplySkill',
   'search_history': 'SearchHistorySkill',
   'translate': 'TranslateSkill',
+  'assistant_chat': 'assistant_chat',
 };
 
 /// 静态意图映射策略（快路径）。

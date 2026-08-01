@@ -60,10 +60,13 @@ class FakeModelManager extends ModelManager {
   }) async* {
     // 分块间留延迟，给 stopGeneration 留出"生成中途取消"的窗口，
     // 否则流过快会导致 onDone 在 cancel 前已落库。
+    // 7.5c：AgentHub 路径有额外异步开销（ThinkingEvent/routing/approval），
+    // 需更长延迟确保 stopGeneration 能在生成中途介入。
+    await Future.delayed(const Duration(milliseconds: 100));
     yield '你好';
-    await Future.delayed(const Duration(milliseconds: 60));
+    await Future.delayed(const Duration(milliseconds: 200));
     yield '，世界';
-    await Future.delayed(const Duration(milliseconds: 60));
+    await Future.delayed(const Duration(milliseconds: 200));
   }
 }
 
@@ -93,6 +96,7 @@ class _FakeExternalService implements ExternalServiceGateway {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer container;
   late AppDatabase db;
   late AssistantSessionRepo repo;
@@ -321,6 +325,224 @@ void main() {
       final result = notifier.suggestedQuestionsFor('不存在的角色');
       expect(result, isNotEmpty);
       expect(result, notifier.suggestedQuestionsFor('default'));
+    });
+  });
+
+  group('memoryStore 三源同步 (AC4/AC5)', () {
+    test('AC5: _loadSession 后 memoryStore.recent 含历史消息', () async {
+      // 预置 DB 历史消息（在 _loadSession 执行前插入）。
+      final sid = await repo.ensureDefaultSession();
+      await repo.appendMessage(AssistantSessionMessage(
+        id: 'pre-user',
+        userId: '0',
+        sessionId: sid,
+        role: AssistantMessageRole.user,
+        content: '历史用户消息',
+        createdAt: 1,
+        tokenCount: 10,
+      ));
+      await repo.appendMessage(AssistantSessionMessage(
+        id: 'pre-assistant',
+        userId: '0',
+        sessionId: sid,
+        role: AssistantMessageRole.assistant,
+        content: '历史助手回复',
+        createdAt: 2,
+        tokenCount: 10,
+      ));
+
+      await waitReady();
+
+      // _loadSession 应已调 rebuildFrom，memoryStore.recent 含预置历史。
+      final recent = notifier.memoryStoreForTest.recent;
+      expect(recent.any((m) => m.id == 'pre-user'), isTrue,
+          reason: '_loadSession rebuildFrom 应同步历史到 memoryStore');
+      expect(recent.any((m) => m.id == 'pre-assistant'), isTrue);
+    });
+
+    test('AC4-1: deleteMessage 后 memoryStore.recent 与 _messages 一致',
+        () async {
+      await waitReady();
+      notifier.sendMessage('你好');
+      await waitReady2();
+
+      final sid = (notifier.state as AiReady).sessionId;
+      final stored = await repo.loadMessages(sid);
+      final userMsg = stored.firstWhere(
+        (m) => m.role == AssistantMessageRole.user,
+      );
+
+      notifier.deleteMessage(userMsg.id);
+      await Future.delayed(const Duration(milliseconds: 50));
+
+      // memoryStore 应已调 removeWhere，不含被删消息。
+      final recent = notifier.memoryStoreForTest.recent;
+      expect(recent.any((m) => m.id == userMsg.id), isFalse,
+          reason: 'deleteMessage 后 memoryStore 不应含被删消息');
+      // user 消息删除后整会话清空 -> 回到欢迎态。
+      expect(container.read(aiAssistantNotifierProvider), isA<AiWelcome>());
+    });
+
+    test('AC4-2: regenerate 后 memoryStore.recent 与 _messages 一致',
+        () async {
+      await waitReady();
+      notifier.sendMessage('你好');
+      await waitReady2();
+
+      final sid = (notifier.state as AiReady).sessionId;
+      final stored = await repo.loadMessages(sid);
+      final oldAssistant = stored.firstWhere(
+        (m) => m.role == AssistantMessageRole.assistant,
+      );
+
+      notifier.regenerate();
+      await waitReady2();
+
+      // memoryStore 应已调 removeLast，不含旧 assistant 消息。
+      final recent = notifier.memoryStoreForTest.recent;
+      expect(recent.any((m) => m.id == oldAssistant.id), isFalse,
+          reason: 'regenerate 后 memoryStore 不应含旧 assistant 消息');
+      // 仍有 1 user + 1 新 assistant。
+      final users = recent.where((m) => m.role == AssistantMessageRole.user);
+      final assistants =
+          recent.where((m) => m.role == AssistantMessageRole.assistant);
+      expect(users.length, 1);
+      expect(assistants.length, 1);
+    });
+  });
+
+  group('AgentHub 集成 (7.5c)', () {
+    late ProviderContainer rejectContainer;
+    late AIAssistantNotifier rejectNotifier;
+    late AppDatabase rejectDb;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      rejectDb = AppDatabase(NativeDatabase.memory());
+      rejectContainer = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(rejectDb),
+          tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+          modelManagerProvider.overrideWithValue(FakeModelManager()),
+          externalServiceRepositoryProvider
+              .overrideWithValue(_FakeExternalService()),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          // AC6：审批拒绝模式（非 trustAll）
+          approvalManagerProvider.overrideWithValue(
+            ApprovalManager(trustAll: false)
+              ..dialogHandler = (_) async => const ApprovalRejected(),
+          ),
+        ],
+      );
+      rejectNotifier =
+          rejectContainer.read(aiAssistantNotifierProvider.notifier);
+    });
+
+    tearDown(() async {
+      await rejectNotifier.ready;
+      await rejectDb.close();
+      rejectContainer.dispose();
+    });
+
+    /// AC6：审批拒绝时不触发 buildRequest，回到 AiReady 无 assistant 落库。
+    test('AC6: 审批拒绝回 AiReady，不触发 buildRequest', () async {
+      for (var i = 0; i < 100; i++) {
+        final s = rejectContainer.read(aiAssistantNotifierProvider);
+        if (s is! AiRestoring) break;
+        await Future.delayed(const Duration(milliseconds: 10));
+      }
+
+      rejectNotifier.sendMessage('测试审批拒绝');
+      // 等待 AgentHub.run 完成（审批拒绝 -> SkillResultEvent(SkillFailure) -> AiReady）
+      for (var i = 0; i < 500; i++) {
+        final s = rejectContainer.read(aiAssistantNotifierProvider);
+        if (s is AiReady) break;
+        await Future.delayed(const Duration(milliseconds: 10));
+      }
+
+      final s = rejectContainer.read(aiAssistantNotifierProvider);
+      expect(s, isA<AiReady>(),
+          reason: '审批拒绝后应回到 AiReady');
+
+      // 不应有 assistant 消息落库（buildRequest 未被触发）
+      final sid = (s as AiReady).sessionId;
+      final rejectRepo = AssistantSessionRepo(
+        rejectDb.assistantSessionsDao,
+        rejectDb.assistantPersonasDao,
+        rejectDb.assistantSessionMessagesDao,
+        '0',
+      );
+      final stored = await rejectRepo.loadMessages(sid);
+      final assistants = stored
+          .where((m) => m.role == AssistantMessageRole.assistant);
+      expect(assistants, isEmpty,
+          reason: '审批拒绝不应触发 generateStream -> 不应有 assistant 落库');
+    });
+
+    /// AC1：Notifier 不再直调 ModelManager.generateStream。
+    /// 验证方法：Notifier 源码中无 generateStream 调用（grep 已在 CI 覆盖）。
+    /// 此处验证行为等价：sendMessage 经 AgentHub 走通，产出 assistant 消息。
+    test('AC1: sendMessage 经 AgentHub 走通产出 assistant', () async {
+      await waitReady();
+      notifier.sendMessage('你好');
+      await waitGenerating();
+      await waitReady2();
+
+      final stored = await repo.loadMessages((notifier.state as AiReady).sessionId);
+      final assistants =
+          stored.where((m) => m.role == AssistantMessageRole.assistant);
+      expect(assistants.length, 1,
+          reason: 'AgentHub 路径应正常产出 assistant 消息');
+      expect(assistants.first.content, contains('你好'));
+    });
+
+    /// D-10：stopGeneration 调 cancelToken.cancel() 真实取消。
+    /// 验证：stop 后无 assistant 落库 + 状态回 AiReady。
+    test('D-10: stopGeneration 真实取消，不残留 assistant', () async {
+      await waitReady();
+      notifier.sendMessage('讲个长故事');
+      await waitGenerating();
+      await notifier.stopGeneration();
+
+      final s = container.read(aiAssistantNotifierProvider);
+      expect(s, isA<AiReady>());
+
+      final stored = await repo.loadMessages((notifier.state as AiReady).sessionId);
+      expect(
+        stored.where((m) => m.role == AssistantMessageRole.assistant),
+        isEmpty,
+        reason: 'stopGeneration 后不应有 assistant 消息落库',
+      );
+    });
+
+    /// 风险 2：onApproved 在 SkillStartEvent 时回调（审批后、executeStream 前）。
+    /// 验证：regenerate 删旧 assistant 时机正确（新推理开始前删除）。
+    test('风险2: regenerate onApproved 时机正确（SkillStartEvent 时删旧）', () async {
+      await waitReady();
+      notifier.sendMessage('你好');
+      await waitReady2();
+
+      final sid = (notifier.state as AiReady).sessionId;
+      final storedBefore = await repo.loadMessages(sid);
+      final oldAssistantId = storedBefore
+          .firstWhere((m) => m.role == AssistantMessageRole.assistant)
+          .id;
+
+      notifier.regenerate();
+      await waitReady2();
+
+      final storedAfter = await repo.loadMessages(sid);
+      // 旧 assistant 应已被删除（onApproved 在 SkillStartEvent 时执行）
+      expect(
+        storedAfter.any((m) => m.id == oldAssistantId),
+        isFalse,
+        reason: 'regenerate 后旧 assistant 应被删除',
+      );
+      // 新 assistant 应存在
+      final newAssistants = storedAfter
+          .where((m) => m.role == AssistantMessageRole.assistant);
+      expect(newAssistants.length, 1);
     });
   });
 }

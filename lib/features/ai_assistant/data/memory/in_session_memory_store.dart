@@ -42,8 +42,11 @@ class InSessionMemoryStore {
     this.recentWindowSize = 20,
   });
 
-  /// 当前最近窗口（不可变视图）。
-  List<AssistantSessionMessage> get recent => List.unmodifiable(_recent);
+  /// 当前最近窗口（拷贝，非 unmodifiable 视图）。
+  ///
+  /// 返回 [List.of] 而非 `List.unmodifiable` 可避免调用方在遍历 `recent` 时，
+  /// 另一处 `append` 修改 `_recent` 导致 `ConcurrentModificationError`（D-09）。
+  List<AssistantSessionMessage> get recent => List.of(_recent);
 
   /// 钉住的消息 id（不可变视图）。
   Set<String> get pinnedIds => Set.unmodifiable(_pinnedIds);
@@ -122,6 +125,56 @@ class InSessionMemoryStore {
     _pinnedIds.clear();
     _anchor.clear();
     _anchorLoaded = false;
+  }
+
+  /// 用全量列表重建 [_recent]（纯内存操作，不触 DB）。
+  ///
+  /// 用于 `_loadSession` 后将 DB 加载的全量历史同步到内存窗口，
+  /// 修复首次推理丢失历史上下文的问题（D-07 / PRD 7.5d item 1）。
+  ///
+  /// 若锚点已懒加载（[_anchorLoaded]），同步重建 [_anchor]，保持三源一致。
+  void rebuildFrom(List<AssistantSessionMessage> all) {
+    _recent
+      ..clear()
+      ..addAll(all);
+    _trimRecent();
+    if (_anchorLoaded) {
+      _anchor
+        ..clear()
+        ..addAll(all);
+    }
+  }
+
+  /// 按条件从 [_recent] 移除条目（纯内存操作，不触 DB）。
+  ///
+  /// 用于 `deleteMessage` 后同步移除已删消息，保证 _recent 与 _messages/DB
+  /// 一致（D-07 / PRD 7.5d item 3）。DB 删除由调用方（Notifier）经 Repo 完成。
+  ///
+  /// 若锚点已懒加载（[_anchorLoaded]），同步移除 [_anchor] 中满足条件的条目。
+  void removeWhere(bool Function(AssistantSessionMessage) test) {
+    _recent.removeWhere(test);
+    if (_anchorLoaded) _anchor.removeWhere(test);
+  }
+
+  /// 从 [_recent] 尾部移除最多 [count] 条（纯内存操作，不触 DB）。
+  ///
+  /// 用于 `regenerate.onApproved` 后同步移除尾部 assistant 消息，
+  /// 保证 _recent 与 _messages 一致（D-07 / PRD 7.5d item 3）。
+  /// DB 删除由调用方（Notifier）经 Repo 完成。
+  ///
+  /// 若锚点已懒加载（[_anchorLoaded]），同步移除 [_anchor] 尾部对应数量。
+  /// [count] 超出实际长度时 clamp 到实际长度，不抛异常。
+  void removeLast(int count) {
+    final actual = count.clamp(0, _recent.length);
+    if (actual > 0) {
+      _recent.removeRange(_recent.length - actual, _recent.length);
+    }
+    if (_anchorLoaded) {
+      final anchorActual = count.clamp(0, _anchor.length);
+      if (anchorActual > 0) {
+        _anchor.removeRange(_anchor.length - anchorActual, _anchor.length);
+      }
+    }
   }
 
   List<AssistantSessionMessage> _recentFromAnchor() {

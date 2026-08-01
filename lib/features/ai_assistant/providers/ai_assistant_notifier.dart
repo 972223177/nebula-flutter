@@ -1,22 +1,30 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart' show Navigator, showDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:nebula_flutter/core/services/llm/agent/agent_hub.dart';
+import 'package:nebula_flutter/core/services/llm/agent/agent_input.dart';
+import 'package:nebula_flutter/core/services/llm/agent/agent_event.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_dialog.dart';
-import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart'
-    show approvalManagerProvider;
-import 'package:nebula_flutter/core/services/llm/llm_providers.dart' show modelManagerProvider;
+import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart' show SkillSuccess;
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
+    show modelManagerProvider, llmRuntimeProvider, localLlmResourceManagerProvider;
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/context_window_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
 import 'package:nebula_flutter/core/widgets/top_notification.dart'
     show globalNavigatorKeyProvider;
-import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart' show AgentTracer;
+import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart'
+    show AgentTracer, CancellationToken;
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/utils/providers.dart' show sharedPreferencesProvider;
+import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart'
+    show approvalManagerProvider;
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
@@ -26,7 +34,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/services/external_serv
     show ExternalServiceGateway, externalServiceRepositoryProvider;
 import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_service.dart';
-import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_llm_skill.dart';
+import 'package:nebula_flutter/features/ai_assistant/skill/assistant_chat_skill.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/context_compressor.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/input_sanitizer.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
@@ -39,6 +47,8 @@ import 'package:nebula_flutter/features/model_management/data/models/model_info.
 /// 职责：持有当前会话状态机，调度 [AssistantSessionRepo]（持久化 SSOT）+
 /// [AssistantService]（编排：上下文构造 / 工具回填 / 单源落盘）+
 /// [RagRetriever] / [ContextWindowManager]（RAG）+ [ContextCompressor]（历史压缩）。
+///
+/// 7.5c：推理经 [AgentHub.run] 唯一入口编排，审批/Tracer/取消经 Executor 统一拦截。
 ///
 /// 模型基于 T7 [AssistantPersona] / [AssistantSessionMessage]。
 ///
@@ -68,6 +78,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   late LlmContextBuilder _contextBuilder;
   late ExternalServiceGateway _externalService;
   late AgentTracer _tracer;
+  late AgentHub _agentHub;
 
   // 当前会话
   String _sessionId = '';
@@ -80,8 +91,12 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   int _idToken = 0;
   // 生命周期守卫：dispose 后拒绝所有副作用
   bool _disposed = false;
-  // 当前流式订阅（用于 stopGeneration）
-  StreamSubscription<String>? _currentSubscription;
+  // 当前流式订阅（消费 AgentEvent 流）
+  StreamSubscription<AgentEvent>? _currentSubscription;
+  // 真实取消令牌（D-10：stopGeneration 调 cancel() 经 Executor throwIfCanceled 传播）
+  _RealCancellationToken? _cancelToken;
+  // 压缩 debounce Timer（D-11：3s 延迟触发 _maybeCompress，避免占用主推理队列）
+  Timer? _compressTimer;
 
   // 初始化完成信号：_seedAndInit 完成后 complete，供测试/调用方 await，
   // 避免 build() 中 unawaited(_seedAndInit()) 与 tearDown 关闭 db 的竞态。
@@ -110,9 +125,9 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     _contextBuilder = const LlmContextBuilder();
     _tracer = ref.watch(aiAssistantTracerProvider);
 
-    // T11：审批桥接——经 globalNavigatorKeyProvider 弹 ApprovalDialog（仿
+    // T11：审批桥接--经 globalNavigatorKeyProvider 弹 ApprovalDialog（仿
     // smart_reply_provider），使人格化聊天首调经 ApprovalManager 决策。
-    // 涉 LLM 的 AssistantLlmSkill（involvesLLM=true）默认需审批；
+    // 涉 LLM 的 AssistantChatSkill（involvesLLM=true）默认需审批；
     // 全局信任 / 永久信任模式直接放行。
     ref.read(approvalManagerProvider).dialogHandler = (call) async {
       final navCtx = ref.read(globalNavigatorKeyProvider).currentContext;
@@ -143,6 +158,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     ref.onDispose(() {
       _disposed = true;
       _currentSubscription?.cancel();
+      _compressTimer?.cancel();
     });
 
     return const AiRestoring();
@@ -168,6 +184,24 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         contextBuilder: _contextBuilder,
         retriever: _ragRetriever,
         externalRepo: _externalService,
+      );
+
+      // 7.5c：构造 AgentHub（唯一编排入口，D-01）
+      // W2 fix：使用 llmRuntimeProvider + localLlmResourceManagerProvider（非占位）
+      // W4 fix：注入真实 AgentTracer（不再硬编码 noop）
+      final registry = InMemorySkillRegistry();
+      registry.register(AssistantChatSkill(
+        service: _service,
+        modelManager: _modelManager,
+        sessionId: _sessionId,
+        personaGetter: () => _currentPersona!,
+      ));
+      _agentHub = AgentHub(
+        registry: registry,
+        runtime: ref.read(llmRuntimeProvider),
+        resources: ref.read(localLlmResourceManagerProvider),
+        approval: ref.read(approvalManagerProvider),
+        tracer: _tracer,
       );
 
       // 当前人格：SP 持久化（key 切换为 persona id），默认取内置 default
@@ -206,6 +240,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   /// 确保 build() 内 unawaited 初始化结束后才操作 db。
   Future<void> get ready => _seedCompleter.future;
 
+  /// 测试用：暴露 memoryStore 以验证三源同步（_loadSession/deleteMessage/regenerate）。
+  @visibleForTesting
+  InSessionMemoryStore get memoryStoreForTest => _memoryStore;
+
   Future<void> _loadSession() async {
     if (_disposed || _currentPersona == null) return;
     final history = await _repo.loadMessages(_sessionId);
@@ -214,6 +252,8 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       _messages
         ..clear()
         ..addAll(history);
+      // 同步 memoryStore._recent 与 _messages（修复首次推理丢历史，PRD 7.5d item 1）。
+      _memoryStore.rebuildFrom(history);
       if (_messages.isEmpty) {
         state = AiWelcome(
           sessionId: _sessionId,
@@ -223,20 +263,20 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         );
       } else {
         state = AiReady(
-        sessionId: _sessionId,
-        messages: List.of(_messages),
-        character: _currentPersona!,
-      );
+          sessionId: _sessionId,
+          messages: List.of(_messages),
+          character: _currentPersona!,
+        );
       }
     }
   }
 
-  // ——— 公共方法（签名保持，内部切 T7 体系） ———
+  // --- 公共方法（签名保持，内部切 T7 体系） ---
 
   /// 发送用户消息。
   ///
-  /// 生命周期：记录用户消息 → 启动流式生成 → 流式更新 partialText →
-  /// 工具标记回填 → 记录助手消息 → state 就绪。
+  /// 生命周期：记录用户消息 -> 启动流式生成 -> 流式更新 partialText ->
+  /// 工具标记回填 -> 记录助手消息 -> state 就绪。
   Future<void> sendMessage(String text) async {
     text = text.trim();
     if (text.isEmpty || _currentPersona == null) return;
@@ -280,15 +320,17 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
 
   /// 停止当前生成（取消流式订阅 + 回到就绪态）。
   ///
-  /// 注意：流式结果仅在 [onDone] 时经 [_finalizeAssistant] 落盘，
-  /// 中途 cancel 不会残留部分 assistant 消息，故直接回到就绪态即可。
+  /// 7.5c（D-10）：调 [_cancelToken] 真实取消（经 Executor throwIfCanceled 传播
+  /// 中断 generateStream），并取消 [_currentSubscription] 订阅。
   Future<void> stopGeneration() async {
     // 先使当前推理代际失效：cancel 后 async* 流仍可能触发 onDone，
     // onDone 内的 _finalizeAssistant 凭 token 校验会直接 early-return，
     // 避免"已停止"却被落库一份 assistant 或把状态切回 AiGenerating。
     _idToken++;
+    _cancelToken?.cancel();
     await _currentSubscription?.cancel();
     _currentSubscription = null;
+    _cancelToken = null;
     if (_disposed) return;
     ref.read(aiAssistantPartialTextProvider.notifier).state = '';
     state = AiReady(
@@ -320,10 +362,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         );
       } else {
         state = AiReady(
-        sessionId: _sessionId,
-        messages: List.of(_messages),
-        character: _currentPersona!,
-      );
+          sessionId: _sessionId,
+          messages: List.of(_messages),
+          character: _currentPersona!,
+        );
       }
     });
   }
@@ -374,15 +416,20 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     if (lastUserContent != null) {
       // WR-06：删除末尾连续 assistant 消息的副作用延迟到审批通过后才执行，
       // 避免审批被拒时已删消息无法补回（旧实现在 _runInference 前已删除并落库）。
+      // 7.5c：onApproved 在 SkillStartEvent 时回调（审批通过、executeStream 开始前）。
       await _runInference(
         token,
         lastUserContent!,
         onApproved: () {
+          var removedCount = 0;
           while (_messages.isNotEmpty &&
               _messages.last.role == AssistantMessageRole.assistant) {
             final removed = _messages.removeLast();
             unawaited(_repo.deleteMessage(removed.id));
+            removedCount++;
           }
+          // 同步 memoryStore._recent 尾部（PRD 7.5d item 3：三源一致性）。
+          _memoryStore.removeLast(removedCount);
           // 删除后刷新生成态，使界面立即反映已移除待重生成的 assistant 消息。
           state = AiGenerating(
             sessionId: _sessionId,
@@ -405,6 +452,8 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       for (final m in toRemove) {
         await _repo.deleteMessage(m.id);
       }
+      // 同步 memoryStore._recent（PRD 7.5d item 3：三源一致性）。
+      _memoryStore.removeWhere((m) => toRemove.any((r) => r.id == m.id));
       if (_messages.isEmpty && _currentPersona != null) {
         state = AiWelcome(
           sessionId: _sessionId,
@@ -414,10 +463,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         );
       } else {
         state = AiReady(
-        sessionId: _sessionId,
-        messages: List.of(_messages),
-        character: _currentPersona!,
-      );
+          sessionId: _sessionId,
+          messages: List.of(_messages),
+          character: _currentPersona!,
+        );
       }
     });
   }
@@ -425,10 +474,15 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   /// 重试（从错误态重发最后一条 user）。
   Future<void> retry() => regenerate();
 
-  // ——— 内部推理流程（消费 AssistantService 编排） ———
+  // --- 内部推理流程（7.5c：经 AgentHub 编排） ---
 
-  /// [onApproved] 在审批通过、流式生成开始前回调（如 regenerate 删除旧 assistant
-  /// 消息）。放在审批之后执行，避免审批被拒时副作用已发生（WR-06 数据丢失）。
+  /// 7.5c：经 [AgentHub.run] 消费 [AgentEvent] 流。
+  ///
+  /// 审批/Tracer/取消经 Executor 统一拦截（D-01/D-06/D-10），Notifier 不再
+  /// 直调 [ModelManager.generateStream]（AC1）或手动调 [ApprovalManager.request]。
+  ///
+  /// [onApproved] 在 [SkillStartEvent] 时回调（审批已通过、executeStream 即将
+  /// 开始）。语义等价于旧"审批后、buildRequest 前"（风险 2：删旧 assistant 时机正确）。
   Future<void> _runInference(
     int token,
     String userQuery, {
@@ -436,96 +490,89 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   }) async {
     if (_disposed || _currentPersona == null) return;
 
-    try {
-      // 1. 构造上下文（含天气注入 / RAG / 窗口裁剪）—— 经 T7 编排层
-      final request = await _service.buildRequest(
-        sessionId: _sessionId,
-        persona: _currentPersona!,
-        userQuery: userQuery,
-        maxTokens: _currentPersona!.maxTokens,
-      );
+    // 构造真实取消令牌（D-10：替代 noop）
+    _cancelToken = _RealCancellationToken();
 
-      // T11：审批拦截（SkillCall 挂 AssistantLlmSkill，involvesLLM=true 默认需审批）
-      _tracer.trace('assistant_llm.approve.start', data: {
+    // 构造 AgentInput（D-01：AgentHub 唯一入口）
+    final input = AgentInput(
+      intent: 'assistant_chat',
+      params: {
         'personaId': _currentPersona!.id,
         'query': userQuery,
-      });
-      final approval = await ref
-          .read(approvalManagerProvider)
-          .request(SkillCall(AssistantLlmSkill.instance, {
-            'personaId': _currentPersona!.id,
-            'query': userQuery,
-          }));
-      if (approval is! ApprovalApproved) {
-        _tracer.trace('assistant_llm.approve.rejected', data: {
-          'personaId': _currentPersona!.id,
-        });
-        // 用户拒绝 → 回到就绪态，不消耗本轮推理
-        state = AiReady(
-          sessionId: _sessionId,
-          messages: List.of(_messages),
-          character: _currentPersona!,
-        );
-        return;
-      }
-      _tracer.trace('assistant_llm.approve.granted', data: {
-        'personaId': _currentPersona!.id,
-      });
+        'sessionId': _sessionId,
+      },
+      userMessage: userQuery,
+    );
 
-      // 审批通过后再执行调用方副作用（如 regenerate 删除旧 assistant 消息），
-      // 确保被拒时不会丢失已删内容（WR-06）。
-      onApproved?.call();
+    // 取消上一轮可能仍在进行的流式订阅（WR-03：避免旧订阅泄漏）
+    await _currentSubscription?.cancel();
+    _currentSubscription = null;
 
-      // 2. 流式生成
-      final full = StringBuffer();
-      _tracer.trace('assistant_llm.generate.start', data: {
-        'personaId': _currentPersona!.id,
-        'maxTokens': _currentPersona!.maxTokens,
-      });
-      final stream = _modelManager.generateStream(
-        request.messages,
-        maxTokens: _currentPersona!.maxTokens,
-        temp: 0.7,
-      );
-      // WR-03：启动新推理前先取消上一轮可能仍在进行的流式订阅，避免
-      // _currentSubscription 被覆盖导致旧 StreamSubscription 泄漏（且旧
-      // async* 生成器空转浪费算力）。代际令牌已保证旧回调 early-return，
-      // 此处仅负责释放底层订阅资源。
-      await _currentSubscription?.cancel();
-      _currentSubscription = null;
-      _currentSubscription = stream.listen(
-        (chunk) {
-          if (_disposed || token != _idToken) return;
-          full.write(chunk);
-          ref.read(aiAssistantPartialTextProvider.notifier).state =
-              full.toString();
-        },
-        onDone: () async {
-          if (_disposed || token != _idToken) return;
-          _tracer.trace('assistant_llm.generate.done', data: {
-            'personaId': _currentPersona!.id,
-          });
-          await _finalizeAssistant(token, full.toString());
-        },
-        onError: (e) async {
-          if (_disposed || token != _idToken) return;
-          _tracer.trace('assistant_llm.generate.error', data: {
-            'personaId': _currentPersona!.id,
-            'error': e.toString(),
-          });
-          await _handleError(e);
-        },
-        cancelOnError: true,
-      );
-    } on Object catch (e) {
-      await _handleError(e);
-    }
+    final full = StringBuffer();
+
+    _currentSubscription = _agentHub.run(input, cancel: _cancelToken).listen(
+      (event) async {
+        if (_disposed || token != _idToken) return;
+        switch (event) {
+          case TokenEvent(:final chunk):
+            full.write(chunk);
+            ref.read(aiAssistantPartialTextProvider.notifier).state =
+                full.toString();
+          case SkillStartEvent():
+            // 审批已通过、executeStream 即将开始 -> 回调删旧 assistant（风险 2）
+            onApproved?.call();
+          case SkillResultEvent(:final result):
+            if (result.isSuccess) {
+              final reply =
+                  (result as SkillSuccess).value['reply'] as String? ??
+                      full.toString();
+              await _finalizeAssistant(token, reply);
+            } else {
+              // 审批拒绝或 Skill 失败 -> 回到就绪态，不残留 partialText
+              ref.read(aiAssistantPartialTextProvider.notifier).state = '';
+              state = AiReady(
+                sessionId: _sessionId,
+                messages: List.of(_messages),
+                character: _currentPersona!,
+              );
+            }
+          case DoneEvent():
+            // 压缩延迟触发在 7.5e 实现；此处保持 unawaited(_maybeCompress())
+            if (full.isEmpty && !_disposed) {
+              ref.read(aiAssistantPartialTextProvider.notifier).state = '';
+            }
+          case ErrorEvent(:final error, :final cause):
+            await _handleError(cause ?? Exception(error));
+          case ThinkingEvent():
+            break;
+          case MessageEvent():
+            break;
+        }
+      },
+      onError: (e) async {
+        if (_disposed || token != _idToken) return;
+        // D-10：stopGeneration 导致的取消不是错误，回 AiReady（不残留 partialText）。
+        // _RealCancellationToken.cancel() -> Executor throwIfCanceled 抛 StateError，
+        // 此处识别 isCanceled 标志区分"用户主动取消"与"真实异常"。
+        if (_cancelToken?.isCanceled ?? false) {
+          ref.read(aiAssistantPartialTextProvider.notifier).state = '';
+          state = AiReady(
+            sessionId: _sessionId,
+            messages: List.of(_messages),
+            character: _currentPersona!,
+          );
+          return;
+        }
+        await _handleError(e);
+      },
+      cancelOnError: true,
+    );
   }
 
   Future<void> _finalizeAssistant(int token, String rawFull) async {
     if (_disposed || token != _idToken) return;
 
-    // 工具标记回填（[WEATHER:]/[SEARCH:] → 实际结果，返回 ⟦...⟧）
+    // 工具标记回填（[WEATHER:]/[SEARCH:] -> 实际结果，返回 ⟦...⟧）
     final toolEnriched = await _service.runTools(rawFull);
     final finalContent =
         toolEnriched != rawFull ? toolEnriched : rawFull;
@@ -556,8 +603,8 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
 
     ref.read(aiAssistantPartialTextProvider.notifier).state = '';
 
-    // 3. 异步压缩检测（不阻塞主流程）
-    unawaited(_maybeCompress());
+    // 3. 异步压缩检测（D-11：3s debounce，避免占用主推理队列）
+    _scheduleCompress();
   }
 
   Future<void> _handleError(Object e) async {
@@ -569,6 +616,19 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       errorMessage: e.toString(),
       character: _currentPersona!,
     );
+  }
+
+  /// 调度压缩检测（D-11：3s debounce）。
+  ///
+  /// 用 Timer 延迟 3 秒触发 [_maybeCompress]，3 秒内多次调用只执行最后一次。
+  /// 这样压缩不直接占用 [_runSerialized] 串行队列，避免在用户快速连续发消息时
+  /// 阻塞推理。Timer 在 [dispose] 时被取消（防止泄漏）。
+  void _scheduleCompress() {
+    _compressTimer?.cancel();
+    _compressTimer = Timer(const Duration(seconds: 3), () {
+      if (_disposed) return;
+      unawaited(_maybeCompress());
+    });
   }
 
   /// 历史压缩（[ContextCompressor] 基于 AssistantSessionMessage）。
@@ -589,15 +649,15 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
           ..addAll(compressed);
         await _repo.saveAll(_sessionId, compressed);
         state = AiReady(
-        sessionId: _sessionId,
-        messages: List.of(_messages),
-        character: _currentPersona!,
-      );
+          sessionId: _sessionId,
+          messages: List.of(_messages),
+          character: _currentPersona!,
+        );
       }
     });
   }
 
-  // ——— 工具方法（保留） ———
+  // --- 工具方法（保留） ---
 
   /// 根据角色名返回推荐问题。
   List<String> suggestedQuestionsFor(String characterName) {
@@ -637,5 +697,25 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       'size': info.sizeBytes,
       'params': info.quant,
     };
+  }
+}
+
+/// 真实取消令牌（D-10：替代 CancellationToken.noop）。
+///
+/// [stopGeneration] 调 [cancel] 后，经 Executor/Skill 内 [throwIfCanceled] 传播
+/// 中断 generateStream 流。实例私有，仅 Notifier 的 stopGeneration 可 cancel。
+class _RealCancellationToken implements CancellationToken {
+  bool _canceled = false;
+
+  void cancel() => _canceled = true;
+
+  @override
+  bool get isCanceled => _canceled;
+
+  @override
+  void throwIfCanceled() {
+    if (_canceled) {
+      throw StateError('推理已取消');
+    }
   }
 }

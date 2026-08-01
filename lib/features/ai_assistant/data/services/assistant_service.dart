@@ -144,7 +144,6 @@ class AssistantService {
     ContextWindowManager? contextWindowManager,
     ToolRegistry? tools,
     this.hardCapTokens = 4096,
-    this.recentWindowSize = 20,
   })  :         contextWindow = contextWindowManager ??
             ContextWindowManager(ContextWindowConfig(hardCap: hardCapTokens)),
         // 系统提示声明的天气/搜索能力（[WEATHER:]/[SEARCH:] 标记）必须对应
@@ -182,9 +181,6 @@ class AssistantService {
 
   /// 硬上限兜底 token（超过则强制截断最近对话层）。
   final int hardCapTokens;
-
-  /// 易失记忆窗口大小（条）。
-  final int recentWindowSize;
 
   /// 将持久化会话消息转为 LlamaChatMessage（role 映射）。
   List<LlamaChatMessage> _toChatMessages(List<AssistantSessionMessage> msgs) =>
@@ -234,8 +230,9 @@ class AssistantService {
     // 2. 易失最近窗口（时间升序：最早→最新）。
     final recent = memoryStore.recent;
 
-    // 3. 持久化历史作为检索候选（排除 system 角色，system 仅作固定提示）。
-    final history = await sessionRepo.loadMessages(sessionId);
+    // 3. 检索锚点作为检索候选（懒加载，首次从 DB 读全量后内存缓存；D-08）。
+    //    排除 system 角色，system 仅作固定提示。
+    final history = await memoryStore.loadRetrievalAnchor();
     final candidates = history
         .where((m) => m.role != AssistantMessageRole.system)
         .toList();
@@ -257,14 +254,13 @@ class AssistantService {
         (maxTokens != null && maxTokens > 0 && maxTokens < hardCapTokens)
             ? maxTokens
             : hardCapTokens;
-    final built = ContextWindowManager(
-      ContextWindowConfig(hardCap: effectiveHardCap),
-    ).build(
+    final built = contextWindow.build(
       systemPrompt: systemPrompt,
       personaPrompt: '',
       pinned: memoryStore.resolvePinned(),
       retrieved: retrievedFiltered,
       recent: recent,
+      config: ContextWindowConfig(hardCap: effectiveHardCap),
     );
 
     return BuiltRequest(

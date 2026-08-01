@@ -130,4 +130,174 @@ void main() {
       expect(() => store.append(wrong), throwsA(isA<AssertionError>()));
     });
   });
+
+  group('rebuildFrom', () {
+    test('用全量列表重建 _recent 并 trim', () {
+      final store = InSessionMemoryStore(repo, sessionId: 's1',
+          recentWindowSize: 5);
+      final messages = [
+        _msg('a', '消息A', createdAt: 1),
+        _msg('b', '消息B', createdAt: 2),
+        _msg('c', '消息C', createdAt: 3),
+      ];
+      store.rebuildFrom(messages);
+      expect(store.recent.length, 3);
+      expect(store.recent.map((m) => m.id).toList(), ['a', 'b', 'c']);
+    });
+
+    test('rebuildFrom 覆盖旧窗口内容', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('old1', '旧消息1', createdAt: 1));
+      await store.append(_msg('old2', '旧消息2', createdAt: 2));
+      // 重建为完全不同的列表
+      store.rebuildFrom([_msg('new1', '新消息1', createdAt: 10)]);
+      expect(store.recent.length, 1);
+      expect(store.recent.first.id, 'new1');
+    });
+
+    test('rebuildFrom 超出窗口大小时 trim 最旧', () {
+      final store = InSessionMemoryStore(repo, sessionId: 's1',
+          recentWindowSize: 3);
+      final messages = [
+        _msg('0', 'm0', createdAt: 0),
+        _msg('1', 'm1', createdAt: 1),
+        _msg('2', 'm2', createdAt: 2),
+        _msg('3', 'm3', createdAt: 3),
+        _msg('4', 'm4', createdAt: 4),
+      ];
+      store.rebuildFrom(messages);
+      expect(store.recent.length, 3);
+      expect(store.recent.first.id, '2'); // 0,1 被丢弃
+      expect(store.recent.last.id, '4');
+    });
+
+    test('rebuildFrom 同步 _anchor（若已加载）', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('x', '原始', createdAt: 1));
+      // 激活懒加载锚点
+      await store.loadRetrievalAnchor();
+      // 重建
+      store.rebuildFrom([_msg('r', '重建内容', createdAt: 10)]);
+      // _anchor 应被同步
+      final anchor = await store.loadRetrievalAnchor();
+      expect(anchor.any((m) => m.id == 'r'), isTrue);
+      expect(anchor.any((m) => m.id == 'x'), isFalse);
+    });
+
+    test('rebuildFrom 不操作 DB', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      store.rebuildFrom([_msg('r1', '重建', createdAt: 1)]);
+      // 不落盘
+      final fromDb = await repo.loadMessages('s1');
+      expect(fromDb, isEmpty);
+    });
+  });
+
+  group('removeWhere', () {
+    test('按条件移除 _recent 条目', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('a', '甲', createdAt: 1));
+      await store.append(_msg('b', '乙', createdAt: 2));
+      await store.append(_msg('c', '丙', createdAt: 3));
+      store.removeWhere((m) => m.id == 'b');
+      expect(store.recent.length, 2);
+      expect(store.recent.map((m) => m.id).toList(), ['a', 'c']);
+    });
+
+    test('移除多条满足条件的条目', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('a', '甲', createdAt: 1));
+      await store.append(_msg('b', '乙', createdAt: 2));
+      await store.append(_msg('c', '丙', createdAt: 3));
+      store.removeWhere((m) => m.id == 'a' || m.id == 'c');
+      expect(store.recent.length, 1);
+      expect(store.recent.first.id, 'b');
+    });
+
+    test('同步移除 _anchor（若已加载）', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('a', '甲', createdAt: 1));
+      await store.append(_msg('b', '乙', createdAt: 2));
+      await store.loadRetrievalAnchor();
+      store.removeWhere((m) => m.id == 'a');
+      final anchor = await store.loadRetrievalAnchor();
+      expect(anchor.any((m) => m.id == 'a'), isFalse);
+      expect(anchor.any((m) => m.id == 'b'), isTrue);
+    });
+
+    test('不操作 DB', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('a', '甲', createdAt: 1));
+      store.removeWhere((m) => m.id == 'a');
+      final fromDb = await repo.loadMessages('s1');
+      expect(fromDb.length, 1, reason: 'removeWhere 不应删 DB');
+    });
+  });
+
+  group('removeLast', () {
+    test('移除尾部 N 条', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('a', '甲', createdAt: 1));
+      await store.append(_msg('b', '乙', createdAt: 2));
+      await store.append(_msg('c', '丙', createdAt: 3));
+      store.removeLast(2);
+      expect(store.recent.length, 1);
+      expect(store.recent.first.id, 'a');
+    });
+
+    test('超出长度不抛（clamp 到实际长度）', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('a', '甲', createdAt: 1));
+      store.removeLast(10);
+      expect(store.recent, isEmpty);
+    });
+
+    test('count 为 0 不移除', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('a', '甲', createdAt: 1));
+      await store.append(_msg('b', '乙', createdAt: 2));
+      store.removeLast(0);
+      expect(store.recent.length, 2);
+    });
+
+    test('同步移除 _anchor 尾部（若已加载）', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('a', '甲', createdAt: 1));
+      await store.append(_msg('b', '乙', createdAt: 2));
+      await store.append(_msg('c', '丙', createdAt: 3));
+      await store.loadRetrievalAnchor();
+      store.removeLast(2);
+      final anchor = await store.loadRetrievalAnchor();
+      expect(anchor.length, 1);
+      expect(anchor.first.id, 'a');
+    });
+  });
+
+  group('recent 拷贝（防 ConcurrentModificationError）', () {
+    test('获取 recent 后 append 不影响已获取列表', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('a', '甲', createdAt: 1));
+      final snapshot = store.recent;
+      expect(snapshot.length, 1);
+      // 模拟并发：遍历 snapshot 时 _recent 被 append
+      await store.append(_msg('b', '乙', createdAt: 2));
+      // snapshot 不受影响（拷贝，非视图）
+      expect(snapshot.length, 1);
+      expect(store.recent.length, 2);
+    });
+
+    test('遍历 recent 快照时 append 不抛 ConcurrentModificationError',
+        () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('a', '甲', createdAt: 1));
+      await store.append(_msg('b', '乙', createdAt: 2));
+      final snapshot = store.recent;
+      // 遍历快照的同时 append 新消息（每轮 append 一条）
+      for (final _ in snapshot) {
+        await store.append(_msg('c', '丙', createdAt: 3));
+      }
+      // 不抛异常即通过；2 原始 + 2 append = 4
+      expect(store.recent.length, 4);
+    });
+  });
 }

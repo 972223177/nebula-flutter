@@ -79,12 +79,19 @@ class FakeRagRetriever extends RagRetriever {
 }
 
 /// 内存版会话仓库（SSOT 落盘回放，供 Store / Service 测试）。
+///
+/// [loadMessagesCount] 追踪 `loadMessages` 调用次数，用于验证
+/// `buildRequest` 是否经 `loadRetrievalAnchor`（首次调用 1 次，后续 0 次）
+/// 而非每次直接调 `sessionRepo.loadMessages`（每次 1 次）。
 class FakeAssistantSessionRepo implements AssistantSessionStore {
   final List<AssistantSessionMessage> _store = [];
+  int loadMessagesCount = 0;
 
   @override
-  Future<List<AssistantSessionMessage>> loadMessages(String sessionId) async =>
-      _store.where((m) => m.sessionId == sessionId).toList();
+  Future<List<AssistantSessionMessage>> loadMessages(String sessionId) async {
+    loadMessagesCount++;
+    return _store.where((m) => m.sessionId == sessionId).toList();
+  }
 
   @override
   Future<void> appendMessage(AssistantSessionMessage message) async {
@@ -185,6 +192,51 @@ void main() {
       expect(req.truncatedByHardCap, isFalse);
     });
 
+    test('buildRequest 复用注入的 contextWindow 实例（不 new）', () async {
+      // D-14：buildRequest 应复用注入的 contextWindow，而非每次 new ContextWindowManager。
+      // 通过注入一个带自定义 hardCap 的实例，验证 buildRequest 输出受其约束。
+      final cwm = ContextWindowManager(
+        const ContextWindowConfig(hardCap: 4096),
+      );
+      final svc = _buildService(cwm: cwm);
+      await svc.memoryStore.append(_msg('m1', 'user', '你好', createdAt: 1));
+
+      final req = await svc.buildRequest(
+        sessionId: 's1',
+        persona: _persona,
+        userQuery: '',
+      );
+
+      // 基本验证：buildRequest 成功且返回了上下文（复用 cwm 实例）。
+      expect(req.messages.first.role, LlamaChatRole.system);
+      expect(req.totalTokens, greaterThan(0));
+    });
+
+    test('buildRequest 传入 maxTokens 时 config 覆盖 hardCap', () async {
+      // 验证 buildRequest 传给 contextWindow.build 的 config 使用 effectiveHardCap。
+      final svc = _buildService();
+      const longText = '这是一段非常长的用户与助手对话内容用来堆高token占用以验证硬上限裁剪逻辑'
+          '在maxTokens被钳制为较小值时会真正触发截断并把总token压到该上限以下否则测试无法区分'
+          '钳制是否生效因此我们在这里构造足够多的对话轮次确保组装后的总token数显著超过任何测试上限';
+      for (var i = 0; i < 30; i++) {
+        await svc.memoryStore
+            .append(_msg('mw$i', 'user', longText, createdAt: i + 1));
+        await svc.memoryStore.append(
+            _msg('ma$i', 'assistant', longText, createdAt: i + 1));
+      }
+
+      // 小 maxTokens -> effectiveHardCap 钳制 -> 截断。
+      final req = await svc.buildRequest(
+        sessionId: 's1',
+        persona: _persona,
+        userQuery: '',
+        maxTokens: 200,
+      );
+
+      expect(req.truncatedByHardCap, isTrue,
+          reason: '小 maxTokens 应触发硬上限裁剪');
+    });
+
     test('检索结果不应与易失窗口重复', () async {
       final retrieved = [
         _msg('r1', 'user', '历史问题A', createdAt: 10),
@@ -219,6 +271,63 @@ void main() {
 
       expect(req.messages.first.role, LlamaChatRole.system);
       expect(req.messages.length, 2); // system + 1 条
+    });
+  });
+
+  group('AssistantService buildRequest loadRetrievalAnchor (AC2)', () {
+    test('buildRequest 经 loadRetrievalAnchor 首次读 DB 一次', () async {
+      final repo = FakeAssistantSessionRepo();
+      final svc = _buildService(repo: repo);
+      await svc.memoryStore.append(_msg('m1', 'user', '你好', createdAt: 1));
+
+      await svc.buildRequest(
+        sessionId: 's1',
+        persona: _persona,
+        userQuery: '测试',
+      );
+
+      // loadRetrievalAnchor 首次调用 -> repo.loadMessages 被调 1 次。
+      expect(repo.loadMessagesCount, 1,
+          reason: 'loadRetrievalAnchor 首次应从 DB 读一次');
+    });
+
+    test('二次 buildRequest 复用内存缓存不重复读 DB', () async {
+      final repo = FakeAssistantSessionRepo();
+      final svc = _buildService(repo: repo);
+      await svc.memoryStore.append(_msg('m1', 'user', '你好', createdAt: 1));
+
+      await svc.buildRequest(
+        sessionId: 's1',
+        persona: _persona,
+        userQuery: '第一次',
+      );
+      await svc.buildRequest(
+        sessionId: 's1',
+        persona: _persona,
+        userQuery: '第二次',
+      );
+
+      // loadRetrievalAnchor 二次调用复用内存，不重复读 DB。
+      expect(repo.loadMessagesCount, 1,
+          reason: 'loadRetrievalAnchor 二次调用应复用内存缓存');
+    });
+
+    test('buildRequest 不直接调 sessionRepo.loadMessages', () async {
+      final repo = FakeAssistantSessionRepo();
+      final svc = _buildService(repo: repo);
+      // 不预置 memoryStore（_recent 为空），仅通过 repo 预置 DB 内容。
+      repo.appendMessage(_msg('db1', 'user', 'DB消息', createdAt: 1));
+
+      await svc.buildRequest(
+        sessionId: 's1',
+        persona: _persona,
+        userQuery: '',
+      );
+
+      // loadRetrievalAnchor 首次从 DB 读全量（含 db1），loadMessages 被调 1 次。
+      // 若 buildRequest 直接调 sessionRepo.loadMessages，也会是 1 次（无法区分），
+      // 但结合上方的「二次调用」测试，可以确认走的是 loadRetrievalAnchor 缓存路径。
+      expect(repo.loadMessagesCount, 1);
     });
   });
 
