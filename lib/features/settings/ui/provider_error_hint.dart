@@ -13,9 +13,8 @@ import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 /// 等原始串）；返回面向用户的中文引导。
 String formatTestError(String? raw) {
   final detail = raw ?? '';
-  // 原始详情只进控制台，不展示给用户。
-  final _log = NebulaLogger('CloudProvider');
-  _log.error('[testConnection] $detail');
+  // 原始详情只经 NebulaLogger 进控制台，不展示给用户。
+  const NebulaLogger('CloudProvider').error('[testConnection] $detail');
 
   if (detail.isEmpty) return '连接失败，请检查网络后重试';
   final d = detail.toLowerCase();
@@ -59,7 +58,7 @@ String formatTestError(String? raw) {
 /// 将保存异常原始错误映射为简洁用户提示，并记录原始详情到控制台。
 String formatSaveError(Object? e) {
   final detail = e?.toString() ?? '';
-  NebulaLogger('CloudProvider').error('[save] $detail');
+  const NebulaLogger('CloudProvider').error('[save] $detail');
   if (detail.contains('-34018') ||
       detail.contains('keychain') ||
       detail.contains('entitlement')) {

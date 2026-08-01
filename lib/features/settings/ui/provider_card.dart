@@ -39,12 +39,19 @@ class ProviderCard extends ConsumerWidget {
         isLastInGroup: true,
         leading: _ProviderLogo(provider: provider),
         title: Text(provider.name),
-        subtitle: Text(provider.defaultEndpoint),
+        subtitle: Text(_displayEndpoint(ref, provider)),
         trailing: _CardActions(provider: provider, isBuiltin: isBuiltin),
       ),
     );
   }
 }
+
+  /// 展示已保存配置的端点（无配置时回退内置默认端点）。
+  String _displayEndpoint(WidgetRef ref, CloudProvider provider) {
+    final saved = ref.read(cloudProviderRegistryProvider).configFor(provider.id);
+    if (saved?.endpoint.isNotEmpty == true) return saved!.endpoint;
+    return provider.defaultEndpoint;
+  }
 
 /// Provider logo（首字母 + 极光光晕）。
 class _ProviderLogo extends StatelessWidget {

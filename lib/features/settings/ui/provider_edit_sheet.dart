@@ -83,7 +83,15 @@ class _ProviderEditSheetState extends ConsumerState<ProviderEditSheet> {
         : ProviderProtocol.responsesApi;
     final ex = widget.existing;
     if (ex != null) {
-      _endpointController.text = ex.defaultEndpoint;
+      // 编辑时载入**已保存的配置**（endpoint/model），而非内置默认端点——
+      // 否则自定义端点（如 DeepSeek）会被默认 Anthropic URL 覆盖。
+      final saved = ref.read(cloudProviderRegistryProvider).configFor(ex.id);
+      _endpointController.text = saved?.endpoint.isNotEmpty == true
+          ? saved!.endpoint
+          : ex.defaultEndpoint;
+      if (saved?.modelName.isNotEmpty == true) {
+        _modelController.text = saved!.modelName;
+      }
     }
     _loadExistingApiKey();
     _loadModels();
