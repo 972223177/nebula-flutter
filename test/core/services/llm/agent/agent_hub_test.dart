@@ -38,6 +38,8 @@ class _CaptureLlmRuntime implements LlmRuntime {
 
   @override
   bool get isPlanningImplemented => false;
+  @override
+  bool get supportsStructuredOutput => true;
 }
 
 class _ThrowingLlmRuntime implements LlmRuntime {
@@ -60,6 +62,8 @@ class _ThrowingLlmRuntime implements LlmRuntime {
 
   @override
   bool get isPlanningImplemented => false;
+  @override
+  bool get supportsStructuredOutput => true;
 }
 
 class _NoopResourceManager implements LocalLlmResourceManager {

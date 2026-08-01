@@ -46,6 +46,8 @@ class _CaptureLlmRuntime implements LlmRuntime {
 
   @override
   bool get isPlanningImplemented => false;
+  @override
+  bool get supportsStructuredOutput => true;
 }
 
 /// 会抛错的 LlmRuntime：SearchHistorySkill 不应触发。
@@ -69,6 +71,8 @@ class _ThrowingLlmRuntime implements LlmRuntime {
 
   @override
   bool get isPlanningImplemented => false;
+  @override
+  bool get supportsStructuredOutput => true;
 }
 
 /// 不抛的 ResourceManager：记录 ensureChatLoaded 入参。

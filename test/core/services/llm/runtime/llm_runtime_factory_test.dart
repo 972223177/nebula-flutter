@@ -27,6 +27,8 @@ class _WeakFakeRuntime implements LlmRuntime {
 
   @override
   bool get isPlanningImplemented => false;
+  @override
+  bool get supportsStructuredOutput => true;
 }
 
 /// 强模型 Fake：规划已真实实现（isPlanningImplemented=true，正向对照）。
@@ -49,6 +51,8 @@ class _StrongFakeRuntime implements LlmRuntime {
 
   @override
   bool get isPlanningImplemented => true;
+  @override
+  bool get supportsStructuredOutput => true;
 }
 
 void main() {

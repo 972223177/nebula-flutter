@@ -78,6 +78,8 @@ final class FakeWeakRuntime implements LlmRuntime {
   bool get supportsPlanning => false;
   @override
   bool get isPlanningImplemented => false;
+  @override
+  bool get supportsStructuredOutput => true;
 }
 
 /// 强模型且已规划实现 Fake Runtime（supportsPlanning && isPlanningImplemented）。
@@ -102,6 +104,8 @@ final class FakeStrongRuntime implements LlmRuntime {
   bool get supportsPlanning => true;
   @override
   bool get isPlanningImplemented => true;
+  @override
+  bool get supportsStructuredOutput => true;
 }
 
 /// CloudRuntime 占位态 Fake：supportsPlanning=true 但 isPlanningImplemented=false。
@@ -128,6 +132,8 @@ final class FakeCloudRuntimePlaceholder implements LlmRuntime {
   bool get supportsPlanning => true;
   @override
   bool get isPlanningImplemented => false;
+  @override
+  bool get supportsStructuredOutput => true;
 }
 
 /// 取消令牌 Fake：已取消态，throwIfCanceled 抛 StateError。

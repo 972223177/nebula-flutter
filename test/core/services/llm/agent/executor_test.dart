@@ -63,6 +63,8 @@ final class _NoopLlmRuntime implements LlmRuntime {
   bool get supportsPlanning => false;
   @override
   bool get isPlanningImplemented => false;
+  @override
+  bool get supportsStructuredOutput => true;
 }
 
 /// 最小空 [LocalLlmResourceManager]。

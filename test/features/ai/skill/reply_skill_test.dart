@@ -45,6 +45,8 @@ class _CaptureLlmRuntime implements LlmRuntime {
 
   @override
   bool get isPlanningImplemented => false;
+  @override
+  bool get supportsStructuredOutput => true;
 }
 
 /// ResourceManager noop：ensureChatLoaded 不抛，记录入参模型。
