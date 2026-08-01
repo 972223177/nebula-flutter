@@ -61,16 +61,13 @@ class GrpcConnection {
   /// method 名称格式校验：仅允许 `模块/方法`（支持 camelCase）。
   static final RegExp _methodPattern = RegExp(r'^[a-zA-Z_]+/[a-zA-Z_]+$');
 
-  /// 构造 [GrpcConnection]。
-  ///
-  /// Connection 层不持有 token：鉴权粒度是 per-request（token 经各业务请求的
-  /// Envelope.Request.metadata 携带，由 GrpcCaller 实时拉取），建连（ConnectCommand）
-  /// 的 metadata 不含 token，故 Connection 无需 token 读取回调。
-  GrpcConnection() {
-    _isolate.events.listen(_onIsolateMessage);
-  }
+  // ════════════════════════════════════════════════════
+  // 子组件 + 字段
+  // ════════════════════════════════════════════════════
 
-  // ── 子组件 ──────────────────────────────────────────────────────
+  /// 连接生命周期 phase（合并自原 ConnectionLifecycle 子组件）。
+  LifecyclePhase _phase = LifecyclePhase.initial;
+
   final ConnectionTarget _target = ConnectionTarget();
   final ConnectionEventBus _bus = ConnectionEventBus();
   late final IsolateLifecycle _isolate = IsolateLifecycle(log: _log.info);
@@ -89,67 +86,32 @@ class GrpcConnection {
     ),
   );
 
-  // ── 入站事件编排 ────────────────────────────────────────────────
-  void _onIsolateMessage(dynamic event) {
-    if (event is ConnectionStateEvent) {
-      _handleConnectionState(event);
-    } else {
-      if (event is ErrorEvent) {
-        _log.error('GrpcIsolate 错误: ${event.message}');
-      }
-      _bus.routeRaw(event);
-    }
+  // ════════════════════════════════════════════════════
+  // 构造
+  // ════════════════════════════════════════════════════
+
+  /// 构造 [GrpcConnection]。
+  ///
+  /// Connection 层不持有 token：鉴权粒度是 per-request（token 经各业务请求的
+  /// Envelope.Request.metadata 携带，由 GrpcCaller 实时拉取），建连（ConnectCommand）
+  /// 的 metadata 不含 token，故 Connection 无需 token 读取回调。
+  GrpcConnection() {
+    _isolate.events.listen(_onIsolateMessage);
   }
 
-  void _handleConnectionState(ConnectionStateEvent event) {
-    final suffix = event.message != null ? ' (msg=$event.message)' : '';
-    _log.info('Connection 收到连接状态事件: $event.type.name$suffix');
-    _bus.emitConnectionEvent(event);
+  // ════════════════════════════════════════════════════
+  // 公开 API
+  // ════════════════════════════════════════════════════
 
-    switch (event.type) {
-      case ConnectionStateType.connecting:
-        break; // 仅记日志
-
-      case ConnectionStateType.connected:
-        final isRecovery = _markConnected();
-        _strategy.onConnected();
-        if (isRecovery) {
-          _bus.emitReconnectSuccess(
-            ReconnectSuccessEvent(reconnectedAt: serverClock.now()),
-          );
-        }
-
-      case ConnectionStateType.disconnected:
-      case ConnectionStateType.error:
-        _log.warning(
-          '连接断开/出错: ${event.type.name}, '
-          'message=${event.message}, ${_strategy.detail}',
-        );
-        _markDisconnected();
-        if (event.isGoAway) {
-          _log.info('GOAWAY 触发的 error，跳过 5s 宽限期，立即 forceReconnect');
-          forceReconnect(reason: ReconnectReason.recovery);
-        } else if (!_strategy.startGrace(_reconnectHandler.scheduleReconnect)) {
-          // 已进入宽限期，等待到期
-        }
-
-      case ConnectionStateType.fatal:
-        _log.error('收到 FATAL 事件: ${event.message}');
-        _markDisconnected();
-    }
-  }
-
-  // ── 公开事件流（委托 EventBus） ─────────────────────────────────
+  /// 公开事件流（委托 EventBus）。
   Stream<ConnectionStateEvent> get onConnectionEvent => _bus.onConnectionEvent;
   Stream<void> get onPongEvent => _bus.onPongEvent;
   Stream<bool> get onConnectionStateChanged => _bus.onConnectionStateChanged;
-  Stream<ReconnectSuccessEvent> get onReconnectSuccess => _bus.onReconnectSuccess;
+  Stream<ReconnectSuccessEvent> get onReconnectSuccess =>
+      _bus.onReconnectSuccess;
   Stream<ResponseEvent> get onResponseEvent => _bus.onResponseEvent;
   Stream<DecodedPushEvent> get onDecodedPushEvent => _bus.onDecodedPushEvent;
   Stream<ErrorEvent> get onErrorEvent => _bus.onErrorEvent;
-
-  // ── 连接生命周期 phase（合并自原 ConnectionLifecycle 子组件） ──
-  LifecyclePhase _phase = LifecyclePhase.initial;
 
   /// 当前是否处于 connected phase（拉取式快照）。
   ///
@@ -157,29 +119,7 @@ class GrpcConnection {
   /// 查询当前态。外部（grpc_caller / connection_guard_service）据此拉取当前态。
   bool get isConnected => _phase == LifecyclePhase.connected;
 
-  /// 标记已连接，返回是否「重连恢复」（曾 connected 后 dropped 再 connected）。
-  ///
-  /// 仅当此前处于 [LifecyclePhase.dropped] 才视为恢复，触发离线补偿。
-  bool _markConnected() {
-    final isRecovery = _phase == LifecyclePhase.dropped;
-    _phase = LifecyclePhase.connected;
-    return isRecovery;
-  }
-
-  /// 标记断开（connected → dropped）。仅在已连接态有效；
-  /// [LifecyclePhase.initial] / [LifecyclePhase.dropped] 下的掉线忽略，避免重复转移。
-  void _markDisconnected() {
-    if (_phase == LifecyclePhase.connected) {
-      _phase = LifecyclePhase.dropped;
-    }
-  }
-
-  /// 硬重置：复位到初始态（登出 / 切换 host）。
-  void _resetPhaseToInitial() {
-    _phase = LifecyclePhase.initial;
-  }
-
-  // ── 连接状态查询（委托子组件） ──────────────────────────────────
+  /// 连接状态查询（委托子组件）。
   bool get isReconnectBlocked => _strategy.isBlocked;
   int get currentRetryCount => _strategy.currentRetryCount;
   int get hourlyRetryCount => _strategy.hourlyRetryCount;
@@ -191,10 +131,11 @@ class GrpcConnection {
   SendPort? get isolateSendPort => _isolate.sendPort;
   GrpcHostResolver get defaultHostResolver => _target.defaultHostResolver;
 
-  // ── 配置 ────────────────────────────────────────────────────────
+  /// 配置 host/port。
   void configure({required String host, int port = 9090}) =>
       _target.configure(host: host, port: port);
 
+  /// 用默认解析初始化 host。
   void initHostByDefault() => _target.initHostByDefault();
 
   /// 切换到新的 host/port 并触发 channel 重建。
@@ -214,7 +155,6 @@ class GrpcConnection {
     forceReconnect(reason: ReconnectReason.hardReset);
   }
 
-  // ── 连接 ────────────────────────────────────────────────────────
   /// 发起 gRPC 连接。
   ///
   /// [waitConnected] 为 true 时阻塞直到 HTTP/2 ready + PONG 完成，
@@ -269,7 +209,6 @@ class GrpcConnection {
     }
   }
 
-  // ── 重连 ────────────────────────────────────────────────────────
   /// 主动重建 ClientChannel（不销毁 isolate），委托 [GrpcReconnectHandler] 执行。
   ///
   /// [reason] 声明本次重建的意图，决定重连成功后是否派发 [ReconnectSuccessEvent]
@@ -284,7 +223,6 @@ class GrpcConnection {
     _reconnectHandler.forceReconnect();
   }
 
-  // ── 通用发送 API ────────────────────────────────────────────────
   /// 通用发送 API（D-15 方案 A）。
   void sendImmediately({
     required String method,
@@ -342,7 +280,6 @@ class GrpcConnection {
     );
   }
 
-  // ── 测试钩子 ────────────────────────────────────────────────────
   /// 测试钩子：允许测试从外部注入一个 Isolate 句柄。
   @visibleForTesting
   set testIsolate(Isolate? value) => _isolate.setTestIsolate(value);
@@ -353,7 +290,6 @@ class GrpcConnection {
     _handleConnectionState(event);
   }
 
-  // ── 销毁 ────────────────────────────────────────────────────────
   /// 销毁连接 + 关闭所有 StreamController。
   Future<void> dispose() async {
     _reconnectHandler.cancelAndReset();
@@ -362,5 +298,84 @@ class GrpcConnection {
     await _isolate.stop();
     _markDisconnected();
     await _bus.close();
+  }
+
+  // ════════════════════════════════════════════════════
+  // 私有 — 入站事件编排
+  // ════════════════════════════════════════════════════
+
+  void _onIsolateMessage(dynamic event) {
+    if (event is ConnectionStateEvent) {
+      _handleConnectionState(event);
+    } else {
+      if (event is ErrorEvent) {
+        _log.error('GrpcIsolate 错误: ${event.message}');
+      }
+      _bus.routeRaw(event);
+    }
+  }
+
+  void _handleConnectionState(ConnectionStateEvent event) {
+    final suffix = event.message != null ? ' (msg=$event.message)' : '';
+    _log.info('Connection 收到连接状态事件: $event.type.name$suffix');
+    _bus.emitConnectionEvent(event);
+
+    switch (event.type) {
+      case ConnectionStateType.connecting:
+        break; // 仅记日志
+
+      case ConnectionStateType.connected:
+        final isRecovery = _markConnected();
+        _strategy.onConnected();
+        if (isRecovery) {
+          _bus.emitReconnectSuccess(
+            ReconnectSuccessEvent(reconnectedAt: serverClock.now()),
+          );
+        }
+
+      case ConnectionStateType.disconnected:
+      case ConnectionStateType.error:
+        _log.warning(
+          '连接断开/出错: ${event.type.name}, '
+          'message=${event.message}, ${_strategy.detail}',
+        );
+        _markDisconnected();
+        if (event.isGoAway) {
+          _log.info('GOAWAY 触发的 error，跳过 5s 宽限期，立即 forceReconnect');
+          forceReconnect(reason: ReconnectReason.recovery);
+        } else if (!_strategy.startGrace(_reconnectHandler.scheduleReconnect)) {
+          // 已进入宽限期，等待到期
+        }
+
+      case ConnectionStateType.fatal:
+        _log.error('收到 FATAL 事件: ${event.message}');
+        _markDisconnected();
+    }
+  }
+
+  // ════════════════════════════════════════════════════
+  // 私有 — 连接生命周期 phase 状态机（合并自原 ConnectionLifecycle）
+  // ════════════════════════════════════════════════════
+
+  /// 标记已连接，返回是否「重连恢复」（曾 connected 后 dropped 再 connected）。
+  ///
+  /// 仅当此前处于 [LifecyclePhase.dropped] 才视为恢复，触发离线补偿。
+  bool _markConnected() {
+    final isRecovery = _phase == LifecyclePhase.dropped;
+    _phase = LifecyclePhase.connected;
+    return isRecovery;
+  }
+
+  /// 标记断开（connected → dropped）。仅在已连接态有效；
+  /// [LifecyclePhase.initial] / [LifecyclePhase.dropped] 下的掉线忽略，避免重复转移。
+  void _markDisconnected() {
+    if (_phase == LifecyclePhase.connected) {
+      _phase = LifecyclePhase.dropped;
+    }
+  }
+
+  /// 硬重置：复位到初始态（登出 / 切换 host）。
+  void _resetPhaseToInitial() {
+    _phase = LifecyclePhase.initial;
   }
 }

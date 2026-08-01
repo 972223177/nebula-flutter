@@ -31,7 +31,9 @@ Future<void> guardedAwait(
   try {
     await fn().timeout(timeout);
   } on TimeoutException {
-    final dur = timeout.inSeconds > 0 ? '${timeout.inSeconds}s' : '${timeout.inMilliseconds}ms';
+    final dur = timeout.inSeconds > 0
+        ? '${timeout.inSeconds}s'
+        : '${timeout.inMilliseconds}ms';
     log.warning('操作超时（$dur），强制继续');
   } catch (e) {
     log.warning('操作异常（忽略，继续）: $e');
@@ -99,6 +101,10 @@ class GrpcIsolate {
 
   GrpcIsolate._(this._mainSendPort);
 
+  // ════════════════════════════════════════════════════
+  // 入口 / 命令分发（isolate 启动 + 双向消息入口）
+  // ════════════════════════════════════════════════════
+
   void _start() {
     _mainSendPort.send(_commandPort.sendPort);
     _commandPort.listen(_onCommand);
@@ -140,7 +146,9 @@ class GrpcIsolate {
     if (!_disposed) _mainSendPort.send(event);
   }
 
-  // ──────── 连接 ────────
+  // ════════════════════════════════════════════════════
+  // 私有 — 连接建立
+  // ════════════════════════════════════════════════════
 
   Future<void> _connect(ConnectCommand cmd) async {
     _emit(const ConnectionStateEvent(type: ConnectionStateType.connecting));
@@ -214,7 +222,9 @@ class GrpcIsolate {
     );
   }
 
-  // ──────── 发送 ────────
+  // ════════════════════════════════════════════════════
+  // 私有 — 发送（主 Isolate → 双向流）
+  // ════════════════════════════════════════════════════
 
   /// 主 Isolate 发来的是结构化请求描述（method + params + metadata），
   /// 在此内部组装 Envelope 并写入双向流。
@@ -266,7 +276,10 @@ class GrpcIsolate {
     }
   }
 
-  // ──────── 接收 ────────
+  // ════════════════════════════════════════════════════
+  // 私有 — 接收（双向流 → 主 Isolate + 状态机）
+  // ════════════════════════════════════════════════════
+
   // 处理来自服务端的所有 Envelope 帧（RESPONSE / PUSH / PING / PONG），
   // 通过 switch 分发到 _handleResponse / _handlePush / _onPong / _sendPong。
   void _onEnvelope(List<int> data) {
@@ -327,6 +340,10 @@ class GrpcIsolate {
       ),
     );
   }
+
+  // ════════════════════════════════════════════════════
+  // 私有 — 握手状态机入口
+  // ════════════════════════════════════════════════════
 
   /// 状态机入口：收到 PONG。
   ///
@@ -456,7 +473,9 @@ class GrpcIsolate {
     }
   }
 
-  // ──────── 资源清理（_connect + _disconnect 共用）────────
+  // ════════════════════════════════════════════════════
+  // 私有 — 资源清理（_connect + _disconnect 共用）
+  // ════════════════════════════════════════════════════
 
   /// 释放当前 gRPC 连接的所有资源：timer、订阅、call、channel。
   ///
@@ -510,7 +529,9 @@ class GrpcIsolate {
     _channel = null;
   }
 
-  // ──────── 断开 ────────
+  // ════════════════════════════════════════════════════
+  // 私有 — 断开（永久销毁）
+  // ════════════════════════════════════════════════════
 
   Future<void> _disconnect() async {
     _disposed = true;
@@ -522,12 +543,15 @@ class GrpcIsolate {
     _commandPort.close();
   }
 
-  // ──────── 握手探测内联方法（D-13/D-14 内联化） ────────
+  // ════════════════════════════════════════════════════
+  // 私有 — 握手探测 / 心跳 PING-PONG 内联方法（D-13/D-14 内联化）
+  // ════════════════════════════════════════════════════
 
   /// 启动握手超时 Timer（5s），超时后调用 [_onHandshakeTimeout]。
   void _startHandshakeTimeout() {
     _handshakeTimeoutTimer?.cancel();
-    _handshakeTimeoutTimer = Timer(GrpcTransportConfig.handshakeTimeout, _onHandshakeTimeout);
+    _handshakeTimeoutTimer =
+        Timer(GrpcTransportConfig.handshakeTimeout, _onHandshakeTimeout);
   }
 
   /// 取消握手超时 Timer。

@@ -38,7 +38,7 @@ import 'package:nebula_flutter/core/services/grpc/pending_pool.dart';
 /// Connection 销毁 → Stream 自动 close → Caller 订阅收到 done 事件 → Caller 自身清理。
 ///
 /// ## D-04 守门 + 自管 buffer
-/// `send()` → `if (connection.isConnected) connection.sendImmediately(...)` else `_sendBuffer.enqueue(...)`。
+/// `send()` → `if (connection.isConnected) connection.sendImmediately(...)` else `_sendBuffer.enqueue(...)`.
 ///
 /// ## D-06 Caller 订阅 connection.onConnectionEvent 联动 drain/flush
 /// `_onConnectionEvent(ConnectionStateEvent)`: disconnected/error/fatal →
@@ -48,7 +48,7 @@ import 'package:nebula_flutter/core/services/grpc/pending_pool.dart';
 /// 暂存字段。
 ///
 /// ## D-07 push 订阅 Caller 零动作
-/// `subscribe(int eventType)` 只做 demux (返回 `_subscribers[eventType]!.stream`);
+/// `subscribe(int eventType)` 只做 demux (返回 `_subscribers[eventType]!.stream`)；
 /// 内部 `onDecodedPushEvent.listen` 收到 `DecodedPushEvent` 后按 eventType add 到对应 `_subscribers[eventType]`。
 ///
 /// ## D-21 buffer 行为零变更
@@ -116,9 +116,9 @@ class GrpcCaller {
   final BufferOverflowStrategy _overflowStrategy;
   Timer? _ttlTimer;
 
-  // ════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════
   // 构造
-  // ════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════
 
   GrpcCaller({
     required this._connection,
@@ -180,9 +180,9 @@ class GrpcCaller {
     }
   }
 
-  // ════════════════════════════════════════════════════════════════
-  // 公开方法
-  // ════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════
+  // 公开 API
+  // ════════════════════════════════════════════════════
 
   /// 发送请求并返回 [GrpcResponse]。
   ///
@@ -221,6 +221,81 @@ class GrpcCaller {
       cancelToken: cancelToken,
     );
   }
+
+  /// 订阅推送事件 (D-07 push 零动作)。
+  ///
+  /// Caller 不向 isolate 发 SubscribeCommand (server session 维度维护);
+  /// 仅在 client 端按 eventType 做 demux。返回 `_subscribers[eventType]` 的广播流。
+  Stream<List<int>> subscribe(int eventType) {
+    if (!_subscribers.containsKey(eventType)) {
+      _subscribers[eventType] = StreamController<List<int>>.broadcast();
+    }
+    return _subscribers[eventType]!.stream;
+  }
+
+  /// 公开 Stream getter (Caller 内部 inbound controller 暴露)。
+  ///
+  /// 供外部 Codec listen / 向后兼容潜在订阅者 (见类注释方案 X)。
+  Stream<ResponseEvent> get onResponseEvent => _responseEventController.stream;
+  Stream<DecodedPushEvent> get onPushEvent => _pushEventController.stream;
+  Stream<ErrorEvent> get onErrorEvent => _errorEventController.stream;
+
+  /// 销毁 Caller。
+  ///
+  /// D-18 dispose 流程 (5 步):
+  /// 1. cancel 4 个订阅 (_responseSub / _pushSub / _errorSub / _eventSub)，复用
+  ///    [_cancelAll]（与构造失败回滚同一逻辑）
+  /// 2. drain pool (Future 不挂起)
+  /// 3. close 3 inbound controller
+  /// 4. close _subscribers controllers + clear + mark _disposed
+  ///
+  /// 注: 不调 _connection.dispose() — Connection 由 grpcConnectionProvider
+  /// 自己的 `ref.onDispose` 处理 (D-18 反向构造顺序, Riverpod 自动保证 Caller 先 dispose)。
+  ///
+  /// 幂等: `_disposed` 守卫重复调用直接 return。
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    _ttlTimer?.cancel();
+    _ttlTimer = null;
+
+    // 步骤 1: cancel 4 个订阅（复用 _cancelAll，与构造失败回滚同一逻辑）
+    // 顺序保持语义: 先断事件入口 (_eventSub)，再断 3 个 inbound 数据订阅。
+    _cancelAll([_eventSub, _responseSub, _pushSub, _errorSub]);
+
+    // 步骤 2: drain pool + sendBuffer
+    // 行为与 Plan-1 Connection._cleanupIsolate 等价:
+    // - pool 排空消息 = '连接已断开' (Connection 旧逻辑使用此消息)
+    // - sendBuffer 排空消息 = '连接已断开' (与 _reconnectHandler.drainBuffer 一致)
+    // 保证 pending_buffer_test.dart 中 'dispose 排空 buffer' / 'forceReconnect 排空 buffer'
+    // 等行为兼容性。
+    _pool.drain('连接已断开');
+    _drainSendBuffer('连接已断开');
+
+    // 步骤 3: close 3 inbound controller
+    await _responseEventController.close();
+    await _pushEventController.close();
+    await _errorEventController.close();
+
+    // 步骤 4: close _subscribers controllers + clear
+    for (final c in _subscribers.values) {
+      await c.close();
+    }
+    _subscribers.clear();
+  }
+
+  /// 手动触发 TTL 扫描（W1: 测试用，避免 6s 等待）。
+  @visibleForTesting
+  void scanTtlNow() {
+    _scanTtl(
+      _ttlTimer ?? Timer(const Duration(seconds: 0), () {})
+        ..cancel(),
+    );
+  }
+
+  // ════════════════════════════════════════════════════
+  // 私有 — send 编排子步骤 (紧跟 send, 形成「入口 → 子步骤」连贯块)
+  // ════════════════════════════════════════════════════
 
   /// 前置校验：返回 null 表示通过；否则返回应直接回传给调用方的错误响应。
   GrpcResponse? _validateRequest(String method, List<int> requestBytes) {
@@ -302,36 +377,6 @@ class GrpcCaller {
     return completer.future;
   }
 
-  /// 缓冲区溢出处理：返回 null 表示未溢出、继续入队；否则返回应直接回传的错误响应。
-  GrpcResponse? _handleBufferOverflow(String method) {
-    if (_sendBuffer.length < _maxBufferSize) return null;
-
-    if (_overflowStrategy == BufferOverflowStrategy.rejectNew) {
-      _log.warning('send() 缓冲区已满 ($_maxBufferSize) -> rejectNew');
-      // §3 W2 修复：emit 到 BufferOverflowBus，让 ConnectionMetricsNotifier
-      // 累加 bufferOverflowRejectCount（DebugToolFab 展示 + 业务可观测性）。
-      BufferOverflowBus.emit(BufferOverflowKind.rejectNew);
-      return const GrpcResponse(
-        code: GrpcErrorCode.bufferFull,
-        message: '缓冲区已满',
-      );
-    }
-
-    final oldest = _sendBuffer.removeFirst();
-    if (!oldest.completer.isCompleted) {
-      oldest.completer.complete(
-        const GrpcResponse(
-          code: GrpcErrorCode.connectionReset,
-          message: '缓冲区溢出，丢弃最老请求',
-        ),
-      );
-    }
-    _log.info('send() 缓冲区已满 -> dropOldest, 丢弃: ${oldest.method}');
-    // §3 W2 修复：emit dropOldest 到 metrics 总线。
-    BufferOverflowBus.emit(BufferOverflowKind.dropOldest);
-    return null;
-  }
-
   /// 已连接分支：刷新 token + 哨兵检查 + 注册 pending + 即时派发，返回调用方 await 的 future。
   Future<GrpcResponse> _dispatchImmediate(
     String method,
@@ -376,44 +421,50 @@ class GrpcCaller {
     return completer.future;
   }
 
-  /// 订阅推送事件 (D-07 push 零动作)。
-  ///
-  /// Caller 不向 isolate 发 SubscribeCommand (server session 维度维护);
-  /// 仅在 client 端按 eventType 做 demux。返回 `_subscribers[eventType]` 的广播流。
-  Stream<List<int>> subscribe(int eventType) {
-    if (!_subscribers.containsKey(eventType)) {
-      _subscribers[eventType] = StreamController<List<int>>.broadcast();
+  /// 缓冲区溢出处理：返回 null 表示未溢出、继续入队；否则返回应直接回传的错误响应。
+  GrpcResponse? _handleBufferOverflow(String method) {
+    if (_sendBuffer.length < _maxBufferSize) return null;
+
+    if (_overflowStrategy == BufferOverflowStrategy.rejectNew) {
+      _log.warning('send() 缓冲区已满 ($_maxBufferSize) -> rejectNew');
+      // §3 W2 修复：emit 到 BufferOverflowBus，让 ConnectionMetricsNotifier
+      // 累加 bufferOverflowRejectCount（DebugToolFab 展示 + 业务可观测性）。
+      BufferOverflowBus.emit(BufferOverflowKind.rejectNew);
+      return const GrpcResponse(
+        code: GrpcErrorCode.bufferFull,
+        message: '缓冲区已满',
+      );
     }
-    return _subscribers[eventType]!.stream;
+
+    final oldest = _sendBuffer.removeFirst();
+    if (!oldest.completer.isCompleted) {
+      oldest.completer.complete(
+        const GrpcResponse(
+          code: GrpcErrorCode.connectionReset,
+          message: '缓冲区溢出，丢弃最老请求',
+        ),
+      );
+    }
+    _log.info('send() 缓冲区已满 -> dropOldest, 丢弃: ${oldest.method}');
+    // §3 W2 修复：emit dropOldest 到 metrics 总线。
+    BufferOverflowBus.emit(BufferOverflowKind.dropOldest);
+    return null;
   }
 
-  // ════════════════════════════════════════════════════════════════
-  // 公开 Stream getter (Caller 内部 inbound controller 暴露)
-  // ════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════
+  // 私有 — 缓冲 / TTL 子系统
+  // ════════════════════════════════════════════════════
 
-  Stream<ResponseEvent> get onResponseEvent => _responseEventController.stream;
-  Stream<DecodedPushEvent> get onPushEvent => _pushEventController.stream;
-  Stream<ErrorEvent> get onErrorEvent => _errorEventController.stream;
+  /// 懒启动 TTL Timer（首次 buffer 请求时启动，避免构造时泄漏）。
+  void _ensureTtlTimer() {
+    if (_ttlTimer != null) return;
+    _ttlTimer = Timer.periodic(const Duration(seconds: 5), _scanTtl);
+  }
 
-  // ════════════════════════════════════════════════════════════════
-  // 公开 dispose (D-18 Riverpod 反向构造顺序)
-  // ════════════════════════════════════════════════════════════════
-
-  /// 销毁 Caller。
-  ///
-  /// D-18 dispose 流程 (5 步):
-  /// 1. cancel 4 个订阅 (_responseSub / _pushSub / _errorSub / _eventSub)，复用
-  ///    [_cancelAll]（与构造失败回滚同一逻辑）
-  /// 2. drain pool (Future 不挂起)
-  /// 3. close 3 inbound controller
-  /// 4. close _subscribers controllers + clear + mark _disposed
-  ///
-  /// 注: 不调 _connection.dispose() — Connection 由 grpcConnectionProvider
-  /// 自己的 `ref.onDispose` 处理 (D-18 反向构造顺序, Riverpod 自动保证 Caller 先 dispose)。
-  ///
-  /// 幂等: `_disposed` 守卫重复调用直接 return。
   /// TTL 周期扫描 (D-01): 移除 bufferedAt + bufferTtl 已过期的条目。
+  ///
   /// 每 5s 由 Timer.periodic 调用。过期条目 complete connectionReset。
+  /// buffer 已空（flush/drain 后）则取消 Timer 避免空转。
   void _scanTtl(Timer timer) {
     if (_sendBuffer.isEmpty) {
       // buffer 已空（flush/drain 后），取消 Timer 避免空转
@@ -445,121 +496,6 @@ class GrpcCaller {
         }
       }
     }
-  }
-
-  /// 懒启动 TTL Timer（首次 buffer 请求时启动，避免构造时泄漏）。
-  void _ensureTtlTimer() {
-    if (_ttlTimer != null) return;
-    _ttlTimer = Timer.periodic(const Duration(seconds: 5), _scanTtl);
-  }
-
-  /// 手动触发 TTL 扫描（W1: 测试用，避免 6s 等待）。
-  @visibleForTesting
-  void scanTtlNow() {
-    _scanTtl(
-      _ttlTimer ?? Timer(const Duration(seconds: 0), () {})
-        ..cancel(),
-    );
-  }
-
-  Future<void> dispose() async {
-    if (_disposed) return;
-    _disposed = true;
-    _ttlTimer?.cancel();
-    _ttlTimer = null;
-
-    // 步骤 1: cancel 4 个订阅（复用 _cancelAll，与构造失败回滚同一逻辑）
-    // 顺序保持语义: 先断事件入口 (_eventSub)，再断 3 个 inbound 数据订阅。
-    _cancelAll([_eventSub, _responseSub, _pushSub, _errorSub]);
-
-    // 步骤 3: drain pool + sendBuffer
-    // 行为与 Plan-1 Connection._cleanupIsolate 等价:
-    // - pool 排空消息 = '连接已断开' (Connection 旧逻辑使用此消息)
-    // - sendBuffer 排空消息 = '连接已断开' (与 _reconnectHandler.drainBuffer 一致)
-    // 保证 pending_buffer_test.dart 中 'dispose 排空 buffer' / 'forceReconnect 排空 buffer'
-    // 等行为兼容性。
-    _pool.drain('连接已断开');
-    _drainSendBuffer('连接已断开');
-
-    // 步骤 4: close 3 inbound controller
-    await _responseEventController.close();
-    await _pushEventController.close();
-    await _errorEventController.close();
-
-    // 步骤 5: close _subscribers controllers + clear
-    for (final c in _subscribers.values) {
-      await c.close();
-    }
-    _subscribers.clear();
-  }
-
-  // ════════════════════════════════════════════════════════════════
-  // 私有 — 方案 X inbound 事件处理
-  // ════════════════════════════════════════════════════════════════
-
-  /// Push 事件 demux (D-04 Caller 内部 demux + D-07 push 零动作)。
-  ///
-  /// 收到 [DecodedPushEvent] 后按 `event.eventType` add 到对应 `_subscribers[eventType]`。
-  void _onPushEvent(DecodedPushEvent event) {
-    final controller = _subscribers[event.eventType];
-    if (controller != null && !controller.isClosed) {
-      controller.add(event.data);
-    }
-    // 同时转发到 Caller 的 pushEventController, 供外部 listen (e.g. Codec)。
-    if (!_pushEventController.isClosed) {
-      _pushEventController.add(event);
-    }
-  }
-
-  /// 收到 [ResponseEvent]: 用 [ResponseEvent.requestId] 匹配自有 [PendingPool]
-  /// 中登记的 completer,完成这次直接发送的请求。
-  ///
-  /// Plan-2 将 [PendingPool] 迁入 Caller 后,此响应消费链路在重构中遗漏 ——
-  /// 此前事件只被转发到 [_responseEventController] 却无消费方去 complete 池,
-  /// 导致所有经 [send] (login 等 GrpcCodec 流量) 的请求永远等不到匹配,
-  /// 30s 后超时 (code=1008),而服务端已成功处理并返回。
-  void _onResponseEvent(ResponseEvent event) {
-    _pool.complete(
-      event.requestId,
-      GrpcResponse(
-        code: event.code,
-        message: event.message,
-        resultBytes: event.resultBytes,
-      ),
-    );
-    // 保持 onResponseEvent 公开流可用 (向后兼容潜在订阅者)。
-    if (!_responseEventController.isClosed) {
-      _responseEventController.add(event);
-    }
-  }
-
-  /// 连接状态事件分发（D-06，订阅 [Connection.onConnectionEvent]）:
-  /// - [ConnectionStateType.connected] → 冲刷 `_sendBuffer` 中的请求
-  /// - [ConnectionStateType.disconnected] / [ConnectionStateType.error] /
-  ///   [ConnectionStateType.fatal] → 用本次断连事件自带的 gRPC 状态码
-  ///   [_handleDisconnect] 排空 pending 请求（`_pool.drain` + drain `_sendBuffer`）。
-  ///
-  /// 断连码来自 [ConnectionStateEvent.grpcStatusCode] 本身（#2 透传）：仅 [error] 事件
-  /// 携带码（[GrpcIsolate._onError] 直接提取），disconnected 事件本身不带码——若先经
-  /// error 已 drain 过则 `_pending` 已空，纯断连则本就无码可带。使 [ErrorMapper] 在
-  /// error 路径把 pending 映射为 [NetworkException]（传输层错误，如 UNAVAILABLE）而非
-  /// [ServerException]；disconnected 带 null 时 drain 走默认降级路径。caller 与 isolate
-  /// 均不跨事件暂存"最近一次断连码"，彻底杜绝陈旧码泄漏 / 主动重连误标。`_sendBuffer`
-  /// drain 消息与 Plan-1 前行为等价（`'连接断开'`），保证 pending_buffer_test.dart
-  /// 行为兼容性。
-  void _onConnectionEvent(ConnectionStateEvent event) {
-    if (event.type == ConnectionStateType.error ||
-        event.type == ConnectionStateType.disconnected ||
-        event.type == ConnectionStateType.fatal) {
-      _handleDisconnect(event.grpcStatusCode);
-    } else if (event.type == ConnectionStateType.connected) {
-      _flushSendBuffer();
-    }
-  }
-
-  void _handleDisconnect(int? grpcStatusCode) {
-    _pool.drain('Caller 连接断开', grpcStatusCode: grpcStatusCode);
-    _drainSendBuffer('连接断开');
   }
 
   /// 排空 `_sendBuffer`: 连接断开 / fatal 路径。
@@ -644,5 +580,74 @@ class GrpcCaller {
         metadata: metadata,
       );
     }
+  }
+
+  // ════════════════════════════════════════════════════
+  // 私有 — 方案 X inbound 事件处理
+  // ════════════════════════════════════════════════════
+
+  /// 收到 [ResponseEvent]: 用 [ResponseEvent.requestId] 匹配自有 [PendingPool]
+  /// 中登记的 completer,完成这次直接发送的请求。
+  ///
+  /// Plan-2 将 [PendingPool] 迁入 Caller 后,此响应消费链路在重构中遗漏 ——
+  /// 此前事件只被转发到 [_responseEventController] 却无消费方去 complete 池,
+  /// 导致所有经 [send] (login 等 GrpcCodec 流量) 的请求永远等不到匹配,
+  /// 30s 后超时 (code=1008),而服务端已成功处理并返回。
+  void _onResponseEvent(ResponseEvent event) {
+    _pool.complete(
+      event.requestId,
+      GrpcResponse(
+        code: event.code,
+        message: event.message,
+        resultBytes: event.resultBytes,
+      ),
+    );
+    // 保持 onResponseEvent 公开流可用 (向后兼容潜在订阅者)。
+    if (!_responseEventController.isClosed) {
+      _responseEventController.add(event);
+    }
+  }
+
+  /// Push 事件 demux (D-04 Caller 内部 demux + D-07 push 零动作)。
+  ///
+  /// 收到 [DecodedPushEvent] 后按 `event.eventType` add 到对应 `_subscribers[eventType]`。
+  void _onPushEvent(DecodedPushEvent event) {
+    final controller = _subscribers[event.eventType];
+    if (controller != null && !controller.isClosed) {
+      controller.add(event.data);
+    }
+    // 同时转发到 Caller 的 pushEventController, 供外部 listen (e.g. Codec)。
+    if (!_pushEventController.isClosed) {
+      _pushEventController.add(event);
+    }
+  }
+
+  /// 连接状态事件分发（D-06，订阅 [Connection.onConnectionEvent]）:
+  /// - [ConnectionStateType.connected] → 冲刷 `_sendBuffer` 中的请求
+  /// - [ConnectionStateType.disconnected] / [ConnectionStateType.error] /
+  ///   [ConnectionStateType.fatal] → 用本次断连事件自带的 gRPC 状态码
+  ///   [_handleDisconnect] 排空 pending 请求（`_pool.drain` + drain `_sendBuffer`）。
+  ///
+  /// 断连码来自 [ConnectionStateEvent.grpcStatusCode] 本身（#2 透传）：仅 [error] 事件
+  /// 携带码（[GrpcIsolate._onError] 直接提取），disconnected 事件本身不带码——若先经
+  /// error 已 drain 过则 `_pending` 已空，纯断连则本就无码可带。使 [ErrorMapper] 在
+  /// error 路径把 pending 映射为 [NetworkException]（传输层错误，如 UNAVAILABLE）而非
+  /// [ServerException]；disconnected 带 null 时 drain 走默认降级路径。caller 与 isolate
+  /// 均不跨事件暂存"最近一次断连码"，彻底杜绝陈旧码泄漏 / 主动重连误标。`_sendBuffer`
+  /// drain 消息与 Plan-1 前行为等价（`'连接断开'`），保证 pending_buffer_test.dart
+  /// 行为兼容性。
+  void _onConnectionEvent(ConnectionStateEvent event) {
+    if (event.type == ConnectionStateType.error ||
+        event.type == ConnectionStateType.disconnected ||
+        event.type == ConnectionStateType.fatal) {
+      _handleDisconnect(event.grpcStatusCode);
+    } else if (event.type == ConnectionStateType.connected) {
+      _flushSendBuffer();
+    }
+  }
+
+  void _handleDisconnect(int? grpcStatusCode) {
+    _pool.drain('Caller 连接断开', grpcStatusCode: grpcStatusCode);
+    _drainSendBuffer('连接断开');
   }
 }
