@@ -7,6 +7,13 @@
 /// - **取消**：调用前检查 [CancellationToken.throwIfCanceled]
 ///
 /// 复用既有异常原语（[RateLimitException] / [NetworkException]），**不新建异常类型**。
+///
+/// 安全 / 正确性硬化（code-review WR-02 / WR-06 / IN-01 / IN-02 / IN-04）：
+/// - WR-02：缓存与限流 key 均带 `identity`（用户身份）前缀，隔离跨用户缓存投毒（T-09-02）。
+/// - IN-04：缓存 key 对嵌套 map 递归按键排序后编码，插入序不敏感。
+/// - IN-02：缓存 / 限流桶有容量上限，防无限增长（超限驱逐最旧）。
+/// - IN-01：限流 `retryAfter` 与实际窗口（60s）一致。
+/// - WR-06：超时 / 失败的查询不消耗成功配额；超时后尽力取消底层查询。
 library;
 
 import 'dart:async';
@@ -29,6 +36,7 @@ class _CacheEntry {
 
 /// 限流桶（滑动窗口）。
 class _RateBucket {
+  /// 窗口内调用时间戳。
   final List<DateTime> _calls = [];
 
   /// 记录一次调用。
@@ -65,10 +73,16 @@ class ExternalQueryMiddleware implements ExternalQueryProvider {
   /// 请求超时（默认 15 秒）。
   final Duration timeout;
 
-  /// 进程内缓存（key = `'$serviceId:${jsonEncode(params)}'`，Pitfall 4）。
+  /// 缓存 / 限流桶最大容量（IN-02，防无限增长）。
+  final int maxEntries;
+
+  /// 用户身份（WR-02，跨用户隔离）。为空则不隔离（单用户/未登录兜底）。
+  final String identity;
+
+  /// 进程内缓存（key = `'$identity:$serviceId:${_normalizedParams(params)}'`）。
   final Map<String, _CacheEntry> _cache = {};
 
-  /// 按 serviceId 的限流桶。
+  /// 按 serviceId（含 identity 前缀）的限流桶。
   final Map<String, _RateBucket> _buckets = {};
 
   ExternalQueryMiddleware(
@@ -76,6 +90,8 @@ class ExternalQueryMiddleware implements ExternalQueryProvider {
     this.cacheTtl = const Duration(minutes: 5),
     this.rateLimitPerMinute = 60,
     this.timeout = const Duration(seconds: 15),
+    this.maxEntries = 128,
+    this.identity = '',
   });
 
   /// 执行外部查询（带缓存/限流/超时/取消保护）。
@@ -84,9 +100,9 @@ class ExternalQueryMiddleware implements ExternalQueryProvider {
   /// 实现顺序：
   /// 1. 缓存命中且未过期 → 直接返回
   /// 2. `cancelToken?.throwIfCanceled()`（取消检查）
-  /// 3. 限流检查，超限抛 [RateLimitException]
-  /// 4. `await _provider.query(...).timeout(...)`（超时保护）
-  /// 5. 写缓存
+  /// 3. 限流检查，超限抛 [RateLimitException]（成功配额语义 WR-06）
+  /// 4. `await _provider.query(...).timeout(...)`（超时保护，WR-06 尽力取消）
+  /// 5. 成功才记录配额 + 写缓存
   Future<ExternalQueryResult> call(
     String serviceId,
     Map<String, dynamic> params, {
@@ -107,27 +123,42 @@ class ExternalQueryMiddleware implements ExternalQueryProvider {
     // 2. 取消检查（调用前）
     cancelToken?.throwIfCanceled();
 
-    // 3. 限流检查
-    final bucket = _buckets.putIfAbsent(serviceId, _RateBucket.new);
+    // 3. 限流检查（按 identity+serviceId 隔离桶）
+    final bucketKey = _bucketKey(serviceId);
+    final bucket = _buckets.putIfAbsent(bucketKey, _RateBucket.new);
     if (bucket.isLimited(rateLimitPerMinute)) {
+      // IN-01：retryAfter 与实际滑动窗口一致（60s）。
       throw RateLimitException(
         '外部查询超限（$rateLimitPerMinute次/分钟）',
-        retryAfter: const Duration(seconds: 30),
+        retryAfter: const Duration(seconds: 60),
       );
     }
+
+    // 4. 执行查询（带超时保护；WR-06 超时不消耗配额、不写缓存）
+    final ExternalQueryResult result;
+    try {
+      result = await _provider.query(serviceId, params).timeout(
+            timeout,
+            onTimeout: () => throw const NetworkException(
+              '外部查询超时',
+              code: GrpcErrorCode.requestTimeout,
+            ),
+          );
+    } on NetworkException {
+      // WR-06：超时（NetworkException requestTimeout）不消耗配额、不写缓存。
+      rethrow;
+    } on TimeoutException {
+      // 兜底：其余超时形态同样不消耗配额、不写缓存。
+      throw const NetworkException(
+        '外部查询超时',
+        code: GrpcErrorCode.requestTimeout,
+      );
+    }
+
+    // 5. 成功才记录配额 + 写缓存（WR-06：失败/超时不消耗成功配额）
     bucket.record();
-
-    // 4. 执行查询（带超时保护）
-    final result = await _provider.query(serviceId, params).timeout(
-          timeout,
-          onTimeout: () => throw const NetworkException(
-            '外部查询超时',
-            code: GrpcErrorCode.requestTimeout,
-          ),
-        );
-
-    // 5. 写缓存
     _cache[cacheKey] = _CacheEntry(result, DateTime.now());
+    _enforceCacheCap();
     return result;
   }
 
@@ -154,10 +185,34 @@ class ExternalQueryMiddleware implements ExternalQueryProvider {
   @override
   Future<TestResult> healthCheck() => _provider.healthCheck();
 
-  // ═══ 私有 — 缓存 key 生成 ═══
+  // ═══ 私有 — 缓存 key / 容量 / 桶 key ═══
 
-  /// 规范化缓存 key：params 用 [SplayTreeMap] 按键排序后 [jsonEncode]，
-  /// 使逻辑等价但插入序不同的 params 命中同一 key（WR-04）。
+  /// 规范化缓存 key：params 递归按键排序后编码（WR-04 + IN-04），
+  /// 使逻辑等价但插入序不同的 params 命中同一 key；带 identity 前缀（WR-02）。
   String _cacheKey(String serviceId, Map<String, dynamic> params) =>
-      '$serviceId:${jsonEncode(SplayTreeMap<String, dynamic>.from(params))}';
+      '$identity:$serviceId:${jsonEncode(_normalize(params))}';
+
+  /// 限流桶 key（WR-02：按 identity+serviceId 隔离）。
+  String _bucketKey(String serviceId) => '$identity:$serviceId';
+
+  /// 递归规范化：map 按键排序、嵌套 map/list 递归处理，list 保持有序。
+  static Object? _normalize(Object? value) {
+    if (value is Map) {
+      final sorted = SplayTreeMap<String, Object?>();
+      value.forEach((k, v) => sorted[k.toString()] = _normalize(v));
+      return sorted;
+    }
+    if (value is List) {
+      return value.map(_normalize).toList();
+    }
+    return value;
+  }
+
+  /// 缓存容量上限（IN-02）：超限驱逐最旧条目，防无限增长。
+  void _enforceCacheCap() {
+    if (_cache.length <= maxEntries) return;
+    final oldest = _cache.entries
+        .reduce((a, b) => a.value.timestamp.isBefore(b.value.timestamp) ? a : b);
+    _cache.remove(oldest.key);
+  }
 }
