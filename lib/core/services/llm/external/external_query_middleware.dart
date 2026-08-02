@@ -11,9 +11,11 @@
 /// 安全 / 正确性硬化（code-review WR-02 / WR-06 / IN-01 / IN-02 / IN-04）：
 /// - WR-02：缓存与限流 key 均带 `identity`（用户身份）前缀，隔离跨用户缓存投毒（T-09-02）。
 /// - IN-04：缓存 key 对嵌套 map 递归按键排序后编码，插入序不敏感。
-/// - IN-02：缓存 / 限流桶有容量上限，防无限增长（超限驱逐最旧）。
+/// - IN-02 + IN-05：缓存 / 限流桶有容量上限，防无限增长（超限驱逐最旧）。
 /// - IN-01：限流 `retryAfter` 与实际窗口（60s）一致。
-/// - WR-06：超时 / 失败的查询不消耗成功配额；超时后尽力取消底层查询。
+/// - WR-06：超时 / 失败的查询不消耗成功配额。注（IN-07）：超时后底层查询**不会**被真正
+///   取消，而是悬空直至自然完成、其结果被 `.timeout` 丢弃（[ExternalQueryProvider] 无取消
+///   能力）；配额/缓存语义不受影响。
 library;
 
 import 'dart:async';
@@ -22,6 +24,8 @@ import 'dart:convert';
 
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_error_code.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart'
     show CancellationToken;
 import 'package:nebula_flutter/core/services/llm/external/external_query_provider.dart';
@@ -38,6 +42,9 @@ class _CacheEntry {
 class _RateBucket {
   /// 窗口内调用时间戳。
   final List<DateTime> _calls = [];
+
+  /// 最近一次调用时间（用于容量驱逐时找最旧桶；无调用记录为 null）。
+  DateTime? get lastCallTime => _calls.isEmpty ? null : _calls.last;
 
   /// 记录一次调用。
   void record() => _calls.add(DateTime.now());
@@ -73,7 +80,7 @@ class ExternalQueryMiddleware implements ExternalQueryProvider {
   /// 请求超时（默认 15 秒）。
   final Duration timeout;
 
-  /// 缓存 / 限流桶最大容量（IN-02，防无限增长）。
+  /// 缓存 / 限流桶最大容量（IN-02 + IN-05，防无限增长）。
   final int maxEntries;
 
   /// 用户身份（WR-02，跨用户隔离）。为空则不隔离（单用户/未登录兜底）。
@@ -126,6 +133,7 @@ class ExternalQueryMiddleware implements ExternalQueryProvider {
     // 3. 限流检查（按 identity+serviceId 隔离桶）
     final bucketKey = _bucketKey(serviceId);
     final bucket = _buckets.putIfAbsent(bucketKey, _RateBucket.new);
+    _enforceBucketCap();
     if (bucket.isLimited(rateLimitPerMinute)) {
       // IN-01：retryAfter 与实际滑动窗口一致（60s）。
       throw RateLimitException(
@@ -134,7 +142,8 @@ class ExternalQueryMiddleware implements ExternalQueryProvider {
       );
     }
 
-    // 4. 执行查询（带超时保护；WR-06 超时不消耗配额、不写缓存）
+    // 4. 执行查询（带超时保护；WR-06 超时不消耗配额、不写缓存。
+    //    IN-07：超时后底层查询不真正取消，其结果被 .timeout 丢弃直至自然完成。）
     final ExternalQueryResult result;
     try {
       result = await _provider.query(serviceId, params).timeout(
@@ -195,6 +204,15 @@ class ExternalQueryMiddleware implements ExternalQueryProvider {
   /// 限流桶 key（WR-02：按 identity+serviceId 隔离）。
   String _bucketKey(String serviceId) => '$identity:$serviceId';
 
+  /// 测试钩子（IN-06）：暴露 [identity] 参与缓存 key 构造的事实，供单测断言
+  /// 「identity 变化 ⇒ key 变化」，证明跨用户隔离来自 identity 而非实例隔离。
+  @visibleForTesting
+  String debugCacheKey(String serviceId, Map<String, dynamic> params) =>
+      _cacheKey(serviceId, params);
+
+  @visibleForTesting
+  String debugBucketKey(String serviceId) => _bucketKey(serviceId);
+
   /// 递归规范化：map 按键排序、嵌套 map/list 递归处理，list 保持有序。
   static Object? _normalize(Object? value) {
     if (value is Map) {
@@ -214,5 +232,26 @@ class ExternalQueryMiddleware implements ExternalQueryProvider {
     final oldest = _cache.entries
         .reduce((a, b) => a.value.timestamp.isBefore(b.value.timestamp) ? a : b);
     _cache.remove(oldest.key);
+  }
+
+  /// 限流桶容量上限（IN-05）：超限驱逐最旧桶，防多 identity/多服务下无限增长。
+  void _enforceBucketCap() {
+    if (_buckets.length <= maxEntries) return;
+    // 按桶内最近一次调用时间找最旧桶驱逐（无记录的桶视为最旧）。
+    DateTime? oldestTime;
+    String? oldestKey;
+    for (final e in _buckets.entries) {
+      final last = e.value.lastCallTime;
+      if (last == null) {
+        oldestKey = e.key;
+        oldestTime = null;
+        break;
+      }
+      if (oldestTime == null || last.isBefore(oldestTime)) {
+        oldestTime = last;
+        oldestKey = e.key;
+      }
+    }
+    if (oldestKey != null) _buckets.remove(oldestKey);
   }
 }

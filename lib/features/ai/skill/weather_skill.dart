@@ -80,20 +80,30 @@ class WeatherSkill extends Skill {
   // ═══ 私有 — 输入消毒 / 脱敏 ═══
 
   /// 消毒城市名：去控制字符 + trim + 长度上限（WR-04）。
+  /// WR-08：截断按完整码点（runes），避免切分 surrogate pair 产生悬挂
+  /// 高位代理（否则 jsonEncode 抛 FormatException 导致查询静默失败）。
   static String _sanitizeCity(String input) {
     final noControl = input.replaceAll(
       RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'),
       '',
     );
     final trimmed = noControl.trim();
-    return trimmed.length > _redactMaxLength
-        ? trimmed.substring(0, _redactMaxLength)
-        : trimmed;
+    return _truncateCodepoints(trimmed, _redactMaxLength);
   }
 
-  /// 脱敏城市名（WR-05）：截断至 [_redactMaxLength]，供 tracer / 日志使用。
+  /// 脱敏城市名（WR-05）：截断至 [_redactMaxLength]（完整码点），供 tracer / 日志。
   static String _redact(String input) {
-    if (input.length <= _redactMaxLength) return input;
-    return '${input.substring(0, _redactMaxLength)}…[truncated ${input.length}]';
+    final cut = _truncateCodepoints(input, _redactMaxLength);
+    if (cut.length == input.length) return input;
+    return '$cut…[truncated ${input.length}]';
+  }
+
+  /// 按完整码点截断至 [maxLength]（以 UTF-16 code unit 数计，但保证不断开
+  /// surrogate pair）：超长时按 runes 取整码点，避免悬挂高位代理。
+  static String _truncateCodepoints(String input, int maxLength) {
+    if (input.length <= maxLength) return input;
+    final runes = input.runes;
+    final cutRunes = runes.take(maxLength).toList();
+    return String.fromCharCodes(cutRunes);
   }
 }
