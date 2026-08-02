@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:llamadart/llamadart.dart';
 
 import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/tool_selector.dart';
@@ -164,6 +165,19 @@ class AssistantService {
     this.serviceRegistry,
     this.toolSelector,
     this.llmRuntime,
+    // **懒加载**：reactRuntimeLoader/reactAdapterLoader 为 Future getter 回调，
+    // 仅在 processMessage 首次调用时 await（非构造时），避免在 notifier 初始化
+    // 触发 FutureProvider 副作用（activeLlmRuntimeProvider 测试下卡 loading）。
+    // 优先用 [llmRuntime]/[toolAdapter] 直接值；为 null 时走 loader 懒取。
+    this.reactRuntimeLoader,
+    this.reactAdapterLoader,
+    // toolProvider 懒 getter：与 runtime/adapter 同理，避免 notifier 构造时
+    // ref.read(nebulaToolProviderProvider) 触发真实 gRPC provider 链（副作用）。
+    this.reactToolProviderGetter,
+    // serviceRegistry/selector 懒 getter：registry 依赖 externalQueryRepositoryProvider
+    // （→ grpcCodecProvider，真实 gRPC），同样懒加载避免 notifier 构造副作用。
+    this.reactRegistryGetter,
+    this.reactSelectorGetter,
   })  :         contextWindow = contextWindowManager ??
             ContextWindowManager(ContextWindowConfig(hardCap: hardCapTokens)),
         // 系统提示声明的天气/搜索能力（[WEATHER:]/[SEARCH:] 标记）必须对应
@@ -217,8 +231,30 @@ class AssistantService {
   /// Phase 10 ReAct 循环的 LLM 运行时（Stream 生成，非阻塞主 Isolate）。
   final LlmRuntime? llmRuntime;
 
+  /// ReAct runtime 懒加载器（仅在 processMessage 时 await，非构造时）。
+  final Future<LlmRuntime> Function()? reactRuntimeLoader;
+
+  /// ReAct adapter 懒加载器（仅在 processMessage 时 await，非构造时）。
+  final Future<LLMToolAdapter> Function()? reactAdapterLoader;
+
+  /// ReAct toolProvider 懒 getter（仅在 processMessage 时调用，非构造时）。
+  final NebulaToolProvider Function()? reactToolProviderGetter;
+
+  /// ReAct serviceRegistry 懒 getter（仅在 processMessage 时调用，非构造时）。
+  final NebulaServiceRegistry Function()? reactRegistryGetter;
+
+  /// ReAct toolSelector 懒 getter（仅在 processMessage 时调用，非构造时）。
+  final ToolSelector Function()? reactSelectorGetter;
+
   /// ReAct 循环最大轮数（Guardrail「ReAct 10 轮」）。
   static const int reactMaxTurns = 10;
+
+  /// ReAct 是否已装配（toolProvider 或 getter 存在）——供 AssistantChatSkill
+  /// 判断走 ReAct 还是 legacy 文本路径。
+  bool get isReactEnabled =>
+      toolProvider != null ||
+      reactToolProviderGetter != null ||
+      reactRegistryGetter != null;
 
   /// 将持久化会话消息转为 LlamaChatMessage（role 映射）。
   List<LlamaChatMessage> _toChatMessages(List<AssistantSessionMessage> msgs) =>
@@ -425,18 +461,22 @@ class AssistantService {
   /// [serviceRegistry]/[toolSelector]/[llmRuntime] 任一为 null 时抛
   /// [StateError]（ReAct 未装配）。
   Future<String> processMessage(String userQuery) async {
-    final provider = toolProvider;
-    final adapter = toolAdapter;
-    final registry = serviceRegistry;
-    final selector = toolSelector;
-    final runtime = llmRuntime;
-    if (provider == null ||
-        adapter == null ||
-        registry == null ||
-        selector == null ||
-        runtime == null) {
-      throw StateError('AssistantService ReAct 依赖未装配（toolProvider/toolAdapter/'
-          'serviceRegistry/toolSelector/llmRuntime 任一为 null）');
+    // 懒加载（仅此处触发，不阻塞 notifier 构造）：优先直接值，为 null 时经
+    // getter/loader。reactToolProviderGetter 经 ref.read 触发真实 provider 链，
+    // 因此仅在 processMessage 被调用时执行（测试不调 processMessage 则无副作用）。
+    final provider = toolProvider ?? reactToolProviderGetter?.call();
+    final registry = serviceRegistry ?? reactRegistryGetter?.call();
+    final selector = toolSelector ?? reactSelectorGetter?.call();
+    if (provider == null || registry == null || selector == null) {
+      throw StateError('AssistantService ReAct 依赖未装配（toolProvider/'
+          'serviceRegistry/toolSelector 任一为 null）');
+    }
+    // 懒加载 runtime/adapter：优先直接值；为 null 时经 loader。
+    final runtime = llmRuntime ?? await reactRuntimeLoader?.call();
+    final adapter = toolAdapter ?? await reactAdapterLoader?.call();
+    if (runtime == null || adapter == null) {
+      throw StateError('AssistantService ReAct 依赖未装配（llmRuntime/toolAdapter'
+          ' 及其 loader 均为 null）');
     }
 
     final messages = <ChatMessage>[
@@ -461,9 +501,15 @@ class AssistantService {
         );
       }
 
-      // 2. 生成（低 temp 提升工具选择确定性，非阻塞主 Isolate）
+      // 2. 生成（低 temp 提升工具选择确定性，非阻塞主 Isolate）。
+      //    CR-02：传工具调用 envelope schema 给 runtime.generate——
+      //    Local runtime 经 SchemaToGrammar.toGBNF 约束工具调用 JSON 输出
+      //    `{"tool":"<id>","arguments":{...}}`（tool 枚举当前注入的服务 id）；
+      //    云端 runtime 无原生 fc 接口，靠 system prompt 注入 tools 描述触发。
+      final callSchema = _buildToolCallSchema(selected);
       final stream = runtime.generate(
         messages: messages,
+        outputSchema: callSchema,
         temp: 0.3,
         maxTokens: 256,
       );
@@ -516,6 +562,28 @@ class AssistantService {
       if (attempt == 2) return const [];
     }
     return const [];
+  }
+
+  /// 构造工具调用 envelope schema（CR-02）：约束 Local runtime 输出
+  /// `{"tool":"<id>","arguments":{...}}`（GBNF），tool 枚举当前注入的服务 id。
+  /// 无可用服务时返回 null（不约束，直接文本回复）。
+  static SchemaNode? _buildToolCallSchema(List<NebulaService> services) {
+    // skillId 为 String?，过滤非 null（避免 SchemaEnum 收 null）
+    final ids = services.map((s) => s.skillId).whereType<String>().toList();
+    if (ids.isEmpty) return null;
+    return SchemaObject(
+      properties: {
+        'tool': SchemaField(
+          SchemaEnum(ids),
+          required: true,
+        ),
+        'arguments': const SchemaField(
+          SchemaObject(properties: {}),
+          required: true,
+        ),
+      },
+      required: ['tool', 'arguments'],
+    );
   }
 
   /// 把工具定义列表编码为注入提示文本。

@@ -81,11 +81,13 @@ final class NebulaToolProvider {
         service.outputSchema,
       );
       if (validated != null) {
-        return ToolResult(name: call.name, output: validated);
+        // CR-03：返回前统一消毒工具输出（第三方内容），防注入 LLM context
+        return ToolResult(name: call.name, output: _sanitizeValue(validated));
       }
       return ToolResult(name: call.name, output: {'error': '工具输出不符合 schema'});
     }
-    return ToolResult(name: call.name, output: decoded);
+    // CR-03：non-Map 分支同样消毒（T-10-04 注入链路闭合）
+    return ToolResult(name: call.name, output: _sanitizeValue(decoded));
   }
 
   /// 消毒工具参数：对字符串字段去控制字符 + 完整码点截断（WR-04）。

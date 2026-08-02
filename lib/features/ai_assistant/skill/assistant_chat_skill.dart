@@ -126,6 +126,22 @@ final class AssistantChatSkill implements Skill {
     final persona = personaGetter();
     final query = input.getString('query');
 
+    // Phase 10 CR-01 修复：当 ReAct 依赖已装配（service.isReactEnabled）时，
+    // 走动态能力 ReAct 管线（LLM 自主调用 svc_* 服务），而非 legacy
+    // buildRequest + generateStream 文本路径。ReAct 循环天然非流式
+    // （需等工具调用收敛），故产出单 token + SkillDoneEvent。
+    if (service.isReactEnabled) {
+      ctx.tracer.trace('assistant_chat.react.start', data: {'personaId': persona.id});
+      final reply = await service.processMessage(query);
+      ctx.tracer.trace('assistant_chat.react.done');
+      yield SkillTokenEvent(reply);
+      yield SkillDoneEvent(SkillSuccess({
+        'reply': reply,
+        'personaId': persona.id,
+      }));
+      return;
+    }
+
     // 1. 构建推理上下文（RAG + 窗口 + 人格提示）
     final request = await service.buildRequest(
       sessionId: sessionId,

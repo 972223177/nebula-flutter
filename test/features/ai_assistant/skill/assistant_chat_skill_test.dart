@@ -1,9 +1,17 @@
+import 'package:fixnum/fixnum.dart' show Int64;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 
+import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_selector.dart';
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
@@ -12,6 +20,7 @@ import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_mana
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
+import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_service.dart';
@@ -19,6 +28,7 @@ import 'package:nebula_flutter/core/services/llm/external/external_query_reposit
 import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
 import 'package:nebula_flutter/features/ai_assistant/skill/assistant_chat_skill.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 
 // ---- Fakes（复用 assistant_service_test.dart 模式） ----
 
@@ -330,4 +340,151 @@ void main() {
       expect((result as SkillSuccess).value['reply'], 'Hello!');
     });
   });
+
+  group('AssistantChatSkill ReAct 路径（Phase 10 CR-01）', () {
+    test('ReAct 依赖装配时 executeStream 委托 processMessage', () async {
+      final service = _buildReactService();
+      final skill = AssistantChatSkill(
+        service: service,
+        modelManager: _StreamFakeModelManager(Stream.fromIterable(['legacy'])),
+        sessionId: 's1',
+        personaGetter: () => _testPersona,
+      );
+
+      final tokens = <String>[];
+      SkillResult? doneResult;
+      await for (final event in skill.executeStream(
+        const SkillInput({'personaId': 'p1', 'query': '搜索AI'}),
+        _noopContext(),
+      )) {
+        if (event is SkillTokenEvent) tokens.add(event.chunk);
+        if (event is SkillDoneEvent) doneResult = event.result;
+      }
+
+      // ReAct 路径应产出 processMessage 的结果，而非 modelManager.generateStream
+      expect(tokens.join(), contains('搜索到'));
+      expect(doneResult, isA<SkillSuccess>());
+      expect((doneResult as SkillSuccess).value['reply'], contains('搜索到'));
+    });
+  });
+}
+
+/// 带 ReAct 依赖的 AssistantService（CR-01 测试用）。
+AssistantService _buildReactService() {
+  final repo = _FakeAssistantSessionRepo();
+  final memory = InSessionMemoryStore(repo, sessionId: 's1');
+  final extRepo = _ReactFakeRepo();
+  final registry = NebulaServiceRegistry(extRepo);
+  final provider = NebulaToolProvider(
+    registry: registry,
+    approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+    repo: extRepo,
+  );
+  final adapter = _ReactFakeAdapter();
+  final runtime = _ReactFakeRuntime();
+  return AssistantService(
+    contextBuilder: const LlmContextBuilder(),
+    retriever: _FakeRagRetriever(),
+    memoryStore: memory,
+    modelManager: _StreamFakeModelManager(const Stream<String>.empty()),
+    sessionRepo: repo,
+    externalRepo: extRepo,
+    toolProvider: provider,
+    toolAdapter: adapter,
+    serviceRegistry: registry,
+    toolSelector: _AllSelector(),
+    llmRuntime: runtime,
+  );
+}
+
+class _NoopCodec implements GrpcCodec {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// ReAct Fake repo：listServices 返回一个服务，callService 返回结果。
+class _ReactFakeRepo extends ExternalQueryRepository {
+  _ReactFakeRepo() : super(_NoopCodec());
+  @override
+  Future<ListServicesResponse> listServices({
+    String? category,
+    bool onlyAvailable = false,
+    List<String>? ids,
+    String? searchKeyword,
+  }) async => ListServicesResponse(
+    services: [
+      ServiceDescriptor(
+        id: 'web_search',
+        name: '搜索',
+        description: '搜索互联网',
+        category: 'search',
+        inputSchemaJson: '{"type":"object"}',
+        outputSchemaJson: '{"type":"object"}',
+        riskLevel: RiskLevel.LOW,
+        version: '1.0.0',
+        requiresUserConsent: false,
+      ),
+    ],
+    cacheTtlSeconds: Int64(300),
+    versionHash: 'v1',
+  );
+
+  @override
+  Future<String> callService(String serviceId, String paramsJson) async =>
+      '{"formatted":"搜索到：AI"}';
+}
+
+class _ReactFakeAdapter implements LLMToolAdapter {
+  int parseCount = 0;
+  @override
+  List<Map<String, dynamic>> toProviderTools(List<NebulaService> services) =>
+      [{'prompt': '工具：${services.map((s) => s.skillId).join(',')}'}];
+
+  @override
+  Future<List<ToolCall>> parseToolCalls(
+    Stream<String> response, {
+    required SchemaNode outputSchema,
+  }) async {
+    await response.forEach((_) {});
+    final turn = parseCount;
+    parseCount++;
+    // 首轮返回工具调用，后续轮返回空（收敛）
+    return turn == 0
+        ? const [ToolCall(name: 'web_search', arguments: {'query': 'AI'})]
+        : const [];
+  }
+
+  @override
+  ToolResultMessage formatToolResult(ToolCall call, ToolResult result) =>
+      ToolResultMessage(toolName: call.name, output: result.output);
+}
+
+class _ReactFakeRuntime implements LlmRuntime {
+  int count = 0;
+  @override
+  bool get isLocal => true;
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) {
+    count++;
+    // 首轮返回工具调用，次轮收敛文本
+    return Stream.fromIterable([
+      if (count == 1) '{"tool":"svc_web_search","arguments":{"query":"AI"}}',
+      if (count > 1) '搜索到：AI',
+    ]);
+  }
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _AllSelector implements ToolSelector {
+  @override
+  List<NebulaService> select(List<NebulaService> services, String userIntent,
+          {int topK = 5}) =>
+      services;
 }

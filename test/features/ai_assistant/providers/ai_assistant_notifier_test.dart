@@ -8,6 +8,8 @@ import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart'
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
@@ -90,6 +92,23 @@ class _FakeTokenManager implements TokenManager {
   Future<void> saveToken(String t) async {}
   @override
   Future<void> saveUserId(int uid) async {}
+}
+
+/// Phase 10 ReAct：Fake LlmRuntime，generate 返回固定文本（快速收敛，不触发
+/// 真实 LLM 引擎推理）。
+class FakeLlmRuntime implements LlmRuntime {
+  @override
+  bool get isLocal => true;
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) => Stream.fromIterable(['测试回复']);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeExternalService implements ExternalServiceGateway {
