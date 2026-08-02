@@ -91,7 +91,7 @@ class InMemorySkillRegistry implements SkillRegistry {
 }
 
 /// [LlmRuntime] 空占位（注册表单测不需真实生成）。
-final class _NoopLlmRuntime implements LlmRuntime {
+final class _NoopLlmRuntime extends LlmRuntime {
   const _NoopLlmRuntime();
   @override
   Stream<String> generate({

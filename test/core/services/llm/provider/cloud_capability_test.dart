@@ -4,9 +4,7 @@ import 'package:nebula_flutter/core/services/llm/provider/anthropic_runtime.dart
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/custom_endpoint_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/custom_runtime.dart';
-import 'package:nebula_flutter/core/services/llm/provider/openai_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/openai_protocol.dart';
-import 'package:nebula_flutter/core/services/llm/provider/openai_runtime.dart';
 
 /// CLOUD-08 capability gate 能力位测试（Phase 8）：
 /// 各 Provider / Runtime 的 `supportsStructuredOutput` 取值符合预期。
@@ -18,8 +16,7 @@ void main() {
   );
 
   group('CloudProvider.supportsStructuredOutput', () {
-    test('OpenAI/Anthropic 原生应 true', () {
-      expect(const OpenAiProvider().supportsStructuredOutput, isTrue);
+    test('Anthropic 原生应 true（OpenAI 内置已删，chat/completions 形态走 Custom）', () {
       expect(const AnthropicProvider().supportsStructuredOutput, isTrue);
     });
 
@@ -40,8 +37,7 @@ void main() {
   });
 
   group('LlmRuntime.supportsStructuredOutput', () {
-    test('OpenAiRuntime/AnthropicRuntime 应 true', () {
-      expect(OpenAiRuntime(config).supportsStructuredOutput, isTrue);
+    test('AnthropicRuntime 应 true（OpenAiRuntime 已删）', () {
       expect(AnthropicRuntime(config).supportsStructuredOutput, isTrue);
     });
 

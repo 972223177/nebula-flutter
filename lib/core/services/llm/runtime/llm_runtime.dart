@@ -28,8 +28,85 @@ class ChatMessage {
   String toString() => 'ChatMessage($role: $content)';
 }
 
+/// 推理端点可用性（本地/云端统一语义）。
+///
+/// 取代各调用方自行 catch [OomException] / 读 [ModelManager.isReady] /
+/// [downloadedIds] 的本地独有维度——云端无对应概念，绝不伪造。UI 只问
+/// [LlmRuntime.checkStatus]，按 [LlmUnavailableReason] 维度引导。
+sealed class LlmEndpointStatus {
+  const LlmEndpointStatus();
+  const factory LlmEndpointStatus.available() = _Available;
+  const factory LlmEndpointStatus.unavailable(LlmUnavailableReason reason) =
+      _Unavailable;
+
+  /// 是否就绪可用。
+  bool get isAvailable;
+
+  /// 不可用原因；[isAvailable] 时为 null。
+  LlmUnavailableReason? get reason;
+}
+
+final class _Available extends LlmEndpointStatus {
+  const _Available();
+  @override
+  bool get isAvailable => true;
+  @override
+  LlmUnavailableReason? get reason => null;
+}
+
+final class _Unavailable extends LlmEndpointStatus {
+  final LlmUnavailableReason _reason;
+  const _Unavailable(this._reason);
+  @override
+  bool get isAvailable => false;
+  @override
+  LlmUnavailableReason? get reason => _reason;
+}
+
+/// 端点不可用原因（按「本地维度 / 云端维度」正交分类，互不冒充）。
+///
+/// 本地维度由 [LlamadartRuntime] 产出，云端维度由 [CustomRuntime] /
+/// [AnthropicRuntime] / [_PlaceholderCloudRuntime] 产出，两边永不交叉伪造。
+enum LlmUnavailableReason {
+  // ── 本地维度（云端永不产出）──
+  /// 未选默认 chat 模型。
+  noModelSelected,
+
+  /// 已选但未下载。
+  notDownloaded,
+
+  /// 加载期 OOM（[OomException] 收敛于此）。
+  insufficientMemory,
+
+  /// 引擎加载失败（非 OOM）。
+  loadError,
+
+  /// 模型扫描失败。
+  scanFailed,
+
+  // ── 云端维度（本地永不产出）──
+  /// apiKey 为空 / 未配置。
+  noApiKey,
+
+  /// endpoint 为空 / 非法（非 HTTPS）。
+  invalidEndpoint,
+
+  /// 配额/余额耗尽（运行时 429 可回填）。
+  quotaExceeded,
+
+  /// 网络不可达（运行时异常可回填）。
+  networkUnavailable,
+
+  /// 能力未实现（云端转发占位态，Phase 8/9/10 真实落地前）。与 [noApiKey] /
+  /// [invalidEndpoint] 等「配置缺失」维度区分——占位态并非用户配置问题，而是
+  /// 客户端该 runtime 尚未接线，[generate] 会抛 [UnsupportedError]。
+  notImplemented,
+}
+
 /// LLM 运行时接口。
 abstract class LlmRuntime {
+  /// const 构造，允许 `const` 子类（如测试空占位 [LlmRuntime]）使用。
+  const LlmRuntime();
   /// 流式生成：基于 [messages] 推理，返回增量文本块流。
   ///
   /// [outputSchema] 结构化输出契约（如 [SchemaObject]）；非空时实现应将其转
@@ -71,4 +148,34 @@ abstract class LlmRuntime {
   /// 回落 [IntentMapStrategy]，避免走 [LlmPlannerStrategy]（其用
   /// `outputSchema: planSchema`）时 `SchemaParser.parse` 对脏输出静默返回空计划。
   bool get supportsStructuredOutput => true;
+
+  /// 是否本地推理端点（默认 false = 云端）。用于 [SkillContext.resources] 兜底判定，
+  /// 避免调用方用 `is CustomRuntime` 类型判断（新增云端 runtime 时易漏）。
+  /// 本地 runtime（[LlamadartRuntime]）override 为 true。
+  bool get isLocal => false;
+
+  /// 统一就绪探测：本地→委托 ModelManager 判定；云端→key/endpoint 判定。纯探测不加载。
+  ///
+  /// 默认实现返回 available（适用于无需显式就绪判定的 runtime）；需精确维度的
+  /// runtime（如 [CustomRuntime]/[AnthropicRuntime] 的 key/endpoint 校验、
+  /// [LlamadartRuntime] 的本地就绪）override 之。
+  Future<LlmEndpointStatus> checkStatus() async =>
+      const LlmEndpointStatus.available();
+
+  /// 按需确保就绪：本地→ensureChatLoaded；云端→noop。默认 noop。
+  Future<void> ensureReady() async {}
+
+  /// 释放运行时持有的全部资源（对称于 [cancel]，但面向「端点切换 / Provider 销毁」）。
+  ///
+  /// 与 [cancel]（仅停止在途流）不同，本方法旨在**彻底交还资源**：
+  /// - 本地端点（[LlamadartRuntime]）：委托 [LocalLlmResourceManager] 释放原生引擎
+  ///   权重与 GPU/CPU 内存（引用计数归零才真正 dispose，兼容 AI 助手与智能回复
+  ///   共享本地模型的场景，不会误杀对端）。
+  /// - 云端端点（[CustomRuntime]/[AnthropicRuntime]）：取消在途请求 + 关闭 [Dio]
+  ///   连接池，释放 HTTP keep-alive 套接字与待处理请求。
+  /// - 占位端点（[CloudRuntime]）：noop（未持有真实资源）。
+  ///
+  /// 幂等：重复调用安全；已释放后调用快速 no-op（与 [cancel] 对称）。
+  /// 异常安全：实现内部 try/catch 记录 warning，不向上抛，避免阻断端点切换。
+  Future<void> releaseResources() async {}
 }

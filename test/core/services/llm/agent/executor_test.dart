@@ -46,7 +46,7 @@ class _CountingSkill extends Skill {
 }
 
 /// 最小空 [LlmRuntime]（测试不依赖真实生成）。
-final class _NoopLlmRuntime implements LlmRuntime {
+final class _NoopLlmRuntime extends LlmRuntime {
   const _NoopLlmRuntime();
   @override
   Stream<String> generate({

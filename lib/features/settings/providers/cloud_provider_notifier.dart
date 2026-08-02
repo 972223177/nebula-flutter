@@ -5,6 +5,7 @@ import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
 import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storage.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 
 /// Cloud Provider 配置状态（sealed，CLOUD-07）。
 sealed class CloudProviderState {
@@ -150,15 +151,6 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
 
 /// 配置元数据持久化 key（存 endpoint/model，不含 API Key）。
 const String kCloudProviderConfigsKey = 'cloud_provider_configs';
-
-/// Cloud Provider 注册表 Provider（全局共享）。
-final cloudProviderRegistryProvider = Provider<CloudProviderRegistry>((ref) {
-  return CloudProviderRegistry();
-});
-
-/// SecureProviderStorage Provider（全局共享）。
-final secureProviderStorageProvider =
-    Provider<SecureProviderStorage>((ref) => const SecureProviderStorage());
 
 /// Cloud Provider 配置 Notifier Provider。
 final cloudProviderNotifierProvider =

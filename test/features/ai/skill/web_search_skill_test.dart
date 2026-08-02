@@ -19,7 +19,7 @@ import 'package:nebula_flutter/core/services/llm/external/external_query_provide
 import 'package:nebula_flutter/features/ai/skill/web_search_skill.dart';
 
 /// 会抛错的 LlmRuntime：若被误调 generate 立即抛，反证 Skill 不触发 LLM。
-class _ThrowingLlmRuntime implements LlmRuntime {
+class _ThrowingLlmRuntime extends LlmRuntime {
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,

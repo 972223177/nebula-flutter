@@ -6,7 +6,7 @@ import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
 import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storage.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
-import 'package:nebula_flutter/features/settings/providers/cloud_provider_notifier.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/features/settings/ui/ai_providers_settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

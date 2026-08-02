@@ -61,7 +61,7 @@ SkillContext fakeContext({
     );
 
 /// 弱模型 Fake Runtime（supportsPlanning=false）。
-final class FakeWeakRuntime implements LlmRuntime {
+final class FakeWeakRuntime extends LlmRuntime {
   const FakeWeakRuntime();
   @override
   Stream<String> generate({
@@ -83,7 +83,7 @@ final class FakeWeakRuntime implements LlmRuntime {
 }
 
 /// 强模型且已规划实现 Fake Runtime（supportsPlanning && isPlanningImplemented）。
-final class FakeStrongRuntime implements LlmRuntime {
+final class FakeStrongRuntime extends LlmRuntime {
   final String planJson;
   FakeStrongRuntime(this.planJson);
 
@@ -112,7 +112,7 @@ final class FakeStrongRuntime implements LlmRuntime {
 ///
 /// C1 防误路由断言对象：generate 即便被误调也返回合法 plan，但 AgentHub 不应选
 /// LlmPlanner（应回落 IntentMap）。此处 generate 抛错以验证"绝不被调用"。
-final class FakeCloudRuntimePlaceholder implements LlmRuntime {
+final class FakeCloudRuntimePlaceholder extends LlmRuntime {
   const FakeCloudRuntimePlaceholder();
   @override
   Stream<String> generate({

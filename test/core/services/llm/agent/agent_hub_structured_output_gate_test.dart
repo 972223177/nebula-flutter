@@ -65,7 +65,7 @@ void main() {
 
 /// 强模型且已规划实现，但**不支持结构化输出**（模拟 Custom 弱模型忽略
 /// response_format）。generate 抛错以验证「绝不被 LlmPlanner 误调」。
-class _StrongNoStructuredRuntime implements LlmRuntime {
+class _StrongNoStructuredRuntime extends LlmRuntime {
   const _StrongNoStructuredRuntime();
 
   @override

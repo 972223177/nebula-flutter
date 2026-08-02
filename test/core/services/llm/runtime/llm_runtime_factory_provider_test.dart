@@ -3,14 +3,17 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storage.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/cloud_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/inference_channel.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llamadart_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime_factory.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
 
 /// 可控 Fake [LlmEngineChannel]：直接复用 [InferenceChannel] 的回放流模式，
 /// 不加载任何真实 GGUF 模型、不触碰原生推理后端。仅 [streamChat] 被覆写为
@@ -45,24 +48,30 @@ class FakeLlmEngineChannel extends LlmEngineChannel {
 void main() {
   late ProviderContainer container;
 
-  setUp(() {
-    // 覆写 llmEngineChannelProvider 为可控 Fake，不触发真实原生引擎初始化。
+  setUp(() async {
+    // §3.1 接通后 llmRuntimeFactoryProvider 依赖配置存储（SharedPreferences /
+    // SecureProviderStorage），测试容器需以内存版初始化，避免 PlatformException。
+    SharedPreferences.setMockInitialValues({});
     container = ProviderContainer(
       overrides: [
         llmEngineChannelProvider.overrideWithValue(FakeLlmEngineChannel()),
+        sharedPreferencesProvider
+            .overrideWithValue(await SharedPreferences.getInstance()),
+        secureProviderStorageProvider
+            .overrideWithValue(const SecureProviderStorage()),
       ],
     );
   });
 
   tearDown(() => container.dispose());
 
-  test('llmRuntimeFactoryProvider 返回 LlmRuntimeFactory 实例', () {
-    final factory = container.read(llmRuntimeFactoryProvider);
+  test('llmRuntimeFactoryProvider 返回 LlmRuntimeFactory 实例', () async {
+    final factory = await container.read(llmRuntimeFactoryProvider.future);
     expect(factory, isA<LlmRuntimeFactory>());
   });
 
-  test('llmRuntimeFactoryProvider.select(useCloud: false) 返回 LlamadartRuntime', () {
-    final factory = container.read(llmRuntimeFactoryProvider);
+  test('llmRuntimeFactoryProvider.select(useCloud: false) 返回 LlamadartRuntime', () async {
+    final factory = await container.read(llmRuntimeFactoryProvider.future);
     final local = factory.select(useCloud: false);
     // 验证注入的是真实的（Fake）LlamadartRuntime，而非无参构造出的 noop-channel 实例。
     expect(local, isA<LlamadartRuntime>());
@@ -70,7 +79,7 @@ void main() {
 
   test('llmRuntimeFactoryProvider 注入真实通道：generate 回放流且不抛 UnsupportedError',
       () async {
-    final factory = container.read(llmRuntimeFactoryProvider);
+    final factory = await container.read(llmRuntimeFactoryProvider.future);
     final local = factory.select(useCloud: false);
 
     // noop 通道会在 streamChat 抛 UnsupportedError；真实通道（此处为 Fake）应回放流。
@@ -84,9 +93,11 @@ void main() {
     expect(chunks, ['hello', ' world']);
   });
 
-  test('llmRuntimeFactoryProvider.select(useCloud: true) 返回 CloudRuntime', () {
-    final factory = container.read(llmRuntimeFactoryProvider);
+  test('llmRuntimeFactoryProvider.select(useCloud: true) 返回占位云端运行时', () async {
+    final factory = await container.read(llmRuntimeFactoryProvider.future);
     final cloud = factory.select(useCloud: true);
-    expect(cloud, isA<CloudRuntime>());
+    // 占位类为私有 (_PlaceholderCloudRuntime)，以 checkStatus=notImplemented 区分。
+    final status = await cloud.checkStatus();
+    expect(status.reason, LlmUnavailableReason.notImplemented);
   });
 }

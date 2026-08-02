@@ -14,7 +14,7 @@ import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
 /// Anthropic 云端 Runtime。
-class AnthropicRuntime implements LlmRuntime {
+class AnthropicRuntime extends LlmRuntime {
   final ProviderConfig _config;
   final Dio _dio;
   final CancelToken _cancelToken = CancelToken();
@@ -94,4 +94,24 @@ class AnthropicRuntime implements LlmRuntime {
   /// Anthropic Messages tools 强制结构化输出，保证干净 JSON。
   @override
   bool get supportsStructuredOutput => true;
+
+  @override
+  bool get isLocal => false;
+
+  @override
+  Future<LlmEndpointStatus> checkStatus() async {
+    // 云端端点：Anthropic 为内置 Provider，endpoint 默认 https，不做 scheme 强校验
+    // （与 AnthropicProvider 行为一致）；仅探测 apiKey 是否已配置。
+    if (_config.apiKey.trim().isEmpty) {
+      return const LlmEndpointStatus.unavailable(
+        LlmUnavailableReason.noApiKey,
+      );
+    }
+    return const LlmEndpointStatus.available();
+  }
+
+  @override
+  Future<void> ensureReady() async {
+    // 云端端点无需加载，noop。
+  }
 }

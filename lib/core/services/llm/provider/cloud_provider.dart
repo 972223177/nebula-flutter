@@ -11,15 +11,15 @@ library;
 
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 
-/// Provider 类型。
+/// Provider 类型（UI initialType 中转用；协议维度见 [ProviderProtocol]）。
+///
+/// OpenAI 内置已删（chat/completions 形态由 [ProviderProtocol.custom] 经
+/// [CustomEndpointProvider] 覆盖），故枚举不含 openai。
 enum ProviderType {
-  /// OpenAI（Structured Output，支持 response_format: json_schema）。
-  openai,
-
-  /// Anthropic（tool use，走 tools 字段）。
+  /// Anthropic（tool use，走 tools 字段；VPN 直连 Claude 入口）。
   anthropic,
 
-  /// 自定义端点（OpenAI-compatible，vLLM / Together 等）。
+  /// 自定义端点（OpenAI-compatible，DeepSeek / 智谱 / Qwen / vLLM 等）。
   custom,
 }
 
@@ -65,9 +65,14 @@ extension ProviderProtocolLabel on ProviderProtocol {
       };
 
   /// 协议 → providerId（映射到注册表）。
+  ///
+  /// OpenAI 内置已删（chat/completions 形态由 [CustomEndpointProvider] 覆盖），
+  /// 故 [responsesApi] / [chatCompletions] 均映射到 `'custom'`。
+  /// [anthropicMessages] 映射到 `'anthropic'`（AnthropicProvider 保留，VPN 直连
+  /// Claude 需其独立 `/messages` 实现）。
   String get providerId => switch (this) {
-        ProviderProtocol.responsesApi => 'openai',
-        ProviderProtocol.chatCompletions => 'openai',
+        ProviderProtocol.responsesApi => 'custom',
+        ProviderProtocol.chatCompletions => 'custom',
         ProviderProtocol.anthropicMessages => 'anthropic',
         ProviderProtocol.custom => 'custom',
       };

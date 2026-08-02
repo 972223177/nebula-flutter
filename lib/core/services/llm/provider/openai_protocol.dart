@@ -1,7 +1,8 @@
 /// OpenAI-compatible HTTP 协议共享逻辑（CLOUD-02/04）。
 ///
-/// 供 [OpenAiProvider] 与 [CustomEndpointProvider] 复用 `testConnection` /
-/// `listModels` 的 HTTP 实现，避免重复（规范：重复 ≥3 次抽到 core）。
+/// 供 [CustomEndpointProvider] 复用 `testConnection` / `listModels` 的 HTTP 实现，
+/// 以及 [extractOpenAiText] 响应解析（OpenAiProvider 已删，其 chat/completions
+/// 形态由 [CustomEndpointProvider] 覆盖），避免重复（规范：重复 ≥3 次抽到 core）。
 /// 统一使用 **dio**（已在 pubspec.yaml 声明），禁止引入 `http` 包。
 ///
 /// 本文件为纯 Dart，**不 import package:flutter**，**不引 AgentTracer**
@@ -120,4 +121,21 @@ Future<List<CloudModelInfo>> openAiListModels({
   } catch (_) {
     return const [];
   }
+}
+
+/// 解析 OpenAI chat completion 响应文本（供 [CustomRuntime] 复用）。
+///
+/// 从 `openai_runtime.dart` 迁移而来（OpenAiRuntime 删除后，此纯解析函数作为
+/// OpenAI-compatible 共享逻辑归入本协议文件）。对 `choices[].message.content`
+/// 取首个非空文本；结构不符返回 null。
+String? extractOpenAiText(Object? data) {
+  if (data is! Map<String, dynamic>) return null;
+  final choices = data['choices'] as List<dynamic>? ?? const [];
+  for (final choice in choices) {
+    if (choice is Map<String, dynamic>) {
+      final text = choice['message']?['content'];
+      if (text is String) return text;
+    }
+  }
+  return null;
 }

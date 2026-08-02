@@ -14,8 +14,14 @@ import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 /// 因此 [generate] 故意抛 [UnsupportedError]（设计意图，非 bug）：云端真实 API 属
 /// Phase 8/9/10 范畴，当前仅保留接口。
 ///
+/// [checkStatus] override 为 [LlmUnavailableReason.notImplemented]（取代默认
+/// `available()`），诚实声明「占位即不可用」——避免调用方用默认 available 门禁放行
+/// 一个必然崩溃 [generate] 的 runtime。对应类名由 `_UnconfiguredCloud` 改为
+/// `_PlaceholderCloudRuntime`，消除「未配置」语义误导（占位本质是能力未落地，而非
+/// 用户配置缺失）。
+///
 /// 本文件为纯 Dart，**不 import package:flutter**。
-class CloudRuntime implements LlmRuntime {
+class _PlaceholderCloudRuntime extends LlmRuntime {
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,
@@ -24,9 +30,9 @@ class CloudRuntime implements LlmRuntime {
     double temp = 0.3,
     double penalty = 1.2,
   }) {
-    // 故意抛错：CloudRuntime 为占位骨架，真实云端调用在 Phase 8/9/10 才落地。
+    // 故意抛错：占位骨架，真实云端调用在 Phase 8/9/10 才落地。
     throw UnsupportedError(
-      'CloudRuntime.generate() 未实现，Phase 8/9/10 才落地真实云端调用',
+      '_PlaceholderCloudRuntime.generate() 未实现，Phase 8/9/10 才落地真实云端调用',
     );
   }
 
@@ -50,4 +56,28 @@ class CloudRuntime implements LlmRuntime {
   /// 占位态无法保证结构化输出（真实规划未实现）。
   @override
   bool get supportsStructuredOutput => false;
+
+  @override
+  bool get isLocal => false;
+
+  @override
+  Future<LlmEndpointStatus> checkStatus() async =>
+      const LlmEndpointStatus.unavailable(LlmUnavailableReason.notImplemented);
+
+  @override
+  Future<void> ensureReady() async {
+    // 占位态无加载动作，noop。
+  }
+
+  @override
+  Future<void> releaseResources() async {
+    // 占位态未持有真实资源（Dio / 引擎），noop（与 [cancel]/[ensureReady] 一致）。
+  }
 }
+
+/// 占位云端 runtime 工厂（取代原 [CloudRuntime] 导出符号）。
+///
+/// 保留顶层函数而非导出类：调用方不应依赖具体占位类名（[CloudRuntime] 曾在
+/// §2.5 改名为 [_PlaceholderCloudRuntime] 以消「未配置」误导），统一经此工厂取得
+/// 占位实例。
+LlmRuntime createPlaceholderCloudRuntime() => _PlaceholderCloudRuntime();

@@ -60,6 +60,27 @@ void main() {
   });
 
   group('AnthropicRuntime', () {
+    group('checkStatus（LLM-ENDPOINT-COMPAT §2.4）', () {
+      test('apiKey 为空应返回 noApiKey', () async {
+        const emptyKey = ProviderConfig(
+          providerId: 'anthropic',
+          apiKey: '',
+          endpoint: 'https://api.anthropic.com/v1',
+          modelName: 'claude-3-5-sonnet',
+        );
+        final runtime = AnthropicRuntime(emptyKey);
+        final status = await runtime.checkStatus();
+        expect(status.isAvailable, isFalse);
+        expect(status.reason, equals(LlmUnavailableReason.noApiKey));
+      });
+
+      test('apiKey 已配置应返回 available', () async {
+        final runtime = AnthropicRuntime(config);
+        final status = await runtime.checkStatus();
+        expect(status.isAvailable, isTrue);
+      });
+    });
+
     test('generate 应拼接 Messages API 请求并产出文本', () async {
       final adapter = FakeDioAdapter(
         handler: (_) async => (

@@ -5,6 +5,7 @@ import 'package:llamadart/llamadart.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_to_grammar.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/inference_channel.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 
 /// 本地 LLM 运行时（RUNTIME-01 实现）。
@@ -18,7 +19,7 @@ import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 ///
 /// 本文件为纯 Dart（仅依赖 llamadart 的类型与抽象通道），**不 import
 /// package:flutter**。
-class LlamadartRuntime implements LlmRuntime {
+class LlamadartRuntime extends LlmRuntime {
   final InferenceChannel _channel;
 
   /// 内部订阅（cancel 时取消），避免孤立流在超时后抛未捕获异常。
@@ -27,8 +28,16 @@ class LlamadartRuntime implements LlmRuntime {
   /// 当前返回的 [StreamController]（cancel 时关闭，通知消费者流结束）。
   StreamController<String>? _controller;
 
+  /// 本地资源管理者（[ModelManager] 包装）。[releaseResources] 委托其引用计数
+  /// 释放原生引擎；为 null 时退化为 noop（测试 Fake Channel 或无需释放的场景）。
+  final LocalLlmResourceManager? _resourceManager;
+
   /// 注入推理通道（默认真实 [LlmEngineChannel]，测试注入 Fake）。
-  LlamadartRuntime(this._channel);
+  /// [resourceManager] 可选：传入后 [releaseResources] 会释放本地引擎权重。
+  LlamadartRuntime(
+    this._channel, {
+    this._resourceManager,
+  });
 
   /// 生成流式输出（非重入：连续两次调用会覆盖 [_sub]，前一次订阅泄漏且无法
   /// 被 [cancel] 取消）。当前由 [ModelManager] 单推理队列串行化；若作为独立运行时
@@ -106,6 +115,40 @@ class LlamadartRuntime implements LlmRuntime {
   /// 本地 GBNF 在采样层强约束，保证结构化输出干净 JSON。
   @override
   bool get supportsStructuredOutput => true;
+
+  @override
+  bool get isLocal => true;
+
+  @override
+  Future<LlmEndpointStatus> checkStatus() async {
+    // 本地端点：[LlamadartRuntime] 由 [ModelManager] 在模型加载后创建并持有
+    // [InferenceChannel]，其存在即代表本地引擎通道可用；「未下载/内存不足/扫描失败」
+    // 等本地维度由 UI 层 [_tryAutoLoadChatModel] 精确引导（依赖 Riverpod notifier），
+    // core 层不耦合 feature 层，故此处不伪造这些维度，统一返回 available。
+    return const LlmEndpointStatus.available();
+  }
+
+  @override
+  Future<void> ensureReady() async {
+    // 本地端点加载由上层 [ModelManager] 负责，此处 noop。
+  }
+
+  @override
+  Future<void> releaseResources() async {
+    // 本地端点：委托 [LocalLlmResourceManager] 引用计数释放原生引擎权重与
+    // GPU/CPU 内存。走 unload（引用递减，归零才 dispose）而非 forceUnload，
+    // 以兼容 AI 助手与智能回复共享本地模型的场景，不会误杀对端。
+    // 未注入 manager 时退化为 noop（测试 Fake 通道）。
+    final manager = _resourceManager;
+    if (manager == null) return;
+    try {
+      await manager.dispose();
+    } catch (e, st) {
+      // 释放失败不阻断端点切换，仅记录。
+      // ignore: avoid_print
+      print('[LlamadartRuntime] releaseResources 失败：$e\n$st');
+    }
+  }
 
   /// 将本地角色名映射为 llamadart 枚举（未知角色回退 user）。
   LlamaChatRole _role(String role) => switch (role) {
