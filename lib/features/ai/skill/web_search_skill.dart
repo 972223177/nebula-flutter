@@ -17,6 +17,9 @@ import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 class WebSearchSkill extends Skill {
   final ExternalQueryProvider _provider;
 
+  /// 日志 / tracer 中暴露的查询词最大长度（WR-05 脱敏，防敏感原文落盘）。
+  static const int _redactMaxLength = 64;
+
   // ignore: prefer_initializing_formals - 命名参数 + 私有字段，保持公共 API 清晰。
   WebSearchSkill({required ExternalQueryProvider provider}) : _provider = provider;
 
@@ -63,18 +66,25 @@ class WebSearchSkill extends Skill {
 
   @override
   Future<SkillResult> execute(SkillInput input, SkillContext ctx) async {
+    // WR-04：调用前对查询词消毒（去控制字符 + 截断），避免注入控制序列
+    // 到 call_service（T-09-01 prompt injection 客户端第一道防线；服务端仍有净化）。
+    final rawQuery = input.getStringOrNull('query') ?? '';
+    final query = _sanitizeQuery(rawQuery);
+
     final span = SkillTracer(ctx.tracer).start(
       name,
       version: version,
       input: {
-        'query': input.getStringOrNull('query'),
+        // WR-05：tracer 记录脱敏后的查询词（截断至 _redactMaxLength），
+        // 防敏感原文完整落盘（trace 持久化场景）。
+        'query': _redact(query),
         'max_results': input.getOrNull<num>('max_results'),
         'search_type': input.getStringOrNull('search_type'),
       },
     );
     try {
       final result = await _provider.query('web_search', {
-        'query': input.getString('query'),
+        'query': query,
         if (input.getOrNull<num>('max_results') != null)
           'max_results': input.getOrNull<num>('max_results')!.toInt().clamp(1, 10),
         if (input.getStringOrNull('search_type') != null)
@@ -86,5 +96,26 @@ class WebSearchSkill extends Skill {
       span.fail(e);
       return SkillFailure('搜索失败: $e', e);
     }
+  }
+
+  // ═══ 私有 — 输入消毒 / 脱敏 ═══
+
+  /// 消毒查询词：去控制字符 + trim + 长度上限（WR-04）。
+  /// 保守策略：不拒绝空查询（由 provider / 服务端兜底），仅净化。
+  static String _sanitizeQuery(String input) {
+    final noControl = input.replaceAll(
+      RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'),
+      '',
+    );
+    final trimmed = noControl.trim();
+    return trimmed.length > _redactMaxLength
+        ? trimmed.substring(0, _redactMaxLength)
+        : trimmed;
+  }
+
+  /// 脱敏查询词（WR-05）：截断至 [_redactMaxLength]，供 tracer / 日志使用。
+  static String _redact(String input) {
+    if (input.length <= _redactMaxLength) return input;
+    return '${input.substring(0, _redactMaxLength)}…[truncated ${input.length}]';
   }
 }
