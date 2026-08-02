@@ -192,5 +192,15 @@ void main() {
       expect(props.containsKey('search_type'), isTrue);
       expect((schema['required'] as List).contains('query'), isTrue);
     });
+
+    test('outputSchema items 字段类型与实现 List<Map> 一致（WR-02，非 SchemaString）', () {
+      final skill = WebSearchSkill(provider: _FakeExternalQueryProvider());
+      final output = skill.outputSchema;
+      expect(output, isA<SchemaObject>());
+      final itemsField = (output as SchemaObject).properties['items'];
+      expect(itemsField, isNotNull, reason: 'outputSchema 应声明 items 字段');
+      expect(itemsField!.node, isNot(isA<SchemaString>()),
+          reason: 'items 实际返回 List<Map>，声明为 String 会误导消费方');
+    });
   });
 }

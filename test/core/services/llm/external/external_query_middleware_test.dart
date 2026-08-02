@@ -202,4 +202,92 @@ void main() {
       expect(provider.queryCallCount, 1);
     });
   });
+
+  group('ExternalQueryMiddleware implements ExternalQueryProvider', () {
+    test('query() 委托 call()，相同 params 二次 query 命中缓存，Provider.query 只调一次', () async {
+      final provider = _FakeExternalQueryProvider();
+      final middleware = ExternalQueryMiddleware(provider);
+
+      final params = {'query': 'flutter'};
+      final r1 = await middleware.query('web_search', params);
+      final r2 = await middleware.query('web_search', params);
+
+      expect(provider.queryCallCount, 1, reason: 'query() 应复用 call() 缓存保护');
+      expect(r1.formatted, r2.formatted);
+    });
+
+    test('query() 超限抛 RateLimitException（继承限流保护）', () async {
+      final provider = _FakeExternalQueryProvider();
+      final middleware = ExternalQueryMiddleware(
+        provider,
+        rateLimitPerMinute: 2, // 测试用 2 次/分钟
+      );
+
+      await middleware.query('web_search', {'query': 'q0'});
+      await middleware.query('web_search', {'query': 'q1'});
+      // 第 3 次应抛 RateLimitException
+      await expectLater(
+        middleware.query('web_search', {'query': 'q2'}),
+        throwsA(isA<RateLimitException>()),
+      );
+    });
+
+    test('query() 超时抛 NetworkException(requestTimeout)（继承超时保护）', () async {
+      final provider = _FakeExternalQueryProvider();
+      final middleware = ExternalQueryMiddleware(
+        provider,
+        timeout: const Duration(milliseconds: 100),
+      );
+
+      provider.hangNextQuery(); // 挂起模拟慢请求
+
+      await expectLater(
+        middleware.query('web_search', {'query': 'slow'}),
+        throwsA(
+          isA<NetworkException>().having(
+            (e) => e.code,
+            'code',
+            GrpcErrorCode.requestTimeout,
+          ),
+        ),
+      );
+    });
+
+    test('query() 已取消 token 不调裸 Provider（继承取消保护）', () async {
+      final provider = _FakeExternalQueryProvider();
+      final middleware = ExternalQueryMiddleware(provider);
+
+      await expectLater(
+        middleware.call('web_search', {'query': 'x'}, cancelToken: _CanceledToken()),
+        throwsStateError,
+      );
+      expect(provider.queryCallCount, 0);
+    });
+
+    test('query() 后 id/name/category/mode/healthCheck 透传自被包裹 provider', () async {
+      final provider = _FakeExternalQueryProvider();
+      final middleware = ExternalQueryMiddleware(provider);
+
+      expect(middleware.id, provider.id);
+      expect(middleware.name, provider.name);
+      expect(middleware.category, provider.category);
+      expect(middleware.mode, provider.mode);
+
+      final health = await middleware.healthCheck();
+      expect(health.ok, isTrue);
+    });
+  });
+
+  group('ExternalQueryMiddleware 缓存 key 规范化 (WR-04)', () {
+    test('插入序不同但逻辑等价的 params 命中同一缓存，Provider.query 只调一次', () async {
+      final provider = _FakeExternalQueryProvider();
+      final middleware = ExternalQueryMiddleware(provider);
+
+      final r1 = await middleware.call('web_search', {'a': 1, 'b': 2});
+      final r2 = await middleware.call('web_search', {'b': 2, 'a': 1});
+
+      expect(provider.queryCallCount, 1, reason: '插入序无关的等价 params 应命中同一缓存 key');
+      expect(r1.formatted, r2.formatted);
+    });
+  });
 }
