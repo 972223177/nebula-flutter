@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
+import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
+import 'package:nebula_flutter/core/services/llm/provider/default_model_selector.dart';
+import 'package:nebula_flutter/core/services/llm/provider/default_model_selector_notifier.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
@@ -14,7 +17,9 @@ import 'package:nebula_flutter/features/settings/ui/provider_error_hint.dart';
 /// 单个 Cloud Provider 卡片（CLOUD-07 / D-11）。
 ///
 /// header（logo + name + 连接状态点）+ 详情（模型 / 端点）+ Actions
-/// （管理 / 测试连接 / 删除）。删除按钮仅对 Custom（[isBuiltin] 判定）可见。
+/// （设为默认 / 管理 / 测试连接 / 删除）。删除按钮仅对 Custom（[isBuiltin]
+/// 判定）可见；「设为默认」标记该 Provider 为正式生效的云端端点
+/// （写入 [DefaultModelSelector.cloudProviderId]，[specificCloud] 模式实际出口）。
 class ProviderCard extends ConsumerWidget {
   final CloudProvider provider;
   final bool isBuiltin;
@@ -25,7 +30,13 @@ class ProviderCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = Theme.of(context).extension<AuroraColors>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
     final cardColor = colors?.seedDeep.withValues(alpha: 0.08);
+    final selector = ref.watch(defaultModelSelectorProvider);
+    final registry = ref.watch(cloudProviderRegistryProvider);
+    final isDefault =
+        selector.mode == ModelSelectionMode.specificCloud &&
+        selector.cloudProviderId == provider.id;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
       decoration: BoxDecoration(
@@ -33,6 +44,12 @@ class ProviderCard extends ConsumerWidget {
             ? cardColor
             : Theme.of(context).colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(12),
+        border: isDefault
+            ? Border.all(
+                color: isDark ? colors!.aurora : scheme.primary,
+                width: 1.5,
+              )
+            : null,
       ),
       child: NebulaListTile(
         backgroundColor: Colors.transparent,
@@ -41,7 +58,53 @@ class ProviderCard extends ConsumerWidget {
         leading: _ProviderLogo(provider: provider),
         title: Text(provider.name),
         subtitle: Text(_displayEndpoint(ref, provider)),
-        trailing: _CardActions(provider: provider, isBuiltin: isBuiltin),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isDefault)
+              Padding(
+                padding: const EdgeInsets.only(right: AppSpacing.sm),
+                child: Icon(
+                  Icons.check_circle,
+                  size: 18,
+                  color: isDark ? colors?.aurora : scheme.primary,
+                ),
+              )
+            else
+              _SetDefaultButton(provider: provider, registry: registry),
+            _CardActions(provider: provider, isBuiltin: isBuiltin),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 「设为默认」入口：点击将此 Provider 标记为正式生效的云端端点。
+///
+/// 调用 [DefaultModelSelectorNotifier.setCloudTarget]，同时把模式切到
+/// [ModelSelectionMode.specificCloud] 并写入 [DefaultModelSelector.cloudProviderId]
+/// + 已保存的 modelName，使 [activeLlmRuntimeProvider] 真正路由到该 Provider。
+class _SetDefaultButton extends ConsumerWidget {
+  final CloudProvider provider;
+  final CloudProviderRegistry registry;
+
+  const _SetDefaultButton({required this.provider, required this.registry});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    return TextButton(
+      onPressed: () {
+        final modelName = registry.configFor(provider.id)?.modelName ?? '';
+        ref
+            .read(defaultModelSelectorProvider.notifier)
+            .setCloudTarget(provider.id, modelName);
+        TopNotification.showSuccess('已启用 ${provider.name}');
+      },
+      child: Text(
+        '设为默认',
+        style: TextStyle(color: scheme.primary),
       ),
     );
   }

@@ -228,6 +228,12 @@ final activeLlmRuntimeProvider = FutureProvider<LlmRuntime>((ref) async {
 
   final resolved = selector.resolve(factory.local, factory.cloud);
   ref.read(_previousRuntimeProvider.notifier).setPrevious(resolved);
+  // 路由决策埋点：记录本次推理实际走本地还是云端（含模式与激活 Provider）。
+  _log.info(
+    '推理路由解析: mode=${selector.mode.name} '
+    'runtime=${resolved.isLocal ? "local" : "cloud"} '
+    'cloudId=${selector.cloudProviderId ?? "none"}',
+  );
   return resolved;
 });
 

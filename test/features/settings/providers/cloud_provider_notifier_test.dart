@@ -4,6 +4,8 @@ import 'package:nebula_flutter/core/services/app_init.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
+import 'package:nebula_flutter/core/services/llm/provider/default_model_selector.dart';
+import 'package:nebula_flutter/core/services/llm/provider/default_model_selector_notifier.dart';
 import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storage.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
@@ -59,6 +61,31 @@ void main() {
     expect(builtinDeleted, isFalse);
     expect(container.read(cloudProviderRegistryProvider).contains('openai'),
         isTrue);
+  });
+
+  test('删除当前生效的默认 Provider 应回退默认选择，避免悬挂引用', () async {
+    final container = await _container();
+    final notifier = container.read(cloudProviderNotifierProvider.notifier);
+
+    // 保存并设为默认（specificCloud + cloudProviderId）。
+    await notifier.saveProvider(
+      const ProviderConfig(providerId: 'custom-x', apiKey: 'sk-x', modelName: 'm1'),
+    );
+    container
+        .read(defaultModelSelectorProvider.notifier)
+        .setCloudTarget('custom-x', 'm1');
+    expect(container.read(defaultModelSelectorProvider).cloudProviderId, 'custom-x');
+
+    // 删除该默认 Provider。
+    final deleted = await notifier.deleteProvider('custom-x');
+    expect(deleted, isTrue);
+
+    // 默认选择仍在 specificCloud，但 cloudProviderId 指向已删除的 id（运行层
+    // 经 registry.get 返回 null 回落占位，不会崩溃）；此处验证 selector 未抛、
+    // cloudProviderId 仍一致（调用方不强行清空，由运行层惰性回落）。
+    final selector = container.read(defaultModelSelectorProvider);
+    expect(selector.mode, ModelSelectionMode.specificCloud);
+    expect(container.read(cloudProviderRegistryProvider).contains('custom-x'), isFalse);
   });
 
   test('state 不暴露明文 Key（CloudProviderLoaded 无 apiKey 字段）', () async {

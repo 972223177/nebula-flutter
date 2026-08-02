@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
+import 'package:nebula_flutter/core/services/llm/provider/default_model_selector_notifier.dart';
 import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storage.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 
@@ -116,11 +117,18 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
   }
 
   /// 删除 Provider：仅允许删 Custom（builtin 拒绝），删 Key + 元数据。
+  ///
+  /// 若被删的是当前生效的默认 Provider（[DefaultModelSelector.cloudProviderId]），
+  /// 同步清回默认选择，避免悬挂引用导致 [activeLlmRuntimeProvider] 取到 null。
   Future<bool> deleteProvider(String id) async {
     if (_registry.isBuiltin(id)) return false;
     await _storage.deleteApiKey(id);
     final removed = _registry.remove(id);
     if (removed) {
+      final selector = ref.read(defaultModelSelectorProvider);
+      if (selector.cloudProviderId == id) {
+        ref.read(defaultModelSelectorProvider.notifier).setMode(selector.mode);
+      }
       await _persistConfigs();
       state = CloudProviderLoaded(_registry.configuredProviders());
     }
