@@ -27,7 +27,9 @@ class OpenAiToolAdapter implements LLMToolAdapter {
       return {
         'type': 'function',
         'function': {
-          'name': s.skillId, // svc_<id>（命名空间铁律）
+          // 工具名用原始 serviceId（不带 svc_ 前缀，与 executeToolCall 的
+          // 'svc_${call.name}' prepend 约定一致 —— CR-01b 双重前缀修复）。
+          'name': s.serviceId,
           'description': s.description,
           'parameters': s.inputSchema.toJsonSchema(),
         },

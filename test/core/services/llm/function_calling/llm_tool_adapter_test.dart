@@ -63,7 +63,8 @@ void main() {
       expect(tools, hasLength(2));
       expect(tools.first['type'], 'function');
       final fn = tools.first['function'] as Map;
-      expect(fn['name'], 'svc_web_search', reason: '工具名来自服务动态生成');
+      // CR-01b：工具名用原始 serviceId（不带 svc_ 前缀，executeToolCall prepend）
+      expect(fn['name'], 'web_search', reason: '工具名来自服务动态生成');
       expect(fn['parameters'], contains('type'));
     });
 
@@ -72,7 +73,7 @@ void main() {
       final tools = adapter.toProviderTools(services);
 
       expect(tools, hasLength(2));
-      expect(tools.first['name'], 'svc_web_search');
+      expect(tools.first['name'], 'web_search');
       expect(tools.first['input_schema'], contains('type'));
     });
 
@@ -81,8 +82,8 @@ void main() {
       final tools = adapter.toProviderTools(services);
 
       final prompt = tools.first['prompt'] as String;
-      expect(prompt, contains('svc_web_search'));
-      expect(prompt, contains('svc_weather'));
+      expect(prompt, contains('web_search'));
+      expect(prompt, contains('weather'));
     });
   });
 

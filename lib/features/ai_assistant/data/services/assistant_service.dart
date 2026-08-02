@@ -590,8 +590,9 @@ class AssistantService {
   /// `{"tool":"<id>","arguments":{...}}`（GBNF），tool 枚举当前注入的服务 id。
   /// 无可用服务时返回 null（不约束，直接文本回复）。
   static SchemaNode? _buildToolCallSchema(List<NebulaService> services) {
-    // skillId 为 String?，过滤非 null（避免 SchemaEnum 收 null）
-    final ids = services.map((s) => s.skillId).whereType<String>().toList();
+    // 工具调用名用原始 serviceId（不带 svc_ 前缀，与 executeToolCall 的
+    // 'svc_${call.name}' prepend 约定一致 —— CR-01b 双重前缀修复）。
+    final ids = services.map((s) => s.serviceId).toList();
     if (ids.isEmpty) return null;
     return SchemaObject(
       properties: {

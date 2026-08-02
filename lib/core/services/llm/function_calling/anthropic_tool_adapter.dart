@@ -26,7 +26,8 @@ class AnthropicToolAdapter implements LLMToolAdapter {
   List<Map<String, dynamic>> toProviderTools(List<NebulaService> services) {
     return services.map((s) {
       return {
-        'name': s.skillId,
+        // 工具名用原始 serviceId（CR-01b 双重前缀修复）
+        'name': s.serviceId,
         'description': s.description,
         'input_schema': s.inputSchema.toJsonSchema(),
       };

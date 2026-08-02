@@ -41,7 +41,8 @@ class LocalToolAdapter implements LLMToolAdapter {
     final buf = StringBuffer('可用工具：\n');
     for (final s in services) {
       buf
-        ..writeln('- ${s.skillId}: ${s.description}')
+        // 工具名用原始 serviceId（CR-01b 双重前缀修复）
+        ..writeln('- ${s.serviceId}: ${s.description}')
         ..writeln('  input_schema: ${jsonEncode(s.inputSchema.toJsonSchema())}');
     }
     buf.writeln('如需调用工具，请输出 JSON：{"tool":"<id>","arguments":{...}}');
