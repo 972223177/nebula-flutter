@@ -389,6 +389,34 @@ void main() {
       expect(out, contains('晴'));
       expect(out, contains('结果X'));
     });
+
+    test('WR-01: SEARCH 空串（配额耗尽）返回配额提示，不静默吞掉', () async {
+      // 契约：webSearch 返回 ''（code 1600 配额耗尽）表示配额提示。空串非 null，
+      // 旧代码直接返回空串导致配额告警被吞掉；修复后应返回「免费配额已用完」提示。
+      final tools = ToolRegistry([
+        ExternalServiceTool(
+            FakeExternalServiceRepository(search: ''), 'SEARCH'),
+      ]);
+      final svc = _buildService(tools: tools);
+
+      final out = await svc.runTools('[SEARCH:flutter]');
+
+      expect(out, contains('免费配额已用完'));
+      expect(out, isNot('[SEARCH:flutter]'));
+    });
+
+    test('WR-01: SEARCH null（查询失败）返回失败提示', () async {
+      // 契约：webSearch 返回 null 表示查询失败，应返回「查询失败」提示。
+      final tools = ToolRegistry([
+        ExternalServiceTool(
+            FakeExternalServiceRepository(search: null), 'SEARCH'),
+      ]);
+      final svc = _buildService(tools: tools);
+
+      final out = await svc.runTools('[SEARCH:flutter]');
+
+      expect(out, contains('查询失败'));
+    });
   });
 
   group('AssistantService buildRequest maxTokens 钳制 (WR-02)', () {

@@ -39,6 +39,8 @@ import 'package:nebula_flutter/features/model_management/providers/model_provide
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
+import 'package:nebula_flutter/core/services/llm/external/external_query_providers.dart'
+    show externalQueryMiddlewareProvider;
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart'
     show ExternalServiceGateway, externalServiceRepositoryProvider;
 import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
@@ -231,6 +233,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         resources: ref.read(localLlmResourceManagerProvider),
         approval: ref.read(approvalManagerProvider),
         tracer: _tracer,
+        // GAP G2 接线：注入 middleware-wrapped provider（非裸 externalQueryProvider），
+        // 使 WebSearchSkill/WeatherSkill 注册进 live SkillRegistry，middleware 保护
+        // （缓存/限流/超时/取消）作用于 live 外部查询链路（gaps #1/#2/#3）。
+        externalQuery: ref.watch(externalQueryMiddlewareProvider),
       );
 
       // 当前人格：SP 持久化（key 切换为 persona id），默认取内置 default
@@ -677,6 +683,11 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
           // 已有 scan 在跑，等它完成（避免并发 scan 重置 state）
           // Notifier 内 ref.listen 永久监听，用 Completer 一次性 await 后 listener 仍注册但 noop
           final c = Completer<void>();
+          // WR-03 核验结论：Notifier 的 `ref` 类型为 `Ref`，Riverpod 3.3.2 中
+          // `Ref` 只有 `listen`（含 fireImmediately），**无 `listenManual`**
+          // （`listenManual` 仅存在于 widget 的 `BaseWidgetRef`）。本处
+          // `ref.listen(..., fireImmediately: false)` 是 Notifier Ref 在 build 外
+          // 监听的正确用法，不会抛 UnsupportedError（WR-03 为对 widget-Ref 规则的误套）。
           ref.listen<ModelScanState>(
             modelScanNotifierProvider,
             (_, next) {

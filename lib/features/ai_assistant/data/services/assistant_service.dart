@@ -75,7 +75,12 @@ class ExternalServiceTool implements AssistantTool {
           return out ?? '[$_markerName: 查询失败]';
         case 'SEARCH':
           final out = await _repo.webSearch(arg);
-          return out ?? '[$_markerName: 查询失败]';
+          // WR-01：webSearch 契约「null 表示查询失败、''（code 1600 配额耗尽）表示
+          // 配额提示」。空串非 null，须显式处理避免静默吞掉配额告警（D-02 零破坏：
+          // 只改工具展示层，不改 ExternalServiceGateway 的 null/'' 返回契约）。
+          if (out == null) return '[$_markerName: 查询失败]';
+          if (out.isEmpty) return '[$_markerName: 免费配额已用完，请稍后再试]';
+          return out;
         default:
           return '[$_markerName: 未注册]';
       }
