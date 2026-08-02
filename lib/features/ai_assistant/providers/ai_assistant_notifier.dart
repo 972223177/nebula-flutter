@@ -39,7 +39,7 @@ import 'package:nebula_flutter/features/model_management/providers/model_provide
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
-import 'package:nebula_flutter/features/ai_assistant/data/services/external_service_repository.dart'
+import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart'
     show ExternalServiceGateway, externalServiceRepositoryProvider;
 import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_service.dart';

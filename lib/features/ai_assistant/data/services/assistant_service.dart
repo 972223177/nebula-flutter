@@ -9,7 +9,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memo
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/character_role.dart';
-import 'package:nebula_flutter/features/ai_assistant/data/services/external_service_repository.dart';
+import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
 
 /// 工具调用参数（从助手回复中的标记解析得到）。

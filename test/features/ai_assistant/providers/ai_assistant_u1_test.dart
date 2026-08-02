@@ -7,7 +7,7 @@ import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
     show modelManagerProvider;
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
-import 'package:nebula_flutter/features/ai_assistant/data/services/external_service_repository.dart'
+import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart'
     show ExternalServiceGateway, externalServiceRepositoryProvider;
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'

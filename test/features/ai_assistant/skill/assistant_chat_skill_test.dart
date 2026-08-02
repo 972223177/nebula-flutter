@@ -15,7 +15,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memo
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_service.dart';
-import 'package:nebula_flutter/features/ai_assistant/data/services/external_service_repository.dart';
+import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
 import 'package:nebula_flutter/features/ai_assistant/skill/assistant_chat_skill.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';

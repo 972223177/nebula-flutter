@@ -25,7 +25,7 @@ class _FakeProvider implements ExternalQueryProvider {
 
   @override
   Future<ExternalQueryResult> query(String serviceId, Map<String, dynamic> params) async {
-    return ExternalQueryResult(formatted: 'result', items: const []);
+    return const ExternalQueryResult(formatted: 'result');
   }
 
   @override
