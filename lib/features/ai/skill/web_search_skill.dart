@@ -46,7 +46,17 @@ class WebSearchSkill extends Skill {
   SchemaSchema get outputSchema => const SchemaObject(
     properties: {
       'formatted': SchemaField(SchemaString(), required: true),
-      'items': SchemaField(SchemaString(), description: '结构化条目列表'),
+      // WR-02：items 实际返回 List<Map>（title/snippet/url），声明为 String 会误导
+      // 消费方。schema 体系无 List 节点，故用 SchemaObject 描述单条结构化条目，
+      // 并在 description 注明「List<Map>」，使 schema 与 execute 返回值类型一致。
+      'items': SchemaField(
+        SchemaObject(properties: {
+          'title': SchemaField(SchemaString()),
+          'snippet': SchemaField(SchemaString()),
+          'url': SchemaField(SchemaString()),
+        }),
+        description: '结构化条目列表（List<Map>，每项含 title/snippet/url）',
+      ),
     },
     required: ['formatted'],
   );

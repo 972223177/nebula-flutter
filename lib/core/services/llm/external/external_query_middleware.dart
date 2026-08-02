@@ -10,6 +10,7 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
@@ -42,8 +43,17 @@ class _RateBucket {
   }
 }
 
-/// 外部查询中间件。
-class ExternalQueryMiddleware {
+/// 外部查询中间件（实现 [ExternalQueryProvider]）。
+///
+/// 包裹裸 [ExternalQueryProvider] 上层，为外部查询提供缓存/限流/超时/取消保护。
+/// 作为 [ExternalQueryProvider] 注入 AgentHub（经 `externalQueryMiddlewareProvider`），
+/// 使两 Skill（WebSearchSkill/WeatherSkill）走 middleware-wrapped provider 统一
+/// 进入 live 链路，保护生效（GAP G2 接线）。
+///
+/// [query] 为 [ExternalQueryProvider] 适配器：委托 [call] 复用全部保护，
+/// **不重复实现任何保护逻辑**（纪律 3）；[id]/[name]/[category]/[mode]/
+/// [healthCheck] 透传自被包裹 provider。
+class ExternalQueryMiddleware implements ExternalQueryProvider {
   final ExternalQueryProvider _provider;
 
   /// 缓存 TTL（默认 5 分钟）。
@@ -82,7 +92,7 @@ class ExternalQueryMiddleware {
     Map<String, dynamic> params, {
     CancellationToken? cancelToken,
   }) async {
-    final cacheKey = '$serviceId:${jsonEncode(params)}';
+    final cacheKey = _cacheKey(serviceId, params);
 
     // 1. 缓存命中且未过期 → 直接返回
     final cached = _cache[cacheKey];
@@ -120,4 +130,34 @@ class ExternalQueryMiddleware {
     _cache[cacheKey] = _CacheEntry(result, DateTime.now());
     return result;
   }
+
+  // ═══ 公开 API — ExternalQueryProvider 适配器 ═══
+
+  /// ExternalQueryProvider 适配器：委托 [call] 复用全部保护
+  /// （缓存/限流/超时/取消），不重复实现任何保护逻辑。
+  @override
+  Future<ExternalQueryResult> query(String serviceId, Map<String, dynamic> params) =>
+      call(serviceId, params);
+
+  @override
+  String get id => _provider.id;
+
+  @override
+  String get name => _provider.name;
+
+  @override
+  String get category => _provider.category;
+
+  @override
+  ExternalQueryMode get mode => _provider.mode;
+
+  @override
+  Future<TestResult> healthCheck() => _provider.healthCheck();
+
+  // ═══ 私有 — 缓存 key 生成 ═══
+
+  /// 规范化缓存 key：params 用 [SplayTreeMap] 按键排序后 [jsonEncode]，
+  /// 使逻辑等价但插入序不同的 params 命中同一 key（WR-04）。
+  String _cacheKey(String serviceId, Map<String, dynamic> params) =>
+      '$serviceId:${jsonEncode(SplayTreeMap<String, dynamic>.from(params))}';
 }
