@@ -140,16 +140,6 @@ final secureProviderStorageProvider = Provider<SecureProviderStorage>((ref) {
   return const SecureProviderStorage();
 });
 
-/// Skill 推理入口的本地运行时（保留向后兼容，keepAlive 长活）。
-///
-/// 包装 [LlmEngineChannel] 为 [LlmRuntime]，供既有 Skill 经 [SkillContext.llm]
-/// 调用 [LlmRuntime.generate]。不注入 [LocalLlmResourceManager]（该路径由
-/// [activeLlmRuntimeProvider] 统一治理释放，此处保持最小改动）。
-final llmRuntimeProvider = Provider<LlamadartRuntime>((ref) {
-  _log.info('创建 LlamadartRuntime (Skill 推理入口)');
-  return LlamadartRuntime(ref.watch(llmEngineChannelProvider));
-});
-
 /// LLM 运行时工厂 Provider（RUNTIME-04，Phase 6 + §3.1 接通）。
 ///
 /// 异步读取激活云端 Provider 的 API Key（[SecureProviderStorage]，阻塞 B 解），

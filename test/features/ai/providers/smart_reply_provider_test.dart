@@ -34,6 +34,7 @@ import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart'
 import 'package:nebula_flutter/core/services/llm/approval/approval_preferences.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_preferences_notifier.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/oom_exception.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/oom_monitor.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
@@ -402,6 +403,26 @@ class _FakeApprovalPrefsNotifier extends ApprovalPreferencesNotifier {
   ApprovalPreferences build() => const ApprovalPreferences();
 }
 
+/// 测试用 [LlmRuntime] 空实现（不真正推理），供 SmartReply 经
+/// [activeLlmRuntimeProvider] 解析时提供确定性 runtime，避免触发真实
+/// llmRuntimeFactoryProvider / SharedPreferences 依赖。
+class _FakeRuntime extends LlmRuntime {
+  const _FakeRuntime();
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) async* {
+    // OOM 守卫测试通过 [_OomPolishSkill] 抛异常，不依赖本 runtime 行为。
+  }
+
+  @override
+  void cancel() {}
+}
+
 /// 供 OOM 守卫回归测试使用的容器：在 [_makeContainer] 基础上额外 override
 /// [approvalManagerProvider]（注入自动批准的 dialogHandler，使 polish 能越过审批
 /// 走到 [Skill.execute] 并抛 OOM）与 [skillRegistryProvider]（返回 [_OomPolishSkill]）。
@@ -431,6 +452,7 @@ ProviderContainer _makeOomContainer(FakeSmartReplyService svc,
       approvalManagerProvider.overrideWithValue(
         ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
       ),
+      activeLlmRuntimeProvider.overrideWith((ref) async => const _FakeRuntime()),
     ],
   );
 }
@@ -464,6 +486,7 @@ ProviderContainer _makeContainer(FakeSmartReplyService svc,
           disableCtx ? FakeDisabledCtxNotifier() : FakeEnabledCtxNotifier()),
       approvalPreferencesProvider
           .overrideWith(() => _FakeApprovalPrefsNotifier()),
+      activeLlmRuntimeProvider.overrideWith((ref) async => const _FakeRuntime()),
     ],
   );
 }
@@ -533,6 +556,7 @@ void main() {
         dynamicContextSelectorProvider
             .overrideWith((ref) => FakeDynamicContextSelector(ref)),
         aiContextPrefProvider.overrideWith(() => FakeEnabledCtxNotifier()),
+        activeLlmRuntimeProvider.overrideWith((ref) async => const _FakeRuntime()),
       ],
     );
     final sub = c.listen(smartReplyProvider('c1'), (_, _) {});
@@ -855,6 +879,7 @@ void main() {
       approvalPreferencesProvider
           .overrideWith(() => _FakeApprovalPrefsNotifier()),
       chatInputControllerProvider('c1').overrideWithValue(input),
+      activeLlmRuntimeProvider.overrideWith((ref) async => const _FakeRuntime()),
     ]);
     final sub = c.listen(smartReplyProvider('c1'), (_, _) {});
     final notifier = c.read(smartReplyProvider('c1').notifier);

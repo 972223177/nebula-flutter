@@ -391,7 +391,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       return;
     }
     final ctx = SkillContext(
-      llm: ref.read(llmRuntimeProvider),
+      llm: await ref.read(activeLlmRuntimeProvider.future),
       tools: const ToolRuntime.noop(),
       resources: ref.read(localLlmResourceManagerProvider),
       skills: registry,

@@ -13,7 +13,7 @@ import 'package:nebula_flutter/core/services/llm/approval/approval_dialog.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart' show SkillSuccess;
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
-    show modelManagerProvider, llmRuntimeProvider, localLlmResourceManagerProvider;
+    show modelManagerProvider, activeLlmRuntimeProvider, localLlmResourceManagerProvider;
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/context_window_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
@@ -105,7 +105,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   late LlmContextBuilder _contextBuilder;
   late ExternalServiceGateway _externalService;
   late AgentTracer _tracer;
-  late AgentHub _agentHub;
+  AgentHub? _agentHub;
 
   static final _log = const AiSmartReplyLog('AIAssistantNotifier');
 
@@ -218,8 +218,9 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       );
 
       // 7.5c：构造 AgentHub（唯一编排入口，D-01）
-      // W2 fix：使用 llmRuntimeProvider + localLlmResourceManagerProvider（非占位）
-      // W4 fix：注入真实 AgentTracer（不再硬编码 noop）
+      // 推理运行时统一走 activeLlmRuntimeProvider（local/cloud 策略解析后的激活
+      // runtime），替换原"永远本地"的 llmRuntimeProvider 死入口——否则用户在
+      // 设置里选云端策略完全不生效（实测问题）。
       final registry = InMemorySkillRegistry();
       registry.register(AssistantChatSkill(
         service: _service,
@@ -227,25 +228,11 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         sessionId: _sessionId,
         personaGetter: () => _currentPersona!,
       ));
-      _agentHub = AgentHub(
-        registry: registry,
-        runtime: ref.read(llmRuntimeProvider),
-        resources: ref.read(localLlmResourceManagerProvider),
-        approval: ref.read(approvalManagerProvider),
-        tracer: _tracer,
-        // GAP G2 接线：注入 middleware-wrapped provider（非裸 externalQueryProvider），
-        // 使 WebSearchSkill/WeatherSkill 注册进 live SkillRegistry，middleware 保护
-        // （缓存/限流/超时/取消）作用于 live 外部查询链路（gaps #1/#2/#3）。
-        // WR-03：_seedAndInit 为 async 初始化（非 build），须用 ref.read 而非 ref.watch，
-        // 避免在 async 方法中 watch provider 导致生命周期异常。
-        // WR-01（前向预留，Phase 10 动态路由）：当前 live 路径仍恒走 intent:
-        // 'assistant_chat' → AssistantChatSkill → Adaptive 短路，WebSearchSkill/WeatherSkill
-        // 为 registered-but-not-Planner-routed（统一 call_service 未在 live 工具链路生效，
-        // 线上仍走 legacy [WEATHER:]/[SEARCH:] 标记 → direct 方法）。真正让 Skill 被 Planner
-        // 路由由 Phase 10（NebulaServiceRegistry + LLM Function Calling 动态路由）兑现。
-        // 此处保留 legacy 标记工具（D-02），不做行为变更。
-        externalQuery: ref.read(externalQueryMiddlewareProvider),
-      );
+      // 激活 runtime 变更（策略/默认 Provider 切换）时重建 AgentHub，确保实时生效。
+      ref.listen(activeLlmRuntimeProvider, (_, _) async {
+        _agentHub = await _buildAgentHub(registry);
+      });
+      _agentHub = await _buildAgentHub(registry);
 
       // 当前人格：SP 持久化（key 切换为 persona id），默认取内置 default
       final prefs = ref.read(sharedPreferencesProvider);
@@ -306,6 +293,32 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     } finally {
       if (!_seedCompleter.isCompleted) _seedCompleter.complete();
     }
+  }
+
+  /// 构造 AgentHub：解析当前激活 runtime（local/cloud 策略结果）注入。
+  ///
+  /// 统一经 [activeLlmRuntimeProvider] 取激活 [LlmRuntime]（含云端策略生效 +
+  /// 切换释放治理），替换已删除的"永远本地" [llmRuntimeProvider] 死入口。
+  /// [ref.listen] 在策略/默认 Provider 切换时调用本方法重建，保证实时生效。
+  Future<AgentHub> _buildAgentHub(SkillRegistry registry) async {
+    final runtime = await ref.read(activeLlmRuntimeProvider.future);
+    return AgentHub(
+      registry: registry,
+      runtime: runtime,
+      resources: ref.read(localLlmResourceManagerProvider),
+      approval: ref.read(approvalManagerProvider),
+      tracer: _tracer,
+      // GAP G2 接线：注入 middleware-wrapped provider（非裸 externalQueryProvider），
+      // 使 WebSearchSkill/WeatherSkill 注册进 live SkillRegistry，middleware 保护
+      // （缓存/限流/超时/取消）作用于 live 外部查询链路（gaps #1/#2/#3）。
+      // WR-01（前向预留，Phase 10 动态路由）：当前 live 路径仍恒走 intent:
+      // 'assistant_chat' → AssistantChatSkill → Adaptive 短路，WebSearchSkill/WeatherSkill
+      // 为 registered-but-not-Planner-routed（统一 call_service 未在 live 工具链路生效，
+      // 线上仍走 legacy [WEATHER:]/[SEARCH:] 标记 → direct 方法）。真正让 Skill 被 Planner
+      // 路由由 Phase 10（NebulaServiceRegistry + LLM Function Calling 动态路由）兑现。
+      // 此处保留 legacy 标记工具（D-02），不做行为变更。
+      externalQuery: ref.read(externalQueryMiddlewareProvider),
+    );
   }
 
   /// 初始化完成信号：[_seedAndInit] 完成后 resolved，供测试/调用方 await，
@@ -816,7 +829,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
 
     final full = StringBuffer();
 
-    _currentSubscription = _agentHub.run(input, cancel: _cancelToken).listen(
+    _currentSubscription = _agentHub!.run(input, cancel: _cancelToken).listen(
       (event) async {
         if (_disposed || token != _idToken) return;
         switch (event) {
