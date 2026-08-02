@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/theme/app_opacity.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/widgets/nebula_app_bar.dart';
@@ -125,36 +126,81 @@ class AIProvidersSettingsPage extends ConsumerWidget {
   }
 }
 
-/// 高级设置区（隐私模式 / 自动加载 / 闲置卸载，复用 Phase 4/7 设置项）。
+/// 高级设置区（隐私模式 / 自动加载 / 闲置卸载）。
 ///
-/// 本轮为占位骨架：具体开关在后续 phase 接入实际 Provider 状态后启用。
+/// **当前为「即将推出」禁用态**：这三个开关的副说明均描述云端模型行为，
+/// 但项目现有「自动加载 / 闲置卸载」能力只覆盖本地 LocalLLM
+/// （[LocalLlmResourceManager]、AIAssistant `_tryAutoLoadChatModel`），
+/// 云端 runtime 是按需 `activeLlmRuntimeProvider` 即时 resolve，无常驻
+/// 加载/卸载生命周期；隐私模式也无对应日志开关。故本 phase 仅展示、
+/// 明确标记未启用，待 Phase 10（云端常驻模型管理）接入真实 Provider 后再启用。
 class _AdvancedSettingsSection extends StatelessWidget {
   const _AdvancedSettingsSection();
+
+  static const List<_AdvancedTile> _tiles = [
+    _AdvancedTile(
+      icon: Icons.privacy_tip_outlined,
+      title: '隐私模式',
+      subtitle: '不在日志中记录发送给云端的消息',
+    ),
+    _AdvancedTile(
+      icon: Icons.auto_awesome,
+      title: '自动加载',
+      subtitle: '启动时自动加载已配置的云端模型',
+    ),
+    _AdvancedTile(
+      icon: Icons.power_settings_new,
+      title: '闲置卸载',
+      subtitle: '云端模型闲置一段时间后自动释放',
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final mutedFg = isDark
+        ? scheme.onSurfaceVariant.withValues(alpha: AppOpacity.disabled)
+        : scheme.onSurfaceVariant.withValues(alpha: AppOpacity.disabled);
     return Column(
       children: [
-        ListTile(
-          dense: true,
-          leading: Icon(Icons.privacy_tip_outlined, color: scheme.onSurfaceVariant),
-          title: const Text('隐私模式'),
-          subtitle: const Text('不在日志中记录发送给云端的消息'),
-        ),
-        ListTile(
-          dense: true,
-          leading: Icon(Icons.auto_awesome, color: scheme.onSurfaceVariant),
-          title: const Text('自动加载'),
-          subtitle: const Text('启动时自动加载已配置的云端模型'),
-        ),
-        ListTile(
-          dense: true,
-          leading: Icon(Icons.power_settings_new, color: scheme.onSurfaceVariant),
-          title: const Text('闲置卸载'),
-          subtitle: const Text('云端模型闲置一段时间后自动释放'),
-        ),
+        for (final tile in _tiles)
+          ListTile(
+            dense: true,
+            enabled: false,
+            leading: Icon(tile.icon, color: mutedFg),
+            title: Text(tile.title, style: TextStyle(color: mutedFg)),
+            subtitle: Text(tile.subtitle, style: TextStyle(color: mutedFg)),
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xs,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: mutedFg),
+              ),
+              child: Text(
+                '即将推出',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: mutedFg,
+                    ),
+              ),
+            ),
+          ),
       ],
     );
   }
+}
+
+/// 高级设置占位 tile 描述（图标 / 标题 / 副说明）。
+class _AdvancedTile {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  const _AdvancedTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
 }
