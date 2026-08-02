@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:llamadart/llamadart.dart';
 
+import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart'
+    show CancellationToken;
 import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
@@ -457,10 +459,15 @@ class AssistantService {
   /// 终止回滚到文本回复（Guardrail「ReAct 10 轮」）。单 tool 失败隔离
   /// （AppException 上抛由调用方 catch）不中断整轮；非法 JSON 重试 ≤2 次后兜底。
   ///
-  /// [userQuery] 为用户消息；返回最终回复文本。依赖 [toolProvider]/[toolAdapter]/
-  /// [serviceRegistry]/[toolSelector]/[llmRuntime] 任一为 null 时抛
-  /// [StateError]（ReAct 未装配）。
-  Future<String> processMessage(String userQuery) async {
+  /// [userQuery] 为用户消息；[cancelToken] 支持中途取消（每轮 + 每 chunk 检查，
+  /// 满足 stopGeneration 语义）。返回**最终收敛文本的流式**：工具调用轮不产出
+  /// token（工具 JSON 不可见），仅收敛轮产出最终回复（可逐 chunk 流式）。
+  /// 依赖 [toolProvider]/[toolAdapter]/[serviceRegistry]/[toolSelector]/
+  /// [llmRuntime] 任一为 null 时抛 [StateError]（ReAct 未装配）。
+  Stream<String> processMessageStream(
+    String userQuery, {
+    CancellationToken? cancelToken,
+  }) async* {
     // 懒加载（仅此处触发，不阻塞 notifier 构造）：优先直接值，为 null 时经
     // getter/loader。reactToolProviderGetter 经 ref.read 触发真实 provider 链，
     // 因此仅在 processMessage 被调用时执行（测试不调 processMessage 则无副作用）。
@@ -485,6 +492,7 @@ class AssistantService {
 
     var turn = 0;
     while (turn < reactMaxTurns) {
+      cancelToken?.throwIfCanceled();
       // 1. 注入工具定义：动态发现 → ToolSelector top-K → provider 格式
       final services = await registry.list();
       final selected = selector.select(services, userQuery);
@@ -513,21 +521,25 @@ class AssistantService {
         temp: 0.3,
         maxTokens: 256,
       );
-      // 先收集一次流为完整文本（流单次消费，避免二次 await 取空）
-      final text = await _collectStream(stream);
 
-      // 3. 解析 tool_use（非法 JSON 重试 ≤2 次后兜底）
+      // 3. 流式收集：逐 chunk 累积（供 parseToolCalls 判断），同时每 chunk 检查
+      //    取消（流式打字期间可 stopGeneration）。
+      final text = await _collectStreamCancellable(stream, cancelToken);
+
+      // 4. 解析 tool_use（非法 JSON 重试 ≤2 次后兜底）
       final calls = await _parseWithRetry(
         adapter,
         Stream<String>.fromIterable([text]),
       );
       if (calls.isEmpty) {
-        // 收敛：无工具调用，返回最终文本
-        return text;
+        // 收敛：无工具调用，流式产出最终回复文本
+        yield text;
+        return;
       }
 
-      // 4. 执行每个工具调用（Approval + callService，单 tool 失败隔离）
+      // 5. 执行每个工具调用（Approval + callService，单 tool 失败隔离）
       for (final call in calls) {
+        cancelToken?.throwIfCanceled();
         try {
           final result = await provider.executeToolCall(call);
           messages.add(adapter.formatToolResult(call, result).toChatMessage());
@@ -544,8 +556,18 @@ class AssistantService {
       turn++;
     }
 
-    // 5. 达 10 轮强制终止，回滚到文本回复
-    return '（已达到工具调用上限，未收敛）';
+    // 达 10 轮强制终止，回滚到文本回复
+    yield '（已达到工具调用上限，未收敛）';
+  }
+
+  /// Phase 10 ReAct 一次性入口（兼容旧 API / 测试）：聚合 [processMessageStream]
+  /// 为完整文本。工具调用轮无 token，仅收敛文本被聚合。
+  Future<String> processMessage(String userQuery, {CancellationToken? cancelToken}) async {
+    final buffer = StringBuffer();
+    await for (final chunk in processMessageStream(userQuery, cancelToken: cancelToken)) {
+      buffer.write(chunk);
+    }
+    return buffer.toString();
   }
 
   /// 解析工具调用，非法 JSON 重试 ≤2 次后兜底（Guardrail 参数 schema 校验）。
@@ -590,10 +612,14 @@ class AssistantService {
   static String _encodeTools(List<Map<String, dynamic>> toolDefs) =>
       toolDefs.map((t) => t['prompt'] ?? t.toString()).join('\n');
 
-  /// 收集流为完整文本。
-  static Future<String> _collectStream(Stream<String> stream) async {
+  /// 收集流为完整文本，逐 chunk 检查取消（流式打字期间可 stopGeneration）。
+  static Future<String> _collectStreamCancellable(
+    Stream<String> stream,
+    CancellationToken? cancelToken,
+  ) async {
     final buf = StringBuffer();
     await for (final chunk in stream) {
+      cancelToken?.throwIfCanceled();
       buf.write(chunk);
     }
     return buf.toString();

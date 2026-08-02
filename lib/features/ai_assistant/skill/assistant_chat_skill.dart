@@ -132,11 +132,20 @@ final class AssistantChatSkill implements Skill {
     // （需等工具调用收敛），故产出单 token + SkillDoneEvent。
     if (service.isReactEnabled) {
       ctx.tracer.trace('assistant_chat.react.start', data: {'personaId': persona.id});
-      final reply = await service.processMessage(query);
+      // ReAct 流式 + 取消（Phase 10 重构）：逐 chunk 产出 token（流式打字），
+      // 每 chunk/每轮检查 ctx.cancel（stopGeneration 语义）。工具调用轮无 token。
+      final buffer = StringBuffer();
+      await for (final chunk in service.processMessageStream(
+        query,
+        cancelToken: ctx.cancel,
+      )) {
+        ctx.cancel.throwIfCanceled();
+        buffer.write(chunk);
+        yield SkillTokenEvent(chunk);
+      }
       ctx.tracer.trace('assistant_chat.react.done');
-      yield SkillTokenEvent(reply);
       yield SkillDoneEvent(SkillSuccess({
-        'reply': reply,
+        'reply': buffer.toString(),
         'personaId': persona.id,
       }));
       return;

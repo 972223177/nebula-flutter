@@ -4,11 +4,21 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/external/external_query_providers.dart'
+    show externalQueryRepositoryProvider;
+import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart'
+    show ExternalQueryRepository;
+import 'package:nebula_flutter/core/services/llm/function_calling/function_calling_providers.dart'
+    show llmToolAdapterProvider;
+import 'package:nebula_flutter/core/services/llm/function_calling/local_tool_adapter.dart';
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
-    show modelManagerProvider;
+    show modelManagerProvider, activeLlmRuntimeProvider;
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
@@ -23,6 +33,7 @@ import 'package:nebula_flutter/core/services/llm/external/external_query_reposit
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
+import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -100,6 +111,44 @@ class _FakeExternalService implements ExternalServiceGateway {
   Future<String?> webSearch(String query, {int maxResults = 5, String searchType = 'search'}) async => null;
 }
 
+/// Phase 10 ReAct：Fake LlmRuntime（慢速分块，内容含「你好」对齐断言）。
+class FakeLlmRuntime extends LlmRuntime {
+  @override
+  bool get isLocal => true;
+  @override
+  void cancel() {}
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) async* {
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    yield '你好';
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    yield '，世界';
+  }
+}
+
+/// Phase 10 ReAct：Fake ExternalQueryRepository（listServices 空，不触发 gRPC）。
+class FakeExternalQueryRepo extends ExternalQueryRepository {
+  FakeExternalQueryRepo() : super(_NoopGrpcCodec());
+  @override
+  Future<ListServicesResponse> listServices({
+    String? category,
+    bool onlyAvailable = false,
+    List<String>? ids,
+    String? searchKeyword,
+  }) async => ListServicesResponse(services: [], versionHash: 'test');
+}
+
+class _NoopGrpcCodec implements GrpcCodec {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer container;
@@ -124,6 +173,10 @@ void main() {
         tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
         modelManagerProvider.overrideWithValue(_FakeModelManager()),
         externalServiceRepositoryProvider.overrideWithValue(_FakeExternalService()),
+        // Phase 10 ReAct 装配：override 依赖避免触发真实 gRPC/runtime
+        externalQueryRepositoryProvider.overrideWithValue(FakeExternalQueryRepo()),
+        activeLlmRuntimeProvider.overrideWith((ref) async => FakeLlmRuntime()),
+        llmToolAdapterProvider.overrideWith((ref) async => const LocalToolAdapter()),
         sharedPreferencesProvider.overrideWithValue(prefs),
         approvalManagerProvider.overrideWithValue(approvalManager),
       ],

@@ -12,6 +12,9 @@ import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart'
 import 'package:nebula_flutter/core/services/llm/approval/approval_dialog.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart' show SkillSuccess;
+import 'package:nebula_flutter/core/services/llm/function_calling/function_calling_providers.dart'
+    show llmToolAdapterProvider, nebulaServiceRegistryProvider,
+        nebulaToolProviderProvider, toolSelectorProvider;
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
     show modelManagerProvider, activeLlmRuntimeProvider, localLlmResourceManagerProvider;
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
@@ -217,11 +220,11 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       // 不 await 未就绪的 future。runtime/adapter 为 null 时 ReAct 不可用，
       // AssistantChatSkill 自动回落 legacy 文本路径；toolProvider/registry/
       // selector 是同步 Provider 可安全注入。
-      // Phase 10 ReAct 装配（暂不默认启用，避免替换既有 legacy 消息路径破坏
-      // 测试语义 —— 见执行记录）。ReAct 能力由 [AssistantService.processMessage]
-      // 完整提供 + [AssistantChatSkill] 的 isReactEnabled 分支；若未来需默认
-      // 替换 legacy，由此处 wire reactToolProviderGetter/reactRegistryGetter/
-      // reactSelectorGetter/reactRuntimeLoader/reactAdapterLoader 启用。
+      // Phase 10 ReAct 装配（生产代码优先：用户消息走 ReAct 工具调用管线）。
+      // **全懒加载**：所有 ReAct 依赖（toolProvider/registry/selector/runtime/
+      // adapter）经 getter/loader 注入，**仅在 processMessage 首次调用时触发**，
+      // 不在构造时 ref.read 任何 provider（避免 notifier 初始化触发真实 gRPC/
+      // runtime 副作用，卡测试 state）。
       _service = AssistantService(
         sessionRepo: _repo,
         memoryStore: _memoryStore,
@@ -230,6 +233,11 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         contextBuilder: _contextBuilder,
         retriever: _ragRetriever,
         externalRepo: _externalService,
+        reactToolProviderGetter: () => ref.read(nebulaToolProviderProvider),
+        reactRegistryGetter: () => ref.read(nebulaServiceRegistryProvider),
+        reactSelectorGetter: () => ref.read(toolSelectorProvider),
+        reactRuntimeLoader: () => ref.read(activeLlmRuntimeProvider.future),
+        reactAdapterLoader: () => ref.read(llmToolAdapterProvider.future),
       );
 
       // 7.5c：构造 AgentHub（唯一编排入口，D-01）

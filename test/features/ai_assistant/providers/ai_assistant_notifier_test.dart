@@ -7,10 +7,19 @@ import 'package:llamadart/llamadart.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
+import 'package:nebula_flutter/core/services/llm/external/external_query_providers.dart'
+    show externalQueryRepositoryProvider;
+import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart'
+    show ExternalQueryRepository;
+import 'package:nebula_flutter/core/services/llm/function_calling/function_calling_providers.dart'
+    show llmToolAdapterProvider;
+import 'package:nebula_flutter/core/services/llm/function_calling/local_tool_adapter.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
@@ -95,10 +104,13 @@ class _FakeTokenManager implements TokenManager {
 }
 
 /// Phase 10 ReAct：Fake LlmRuntime，generate 返回固定文本（快速收敛，不触发
-/// 真实 LLM 引擎推理）。
-class FakeLlmRuntime implements LlmRuntime {
+/// 真实 LLM 引擎推理）。extends LlmRuntime 继承默认实现（supportsPlanning 等
+/// 能力位 false），仅 override isLocal + generate。
+class FakeLlmRuntime extends LlmRuntime {
   @override
   bool get isLocal => true;
+  @override
+  void cancel() {}
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,
@@ -106,7 +118,31 @@ class FakeLlmRuntime implements LlmRuntime {
     int maxTokens = 256,
     double temp = 0.3,
     double penalty = 1.2,
-  }) => Stream.fromIterable(['测试回复']);
+  }) async* {
+    // 分块间留延迟，给 stopGeneration 留出「生成中途取消」的窗口（与 legacy
+    // FakeModelManager 同理）。内容含「你好」以对齐既有内容断言。
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    yield '你好';
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    yield '，世界';
+  }
+}
+
+/// Phase 10 ReAct：Fake ExternalQueryRepository，listServices 返回空（不触发
+/// 真实 gRPC）。
+class FakeExternalQueryRepo extends ExternalQueryRepository {
+  FakeExternalQueryRepo() : super(_NoopGrpcCodec());
+
+  @override
+  Future<ListServicesResponse> listServices({
+    String? category,
+    bool onlyAvailable = false,
+    List<String>? ids,
+    String? searchKeyword,
+  }) async => ListServicesResponse(services: [], versionHash: 'test');
+}
+
+class _NoopGrpcCodec implements GrpcCodec {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -144,6 +180,14 @@ void main() {
             .overrideWithValue(fakeModelManager = FakeModelManager()),
         externalServiceRepositoryProvider
             .overrideWithValue(_FakeExternalService()),
+        // Phase 10 ReAct 装配：override 依赖，避免消息走 ReAct 时触发真实 gRPC/
+        // runtime。externalQueryRepositoryProvider Fake（listServices 空）、
+        // activeLlmRuntimeProvider Fake（generate 返回可配置回复）、
+        // llmToolAdapterProvider Fake（Local 适配）。
+        externalQueryRepositoryProvider
+            .overrideWithValue(FakeExternalQueryRepo()),
+        activeLlmRuntimeProvider.overrideWith((ref) async => FakeLlmRuntime()),
+        llmToolAdapterProvider.overrideWith((ref) async => const LocalToolAdapter()),
         sharedPreferencesProvider.overrideWithValue(prefs),
         // T11：人格化聊天 LLM 调用默认需审批；测试在信任模式下验证生成流程
         // （承认新设计——生产代码审批拦截生效，单测且不弹窗）。
