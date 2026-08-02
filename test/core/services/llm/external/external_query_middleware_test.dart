@@ -334,6 +334,31 @@ void main() {
       expect(provider.queryCallCount, 1, reason: '同 identity 应命中同一缓存');
     });
 
+    test('IN-06: identity 实际参与缓存 key / 限流桶 key 构造（非仅实例隔离）', () {
+      final mwA = ExternalQueryMiddleware(_FakeExternalQueryProvider(), identity: 'user-A');
+      final mwB = ExternalQueryMiddleware(_FakeExternalQueryProvider(), identity: 'user-B');
+
+      // 同一 serviceId + 同一 params，不同 identity 的缓存 key 必须不同
+      expect(
+        mwA.debugCacheKey('web_search', {'query': 'x'}),
+        isNot(mwB.debugCacheKey('web_search', {'query': 'x'})),
+        reason: 'identity 不同 ⇒ 缓存 key 不同，跨用户隔离来自 identity 而非实例隔离',
+      );
+      // identity 相同的两个实例 key 一致（证明 key 由 identity+serviceId+params 决定）
+      final mwA2 = ExternalQueryMiddleware(_FakeExternalQueryProvider(), identity: 'user-A');
+      expect(
+        mwA.debugCacheKey('web_search', {'query': 'x'}),
+        mwA2.debugCacheKey('web_search', {'query': 'x'}),
+        reason: '相同 identity ⇒ 缓存 key 一致',
+      );
+      // 限流桶 key 同样含 identity
+      expect(
+        mwA.debugBucketKey('web_search'),
+        isNot(mwB.debugBucketKey('web_search')),
+        reason: 'identity 不同 ⇒ 限流桶 key 不同',
+      );
+    });
+
     test('WR-02: identity 参与限流桶隔离（不同用户各自独立配额）', () async {
       final provider = _FakeExternalQueryProvider();
       final mwA = ExternalQueryMiddleware(provider, identity: 'user-A', rateLimitPerMinute: 2);

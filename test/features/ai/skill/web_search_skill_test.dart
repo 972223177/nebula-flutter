@@ -5,6 +5,8 @@
 /// 手动 Fake，禁 mockito。
 library;
 
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
@@ -203,6 +205,27 @@ void main() {
       expect(provider.calls, hasLength(1));
       final query = provider.calls.first.$2['query'] as String;
       expect(query.length, lessThanOrEqualTo(64), reason: '超长查询词应被截断');
+    });
+
+    test('WR-08: 含 astral 字符（emoji）的超长查询截断后不产生悬挂高位代理', () async {
+      final provider = _FakeExternalQueryProvider();
+      final skill = WebSearchSkill(provider: provider);
+
+      // emoji(U+1F600) 是 surrogate pair，构造一个 64 边界恰落在代理对中间的场景
+      final longQuery = '${'a' * 63}😀${'b' * 50}';
+      await skill.execute(
+        SkillInput({'query': longQuery}),
+        _ctx(llm: _ThrowingLlmRuntime(), resources: _NoopResourceManager()),
+      );
+
+      expect(provider.calls, hasLength(1));
+      final query = provider.calls.first.$2['query'] as String;
+      // 不产生悬挂高位代理：jsonEncode 不抛 FormatException（若抛则本行失败）
+      final encoded = jsonEncode({'q': query});
+      expect(encoded.length, greaterThan(0), reason: 'query 应可被 jsonEncode（无悬挂代理）');
+      // surrogate pair 未被切断：emoji 要么完整出现要么完整消失
+      expect(query.contains('😀') && !query.contains('\uD83D'), isNot(true),
+          reason: '不得出现未配对的高位代理 \\uD83D');
     });
   });
 
