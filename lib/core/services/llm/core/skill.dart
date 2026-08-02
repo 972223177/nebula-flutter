@@ -158,6 +158,10 @@ class SkillInput {
 
   /// 取任意类型原始值（复杂结构透传）。
   T? getOrNull<T>(String key) => _raw[key] as T?;
+
+  /// 底层原始入参 Map（只读透传，供需完整入参的 Skill（如动态外部服务
+  /// [NebulaService]）原样转发给后端 callService）。
+  Map<String, dynamic> get raw => _raw;
 }
 
 /// 当前 Skill 执行上下文（SKILL-02）。
