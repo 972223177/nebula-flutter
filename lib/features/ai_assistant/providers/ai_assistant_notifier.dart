@@ -236,7 +236,15 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         // GAP G2 接线：注入 middleware-wrapped provider（非裸 externalQueryProvider），
         // 使 WebSearchSkill/WeatherSkill 注册进 live SkillRegistry，middleware 保护
         // （缓存/限流/超时/取消）作用于 live 外部查询链路（gaps #1/#2/#3）。
-        externalQuery: ref.watch(externalQueryMiddlewareProvider),
+        // WR-03：_seedAndInit 为 async 初始化（非 build），须用 ref.read 而非 ref.watch，
+        // 避免在 async 方法中 watch provider 导致生命周期异常。
+        // WR-01（前向预留，Phase 10 动态路由）：当前 live 路径仍恒走 intent:
+        // 'assistant_chat' → AssistantChatSkill → Adaptive 短路，WebSearchSkill/WeatherSkill
+        // 为 registered-but-not-Planner-routed（统一 call_service 未在 live 工具链路生效，
+        // 线上仍走 legacy [WEATHER:]/[SEARCH:] 标记 → direct 方法）。真正让 Skill 被 Planner
+        // 路由由 Phase 10（NebulaServiceRegistry + LLM Function Calling 动态路由）兑现。
+        // 此处保留 legacy 标记工具（D-02），不做行为变更。
+        externalQuery: ref.read(externalQueryMiddlewareProvider),
       );
 
       // 当前人格：SP 持久化（key 切换为 persona id），默认取内置 default

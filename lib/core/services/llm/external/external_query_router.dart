@@ -16,8 +16,16 @@ class ExternalQueryRouter {
 
   /// 按 [serviceId]（可选 [category]）解析 Provider。
   ///
-  /// [category] 非空时过滤 `p.category == category`；命中即返回该 Provider。
-  /// 无匹配返回 null。
+  /// [category] 非空时过滤 `p.category == category`。
+  /// 命中首个 category 匹配的 Provider 即返回。
+  ///
+  /// IN-03 语义：当前 Provider 抽象（[ExternalQueryProvider]）是**通用转发**（如
+  /// nebula provider 本身支持所有已注册服务），无 `supportsService` 能力位，因此
+  /// [serviceId] 不参与"provider 选择"，而是作为入参透传给所选 provider 的
+  /// [ExternalQueryProvider.query]。当未来引入多 Provider（customDirect）时，
+  /// 在此处补充 `supportsService` 能力位即可，serviceId 路由逻辑收敛于此。
+  ///
+  /// 无匹配返回 null（调用方应回退到默认 Provider 或报错）。
   ExternalQueryProvider? providerFor(String serviceId, {String? category}) {
     final providers = _registry.list();
     for (final p in providers) {
