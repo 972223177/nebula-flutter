@@ -6,7 +6,6 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nebula_flutter/core/services/llm/external/external_query_provider.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_registry.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_router.dart';
@@ -14,40 +13,13 @@ import 'package:nebula_flutter/core/services/llm/external/nebula_external_query_
 
 /// 手动 Fake Repository（implements ExternalQueryRepository，noSuchMethod 兜底）。
 class _FakeRepository implements ExternalQueryRepository {
-  _FakeRepository({this.results = const {}});
-
-  final Map<String, String> results;
-
   @override
   Future<String> callService(String serviceId, String paramsJson) async {
-    return results[serviceId] ?? '{}';
+    return '{}';
   }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// 手动 Fake Provider（非 nebula，用于验证 custom 不注册）。
-class _FakeCustomProvider implements ExternalQueryProvider {
-  @override
-  String get id => 'customDirect';
-
-  @override
-  String get name => 'Custom';
-
-  @override
-  String get category => 'external';
-
-  @override
-  ExternalQueryMode get mode => ExternalQueryMode.customDirect;
-
-  @override
-  Future<ExternalQueryResult> query(String serviceId, Map<String, dynamic> params) async {
-    return const ExternalQueryResult(formatted: 'custom');
-  }
-
-  @override
-  Future<TestResult> healthCheck() async => const TestResult(ok: true, latency: Duration.zero);
 }
 
 void main() {

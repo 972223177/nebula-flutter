@@ -101,7 +101,7 @@ class ExternalQueryMiddleware {
     final bucket = _buckets.putIfAbsent(serviceId, _RateBucket.new);
     if (bucket.isLimited(rateLimitPerMinute)) {
       throw RateLimitException(
-        '外部查询超限（${rateLimitPerMinute}次/分钟）',
+        '外部查询超限（$rateLimitPerMinute次/分钟）',
         retryAfter: const Duration(seconds: 30),
       );
     }

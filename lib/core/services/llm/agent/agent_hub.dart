@@ -25,9 +25,12 @@ import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/llm/external/external_query_provider.dart';
 import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
 import 'package:nebula_flutter/features/ai/skill/reply_skill.dart';
 import 'package:nebula_flutter/features/ai/skill/search_history_skill.dart';
+import 'package:nebula_flutter/features/ai/skill/web_search_skill.dart';
+import 'package:nebula_flutter/features/ai/skill/weather_skill.dart';
 
 /// Agent 统一入口 facade。
 class AgentHub {
@@ -59,6 +62,7 @@ class AgentHub {
     this.chatModel,
     IntentMapStrategy? intentMap,
     MessagesDao? messages,
+    ExternalQueryProvider? externalQuery,
     ToolRuntime? tools,
     this._tracer,
   })  : intentMap = intentMap ?? IntentMapStrategy(),
@@ -68,6 +72,12 @@ class AgentHub {
     if (messages != null) {
       registry.register(ReplySkill(messages: messages));
       registry.register(SearchHistorySkill(messages: messages));
+    }
+    // Phase 9（EXTERNAL-04/05）：组合根注入 externalQuery 时，自注册
+    // WebSearch / Weather 两 Skill（_defaultIntentMap 已含 'web_search'/'weather'）。
+    if (externalQuery != null) {
+      registry.register(WebSearchSkill(provider: externalQuery));
+      registry.register(WeatherSkill(provider: externalQuery));
     }
     _agent = DefaultAgent(
       registry: registry,

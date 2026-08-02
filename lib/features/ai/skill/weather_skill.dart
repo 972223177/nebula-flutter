@@ -16,6 +16,7 @@ import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 class WeatherSkill extends Skill {
   final ExternalQueryProvider _provider;
 
+  // ignore: prefer_initializing_formals - 命名参数 + 私有字段，保持公共 API 清晰。
   WeatherSkill({required ExternalQueryProvider provider}) : _provider = provider;
 
   @override
