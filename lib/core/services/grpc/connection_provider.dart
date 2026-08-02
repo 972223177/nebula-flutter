@@ -22,7 +22,10 @@ final connectionStatusProvider = StreamProvider<bool>((ref) {
 });
 
 /// 详细连接状态事件 Provider（含 'connected' / 'disconnected' / 'error' / 'fatal'）。
-/// UI 层 listen 这个流来响应 fatal 等告警（弹 SnackBar 等）。
+///
+/// 透传 [grpcConnectionProvider].onConnectionEvent 原始流，供
+/// [ConnectionStatusPill] 做连接态转换（connecting/connected/disconnected/fatal 等）。
+/// 注意：连接/鉴权提示已由 Pill 统一呈现，不再弹 SnackBar。
 ///
 /// 直接 watch [grpcConnectionProvider]（Phase 23 Plan-5: 原 Engine 层 Provider 已删除）。
 final connectionEventProvider = StreamProvider<ConnectionStateEvent>((ref) {
@@ -30,12 +33,13 @@ final connectionEventProvider = StreamProvider<ConnectionStateEvent>((ref) {
   return connection.onConnectionEvent;
 });
 
-/// 鉴权失败事件 Provider（[FailedAuth]）。
+/// 鉴权层原始事件流 Provider（[ConnectionEvent]，含 [FailedAuth] 等 13 子类）。
 ///
-/// 从 [connectionHealthMonitorProvider] 暴露的原始 [ConnectionEvent] 流中过滤出
-/// 鉴权失败事件，供连接状态方块（[ConnectionStatusPill]）统一呈现「身份验证失败」
-/// 态——替代原先 [ConnectionGuardService] 弹出的 [TopNotification] toast，避免
-/// 多个通知叠加。UI 端只需 watch 本 Provider，不直接依赖 monitor 具体类。
+/// 透传 [connectionHealthMonitorProvider].events 原始流——**不做过滤**，筛选由
+/// 消费者负责（[ConnectionStatusPill] 端用 `if (next.value is FailedAuth)` 取鉴权失败态）。
+/// 供连接状态方块统一呈现「身份验证失败」态——替代原先 [ConnectionGuardService] 弹出的
+/// [TopNotification] toast，避免多个通知叠加。UI 端 watch 本 Provider 后自行过滤，
+/// 不直接依赖 monitor 具体类。
 final connectionAuthEventProvider = StreamProvider<ConnectionEvent>((ref) {
   return ref.watch(connectionHealthMonitorProvider).events;
 });
