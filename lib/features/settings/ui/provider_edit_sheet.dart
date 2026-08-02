@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/provider/openai_protocol.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
@@ -46,14 +47,12 @@ class ProviderEditSheet extends ConsumerStatefulWidget {
       title: existing ? '编辑 Provider' : '添加 Provider',
       builder: (_, close) => ProviderEditSheet(
         existing: existing ? provider : null,
-        // 新建分支默认 openai（custom 选项默认隐藏时下拉 items 仅含
-        // openai/anthropic，必须保证 initialValue 在 items 中，否则断言崩溃）。
+        // 新建分支默认 custom（OpenAI 内置已删，chat/completions 形态由
+        // CustomEndpointProvider 覆盖；下拉 items 含 custom/anthropic，须保证
+        // initialValue 在 items 中，否则断言崩溃）。
         initialType: provider?.id == 'anthropic'
             ? ProviderType.anthropic
-            : (provider?.id == 'openai' ||
-                    !kExposeCustomEndpointOption)
-                ? ProviderType.openai
-                : ProviderType.custom,
+            : ProviderType.custom,
       ),
     );
   }
@@ -64,7 +63,7 @@ class ProviderEditSheet extends ConsumerStatefulWidget {
 
 class _ProviderEditSheetState extends ConsumerState<ProviderEditSheet> {
   final _protocolController =
-      ValueNotifier<ProviderProtocol>(ProviderProtocol.responsesApi);
+      ValueNotifier<ProviderProtocol>(ProviderProtocol.chatCompletions);
   final _apiKeyController = TextEditingController();
   final _endpointController = TextEditingController();
   final _modelController = TextEditingController();
@@ -83,7 +82,7 @@ class _ProviderEditSheetState extends ConsumerState<ProviderEditSheet> {
     super.initState();
     _protocolController.value = widget.initialType == ProviderType.anthropic
         ? ProviderProtocol.anthropicMessages
-        : ProviderProtocol.responsesApi;
+        : ProviderProtocol.chatCompletions;
     final ex = widget.existing;
     if (ex != null) {
       // 编辑时载入**已保存的配置**（endpoint/model），而非内置默认端点——

@@ -100,7 +100,7 @@ class _FakeRagRetriever extends RagRetriever {
       const [];
 }
 
-class _NoopLlmRuntime implements LlmRuntime {
+class _NoopLlmRuntime extends LlmRuntime {
   const _NoopLlmRuntime();
   @override
   Stream<String> generate({

@@ -17,7 +17,7 @@ import 'package:nebula_flutter/features/ai/skill/search_history_skill.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_search_result.dart';
 
 /// 会抛错的 LlmRuntime：若被误调 generate 立即抛，反证 Skill 不触发 LLM。
-class _ThrowingLlmRuntime implements LlmRuntime {
+class _ThrowingLlmRuntime extends LlmRuntime {
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,

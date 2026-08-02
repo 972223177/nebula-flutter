@@ -5,7 +5,7 @@ import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
 import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storage.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
-import 'package:nebula_flutter/features/settings/providers/cloud_provider_notifier.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/features/settings/ui/provider_card.dart';
 
 /// CLOUD-07 ProviderCard 组件测试：名称/端点渲染 + 删除按钮 Custom-only 可见。

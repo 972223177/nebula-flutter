@@ -6,7 +6,7 @@ import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
 import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storage.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
-import 'package:nebula_flutter/features/settings/providers/cloud_provider_notifier.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/features/settings/ui/provider_edit_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,7 +16,7 @@ void main() {
       ProviderScope(
         overrides: [
           cloudProviderRegistryProvider.overrideWithValue(
-            CloudProviderRegistry(builtins: [_NoNetworkOpenAi()]),
+            CloudProviderRegistry(builtins: [_NoNetworkCustom()]),
           ),
           secureProviderStorageProvider.overrideWithValue(
             SecureProviderStorage(_FakeStore()),
@@ -51,7 +51,7 @@ void main() {
   });
 
   testWidgets('端点输入非 HTTPS 端点保存应被表单校验阻止（AR-1）', (tester) async {
-    final registry = CloudProviderRegistry(builtins: [_NoNetworkOpenAi()]);
+    final registry = CloudProviderRegistry(builtins: [_NoNetworkCustom()]);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -95,7 +95,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     AppInit.debugSetPrefs(prefs);
-    final registry = CloudProviderRegistry(builtins: [_NoNetworkOpenAi()]);
+    final registry = CloudProviderRegistry(builtins: [_NoNetworkCustom()]);
     final store = _FakeStore();
     await tester.pumpWidget(
       ProviderScope(
@@ -135,20 +135,20 @@ void main() {
     await tester.pumpAndSettle();
 
     // Registry 写入 openai 配置元数据。
-    final config = registry.configFor('openai');
+    final config = registry.configFor('custom');
     expect(config, isNotNull);
     expect(config!.endpoint, 'https://api.openai.com/v1');
     expect(config.modelName, 'gpt-4o');
     // Key 落安全存储。
-    expect(store.writtenKeys, contains('provider_openai'));
+    expect(store.writtenKeys, contains('provider_custom'));
   });
 }
 
-class _NoNetworkOpenAi implements CloudProvider {
+class _NoNetworkCustom implements CloudProvider {
   @override
-  String get id => 'openai';
+  String get id => 'custom';
   @override
-  String get name => 'OpenAI';
+  String get name => 'Custom';
   @override
   String get defaultEndpoint => 'https://api.openai.com/v1';
   @override

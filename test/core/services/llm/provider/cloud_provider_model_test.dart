@@ -70,12 +70,11 @@ void main() {
   });
 
   group('ProviderType', () {
-    test('枚举应含 openai/anthropic/custom 三值', () {
-      expect(ProviderType.values, containsAll([
-        ProviderType.openai,
-        ProviderType.anthropic,
-        ProviderType.custom,
-      ]));
+    test('枚举应仅含 anthropic/custom 两值（openai 已删）', () {
+      expect(
+        ProviderType.values,
+        unorderedEquals([ProviderType.anthropic, ProviderType.custom]),
+      );
     });
   });
 
@@ -87,9 +86,9 @@ void main() {
       expect(ProviderProtocol.custom.label, 'Custom');
     });
 
-    test('providerId 应映射到 registry', () {
-      expect(ProviderProtocol.responsesApi.providerId, 'openai');
-      expect(ProviderProtocol.chatCompletions.providerId, 'openai');
+    test('providerId 应映射到 registry（openai 内置已删，responsesApi/chatCompletions 均映射 custom）', () {
+      expect(ProviderProtocol.responsesApi.providerId, 'custom');
+      expect(ProviderProtocol.chatCompletions.providerId, 'custom');
       expect(ProviderProtocol.anthropicMessages.providerId, 'anthropic');
       expect(ProviderProtocol.custom.providerId, 'custom');
     });

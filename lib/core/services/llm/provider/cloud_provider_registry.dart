@@ -1,6 +1,7 @@
 /// Cloud Provider 注册表（CLOUD-04 / C2 确定性）。
 ///
-/// 进程启动经 [registerBuiltins] 注册 OpenAI + Anthropic 两个内置 Provider，
+/// 进程启动经 [registerBuiltins] 注册 Anthropic 内置 Provider（OpenAI 内置已删，
+/// 其 chat/completions 形态由 [CustomEndpointProvider] 覆盖），
 /// **不注册** [CustomEndpointProvider]（C2：Custom 默认不注册，用户须经
 /// [addCustom] 显式添加后才进入运行集合）。builtin 不可删除仅可编辑。
 library;
@@ -8,7 +9,6 @@ library;
 import 'package:nebula_flutter/core/services/llm/provider/anthropic_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/custom_endpoint_provider.dart';
-import 'package:nebula_flutter/core/services/llm/provider/openai_provider.dart';
 
 /// Cloud Provider 注册表。
 final class CloudProviderRegistry {
@@ -25,15 +25,17 @@ final class CloudProviderRegistry {
     registerBuiltins();
   }
 
-  /// 注册内置 Provider（OpenAI + Anthropic，**不注册** Custom——C2 确定性）。
+  /// 注册内置 Provider（Anthropic，**不注册** Custom / OpenAI——C2 确定性）。
+  ///
+  /// OpenAI 内置已删：其 chat/completions 形态由 [CustomEndpointProvider]
+  /// 100% 覆盖（[CustomRuntime] 即 OpenAI-compatible 实现），保留 OpenAiProvider
+  /// 属重复死代码。Anthropic 保留（协议不兼容 chat/completions，VPN 直连 Claude
+  /// 需其独立 `/messages` 实现），但不预置 Key，用户经协议下拉手动配置。
   ///
   /// 幂等：多次调用不重复注册。若 [builtins] 注入已含同 id Provider 则跳过
   /// 重复注册（测试可用 Fake Provider 覆盖内置实现，避免真实网络）。
   void registerBuiltins() {
     if (_builtinsRegistered) return;
-    if (!_builtins.any((p) => p.id == 'openai')) {
-      _builtins.add(const OpenAiProvider());
-    }
     if (!_builtins.any((p) => p.id == 'anthropic')) {
       _builtins.add(const AnthropicProvider());
     }

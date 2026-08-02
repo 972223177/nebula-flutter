@@ -8,6 +8,13 @@ import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llamadart_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime_factory.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/cloud_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
+import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
+import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storage.dart';
+import 'package:nebula_flutter/core/services/llm/provider/default_model_selector.dart';
+import 'package:nebula_flutter/core/services/llm/provider/default_model_selector_notifier.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/features/ai/providers/model_setup_notifier.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
@@ -123,24 +130,127 @@ final localLlmResourceManagerProvider = Provider<LocalLlmResourceManager>((ref) 
   return LocalLlmResourceManager(ref.watch(modelManagerProvider));
 });
 
-/// LLM 运行时 Provider（Phase 1b）。
+/// 安全密钥存储 Provider（core 级共享，D-10 安全红线封装底层 Keychain/Keystore）。
 ///
-/// 包装 [LlmEngineChannel] 为 [LlmRuntime]，供 Skill 经 [SkillContext.llm] 调用
-/// [LlmRuntime.generate]。keepAlive 保证 App 级长活。
+/// 上移自 `features/settings`（原 `secureProviderStorageProvider`），消除
+/// `core/services/llm` 反向依赖 feature 层的架构违规——密钥存储属于跨 feature
+/// 共享的 core 能力，不应置于 feature 包。原 feature 定义已删除并改用本导出。
+/// keepAlive（默认）保证 App 级长活；底层 [FlutterSecureStorage] 自身管理连接。
+final secureProviderStorageProvider = Provider<SecureProviderStorage>((ref) {
+  return const SecureProviderStorage();
+});
+
+/// Skill 推理入口的本地运行时（保留向后兼容，keepAlive 长活）。
+///
+/// 包装 [LlmEngineChannel] 为 [LlmRuntime]，供既有 Skill 经 [SkillContext.llm]
+/// 调用 [LlmRuntime.generate]。不注入 [LocalLlmResourceManager]（该路径由
+/// [activeLlmRuntimeProvider] 统一治理释放，此处保持最小改动）。
 final llmRuntimeProvider = Provider<LlamadartRuntime>((ref) {
   _log.info('创建 LlamadartRuntime (Skill 推理入口)');
   return LlamadartRuntime(ref.watch(llmEngineChannelProvider));
 });
 
-/// LLM 运行时工厂 Provider（RUNTIME-04，Phase 6）。
+/// LLM 运行时工厂 Provider（RUNTIME-04，Phase 6 + §3.1 接通）。
 ///
-/// 聚合 local（[LlamadartRuntime]）/ cloud（[CloudRuntime] 占位）运行时，提供
-/// local vs cloud 注册与选择的单一入口，并集中决策路由策略（[LlmRuntimeFactory
-/// .resolveStrategy] 为 C1 回落保证的单一实现点）。keepAlive 保证 App 级长活；
-/// 工厂本身不持有需释放的原生资源，故无需 [Ref.onDispose]。
-final llmRuntimeFactoryProvider = Provider<LlmRuntimeFactory>((ref) {
+/// 异步读取激活云端 Provider 的 API Key（[SecureProviderStorage]，阻塞 B 解），
+/// 注入真实 [CustomRuntime]/[AnthropicRuntime]（含 key）/ 本地
+/// [LlamadartRuntime]（注入 [LocalLlmResourceManager] 以支持切换释放），取代原
+/// [CloudRuntime] 占位（阻塞 A 解）。聚合 local vs cloud 并提供路由策略单一入口
+/// （[LlmRuntimeFactory.resolveStrategy] 为 C1 回落保证的实现点）。
+///
+/// 改为 [FutureProvider] 以承载异步 key 读取；消费方用 `AsyncValue.when` 处理
+/// loading，不阻塞主线程。
+final llmRuntimeFactoryProvider = FutureProvider<LlmRuntimeFactory>((ref) async {
   _log.info('创建 LlmRuntimeFactory (local/cloud 运行时选择入口)');
-  return LlmRuntimeFactory(
-    local: LlamadartRuntime(ref.watch(llmEngineChannelProvider)),
+  final localManager = ref.watch(localLlmResourceManagerProvider);
+  final local = LlamadartRuntime(
+    ref.watch(llmEngineChannelProvider),
+    resourceManager: localManager,
   );
+
+  // §3.1 接通：云端运行时按激活 Provider 注入真实实现（含异步读取的 API Key）。
+  final selector = ref.watch(defaultModelSelectorProvider);
+  final cloud = await _buildCloudRuntime(ref, selector);
+  return LlmRuntimeFactory(local: local, cloud: cloud);
+});
+
+/// 依据激活的云端 Provider 构造真实云端运行时（异步读 key，阻塞 B 解）。
+///
+/// 读取 [DefaultModelSelector.cloudProviderId] 定位激活 Provider，从
+/// [CloudProviderRegistry] 取 [CloudProvider]，合并 [SecureProviderStorage]
+/// 异步读取的 API Key 注入 [ProviderConfig]，调 [CloudProvider.createRuntime]
+/// 产出真实 [CustomRuntime]/[AnthropicRuntime]。无激活云端 Provider（localOnly /
+/// 未配置）时回落 [_PlaceholderCloudRuntime]（诚实声明 notImplemented）。
+Future<LlmRuntime> _buildCloudRuntime(
+  Ref ref,
+  DefaultModelSelector selector,
+) async {
+  final cloudProviderId = selector.cloudProviderId;
+  if (cloudProviderId == null) return createPlaceholderCloudRuntime();
+
+  final registry = ref.watch(cloudProviderRegistryProvider);
+  final provider = registry.get(cloudProviderId);
+  if (provider == null) return createPlaceholderCloudRuntime();
+
+  final storage = ref.watch(secureProviderStorageProvider);
+  final apiKey = await storage.readApiKey(cloudProviderId);
+  final base = registry.configFor(cloudProviderId) ??
+      ProviderConfig(providerId: cloudProviderId);
+  final config = base.copyWith(apiKey: apiKey ?? '');
+  return provider.createRuntime(config);
+}
+
+/// 当前激活的 LLM 运行时（§3.1 接通 + 切换治理接入点，**阻塞 C / 切换释放解**）。
+///
+/// 按 [DefaultModelSelector]（localOnly / specificCloud / adaptive）解析出最终
+/// runtime：adaptive 下云端规划未实现则回落本地（沿用 [LlmRuntimeFactory
+/// .resolveStrategy] 的 C1 护栏）。**端点切换时释放上一个本地运行时**——
+/// [ref.listen] 监听偏好变更，若「上一个」是本地运行时（[LlmRuntime.isLocal]），
+/// 对其调 [LlmRuntime.releaseResources]（引用计数释放原生引擎权重与显存/内存），
+/// 避免切到云端后本地模型仍驻留内存（用户治理诉求）。云端运行时切换时
+/// [releaseResources] 关闭其 [Dio] 连接池（完全释放方案 A）。
+///
+/// 返回 [AsyncValue]：消费方需 `.when` 处理 loading；推理前仍应先 [checkStatus]
+/// 门禁（[LlmEndpointStatus]）防崩溃。
+final activeLlmRuntimeProvider = FutureProvider<LlmRuntime>((ref) async {
+  final selector = ref.watch(defaultModelSelectorProvider);
+  final factory = await ref.watch(llmRuntimeFactoryProvider.future);
+
+  // 监听偏好变更：切换端点时对上一个本地运行时释放资源（治理接入点）。
+  ref.listen<DefaultModelSelector>(defaultModelSelectorProvider, (prev, next) {
+    if (prev == null || prev == next) return;
+    final previous = ref.read(_previousRuntimeProvider);
+    if (previous != null && previous.isLocal) {
+      // 异步释放不阻塞 provider 重建；释放失败仅记录（异常安全）。
+      previous.releaseResources();
+    }
+  });
+
+  final resolved = selector.resolve(factory.local, factory.cloud);
+  ref.read(_previousRuntimeProvider.notifier).setPrevious(resolved);
+  return resolved;
+});
+
+/// 记忆上一个激活 runtime（供 [activeLlmRuntimeProvider] 在切换时释放）。
+final _previousRuntimeProvider =
+    NotifierProvider<_PreviousRuntimeNotifier, LlmRuntime?>(
+  _PreviousRuntimeNotifier.new,
+);
+
+class _PreviousRuntimeNotifier extends Notifier<LlmRuntime?> {
+  @override
+  LlmRuntime? build() => null;
+
+  /// 记录上一个激活 runtime（供切换时释放）。
+  void setPrevious(LlmRuntime? runtime) => state = runtime;
+}
+
+/// Cloud Provider 注册表 Provider（core 级共享，CLOUD-04）。
+///
+/// 上移自 `features/settings`（原 `cloudProviderRegistryProvider`），消除
+/// `core/services/llm` 反向依赖 feature 层的架构违规——注册表属跨 feature 共享
+/// 的 core 能力。原 feature 定义已删除并改用本导出。keepAlive（默认）保证注册表
+/// 进程级单例；builtin Provider 经 `registerBuiltins` 在构造期注册。
+final cloudProviderRegistryProvider = Provider<CloudProviderRegistry>((ref) {
+  return CloudProviderRegistry();
 });

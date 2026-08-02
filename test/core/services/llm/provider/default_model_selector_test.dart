@@ -68,7 +68,7 @@ void main() {
 }
 
 /// 测试桩 Runtime。
-class _StubRuntime implements LlmRuntime {
+class _StubRuntime extends LlmRuntime {
   @override
   final bool isPlanningImplemented;
 

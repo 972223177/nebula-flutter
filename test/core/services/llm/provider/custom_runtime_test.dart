@@ -15,6 +15,89 @@ void main() {
     modelName: 'qwen',
   );
 
+  group('CustomRuntime.checkStatus（LLM-ENDPOINT-COMPAT §2.4）', () {
+    // 直接构造，绕过 CustomEndpointProvider.createRuntime 的构造期端点校验，
+    // 以独立验证 checkStatus 的纯探测维度。
+    CustomRuntime runtimeOf(ProviderConfig c) => CustomRuntime(c);
+
+    test('apiKey 为空应返回 noApiKey', () async {
+      final rt = runtimeOf(
+        const ProviderConfig(
+          providerId: 'custom-vllm',
+          apiKey: '',
+          endpoint: 'https://example.com/v1',
+          modelName: 'qwen',
+        ),
+      );
+      final status = await rt.checkStatus();
+      expect(status.isAvailable, isFalse);
+      expect(
+        status.reason,
+        equals(LlmUnavailableReason.noApiKey),
+      );
+    });
+
+    test('endpoint 为空应返回 invalidEndpoint', () async {
+      final rt = runtimeOf(
+        const ProviderConfig(
+          providerId: 'custom-vllm',
+          apiKey: 'sk-x',
+          endpoint: '',
+          modelName: 'qwen',
+        ),
+      );
+      final status = await rt.checkStatus();
+      expect(status.isAvailable, isFalse);
+      expect(
+        status.reason,
+        equals(LlmUnavailableReason.invalidEndpoint),
+      );
+    });
+
+    test('非 HTTPS 非本地回环端点应返回 invalidEndpoint', () async {
+      final rt = runtimeOf(
+        const ProviderConfig(
+          providerId: 'custom-vllm',
+          apiKey: 'sk-x',
+          endpoint: 'http://example.com/v1',
+          modelName: 'qwen',
+        ),
+      );
+      final status = await rt.checkStatus();
+      expect(status.isAvailable, isFalse);
+      expect(
+        status.reason,
+        equals(LlmUnavailableReason.invalidEndpoint),
+      );
+    });
+
+    test('HTTPS 端点 + apiKey 应返回 available', () async {
+      final rt = runtimeOf(
+        const ProviderConfig(
+          providerId: 'custom-vllm',
+          apiKey: 'sk-x',
+          endpoint: 'https://example.com/v1',
+          modelName: 'qwen',
+        ),
+      );
+      final status = await rt.checkStatus();
+      expect(status.isAvailable, isTrue);
+    });
+
+    test('本地回环 http 端点 + apiKey 应返回 available', () async {
+      final rt = runtimeOf(
+        const ProviderConfig(
+          providerId: 'custom-vllm',
+          apiKey: 'sk-x',
+          endpoint: 'http://localhost:8080/v1',
+          modelName: 'qwen',
+        ),
+      );
+      final status = await rt.checkStatus();
+      expect(status.isAvailable, isTrue);
+    });
+  });
+
   group('CustomEndpointProvider', () {
     test('testConnection 成功分支应复用 OpenAI 协议返回 ok=true', () async {
       final adapter = FakeDioAdapter(
@@ -112,6 +195,24 @@ void main() {
       final runtime = CustomRuntime(config, dio: buildTestDio(adapter));
       runtime.cancel();
       expect(true, isTrue); // cancel 幂等且不抛错
+    });
+
+    test('releaseResources 应关闭 Dio 连接池（完全释放方案 A）', () async {
+      // 释放后 Dio 已 close，再次 generate 应抛错（连接池不可用），验证资源被释放。
+      final closed = FakeDioAdapter(handler: (_) async => null);
+      final runtime = CustomRuntime(config, dio: buildTestDio(closed));
+      await runtime.releaseResources();
+      // 已关闭的 Dio 再次发起请求会抛 DioException（连接池销毁）。
+      expect(
+        () => runtime.generate(messages: const [ChatMessage(role: 'user', content: 'x')]).toList(),
+        throwsA(isA<Exception>()),
+      );
+    });
+
+    test('releaseResources 幂等且不抛异常', () async {
+      final runtime = CustomRuntime(config, dio: buildTestDio(FakeDioAdapter(handler: (_) async => null)));
+      await runtime.releaseResources();
+      expect(() => runtime.releaseResources(), returnsNormally);
     });
   });
 }

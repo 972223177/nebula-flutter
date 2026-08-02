@@ -20,7 +20,7 @@ import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_search_result.dart';
 
 /// 捕获式 LlmRuntime：记录入参 messages 并产出预设 JSON。
-class _CaptureLlmRuntime implements LlmRuntime {
+class _CaptureLlmRuntime extends LlmRuntime {
   List<ChatMessage>? captured;
   final String output;
   _CaptureLlmRuntime(this.output);

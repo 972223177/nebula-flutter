@@ -43,7 +43,7 @@ enum RuntimePreference {
 /// runtime，并集中决策路由策略（[resolveStrategy]）——即 C1 回落保证的**单一实现点**。
 ///
 /// 构造注入 local/cloud 实例（依赖注入），便于单测以 Fake 替换、无需 Riverpod
-/// 容器即可直接构造。默认 local=[LlamadartRuntime]、cloud=[CloudRuntime] 占位。
+/// 容器即可直接构造。默认 local=[LlamadartRuntime]、cloud=[_PlaceholderCloudRuntime] 占位。
 ///
 /// 本文件为纯 Dart，**不 import package:flutter**。
 class LlmRuntimeFactory {
@@ -53,12 +53,12 @@ class LlmRuntimeFactory {
   /// 云端运行时（占位骨架）。
   final LlmRuntime cloud;
 
-  /// 注入式构造（默认 local=[LlamadartRuntime]、cloud=[CloudRuntime]）。
+  /// 注入式构造（默认 local=[LlamadartRuntime]、cloud=[_PlaceholderCloudRuntime]）。
   LlmRuntimeFactory({
     LlmRuntime? local,
     LlmRuntime? cloud,
   })  : local = local ?? LlamadartRuntime(_NoopInferenceChannel()),
-        cloud = cloud ?? CloudRuntime();
+        cloud = cloud ?? createPlaceholderCloudRuntime();
 
   /// 按布尔偏好选择 runtime（cloud=true 返回云端占位，否则本地）。
   LlmRuntime select({required bool useCloud}) =>
@@ -74,7 +74,7 @@ class LlmRuntimeFactory {
   /// （而非 [supportsPlanning] 占位意图）。
   ///
   /// - 规划已真实实现 → [AdaptiveRoutingStrategy]（先 IntentMap 快路径，未命中再 LLM 规划）；
-  /// - 规划未实现（弱模型 / 占位 [CloudRuntime]）→ [IntentMapStrategy]（强模型 + 占位
+  /// - 规划未实现（弱模型 / 占位 [_PlaceholderCloudRuntime]）→ [IntentMapStrategy]（强模型 + 占位
   ///   supportsPlanning=true 也不误路由到规划路径）。
   RoutingStrategy resolveStrategy(LlmRuntime runtime) =>
       runtime.isPlanningImplemented

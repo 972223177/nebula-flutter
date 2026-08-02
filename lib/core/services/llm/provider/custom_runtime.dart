@@ -9,13 +9,13 @@ library;
 
 import 'package:dio/dio.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
-import 'package:nebula_flutter/core/services/llm/provider/openai_runtime.dart'
-    show extractOpenAiText;
+import 'package:nebula_flutter/core/services/llm/provider/openai_protocol.dart'
+    show extractOpenAiText, validateEndpointScheme;
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
 /// 自定义端点云端 Runtime（OpenAI-compatible）。
-class CustomRuntime implements LlmRuntime {
+class CustomRuntime extends LlmRuntime {
   final ProviderConfig _config;
   final Dio _dio;
   final CancelToken _cancelToken = CancelToken();
@@ -94,4 +94,45 @@ class CustomRuntime implements LlmRuntime {
   /// 由 [CustomEndpointProvider] 的 `supportsStructuredOutput` 注入。
   @override
   bool get supportsStructuredOutput => _supportsStructuredOutput;
+
+  @override
+  bool get isLocal => false;
+
+  @override
+  Future<LlmEndpointStatus> checkStatus() async {
+    // 云端端点：key/endpoint 维度，纯探测不发起网络请求。
+    if (_config.apiKey.trim().isEmpty) {
+      return const LlmEndpointStatus.unavailable(
+        LlmUnavailableReason.noApiKey,
+      );
+    }
+    final endpoint = _config.endpoint.trim();
+    if (endpoint.isEmpty || validateEndpointScheme(endpoint) != null) {
+      return const LlmEndpointStatus.unavailable(
+        LlmUnavailableReason.invalidEndpoint,
+      );
+    }
+    return const LlmEndpointStatus.available();
+  }
+
+  @override
+  Future<void> ensureReady() async {
+    // 云端端点无需加载，noop。
+  }
+
+  @override
+  Future<void> releaseResources() async {
+    // 云端端点完全释放：先取消在途请求（与 [cancel] 一致），再关闭 [Dio]
+    // 连接池释放 HTTP keep-alive 套接字与待处理请求，避免切换后资源泄漏。
+    // 云端 runtime 由 [CloudProvider.createRuntime] 每次新建，关闭后该实例
+    // 不再被复用，故可安全 force 关闭。
+    cancel();
+    try {
+      _dio.close(force: true);
+    } catch (e, st) {
+      // 关闭失败不阻断端点切换，仅记录。
+      // ignore: avoid_print
+      print('[CustomRuntime] releaseResources 关闭 Dio 失败：$e\n$st');
+    }
+  }
 }

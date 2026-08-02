@@ -26,7 +26,7 @@ import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_search_result.dart';
 
 /// 捕获式 LlmRuntime：产出合法 Reply JSON。
-class _CaptureLlmRuntime implements LlmRuntime {
+class _CaptureLlmRuntime extends LlmRuntime {
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,
@@ -51,7 +51,7 @@ class _CaptureLlmRuntime implements LlmRuntime {
 }
 
 /// 会抛错的 LlmRuntime：SearchHistorySkill 不应触发。
-class _ThrowingLlmRuntime implements LlmRuntime {
+class _ThrowingLlmRuntime extends LlmRuntime {
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,

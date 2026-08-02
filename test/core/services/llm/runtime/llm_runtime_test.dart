@@ -104,8 +104,8 @@ void main() {
       expect(rt.isPlanningImplemented, isFalse);
     });
 
-    test('CloudRuntime 意图声明 supportsPlanning=true 但 isPlanningImplemented=false', () {
-      final rt = CloudRuntime();
+    test('占位云端运行时意图声明 supportsPlanning=true 但 isPlanningImplemented=false', () {
+      final rt = createPlaceholderCloudRuntime();
       expect(rt.supportsPlanning, isTrue);
       // 占位态：能力事实为未实现，路由据此回落 IntentMapStrategy。
       expect(rt.isPlanningImplemented, isFalse);
@@ -116,6 +116,32 @@ void main() {
     final rt = LlamadartRuntime(FakeInferenceChannel());
     expect(rt, isA<LlmRuntime>());
     expect(rt.supportsPlanning, isFalse);
+  });
+
+  group('isLocal 契约（LLM-ENDPOINT-COMPAT §2.2）', () {
+    test('LlmRuntime 默认 isLocal=false（云端）', () {
+      final rt = _StubRuntime();
+      expect(rt.isLocal, isFalse);
+    });
+
+    test('LlamadartRuntime.isLocal=true（本地推理端点）', () {
+      final rt = LlamadartRuntime(FakeInferenceChannel());
+      expect(rt.isLocal, isTrue);
+    });
+  });
+
+  group('checkStatus 默认契约（LLM-ENDPOINT-COMPAT §2.2）', () {
+    test('未 override 的 runtime checkStatus 默认返回 available', () async {
+      final rt = _StubRuntime();
+      final status = await rt.checkStatus();
+      expect(status.isAvailable, isTrue);
+    });
+
+    test('未 override 的 runtime ensureReady 默认 noop 不抛', () async {
+      final rt = _StubRuntime();
+      await rt.ensureReady(); // 不应抛
+      expect(true, isTrue);
+    });
   });
 
   test('generate 将 outputSchema→GBNF 注入 streamChat 的 grammar', () async {

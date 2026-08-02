@@ -22,7 +22,7 @@ import 'package:nebula_flutter/features/ai/skill/weather_skill.dart';
 import 'test_helpers.dart';
 
 /// ── Phase 3 测试辅助（文件级，避免在 group 闭包内嵌套类声明触发解析异常） ──
-class _CaptureLlmRuntime implements LlmRuntime {
+class _CaptureLlmRuntime extends LlmRuntime {
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,
@@ -46,7 +46,7 @@ class _CaptureLlmRuntime implements LlmRuntime {
   bool get supportsStructuredOutput => true;
 }
 
-class _ThrowingLlmRuntime implements LlmRuntime {
+class _ThrowingLlmRuntime extends LlmRuntime {
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,
