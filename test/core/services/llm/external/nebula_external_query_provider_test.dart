@@ -9,7 +9,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/error/app_exceptions.dart'
+    show AppException, NetworkException;
 import 'package:nebula_flutter/core/services/llm/external/external_query_provider.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/core/services/llm/external/nebula_external_query_provider.dart';
@@ -30,7 +31,7 @@ class _FakeRepository implements ExternalQueryRepository {
   Future<String> callService(String serviceId, String paramsJson) async {
     calls.add((serviceId, paramsJson));
     if (throwOnCall) {
-      lastThrown = const AppException('repo error', code: 1000);
+      lastThrown = const NetworkException('repo error', code: 1000);
       throw lastThrown!;
     }
     return results[serviceId] ?? '{}';
@@ -45,7 +46,7 @@ class _FakeRepository implements ExternalQueryRepository {
   }) async {
     listServicesIdsCalls.add(ids);
     if (listServicesShouldThrow) {
-      throw const AppException('list failed', code: 1000);
+      throw const NetworkException('list failed', code: 1000);
     }
     return ListServicesResponse();
   }
