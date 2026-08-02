@@ -12,6 +12,9 @@ import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart'
 import 'package:nebula_flutter/core/services/llm/approval/approval_dialog.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart' show SkillSuccess;
+import 'package:nebula_flutter/core/services/llm/function_calling/function_calling_providers.dart'
+    show llmToolAdapterProvider, nebulaServiceRegistryProvider,
+        nebulaToolProviderProvider, toolSelectorProvider;
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
     show modelManagerProvider, activeLlmRuntimeProvider, localLlmResourceManagerProvider;
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
@@ -207,6 +210,11 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       _ragRetriever = RagRetriever(_modelManager);
       _contextWindow = ContextWindowManager();
       _compressor = ContextCompressor(_modelManager);
+      // Phase 10 ReAct 依赖（wire 进 AssistantService.processMessage）：
+      // 经组合根装配 NebulaToolProvider / LLMToolAdapter / NebulaServiceRegistry /
+      // ToolSelector / 激活 LlmRuntime。adapter 与 runtime 为 FutureProvider，await 解析。
+      final reactRuntime = await ref.read(activeLlmRuntimeProvider.future);
+      final reactAdapter = await ref.read(llmToolAdapterProvider.future);
       _service = AssistantService(
         sessionRepo: _repo,
         memoryStore: _memoryStore,
@@ -215,6 +223,11 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         contextBuilder: _contextBuilder,
         retriever: _ragRetriever,
         externalRepo: _externalService,
+        toolProvider: ref.read(nebulaToolProviderProvider),
+        toolAdapter: reactAdapter,
+        serviceRegistry: ref.read(nebulaServiceRegistryProvider),
+        toolSelector: ref.read(toolSelectorProvider),
+        llmRuntime: reactRuntime,
       );
 
       // 7.5c：构造 AgentHub（唯一编排入口，D-01）

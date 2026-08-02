@@ -1,10 +1,17 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:llamadart/llamadart.dart';
 
+import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_selector.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_model_controller.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/rag/context_window_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
@@ -150,6 +157,13 @@ class AssistantService {
     ContextWindowManager? contextWindowManager,
     ToolRegistry? tools,
     this.hardCapTokens = 4096,
+    // Phase 10 ReAct 依赖（可选注入，默认 null → processMessage 不可用；
+    // 由组合根装配后传入。测试用 Fake 注入）。
+    this.toolProvider,
+    this.toolAdapter,
+    this.serviceRegistry,
+    this.toolSelector,
+    this.llmRuntime,
   })  :         contextWindow = contextWindowManager ??
             ContextWindowManager(ContextWindowConfig(hardCap: hardCapTokens)),
         // 系统提示声明的天气/搜索能力（[WEATHER:]/[SEARCH:] 标记）必须对应
@@ -187,6 +201,24 @@ class AssistantService {
 
   /// 硬上限兜底 token（超过则强制截断最近对话层）。
   final int hardCapTokens;
+
+  /// Phase 10 ReAct 工具执行器（查服务→Approval→callService）。
+  final NebulaToolProvider? toolProvider;
+
+  /// Phase 10 工具适配器（provider 无关的 toProviderTools/parseToolCalls）。
+  final LLMToolAdapter? toolAdapter;
+
+  /// Phase 10 动态服务注册表（ListServices + 5min TTL 缓存）。
+  final NebulaServiceRegistry? serviceRegistry;
+
+  /// Phase 10 工具选择器（按意图选 top-K）。
+  final ToolSelector? toolSelector;
+
+  /// Phase 10 ReAct 循环的 LLM 运行时（Stream 生成，非阻塞主 Isolate）。
+  final LlmRuntime? llmRuntime;
+
+  /// ReAct 循环最大轮数（Guardrail「ReAct 10 轮」）。
+  static const int reactMaxTurns = 10;
 
   /// 将持久化会话消息转为 LlamaChatMessage（role 映射）。
   List<LlamaChatMessage> _toChatMessages(List<AssistantSessionMessage> msgs) =>
@@ -375,6 +407,128 @@ class AssistantService {
       result = result.replaceFirst(marker, out);
     }
     return result;
+  }
+
+  /// Phase 10 ReAct 循环入口（FC-05，A4：集成到 [AssistantService]，不新建
+  /// 独立 AssistantSession 类）。
+  ///
+  /// 流程：注入工具定义（Registry 动态发现 → ToolSelector top-K →
+  /// LLMToolAdapter.toProviderTools）→ LlmRuntime.generate → parseToolCalls →
+  /// NebulaToolProvider.executeToolCall（Approval + callService）→ 结果消毒回填 →
+  /// 循环（≤ [reactMaxTurns] 轮硬上限）。
+  ///
+  /// 收敛：模型无工具调用（空 tool_calls）即终止返回最终文本；达 10 轮强制
+  /// 终止回滚到文本回复（Guardrail「ReAct 10 轮」）。单 tool 失败隔离
+  /// （AppException 上抛由调用方 catch）不中断整轮；非法 JSON 重试 ≤2 次后兜底。
+  ///
+  /// [userQuery] 为用户消息；返回最终回复文本。依赖 [toolProvider]/[toolAdapter]/
+  /// [serviceRegistry]/[toolSelector]/[llmRuntime] 任一为 null 时抛
+  /// [StateError]（ReAct 未装配）。
+  Future<String> processMessage(String userQuery) async {
+    final provider = toolProvider;
+    final adapter = toolAdapter;
+    final registry = serviceRegistry;
+    final selector = toolSelector;
+    final runtime = llmRuntime;
+    if (provider == null ||
+        adapter == null ||
+        registry == null ||
+        selector == null ||
+        runtime == null) {
+      throw StateError('AssistantService ReAct 依赖未装配（toolProvider/toolAdapter/'
+          'serviceRegistry/toolSelector/llmRuntime 任一为 null）');
+    }
+
+    final messages = <ChatMessage>[
+      ChatMessage(role: 'user', content: userQuery),
+    ];
+
+    var turn = 0;
+    while (turn < reactMaxTurns) {
+      // 1. 注入工具定义：动态发现 → ToolSelector top-K → provider 格式
+      final services = await registry.list();
+      final selected = selector.select(services, userQuery);
+      final toolDefs = adapter.toProviderTools(selected);
+      if (toolDefs.isNotEmpty) {
+        // 把工具描述注入 system 提示
+        messages.insert(
+          0,
+          ChatMessage(
+            role: 'system',
+            content: '可用工具：${_encodeTools(toolDefs)}。如需调用工具，'
+                '输出工具调用 JSON；否则直接回答用户。',
+          ),
+        );
+      }
+
+      // 2. 生成（低 temp 提升工具选择确定性，非阻塞主 Isolate）
+      final stream = runtime.generate(
+        messages: messages,
+        temp: 0.3,
+        maxTokens: 256,
+      );
+      // 先收集一次流为完整文本（流单次消费，避免二次 await 取空）
+      final text = await _collectStream(stream);
+
+      // 3. 解析 tool_use（非法 JSON 重试 ≤2 次后兜底）
+      final calls = await _parseWithRetry(
+        adapter,
+        Stream<String>.fromIterable([text]),
+      );
+      if (calls.isEmpty) {
+        // 收敛：无工具调用，返回最终文本
+        return text;
+      }
+
+      // 4. 执行每个工具调用（Approval + callService，单 tool 失败隔离）
+      for (final call in calls) {
+        try {
+          final result = await provider.executeToolCall(call);
+          messages.add(adapter.formatToolResult(call, result).toChatMessage());
+        } catch (e) {
+          // 单 tool 失败隔离：错误回填给模型，不中断整轮
+          messages.add(
+            ChatMessage(
+              role: 'assistant',
+              content: 'tool:${call.name} result=错误: $e',
+            ),
+          );
+        }
+      }
+      turn++;
+    }
+
+    // 5. 达 10 轮强制终止，回滚到文本回复
+    return '（已达到工具调用上限，未收敛）';
+  }
+
+  /// 解析工具调用，非法 JSON 重试 ≤2 次后兜底（Guardrail 参数 schema 校验）。
+  static Future<List<ToolCall>> _parseWithRetry(
+    LLMToolAdapter adapter,
+    Stream<String> response,
+  ) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final calls = await adapter.parseToolCalls(
+        response,
+        outputSchema: const SchemaObject(properties: {}),
+      );
+      if (calls.isNotEmpty) return calls;
+      if (attempt == 2) return const [];
+    }
+    return const [];
+  }
+
+  /// 把工具定义列表编码为注入提示文本。
+  static String _encodeTools(List<Map<String, dynamic>> toolDefs) =>
+      toolDefs.map((t) => t['prompt'] ?? t.toString()).join('\n');
+
+  /// 收集流为完整文本。
+  static Future<String> _collectStream(Stream<String> stream) async {
+    final buf = StringBuffer();
+    await for (final chunk in stream) {
+      buf.write(chunk);
+    }
+    return buf.toString();
   }
 
   /// 写入用户消息并刷新易失记忆。
