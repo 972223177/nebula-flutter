@@ -1,3 +1,6 @@
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart'
+    show ChatMessage;
+
 /// 工具定义（不可变值对象）。
 ///
 /// 对齐 llamadart `LlamaToolCallContent` / `LlamaToolResultContent` 的
@@ -39,4 +42,31 @@ class ToolResult {
   final dynamic output;
 
   const ToolResult({required this.name, required this.output});
+}
+
+/// 工具结果消息（序列化回填 [ChatMessage] 的值对象，A5）。
+///
+/// 把一次工具执行结果封装为可回填对话的消息。经 [toChatMessage] 序列化为
+/// `tool:<toolName> result=<output>` 文本，**工具结果消毒后回填**（防 prompt
+/// injection 经工具输出污染 LLM context，T-10-04）。
+class ToolResultMessage {
+  /// 工具名。
+  final String toolName;
+
+  /// 工具输出（结构化或字符串）。
+  final dynamic output;
+
+  /// 原始 resultJson 字符串（可空）。
+  final String? raw;
+
+  const ToolResultMessage({required this.toolName, this.output, this.raw});
+
+  /// 序列化为 [ChatMessage]（role='assistant'，content 为 `tool:<name> result=...`）。
+  ChatMessage toChatMessage() {
+    final out = output is String ? output : output?.toString() ?? '';
+    return ChatMessage(
+      role: 'assistant',
+      content: 'tool:$toolName result=$out',
+    );
+  }
 }

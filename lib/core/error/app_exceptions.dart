@@ -52,3 +52,18 @@ class CancelledException extends AppException {
 class LlmRuntimeException extends AppException {
   const LlmRuntimeException(super.message, {super.code});
 }
+
+/// 外部服务不存在（FC-03 UnknownServiceException 分支）。
+///
+/// 由 [NebulaToolProvider] 查服务未命中时抛出，供上层区分「服务不存在」与
+/// 「调用失败」（后者走 AppException 层级）。携带 [serviceId]，[toString] 含之。
+class UnknownServiceException extends AppException {
+  /// 未命中的服务 id（`svc_<id>`）。
+  final String serviceId;
+
+  const UnknownServiceException(this.serviceId, [String message = '服务不存在'])
+      : super(message);
+
+  @override
+  String toString() => '服务不存在: $serviceId (code: ${super.code})';
+}

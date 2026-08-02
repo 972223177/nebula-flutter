@@ -9,8 +9,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/services/llm/external/external_query_providers.dart'
     show externalQueryRepositoryProvider;
+import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/local_tool_adapter.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/tool_selector.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
+    show activeLlmRuntimeProvider;
+import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart'
+    show approvalManagerProvider;
 
 /// NebulaServiceRegistry Provider（动态发现 + 5min TTL 缓存）。
 ///
@@ -26,3 +33,30 @@ final nebulaServiceRegistryProvider = Provider<NebulaServiceRegistry>(
 final toolSelectorProvider = Provider<ToolSelector>(
   (ref) => const KeywordToolSelector(),
 );
+
+/// NebulaToolProvider Provider（工具执行编排：查服务→Approval→callService）。
+///
+/// 依赖 [nebulaServiceRegistryProvider]（动态发现）+ [approvalManagerProvider]
+/// （三层审批）+ [externalQueryRepositoryProvider]（strict callService）。
+final nebulaToolProviderProvider = Provider<NebulaToolProvider>(
+  (ref) => NebulaToolProvider(
+    registry: ref.watch(nebulaServiceRegistryProvider),
+    approval: ref.watch(approvalManagerProvider),
+    repo: ref.watch(externalQueryRepositoryProvider),
+  ),
+);
+
+/// LLMToolAdapter Provider（按当前 runtime 分派三实现）。
+///
+/// 须为 FutureProvider：依赖 [activeLlmRuntimeProvider]（`FutureProvider<LlmRuntime>`），
+/// await 解析出 runtime 后经 [LLMToolAdapter.forProvider] 分派。runtime 未就绪 /
+/// 为占位 _PlaceholderCloudRuntime 时回落 [LocalToolAdapter]（保守，prompt+GBNF）。
+final llmToolAdapterProvider = FutureProvider<LLMToolAdapter>((ref) async {
+  try {
+    final runtime = await ref.watch(activeLlmRuntimeProvider.future);
+    return LLMToolAdapter.forProvider(runtime);
+  } catch (_) {
+    // 占位 runtime / 未就绪 → 保守回落 Local（D3）
+    return const LocalToolAdapter();
+  }
+});

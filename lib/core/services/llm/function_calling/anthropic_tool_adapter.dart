@@ -1,0 +1,91 @@
+/// Anthropic tool_use 工具适配器（Phase 10，FC-04）。
+///
+/// 把 [NebulaService] 服务适配为 Anthropic tool_use 格式：
+/// `{name, description, input_schema}`；
+/// 解析 `content[].type=='tool_use'` 块（`name` + `input`）。
+///
+/// 扩展 AnthropicRuntime 占位（RESEARCH §LlmRuntime：现单 tool 'structured_output'
+/// 占位，本 adapter 做多工具）。工具定义从 ServiceDescriptor 动态生成（不硬编码，
+/// AC8）。工具输入消毒（WR-04）在 formatToolResult 前应用。
+///
+/// 本文件为纯 Dart，**不 import package:flutter**。
+library;
+
+import 'dart:convert';
+
+import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
+
+/// Anthropic tool_use 适配器。
+class AnthropicToolAdapter implements LLMToolAdapter {
+  const AnthropicToolAdapter();
+
+  @override
+  List<Map<String, dynamic>> toProviderTools(List<NebulaService> services) {
+    return services.map((s) {
+      return {
+        'name': s.skillId,
+        'description': s.description,
+        'input_schema': s.inputSchema.toJsonSchema(),
+      };
+    }).toList();
+  }
+
+  @override
+  Future<List<ToolCall>> parseToolCalls(
+    Stream<String> response, {
+    required SchemaNode outputSchema,
+  }) async {
+    final buffer = StringBuffer();
+    await for (final chunk in response) {
+      buffer.write(chunk);
+    }
+    return _parseToolCallsFromJson(buffer.toString());
+  }
+
+  /// 从 Anthropic content[].type=='tool_use' JSON 解析工具调用。
+  static List<ToolCall> _parseToolCallsFromJson(String json) {
+    try {
+      final decoded = jsonDecode(json);
+      if (decoded is Map && decoded['content'] is List) {
+        final calls = <ToolCall>[];
+        for (final block in decoded['content'] as List) {
+          if (block is Map && block['type'] == 'tool_use' && block['name'] is String) {
+            final input = block['input'];
+            calls.add(
+              ToolCall(
+                name: block['name'] as String,
+                arguments: input is Map
+                    ? Map<String, dynamic>.from(input)
+                    : <String, dynamic>{},
+              ),
+            );
+          }
+        }
+        return calls;
+      }
+    } catch (_) {/* 非 tool_use JSON → 空 */}
+    return const [];
+  }
+
+  @override
+  ToolResultMessage formatToolResult(ToolCall call, ToolResult result) {
+    // 工具输入消毒（WR-04）：output 为字符串时去控制字符 + 截断
+    final output = result.output is String
+        ? _sanitizeText(result.output as String)
+        : result.output;
+    return ToolResultMessage(toolName: call.name, output: output);
+  }
+
+  static String _sanitizeText(String input) {
+    final noControl = input.replaceAll(
+      RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'),
+      '',
+    );
+    const maxLen = 4096;
+    if (noControl.length <= maxLen) return noControl;
+    return String.fromCharCodes(noControl.runes.take(maxLen).toList());
+  }
+}
