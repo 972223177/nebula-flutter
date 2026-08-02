@@ -41,7 +41,10 @@ class _FakeExternalQueryProvider implements ExternalQueryProvider {
       throw throwError ?? const NetworkException('provider error', code: 1000);
     }
     if (_pendingCompleter != null) {
-      return _pendingCompleter!.future;
+      // 只挂起一次：取出后清空，后续查询正常返回（模拟单次慢请求）。
+      final c = _pendingCompleter!;
+      _pendingCompleter = null;
+      return c.future;
     }
     return ExternalQueryResult(
       formatted: 'result-$serviceId-${jsonEncode(params)}',
@@ -49,7 +52,7 @@ class _FakeExternalQueryProvider implements ExternalQueryProvider {
     );
   }
 
-  /// 挂起下一次 query，返回 Completer 供测试手动完成（模拟慢请求）。
+  /// 挂起下一次 query，返回 Completer 供测试手动完成（模拟单次慢请求）。
   Completer<ExternalQueryResult> hangNextQuery() {
     _pendingCompleter = Completer<ExternalQueryResult>();
     return _pendingCompleter!;
@@ -288,6 +291,142 @@ void main() {
 
       expect(provider.queryCallCount, 1, reason: '插入序无关的等价 params 应命中同一缓存 key');
       expect(r1.formatted, r2.formatted);
+    });
+
+    test('嵌套 map 递归规范化 (IN-04)：内层插入序不同也命中同一缓存', () async {
+      final provider = _FakeExternalQueryProvider();
+      final middleware = ExternalQueryMiddleware(provider);
+
+      final r1 = await middleware.call(
+        'web_search',
+        {'query': 'x', 'filter': {'a': 1, 'b': 2}},
+      );
+      final r2 = await middleware.call(
+        'web_search',
+        {'query': 'x', 'filter': {'b': 2, 'a': 1}},
+      );
+
+      expect(provider.queryCallCount, 1, reason: '嵌套 map 应按 key 递归排序，插入序不敏感');
+      expect(r1.formatted, r2.formatted);
+    });
+  });
+
+  group('ExternalQueryMiddleware 安全硬化 (WR-02/IN-01/IN-02/WR-06)', () {
+    test('WR-02: 不同 identity 不共享缓存（跨用户隔离，T-09-02）', () async {
+      final provider = _FakeExternalQueryProvider();
+      final mwA = ExternalQueryMiddleware(provider, identity: 'user-A');
+      final mwB = ExternalQueryMiddleware(provider, identity: 'user-B');
+
+      await mwA.call('web_search', {'query': 'x'});
+      await mwB.call('web_search', {'query': 'x'});
+
+      expect(provider.queryCallCount, 2,
+          reason: '不同 identity 的缓存 key 应隔离，不可共享命中');
+    });
+
+    test('WR-02: 相同 identity 复用同一缓存', () async {
+      final provider = _FakeExternalQueryProvider();
+      final mwA = ExternalQueryMiddleware(provider, identity: 'user-A');
+
+      await mwA.call('web_search', {'query': 'x'});
+      await mwA.call('web_search', {'query': 'x'});
+
+      expect(provider.queryCallCount, 1, reason: '同 identity 应命中同一缓存');
+    });
+
+    test('WR-02: identity 参与限流桶隔离（不同用户各自独立配额）', () async {
+      final provider = _FakeExternalQueryProvider();
+      final mwA = ExternalQueryMiddleware(provider, identity: 'user-A', rateLimitPerMinute: 2);
+      final mwB = ExternalQueryMiddleware(provider, identity: 'user-B', rateLimitPerMinute: 2);
+
+      // user-A 用满 2 次配额
+      await mwA.call('web_search', {'query': 'a0'});
+      await mwA.call('web_search', {'query': 'a1'});
+      // user-B 仍可调用（配额独立）
+      await mwB.call('web_search', {'query': 'b0'});
+      expect(provider.queryCallCount, 3, reason: 'user-B 不应被 user-A 的配额限制');
+    });
+
+    test('IN-01: 超限时 retryAfter 与实际窗口一致（60s）', () async {
+      final provider = _FakeExternalQueryProvider();
+      final middleware = ExternalQueryMiddleware(
+        provider,
+        rateLimitPerMinute: 2,
+      );
+
+      await middleware.call('web_search', {'query': 'a'});
+      await middleware.call('web_search', {'query': 'b'});
+      try {
+        await middleware.call('web_search', {'query': 'c'});
+        fail('应抛 RateLimitException');
+      } on RateLimitException catch (e) {
+        expect(e.retryAfter, const Duration(seconds: 60),
+            reason: 'retryAfter 应与滑动窗口 60s 一致（IN-01）');
+      }
+    });
+
+    test('IN-02: 缓存超 maxEntries 容量上限时驱逐最旧条目', () async {
+      final provider = _FakeExternalQueryProvider();
+      final middleware = ExternalQueryMiddleware(provider, maxEntries: 2);
+
+      // 写 3 个不同 key，第 3 个触发容量上限，驱逐最旧的
+      await middleware.call('web_search', {'query': 'k1'});
+      await middleware.call('web_search', {'query': 'k2'});
+      await middleware.call('web_search', {'query': 'k3'});
+
+      // k1 已被驱逐 → 再次查询 k1 应重新调 Provider
+      await middleware.call('web_search', {'query': 'k1'});
+      // k1 首次 + k2 + k3 + k1 重查 = 4 次；若 k1 未驱逐则缓存命中为 3 次
+      expect(provider.queryCallCount, 4, reason: 'k1 应已被容量上限驱逐，重查需调 Provider');
+    });
+
+    test('WR-06: 超时查询不消耗成功配额（超时后再调不立即限流）', () async {
+      final provider = _FakeExternalQueryProvider();
+      final middleware = ExternalQueryMiddleware(
+        provider,
+        rateLimitPerMinute: 2,
+        timeout: const Duration(milliseconds: 100),
+      );
+
+      // 第 1 次挂起 → 超时（不消耗配额）
+      provider.hangNextQuery();
+      await expectLater(
+        middleware.call('web_search', {'query': 'slow'}),
+        throwsA(isA<NetworkException>()),
+      );
+
+      // 超时后仍可正常调用 2 次（配额未被超时消耗）
+      await middleware.call('web_search', {'query': 'ok1'});
+      await middleware.call('web_search', {'query': 'ok2'});
+      // 第 3 次成功调用才超限
+      await expectLater(
+        middleware.call('web_search', {'query': 'ok3'}),
+        throwsA(isA<RateLimitException>()),
+      );
+    });
+
+    test('WR-06: Provider 抛异常不消耗成功配额（失败后再调不立即限流）', () async {
+      final provider = _FakeExternalQueryProvider();
+      final middleware = ExternalQueryMiddleware(
+        provider,
+        rateLimitPerMinute: 1,
+      );
+
+      // 第 1 次抛错（不消耗配额）
+      provider.throwOnCall = true;
+      await expectLater(
+        middleware.call('web_search', {'query': 'err'}),
+        throwsA(isA<NetworkException>()),
+      );
+
+      // 失败后重置，仍可成功调用 1 次（配额未被失败消耗）
+      provider.throwOnCall = false;
+      await middleware.call('web_search', {'query': 'ok'});
+      // 下一次才超限
+      await expectLater(
+        middleware.call('web_search', {'query': 'ok2'}),
+        throwsA(isA<RateLimitException>()),
+      );
     });
   });
 }

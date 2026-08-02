@@ -173,6 +173,37 @@ void main() {
       expect(result, isA<SkillFailure>());
       expect((result as SkillFailure).error, contains('搜索失败'));
     });
+
+    test('WR-04: 查询词中控制字符被消毒（去除后透传给 provider）', () async {
+      final provider = _FakeExternalQueryProvider();
+      final skill = WebSearchSkill(provider: provider);
+
+      await skill.execute(
+        const SkillInput({'query': 'flutter\x00\x01\tdocs'}),
+        _ctx(llm: _ThrowingLlmRuntime(), resources: _NoopResourceManager()),
+      );
+
+      expect(provider.calls, hasLength(1));
+      final query = provider.calls.first.$2['query'] as String;
+      expect(query.contains('\x00'), isFalse, reason: '控制字符应被去除');
+      expect(query.contains('\x01'), isFalse);
+      expect(query, contains('docs'), reason: '有效内容应保留');
+    });
+
+    test('WR-04: 超长查询词被截断至安全长度上限', () async {
+      final provider = _FakeExternalQueryProvider();
+      final skill = WebSearchSkill(provider: provider);
+
+      final longQuery = 'q' * 200;
+      await skill.execute(
+        SkillInput({'query': longQuery}),
+        _ctx(llm: _ThrowingLlmRuntime(), resources: _NoopResourceManager()),
+      );
+
+      expect(provider.calls, hasLength(1));
+      final query = provider.calls.first.$2['query'] as String;
+      expect(query.length, lessThanOrEqualTo(64), reason: '超长查询词应被截断');
+    });
   });
 
   group('WebSearchSkill 元数据契约', () {

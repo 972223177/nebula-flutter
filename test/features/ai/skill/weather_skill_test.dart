@@ -124,6 +124,22 @@ void main() {
       expect(result, isA<SkillFailure>());
       expect((result as SkillFailure).error, contains('天气查询失败'));
     });
+
+    test('WR-04: 城市名中控制字符被消毒（去除后透传给 provider）', () async {
+      final provider = _FakeExternalQueryProvider();
+      final skill = WeatherSkill(provider: provider);
+
+      await skill.execute(
+        const SkillInput({'city': '北京\x00\x01市'}),
+        _ctx(llm: _ThrowingLlmRuntime(), resources: _NoopResourceManager()),
+      );
+
+      expect(provider.calls, hasLength(1));
+      final city = provider.calls.first.$2['city'] as String;
+      expect(city.contains('\x00'), isFalse, reason: '控制字符应被去除');
+      expect(city.contains('\x01'), isFalse);
+      expect(city, contains('市'), reason: '有效内容应保留');
+    });
   });
 
   group('WeatherSkill 元数据契约', () {
