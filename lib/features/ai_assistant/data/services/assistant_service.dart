@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:llamadart/llamadart.dart';
 
 import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart'
-    show CancellationToken;
+    show AgentTracer, CancellationToken;
 import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
@@ -180,7 +180,12 @@ class AssistantService {
     // （→ grpcCodecProvider，真实 gRPC），同样懒加载避免 notifier 构造副作用。
     this.reactRegistryGetter,
     this.reactSelectorGetter,
-  })  :         contextWindow = contextWindowManager ??
+    // 可观测性：ReAct 链路 tracer（AI-SPEC §7 Production Monitoring）。
+    // 默认 noop（不阻断测试）；生产经组合根注入 AgentTracer，采集
+    // react.turn / react.tool_call / react.max_turns 事件（§7 指标）。
+    AgentTracer? tracer,
+  })  :         _tracer = tracer ?? const AgentTracer.noop(),
+        contextWindow = contextWindowManager ??
             ContextWindowManager(ContextWindowConfig(hardCap: hardCapTokens)),
         // 系统提示声明的天气/搜索能力（[WEATHER:]/[SEARCH:] 标记）必须对应
         // 注册的工具，否则模型吐出的标记永不被解析回填（WR-01）。默认注册
@@ -247,6 +252,9 @@ class AssistantService {
 
   /// ReAct toolSelector 懒 getter（仅在 processMessage 时调用，非构造时）。
   final ToolSelector Function()? reactSelectorGetter;
+
+  /// ReAct 链路 tracer（AI-SPEC §7，可观测性；默认 noop 不阻断测试）。
+  final AgentTracer _tracer;
 
   /// ReAct 循环最大轮数（Guardrail「ReAct 10 轮」）。
   static const int reactMaxTurns = 10;
@@ -497,6 +505,15 @@ class AssistantService {
       final services = await registry.list();
       final selected = selector.select(services, userQuery);
       final toolDefs = adapter.toProviderTools(selected);
+      // AI-SPEC §7 可观测性：每轮 ReAct 记录（工具数 / 是否注入工具）
+      _tracer.trace(
+        'react.turn',
+        data: <String, dynamic>{
+          'turn': turn,
+          'services': selected.length,
+          'tools': toolDefs.length,
+        },
+      );
       if (toolDefs.isNotEmpty) {
         // 把工具描述注入 system 提示
         messages.insert(
@@ -540,9 +557,19 @@ class AssistantService {
       // 5. 执行每个工具调用（Approval + callService，单 tool 失败隔离）
       for (final call in calls) {
         cancelToken?.throwIfCanceled();
+        final sw = Stopwatch()..start();
         try {
           final result = await provider.executeToolCall(call);
           messages.add(adapter.formatToolResult(call, result).toChatMessage());
+          // AI-SPEC §7：工具调用成功（含耗时）
+          _tracer.trace(
+            'react.tool_call',
+            data: <String, dynamic>{
+              'serviceId': call.name,
+              'ok': true,
+              'elapsedMs': sw.elapsedMilliseconds,
+            },
+          );
         } catch (e) {
           // 单 tool 失败隔离：错误回填给模型，不中断整轮
           messages.add(
@@ -551,12 +578,23 @@ class AssistantService {
               content: 'tool:${call.name} result=错误: $e',
             ),
           );
+          // AI-SPEC §7：工具调用失败（含耗时）
+          _tracer.trace(
+            'react.tool_call',
+            data: <String, dynamic>{
+              'serviceId': call.name,
+              'ok': false,
+              'elapsedMs': sw.elapsedMilliseconds,
+              'error': e.toString(),
+            },
+          );
         }
       }
       turn++;
     }
 
     // 达 10 轮强制终止，回滚到文本回复
+    _tracer.trace('react.max_turns', data: <String, dynamic>{'turns': reactMaxTurns});
     yield '（已达到工具调用上限，未收敛）';
   }
 

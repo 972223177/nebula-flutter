@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart'
+    show AgentTracer;
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service.dart';
@@ -201,6 +203,48 @@ void main() {
     expect(repo.callServiceCount, greaterThan(0));
   });
 
+  // AI-SPEC §7 可观测性：ReAct 链路发 react.turn / react.tool_call trace 事件
+  test('ReAct 埋点：react.turn 与 react.tool_call 事件被 tracer 记录（AI-SPEC §7）', () async {
+    final tracer = _RecordingTracer();
+    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: {'query': 'AI'}),
+    ]);
+    final runtime = _FakeRuntime([
+      Stream<String>.fromIterable(['{"tool":"svc_web_search","arguments":{"query":"AI"}}']),
+      Stream<String>.fromIterable(['搜索到：AI 新闻']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      tracer: tracer,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    await service.processMessage('搜索AI');
+
+    expect(tracer.events['react.turn'], isNotNull, reason: '每轮应发 react.turn');
+    final toolCall = tracer.events['react.tool_call'];
+    expect(toolCall, isNotNull, reason: '工具调用应发 react.tool_call');
+    expect(toolCall!['serviceId'], 'web_search', reason: '记录被调用服务');
+    expect(toolCall['ok'], true, reason: '成功工具调用 ok=true');
+  });
+
   // 10 轮终止：adapter 每轮都返回 tool call，循环不收敛 → 达 10 轮强制终止
   test('ReAct 10 轮硬上限：不收敛时强制终止回滚文本（FC-05 / Guardrail）', () async {
     final repo = _FakeRepo()..descriptors = [_descriptor()];
@@ -363,6 +407,15 @@ void main() {
     expect(result, '天气：晴');
     expect(repo.callServiceCount, greaterThan(0), reason: '新服务应被动态发现并调用');
   });
+}
+
+/// 记录 trace 事件的 tracer（AI-SPEC §7 可观测性测试）。
+class _RecordingTracer implements AgentTracer {
+  final events = <String, Map<String, dynamic>>{};
+  @override
+  void trace(String event, {Map<String, dynamic>? data}) {
+    events[event] = data ?? const {};
+  }
 }
 
 /// 永不收敛的 adapter：每轮都返回 tool call。

@@ -233,6 +233,8 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         contextBuilder: _contextBuilder,
         retriever: _ragRetriever,
         externalRepo: _externalService,
+        // AI-SPEC §7 可观测性：注入 ReAct 链路 tracer（react.turn/tool_call 采集）
+        tracer: _tracer,
         reactToolProviderGetter: () => ref.read(nebulaToolProviderProvider),
         reactRegistryGetter: () => ref.read(nebulaServiceRegistryProvider),
         reactSelectorGetter: () => ref.read(toolSelectorProvider),
