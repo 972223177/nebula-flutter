@@ -10,6 +10,7 @@ import 'package:nebula_flutter/core/services/llm/observability/debug_overlay_pro
 import 'package:nebula_flutter/core/services/llm/observability/in_memory_tracer.dart';
 import 'package:nebula_flutter/core/services/llm/observability/trace_event.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_tracer_provider.dart';
 
 /// DebugOverlay 渲染测试（W2：补 UI 渲染覆盖）。
 ///
@@ -72,6 +73,22 @@ void main() {
       erroring.emitError();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+    });
+
+    test('aiAssistantTracerProvider 与 debugTracerProvider 共享真正 tracer 实例（非 noop）', () {
+      // AI-SPEC §7：AI 助手推理链路（含 ReAct 埋点）必须写入真正的 tracer
+      // （InMemoryTracer 环形缓冲），而非 AgentTracer.noop 空实现，否则 DebugOverlay
+      // 无法订阅到 ReAct 的 react.turn / react.tool_call 事件。
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final aiTracer = container.read(aiAssistantTracerProvider);
+      final debugTracer = container.read(debugTracerProvider);
+
+      expect(identical(aiTracer, debugTracer), isTrue,
+          reason: 'AI 助手 tracer 应共享 DebugOverlay 的 tracer 实例，才能看到真实 trace');
+      expect(aiTracer, isA<StreamingTracer>(),
+          reason: '应为真正 StreamingTracer（InMemoryTracer）而非 AgentTracer.noop');
     });
   });
 }
