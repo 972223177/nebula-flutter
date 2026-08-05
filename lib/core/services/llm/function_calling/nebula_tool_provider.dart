@@ -3,14 +3,17 @@
 
 /// NebulaToolProvider：外部服务工具执行编排（Phase 10，FC-03）。
 ///
-/// 让 LLM 工具调用真正可执行——`executeToolCall` 完成「查服务 → Approval 三层 →
-/// callService 转发 → outputSchema 校验」编排：
+/// 让 LLM 工具调用真正可执行--`executeToolCall` 完成「查服务 -> Approval 三层 ->
+/// Router 路由 -> callService 转发 -> outputSchema 校验」编排：
 ///
 /// 1. **查服务**：经 [NebulaServiceRegistry.getService] 按 `svc_<name>` 命中；
 ///    未命中抛 [UnknownServiceException]。
 /// 2. **Approval 拦截**：经 [ApprovalManager.request] 三层审批；[ApprovalRejected]
-///    → abort 该 tool（返回错误 [ToolResult]，**不抛异常**、不调 callService）。
-/// 3. **strict callService**：经 [ExternalQueryRepository.callService] 转发，**不
+///    -> abort 该 tool（返回错误 [ToolResult]，**不抛异常**、不调 callService）。
+/// 3. **Router 路由**：经 [ExternalQueryRouter.providerFor] 确认存在可用 Provider；
+///    无匹配 Provider 时抛 [UnknownServiceException]（future: customDirect 多
+///    Provider 选择收敛于此）。
+/// 4. **strict callService**：经 [ExternalQueryRepository.callService] 转发，**不
 ///    try-catch**（[AppException] 原样上抛，错误传播铁律）；成功解析 result_json
 ///    经 [SchemaParser.parse] 按 outputSchema 校验，失败返回带 error 的 [ToolResult]
 ///    （单 tool 失败隔离）。
@@ -25,7 +28,9 @@ import 'dart:convert';
 
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/external/external_query_middleware.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
+import 'package:nebula_flutter/core/services/llm/external/external_query_router.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_parser.dart';
 import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
@@ -36,6 +41,20 @@ final class NebulaToolProvider {
   final ApprovalManager _approval;
   final ExternalQueryRepository _repo;
 
+  /// 可选的外部查询中间件（缓存/限流/超时/取消保护）。
+  ///
+  /// 非 null 时，`executeToolCall` 经 middleware 的 [query] 方法调用服务
+  ///（复用缓存/限流/超时保护），而非直调 [_repo.callService]（裸调无保护）。
+  /// 为 null 时回落直调 [_repo.callService]（保持向后兼容）。
+  final ExternalQueryMiddleware? _middleware;
+
+  /// 可选的外部查询路由器（按 serviceId 选择 Provider）。
+  ///
+  /// 非 null 时，`executeToolCall` 经 [ExternalQueryRouter.providerFor] 验证
+  /// 存在可用 Provider 后再经 middleware 转发。为 null 时跳过路由验证
+  ///（保持向后兼容）。未来引入 customDirect 多 Provider 时，路由逻辑收敛于此。
+  final ExternalQueryRouter? _router;
+
   /// 字符串字段最大长度（消毒用，WR-04）。
   static const int _maxFieldLength = 2048;
 
@@ -43,11 +62,15 @@ final class NebulaToolProvider {
     required NebulaServiceRegistry registry,
     required ApprovalManager approval,
     required ExternalQueryRepository repo,
+    ExternalQueryMiddleware? middleware,
+    ExternalQueryRouter? router,
   }) : _registry = registry,
        _approval = approval,
-       _repo = repo;
+       _repo = repo,
+       _middleware = middleware,
+       _router = router;
 
-  /// 执行一次工具调用（三层编排，FC-03）。
+  /// 执行一次工具调用（四层编排，FC-03）。
   ///
   /// [call] 的 [ToolCall.name] 为 svc id（如 `web_search`）。
   Future<ToolResult> executeToolCall(ToolCall call) async {
@@ -57,15 +80,33 @@ final class NebulaToolProvider {
       throw UnknownServiceException('svc_${call.name}');
     }
 
-    // 2. Approval 拦截（三层；Rejected → abort 不抛、不调用）
+    // 2. Approval 拦截（三层；Rejected -> abort 不抛、不调用）
     final decision = await _approval.request(SkillCall(service, call.arguments));
     if (decision is ApprovalRejected) {
       return ToolResult(name: call.name, output: {'error': '用户拒绝了该操作'});
     }
 
-    // 3. strict callService（AppException 透传，不 try-catch）
+    // 3. 路由验证：经 Router 确认存在可用 Provider（future: customDirect 多
+    //    Provider 选择收敛于此）。无匹配 Provider 时抛 UnknownServiceException。
+    if (_router != null) {
+      final provider = _router.providerFor(call.name);
+      if (provider == null) {
+        throw UnknownServiceException('svc_${call.name}');
+      }
+    }
+
+    // 4. strict callService（AppException 透传，不 try-catch）
+    //    经 middleware 调用（缓存/限流/超时/取消保护），为 null 时直调 repo。
     final sanitizedArgs = _sanitizeArguments(call.arguments);
-    final resultJson = await _repo.callService(call.name, jsonEncode(sanitizedArgs));
+    final String resultJson;
+    if (_middleware != null) {
+      // 经 middleware 的 query 方法复用缓存/限流/超时保护。
+      // middleware 返回 ExternalQueryResult，取 formatted 作为结果文本。
+      final result = await _middleware.query(call.name, sanitizedArgs);
+      resultJson = result.formatted;
+    } else {
+      resultJson = await _repo.callService(call.name, jsonEncode(sanitizedArgs));
+    }
     dynamic decoded;
     try {
       decoded = jsonDecode(resultJson);

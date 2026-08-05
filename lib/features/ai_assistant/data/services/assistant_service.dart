@@ -14,7 +14,6 @@ import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/rag/context_window_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
-import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
@@ -431,7 +430,12 @@ class AssistantService {
   ///
   /// 返回替换后的文本（标记 `[NAME:args]` → 工具结果）。无工具或无标记时
   /// 原样返回。未知工具名保留原标记并追加 `[工具未注册]` 提示，不静默吞掉。
+  ///
+  /// **ReAct 启用时 no-op**：当 `isReactEnabled` 为 true 时，工具调用由
+  /// ReAct 循环（`processMessageStream`）的动态 `NebulaService` 取代，
+  /// legacy `[WEATHER:]/[SEARCH:]` 标记不再产生，此方法直接返回原文。
   Future<String> runTools(String assistantReply) async {
+    if (isReactEnabled) return assistantReply;
     if (tools.names.isEmpty) return assistantReply;
     // 匹配 [NAME:args]，NAME 为大写字母/下划线。
     final pattern = RegExp(r'\[([A-Z_]+):([^\]]*)\]');
@@ -465,17 +469,22 @@ class AssistantService {
   ///
   /// 收敛：模型无工具调用（空 tool_calls）即终止返回最终文本；达 10 轮强制
   /// 终止回滚到文本回复（Guardrail「ReAct 10 轮」）。单 tool 失败隔离
-  /// （AppException 上抛由调用方 catch）不中断整轮；非法 JSON 重试 ≤2 次后兜底。
+  /// （AppException 上抛由调用方 catch）不中断整轮。
   ///
   /// [userQuery] 为用户消息；[cancelToken] 支持中途取消（每轮 + 每 chunk 检查，
-  /// 满足 stopGeneration 语义）。返回**最终收敛文本的流式**：工具调用轮不产出
+  /// 满足 stopGeneration 语义）。[reactTracer] 为可选 tracer（优先于构造注入的
+  /// [_tracer]，使调用方可传入 SkillContext.tracer 与 Executor 同源）。
+  /// 返回**最终收敛文本的流式**：工具调用轮不产出
   /// token（工具 JSON 不可见），仅收敛轮产出最终回复（可逐 chunk 流式）。
   /// 依赖 [toolProvider]/[toolAdapter]/[serviceRegistry]/[toolSelector]/
   /// [llmRuntime] 任一为 null 时抛 [StateError]（ReAct 未装配）。
   Stream<String> processMessageStream(
     String userQuery, {
     CancellationToken? cancelToken,
+    AgentTracer? reactTracer,
   }) async* {
+    final tracer = reactTracer ?? _tracer;
+
     // 懒加载（仅此处触发，不阻塞 notifier 构造）：优先直接值，为 null 时经
     // getter/loader。reactToolProviderGetter 经 ref.read 触发真实 provider 链，
     // 因此仅在 processMessage 被调用时执行（测试不调 processMessage 则无副作用）。
@@ -498,15 +507,21 @@ class AssistantService {
       ChatMessage(role: 'user', content: userQuery),
     ];
 
+    // system 消息只注入一次，后续轮更新（移除旧的后插入新的），避免重复。
+    const systemSlotIndex = 0;
+
     var turn = 0;
     while (turn < reactMaxTurns) {
       cancelToken?.throwIfCanceled();
+
       // 1. 注入工具定义：动态发现 → ToolSelector top-K → provider 格式
+      //    取消检查：registry.list() 是网络 RPC，检查取消避免已取消时仍请求
+      cancelToken?.throwIfCanceled();
       final services = await registry.list();
       final selected = selector.select(services, userQuery);
       final toolDefs = adapter.toProviderTools(selected);
-      // AI-SPEC §7 可观测性：每轮 ReAct 记录（工具数 / 是否注入工具）
-      _tracer.trace(
+      // 可观测性：每轮 ReAct 记录（工具数 / 是否注入工具）
+      tracer.trace(
         'react.turn',
         data: <String, dynamic>{
           'turn': turn,
@@ -514,10 +529,13 @@ class AssistantService {
           'tools': toolDefs.length,
         },
       );
+      // 更新 system 消息（移除旧的再插入新的，避免多轮后重复堆积）
+      if (messages.length > systemSlotIndex && messages[systemSlotIndex].role == 'system') {
+        messages.removeAt(systemSlotIndex);
+      }
       if (toolDefs.isNotEmpty) {
-        // 把工具描述注入 system 提示
         messages.insert(
-          0,
+          systemSlotIndex,
           ChatMessage(
             role: 'system',
             content: '可用工具：${_encodeTools(toolDefs)}。如需调用工具，'
@@ -527,10 +545,8 @@ class AssistantService {
       }
 
       // 2. 生成（低 temp 提升工具选择确定性，非阻塞主 Isolate）。
-      //    CR-02：传工具调用 envelope schema 给 runtime.generate——
-      //    Local runtime 经 SchemaToGrammar.toGBNF 约束工具调用 JSON 输出
-      //    `{"tool":"<id>","arguments":{...}}`（tool 枚举当前注入的服务 id）；
-      //    云端 runtime 无原生 fc 接口，靠 system prompt 注入 tools 描述触发。
+      //    取消检查：generate 调用前再检查一次，避免首个 chunk 到达前无法取消。
+      cancelToken?.throwIfCanceled();
       final callSchema = _buildToolCallSchema(selected);
       final stream = runtime.generate(
         messages: messages,
@@ -543,10 +559,10 @@ class AssistantService {
       //    取消（流式打字期间可 stopGeneration）。
       final text = await _collectStreamCancellable(stream, cancelToken);
 
-      // 4. 解析 tool_use（非法 JSON 重试 ≤2 次后兜底）
-      final calls = await _parseWithRetry(
-        adapter,
+      // 4. 解析 tool_use（单次解析，非法 JSON 直接当空 tool_calls 处理）
+      final calls = await adapter.parseToolCalls(
         Stream<String>.fromIterable([text]),
+        outputSchema: callSchema ?? const SchemaObject(properties: {}),
       );
       if (calls.isEmpty) {
         // 收敛：无工具调用，流式产出最终回复文本
@@ -561,8 +577,8 @@ class AssistantService {
         try {
           final result = await provider.executeToolCall(call);
           messages.add(adapter.formatToolResult(call, result).toChatMessage());
-          // AI-SPEC §7：工具调用成功（含耗时）
-          _tracer.trace(
+          // 可观测性：工具调用成功（含耗时）
+          tracer.trace(
             'react.tool_call',
             data: <String, dynamic>{
               'serviceId': call.name,
@@ -578,8 +594,8 @@ class AssistantService {
               content: 'tool:${call.name} result=错误: $e',
             ),
           );
-          // AI-SPEC §7：工具调用失败（含耗时）
-          _tracer.trace(
+          // 可观测性：工具调用失败（含耗时）
+          tracer.trace(
             'react.tool_call',
             data: <String, dynamic>{
               'serviceId': call.name,
@@ -594,34 +610,26 @@ class AssistantService {
     }
 
     // 达 10 轮强制终止，回滚到文本回复
-    _tracer.trace('react.max_turns', data: <String, dynamic>{'turns': reactMaxTurns});
+    tracer.trace('react.max_turns', data: <String, dynamic>{'turns': reactMaxTurns});
     yield '（已达到工具调用上限，未收敛）';
   }
 
   /// Phase 10 ReAct 一次性入口（兼容旧 API / 测试）：聚合 [processMessageStream]
   /// 为完整文本。工具调用轮无 token，仅收敛文本被聚合。
-  Future<String> processMessage(String userQuery, {CancellationToken? cancelToken}) async {
+  Future<String> processMessage(
+    String userQuery, {
+    CancellationToken? cancelToken,
+    AgentTracer? reactTracer,
+  }) async {
     final buffer = StringBuffer();
-    await for (final chunk in processMessageStream(userQuery, cancelToken: cancelToken)) {
+    await for (final chunk in processMessageStream(
+      userQuery,
+      cancelToken: cancelToken,
+      reactTracer: reactTracer,
+    )) {
       buffer.write(chunk);
     }
     return buffer.toString();
-  }
-
-  /// 解析工具调用，非法 JSON 重试 ≤2 次后兜底（Guardrail 参数 schema 校验）。
-  static Future<List<ToolCall>> _parseWithRetry(
-    LLMToolAdapter adapter,
-    Stream<String> response,
-  ) async {
-    for (var attempt = 0; attempt < 3; attempt++) {
-      final calls = await adapter.parseToolCalls(
-        response,
-        outputSchema: const SchemaObject(properties: {}),
-      );
-      if (calls.isNotEmpty) return calls;
-      if (attempt == 2) return const [];
-    }
-    return const [];
   }
 
   /// 构造工具调用 envelope schema（CR-02）：约束 Local runtime 输出

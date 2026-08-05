@@ -47,8 +47,8 @@ final class AgentEmpty extends AgentResult {
 
 /// Agent 能力描述（prompt + 输入契约 + 工具名）。
 ///
-/// 初版仅作元数据载体；prompt/inputSchema/tools 在后续 Phase 经 [AgentTracer] /
-/// 持久化接入后使用，此处保留形态不强制消费（设计意图非 bug）。
+/// 预留元数据载体；`supportedIntents` 等字段当前未被消费（Agent 路由经
+/// [RoutingStrategy] 完成，不读 AgentSpec）。保留形态供未来能力发现使用。
 final class AgentSpec {
   /// Agent 名。
   final String name;

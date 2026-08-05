@@ -4,11 +4,9 @@ import 'package:nebula_flutter/core/services/llm/agent/agent.dart';
 import 'package:nebula_flutter/core/services/llm/agent/agent_event.dart';
 import 'package:nebula_flutter/core/services/llm/agent/agent_hub.dart';
 import 'package:nebula_flutter/core/services/llm/agent/agent_input.dart';
-import 'package:nebula_flutter/core/services/llm/agent/routing_strategy.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
-import 'package:nebula_flutter/core/services/llm/external/external_query_provider.dart';
 import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
@@ -16,8 +14,8 @@ import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_search_result.dart';
-import 'package:nebula_flutter/features/ai/skill/web_search_skill.dart';
-import 'package:nebula_flutter/features/ai/skill/weather_skill.dart';
+import 'package:nebula_flutter/features/ai/skill/reply_skill.dart';
+import 'package:nebula_flutter/features/ai/skill/search_history_skill.dart';
 
 import 'test_helpers.dart';
 
@@ -103,29 +101,6 @@ class _FakeMessagesDao implements MessagesDao {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Phase 9：Fake ExternalQueryProvider（用于验证 AgentHub 条件注册）。
-class _FakeExternalQueryProvider implements ExternalQueryProvider {
-  @override
-  String get id => 'fake';
-
-  @override
-  String get name => 'Fake';
-
-  @override
-  String get category => 'external';
-
-  @override
-  ExternalQueryMode get mode => ExternalQueryMode.nebula;
-
-  @override
-  Future<ExternalQueryResult> query(String serviceId, Map<String, dynamic> params) async {
-    return const ExternalQueryResult(formatted: 'result');
-  }
-
-  @override
-  Future<TestResult> healthCheck() async => const TestResult(ok: true, latency: Duration.zero);
 }
 
 final _model = const ModelInfo(
@@ -283,48 +258,41 @@ void main() {
   // ── Phase 3：Reply / Search 两 Skill 经 AgentHub 编排（T-B1 / T-C2） ──
   group('AgentHub Phase 3 编排', () {
 
-    test('构造注入 MessagesDao 应 自注册 ReplySkill/SearchHistorySkill', () {
+    test('Skill 注册由组合根完成（AgentHub 不再自注册）', () {
+      // AgentHub 构造不再接受 messages/externalQuery 参数；
+      // Skill 注册由组合根（AIAssistantNotifier._seedAndInit）手动完成。
       final registry = InMemorySkillRegistry();
       AgentHub(
         registry: registry,
         runtime: const FakeWeakRuntime(),
         resources: const FakeResourceManager(),
         approval: ApprovalManager(trustAll: true),
-        messages: _FakeMessagesDao(),
       );
-      expect(registry.get('ReplySkill'), isNotNull);
-      expect(registry.get('SearchHistorySkill'), isNotNull);
-      // 未注入 messages 时不应注册（Phase 2 行为保持）。
-      final empty = InMemorySkillRegistry();
-      AgentHub(
-        registry: empty,
-        runtime: const FakeWeakRuntime(),
-        resources: const FakeResourceManager(),
-      approval: ApprovalManager(trustAll: true),
-      );
-      expect(empty.get('ReplySkill'), isNull);
+      // 未手动注册时 registry 为空（AgentHub 不自注册）。
+      expect(registry.get('ReplySkill'), isNull);
     });
 
     test('run reply 意图 应 经真实 chatModel+resources 产出 SkillSuccess', () async {
       final registry = InMemorySkillRegistry();
       final res = _NoopResourceManager();
+      // 手动注册 ReplySkill（模拟组合根行为）。
+      registry.register(ReplySkill(messages: _FakeMessagesDao(
+        recent: [
+          const MessageModel(
+            localId: '1',
+            conversationId: 'c1',
+            senderUid: 1,
+            content: '在吗',
+            clientTs: 1,
+          ),
+        ],
+      )));
       final hub = AgentHub(
         registry: registry,
         runtime: _CaptureLlmRuntime(),
         resources: res,
         approval: ApprovalManager(trustAll: true),
         chatModel: _model,
-        messages: _FakeMessagesDao(
-          recent: [
-            const MessageModel(
-              localId: '1',
-              conversationId: 'c1',
-              senderUid: 1,
-              content: '在吗',
-              clientTs: 1,
-            ),
-          ],
-        ),
       );
 
       final events = await collect(
@@ -343,23 +311,24 @@ void main() {
 
     test('run search_history 意图 应 SkillSuccess 且不触发 LLM', () async {
       final registry = InMemorySkillRegistry();
+      // 手动注册 SearchHistorySkill（模拟组合根行为）。
+      registry.register(SearchHistorySkill(messages: _FakeMessagesDao(
+        search: [
+          const MessageSearchResult(
+            localId: 'l1',
+            conversationId: 'c1',
+            senderUid: 7,
+            sortKey: 1,
+            content: 'hello',
+            snippet: '<b>hello</b>',
+          ),
+        ],
+      )));
       final hub = AgentHub(
         registry: registry,
         runtime: _ThrowingLlmRuntime(),
         resources: _NoopResourceManager(),
         approval: ApprovalManager(trustAll: true),
-        messages: _FakeMessagesDao(
-          search: [
-            const MessageSearchResult(
-              localId: 'l1',
-              conversationId: 'c1',
-              senderUid: 7,
-              sortKey: 1,
-              content: 'hello',
-              snippet: '<b>hello</b>',
-            ),
-          ],
-        ),
       );
 
       final events = await collect(
@@ -371,104 +340,6 @@ void main() {
       expect(resultEvent.skill, 'SearchHistorySkill');
       expect(resultEvent.result, isA<SkillSuccess>());
       expect((resultEvent.result as SkillSuccess).value['count'], 1);
-    });
-  });
-
-  // ── Phase 9：WebSearch / Weather 两 Skill 经 AgentHub 条件注册（EXTERNAL-04/05） ──
-  group('AgentHub Phase 9 外部查询 Skill 注册', () {
-    test('构造注入 externalQuery 应 自注册 WebSearchSkill/WeatherSkill', () {
-      final registry = InMemorySkillRegistry();
-      AgentHub(
-        registry: registry,
-        runtime: const FakeWeakRuntime(),
-        resources: const FakeResourceManager(),
-        approval: ApprovalManager(trustAll: true),
-        externalQuery: _FakeExternalQueryProvider(),
-      );
-      expect(registry.get('WebSearchSkill'), isNotNull);
-      expect(registry.get('WeatherSkill'), isNotNull);
-    });
-
-    test('不注入 externalQuery 不应注册 WebSearchSkill/WeatherSkill', () {
-      final registry = InMemorySkillRegistry();
-      AgentHub(
-        registry: registry,
-        runtime: const FakeWeakRuntime(),
-        resources: const FakeResourceManager(),
-        approval: ApprovalManager(trustAll: true),
-      );
-      expect(registry.get('WebSearchSkill'), isNull);
-      expect(registry.get('WeatherSkill'), isNull);
-    });
-
-    test('run web_search 意图 应 经 WebSearchSkill 产出 SkillSuccess', () async {
-      final registry = InMemorySkillRegistry();
-      final hub = AgentHub(
-        registry: registry,
-        runtime: const FakeWeakRuntime(),
-        resources: const FakeResourceManager(),
-        approval: ApprovalManager(trustAll: true),
-        externalQuery: _FakeExternalQueryProvider(),
-      );
-
-      final events = await collect(
-        hub,
-        const AgentInput(intent: 'web_search', params: {'query': 'flutter'}),
-      );
-
-      final resultEvent = events.whereType<SkillResultEvent>().single;
-      expect(resultEvent.skill, 'WebSearchSkill');
-      expect(resultEvent.result, isA<SkillSuccess>());
-      expect((resultEvent.result as SkillSuccess).value['formatted'], isNotEmpty);
-    });
-
-    test('run weather 意图 应 经 WeatherSkill 产出 SkillSuccess', () async {
-      final registry = InMemorySkillRegistry();
-      final hub = AgentHub(
-        registry: registry,
-        runtime: const FakeWeakRuntime(),
-        resources: const FakeResourceManager(),
-        approval: ApprovalManager(trustAll: true),
-        externalQuery: _FakeExternalQueryProvider(),
-      );
-
-      final events = await collect(
-        hub,
-        const AgentInput(intent: 'weather', params: {'city': '北京'}),
-      );
-
-      final resultEvent = events.whereType<SkillResultEvent>().single;
-      expect(resultEvent.skill, 'WeatherSkill');
-      expect(resultEvent.result, isA<SkillSuccess>());
-      expect((resultEvent.result as SkillSuccess).value['formatted'], isNotEmpty);
-    });
-
-    test('_defaultIntentMap 含 web_search/weather 条目（经 IntentMap 路由验证）', () async {
-      // 经 IntentMapStrategy.route 验证 _defaultIntentMap 包含新条目。
-      final registry = InMemorySkillRegistry();
-      final externalQuery = _FakeExternalQueryProvider();
-      registry.register(WebSearchSkill(provider: externalQuery));
-      registry.register(WeatherSkill(provider: externalQuery));
-
-      final strategy = IntentMapStrategy();
-      final skillContext = fakeContext(
-        llm: const FakeWeakRuntime(),
-        skills: registry,
-      );
-
-      final webSearchCandidates = await strategy.route(
-        const AgentInput(intent: 'web_search', params: {'query': 'x'}),
-        skillContext,
-      );
-      expect(webSearchCandidates, hasLength(1));
-      expect(webSearchCandidates.first.skill.name, 'WebSearchSkill');
-
-      final weatherCandidates = await strategy.route(
-        const AgentInput(intent: 'weather', params: {'city': '北京'}),
-        skillContext,
-      );
-      expect(weatherCandidates, hasLength(1));
-      expect(weatherCandidates.first.skill.name, 'WeatherSkill');
     });
   });
 }

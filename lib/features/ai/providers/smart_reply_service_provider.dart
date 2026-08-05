@@ -12,14 +12,13 @@ import 'package:nebula_flutter/features/ai/providers/output_filter_provider.dart
 
 /// 智能回复服务 Provider（09-06 SVC-02）。
 ///
-/// keepAlive 单例；注入 [ModelManager]（chat 槽推理）+ [OutputFilter]（后处理）。
-final smartReplyServiceProvider = Provider<SmartReplyService>((ref) {
-  final svc = SmartReplyService(
-    ref.watch(modelManagerProvider),
-    ref.watch(outputFilterProvider),
-  );
-  ref.onDispose(() {});
-  return svc;
+/// 经 [activeLlmRuntimeProvider] 解析当前激活 runtime（本地/云端）后构造
+/// [SmartReplyService]，实现「切云端即走云端推理」的接线闭环。
+/// [OutputFilter]（后处理）同步注入。FutureProvider 因 runtime 异步解析。
+final smartReplyServiceProvider = FutureProvider<SmartReplyService>((ref) async {
+  final runtime = await ref.watch(activeLlmRuntimeProvider.future);
+  final filter = ref.watch(outputFilterProvider);
+  return SmartReplyService(runtime, filter);
 });
 
 /// Skill 注册表 Provider（Phase 1b）。

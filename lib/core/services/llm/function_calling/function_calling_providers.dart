@@ -1,14 +1,17 @@
 /// Function Calling 模块 Riverpod 接线（Phase 10）。
 ///
-/// 组合根：grpcCodecProvider → externalQueryRepositoryProvider →
-/// nebulaServiceRegistryProvider（→ NebulaService）/ toolSelectorProvider。
+/// 组合根：grpcCodecProvider -> externalQueryRepositoryProvider ->
+/// nebulaServiceRegistryProvider（-> NebulaService）/ toolSelectorProvider。
 /// 对齐 `external_query_providers.dart` 组合根模式。
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/services/llm/external/external_query_providers.dart'
-    show externalQueryRepositoryProvider;
+    show
+        externalQueryRepositoryProvider,
+        externalQueryMiddlewareProvider,
+        externalQueryRouterProvider;
 import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/local_tool_adapter.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
@@ -34,15 +37,19 @@ final toolSelectorProvider = Provider<ToolSelector>(
   (ref) => const KeywordToolSelector(),
 );
 
-/// NebulaToolProvider Provider（工具执行编排：查服务→Approval→callService）。
+/// NebulaToolProvider Provider（工具执行编排：查服务->Approval->Router->callService）。
 ///
 /// 依赖 [nebulaServiceRegistryProvider]（动态发现）+ [approvalManagerProvider]
-/// （三层审批）+ [externalQueryRepositoryProvider]（strict callService）。
+/// （三层审批）+ [externalQueryRepositoryProvider]（strict callService）+
+/// [externalQueryMiddlewareProvider]（缓存/限流/超时/取消保护）+
+/// [externalQueryRouterProvider]（Provider 路由/选择）。
 final nebulaToolProviderProvider = Provider<NebulaToolProvider>(
   (ref) => NebulaToolProvider(
     registry: ref.watch(nebulaServiceRegistryProvider),
     approval: ref.watch(approvalManagerProvider),
     repo: ref.watch(externalQueryRepositoryProvider),
+    middleware: ref.watch(externalQueryMiddlewareProvider),
+    router: ref.watch(externalQueryRouterProvider),
   ),
 );
 
@@ -56,7 +63,7 @@ final llmToolAdapterProvider = FutureProvider<LLMToolAdapter>((ref) async {
     final runtime = await ref.watch(activeLlmRuntimeProvider.future);
     return LLMToolAdapter.forProvider(runtime);
   } catch (_) {
-    // 占位 runtime / 未就绪 → 保守回落 Local（D3）
+    // 占位 runtime / 未就绪 -> 保守回落 Local（D3）
     return const LocalToolAdapter();
   }
 });

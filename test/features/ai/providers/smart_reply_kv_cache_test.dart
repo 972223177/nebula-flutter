@@ -6,9 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/features/ai/data/output_filter.dart';
 import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
@@ -70,9 +77,58 @@ class FakeModelManagerReady extends ModelManager {
   ValueNotifier<ModelLoadStatus> get status => _st;
 }
 
+/// AgentHub 接线后 [_ensureAgentHub] 会向 registry 注册 [ContextReplySkill]，
+/// 故 [register] 必须真正存入。
+class _FakeSkillRegistry extends SkillRegistry {
+  final Map<String, Skill> _skills = {};
+
+  @override
+  Skill? get(String name) => _skills[name];
+  @override
+  void register(Skill skill) {
+    _skills[skill.name] = skill;
+  }
+  @override
+  List<Skill> list() => _skills.values.toList();
+  @override
+  Future<T> call<T>(String name, Map<String, dynamic> input) =>
+      throw UnimplementedError('test only uses get()');
+  @override
+  List<Map<String, dynamic>> describeAll() => const [];
+}
+
+/// AgentHub 接线后需要的资源管理器（避免触达平台通道）。
+class FakeLocalLlmResourceManager extends LocalLlmResourceManager {
+  FakeLocalLlmResourceManager() : super(FakeModelManagerReady());
+  @override
+  bool get isChatLoaded => true;
+  @override
+  Future<void> ensureChatLoaded(ModelInfo model) async {}
+}
+
+/// 接线（gsd1.4）：Notifier build 中 ref.listen(activeLlmRuntimeProvider) 需要
+/// runtime 就绪；FakeSmartReplyService 重写了 generate 不调底层 runtime，
+/// _FakeRuntime 仅满足 LlmRuntime 接口约束。
+class _FakeRuntime extends LlmRuntime {
+  const _FakeRuntime();
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) async* {
+    yield '';
+  }
+
+  @override
+  void cancel() {}
+}
+
 /// 记录每次 generate 的 history（验证无状态、完整上下文传入）。
 class FakeSmartReplyService extends SmartReplyService {
-  FakeSmartReplyService() : super(FakeModelManagerReady(), OutputFilter());
+  FakeSmartReplyService() : super(const _FakeRuntime(), OutputFilter());
 
   final List<List<LlamaChatMessage>> histories = [];
 
@@ -161,13 +217,21 @@ class FakeDynamicContextSelector extends DynamicContextSelector {
 
 ProviderContainer _makeContainer(FakeSmartReplyService svc) => ProviderContainer(
       overrides: [
-        smartReplyServiceProvider.overrideWithValue(svc),
+        smartReplyServiceProvider.overrideWith((ref) async => svc),
+        activeLlmRuntimeProvider.overrideWith((ref) async => const _FakeRuntime()),
         modelProviderProvider.overrideWith(() => FakeModelProvider()),
         modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
         chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
         dynamicContextSelectorProvider
             .overrideWith((ref) => FakeDynamicContextSelector(ref)),
         aiContextPrefProvider.overrideWith(() => FakeAiContextNotifier()),
+        // AgentHub 接线所需 override。
+        skillRegistryProvider.overrideWithValue(_FakeSkillRegistry()),
+        approvalManagerProvider.overrideWithValue(
+          ApprovalManager(trustAll: true),
+        ),
+        localLlmResourceManagerProvider
+            .overrideWithValue(FakeLocalLlmResourceManager()),
       ],
     );
 

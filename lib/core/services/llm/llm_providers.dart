@@ -10,6 +10,8 @@ import 'package:nebula_flutter/core/services/llm/runtime/llamadart_runtime.dart'
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime_factory.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/cloud_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/oom_monitor.dart';
+import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storage.dart';
@@ -125,10 +127,53 @@ final embeddingReadyProvider = StreamProvider<bool>((ref) {
 ///
 /// 封装 [ModelManager] 之上的「槽位互斥 + 幂等复用 + 闲置卸载」策略，供 Skill /
 /// Notifier 按需加载 chat/embedding 模型。keepAlive 保证 App 级长活。
+///
+/// **OOM 监控接线**：构造时创建 [OomMonitor]（经 [PlatformCapabilityDetector]
+/// 适配 [PlatformCapability]），订阅 `critical` 级别事件主动释放 embedding 槽，
+/// 避免大模型加载后系统内存耗尽 crash（被动等 [ModelLoadException] 体验差）。
+/// chat 槽不释放（推理核心），仅释放 embedding（辅助检索）。
 final localLlmResourceManagerProvider = Provider<LocalLlmResourceManager>((ref) {
   _log.info('创建 LocalLlmResourceManager (槽位互斥/幂等复用)');
-  return LocalLlmResourceManager(ref.watch(modelManagerProvider));
+  final manager = LocalLlmResourceManager(ref.watch(modelManagerProvider));
+
+  // OOM 监控：critical 时主动释放 embedding 槽
+  final detector = ref.watch(platformCapabilityDetectorProvider);
+  final oomMonitor = OomMonitor(_PlatformCapabilityAdapter(detector));
+  oomMonitor.start();
+  final sub = oomMonitor.onOom.listen((event) {
+    if (event.severity == OomSeverity.critical) {
+      _log.warning('OOM critical: 释放 embedding 槽 '
+          '(${(event.availableBytes / (1024 * 1024)).toStringAsFixed(0)}MB available)');
+      manager.releaseEmbedding();
+    }
+  });
+
+  ref.onDispose(() {
+    sub.cancel();
+    oomMonitor.dispose();
+  });
+  return manager;
 });
+
+/// [PlatformCapabilityDetector] → [PlatformCapability] 适配器。
+///
+/// [OomMonitor] 构造需 [PlatformCapability] 接口，[PlatformCapabilityDetector]
+/// 持有但未 implements 该接口。本适配器委托 detector 的方法，使 OomMonitor
+/// 可经统一接口轮询可用内存。
+class _PlatformCapabilityAdapter implements PlatformCapability {
+  final PlatformCapabilityDetector _detector;
+
+  _PlatformCapabilityAdapter(this._detector);
+
+  @override
+  Future<CapabilityFacts> detect() => _detector.detectFacts();
+
+  @override
+  Future<int> getFreeDiskBytes(String path) => _detector.getFreeDiskBytes(path);
+
+  @override
+  Future<int> getAvailableMemoryBytes() => _detector.getAvailableMemoryBytes();
+}
 
 /// 安全密钥存储 Provider（core 级共享，D-10 安全红线封装底层 Keychain/Keystore）。
 ///

@@ -6,10 +6,13 @@
 /// 回落 [IntentMapStrategy]，避免误调 [LlmPlannerStrategy] 时 [generate] 抛
 /// [UnsupportedError] 崩溃。
 ///
-/// 落地与收口状态（设计意图非 bug）：
-/// - ✅ Approval（[ApprovalManager] 已注入，决策经 [Executor] 落地，非缺失项）；
-/// - ✅ Tracer 实质逻辑（Phase 5 [AgentTracer] 经构造注入，透传至 [SkillContext]）；
-/// - ⏳ 持久化（Phase 7 接 [AssistantSession]）。
+/// 落地与收口状态：
+/// - ✅ Approval（[ApprovalManager] 已注入，决策经 [Executor] 落地）；
+/// - ✅ Tracer（Phase 5 [AgentTracer] 经构造注入，透传至 [SkillContext]）；
+/// - ✅ 持久化（Phase 7 已交付，由 [AIAssistantNotifier] 直接调 Repository 落盘，
+///   不经 AgentHub——AgentHub 只负责编排，不持有持久化职责）。
+/// - ✅ Skill 注册已上移到组合根（AIAssistantNotifier._seedAndInit），
+///   AgentHub 不再硬编码 import feature Skill，消除 core→features 反向依赖。
 ///
 /// 本文件为纯 Dart，**不 import package:flutter**。
 library;
@@ -25,12 +28,6 @@ import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
-import 'package:nebula_flutter/core/services/llm/external/external_query_provider.dart';
-import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
-import 'package:nebula_flutter/features/ai/skill/reply_skill.dart';
-import 'package:nebula_flutter/features/ai/skill/search_history_skill.dart';
-import 'package:nebula_flutter/features/ai/skill/web_search_skill.dart';
-import 'package:nebula_flutter/features/ai/skill/weather_skill.dart';
 
 /// Agent 统一入口 facade。
 class AgentHub {
@@ -61,24 +58,12 @@ class AgentHub {
     required this.approval,
     this.chatModel,
     IntentMapStrategy? intentMap,
-    MessagesDao? messages,
-    ExternalQueryProvider? externalQuery,
     ToolRuntime? tools,
     this._tracer,
   })  : intentMap = intentMap ?? IntentMapStrategy(),
         planner = LlmPlannerStrategy() {
-    // Phase 3（T-B1）：组合根注入 MessagesDao 时，自注册 Reply / Search 两 Skill，
-    // 使其参与 IntentMap 路由（_defaultIntentMap 已含 'reply'/'search_history'）。
-    if (messages != null) {
-      registry.register(ReplySkill(messages: messages));
-      registry.register(SearchHistorySkill(messages: messages));
-    }
-    // Phase 9（EXTERNAL-04/05）：组合根注入 externalQuery 时，自注册
-    // WebSearch / Weather 两 Skill（_defaultIntentMap 已含 'web_search'/'weather'）。
-    if (externalQuery != null) {
-      registry.register(WebSearchSkill(provider: externalQuery));
-      registry.register(WeatherSkill(provider: externalQuery));
-    }
+    // Skill 注册已上移到组合根（AIAssistantNotifier._seedAndInit），
+    // AgentHub 不再硬编码 import feature Skill，消除 core→features 反向依赖。
     _agent = DefaultAgent(
       registry: registry,
       runtime: runtime,

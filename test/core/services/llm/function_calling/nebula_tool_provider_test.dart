@@ -1,7 +1,8 @@
 // NebulaToolProvider 单测（Phase 10，FC-03 / AC7）。
 //
-// 覆盖：三层编排（查服务→Approval→callService→outputSchema 校验）、UnknownService
-// 未命中、ApprovalRejected abort、AppException 透传、outputSchema 校验失败。
+// 覆盖：四层编排（查服务->Approval->Router 路由->callService->outputSchema 校验）、
+// UnknownService 未命中、ApprovalRejected abort、AppException 透传、outputSchema
+// 校验失败、Router 路由验证（有/无 Provider）。
 //
 // 命令铁律：本项目统一用 `flutter test`（禁止 `dart test`）。
 library;
@@ -12,7 +13,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/external/external_query_provider.dart';
+import 'package:nebula_flutter/core/services/llm/external/external_query_registry.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
+import 'package:nebula_flutter/core/services/llm/external/external_query_router.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
 import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
@@ -53,6 +57,31 @@ class _NoopCodec implements GrpcCodec {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Fake ExternalQueryProvider（id='nebula'，满足 Registry.registerDefault 契约）。
+class _FakeProvider implements ExternalQueryProvider {
+  @override
+  String get id => 'nebula';
+
+  @override
+  String get name => 'Fake';
+
+  @override
+  String get category => 'external';
+
+  @override
+  ExternalQueryMode get mode => ExternalQueryMode.nebula;
+
+  @override
+  Future<ExternalQueryResult> query(String serviceId, Map<String, dynamic> params) async {
+    return const ExternalQueryResult(formatted: '{}');
+  }
+
+  @override
+  Future<TestResult> healthCheck() async {
+    return const TestResult(ok: true, latency: Duration.zero);
+  }
+}
+
 /// 构造一个 web_search 服务描述。
 ServiceDescriptor _descriptor({
   RiskLevel risk = RiskLevel.LOW,
@@ -72,7 +101,7 @@ ServiceDescriptor _descriptor({
 
 void main() {
   group('NebulaToolProvider.executeToolCall', () {
-    test('三层编排：查服务→Approval Approved→callService→返回 ToolResult（FC-03）', () async {
+    test('三层编排：查服务->Approval Approved->callService->返回 ToolResult（FC-03）', () async {
       final repo = _FakeRepo()
         ..descriptors = [_descriptor()]
         ..resultJson = '{"formatted":"结果"}';
@@ -96,7 +125,7 @@ void main() {
       expect(repo.callServiceCount, 1);
     });
 
-    test('Approval Rejected → abort，不调 callService，返回错误 ToolResult（FC-03）', () async {
+    test('Approval Rejected -> abort，不调 callService，返回错误 ToolResult（FC-03）', () async {
       // 需用 high risk 服务，否则 ApprovalManager Layer3 免审（requiresApproval=false）
       final repo = _FakeRepo()..descriptors = [_descriptor(risk: RiskLevel.HIGH)];
       final registry = NebulaServiceRegistry(repo);
@@ -118,7 +147,7 @@ void main() {
       expect(repo.callServiceCount, 0, reason: 'Rejected 不应调用 callService');
     });
 
-    test('查服务未命中 → 抛 UnknownServiceException（FC-03）', () async {
+    test('查服务未命中 -> 抛 UnknownServiceException（FC-03）', () async {
       final repo = _FakeRepo(); // 无服务
       final registry = NebulaServiceRegistry(repo);
       final provider = NebulaToolProvider(
@@ -133,7 +162,7 @@ void main() {
       );
     });
 
-    test('callService 抛 AppException → strict 透传（AC7）', () async {
+    test('callService 抛 AppException -> strict 透传（AC7）', () async {
       final repo = _FakeRepo()
         ..descriptors = [_descriptor()]
         ..callError = const NetworkException('服务不存在', code: 1003);
@@ -150,10 +179,10 @@ void main() {
       );
     });
 
-    test('outputSchema 校验失败 → 返回带 error 的 ToolResult（AC7 单 tool 失败隔离）', () async {
+    test('outputSchema 校验失败 -> 返回带 error 的 ToolResult（AC7 单 tool 失败隔离）', () async {
       final repo = _FakeRepo()
         ..descriptors = [_descriptor()]
-        // resultJson 不含 outputSchema 声明的 formatted 字段 → 校验失败
+        // resultJson 不含 outputSchema 声明的 formatted 字段 -> 校验失败
         ..resultJson = '{"unexpected":"x"}';
       final registry = NebulaServiceRegistry(repo);
       final provider = NebulaToolProvider(
@@ -182,9 +211,66 @@ void main() {
         const ToolCall(name: 'web_search', arguments: {'query': 'flutter\x00\x01docs'}),
       );
 
-      // callService 收到的参数已消毒（控制字符去除）——通过 Fake 无法直接断言
+      // callService 收到的参数已消毒（控制字符去除）--通过 Fake 无法直接断言
       // 参数内容，但可断言未抛且调用发生
       expect(repo.callServiceCount, 1);
+    });
+  });
+
+  group('NebulaToolProvider Router 路由验证', () {
+    test('Router 有匹配 Provider -> 正常执行（FC-03 Router 步骤）', () async {
+      final repo = _FakeRepo()
+        ..descriptors = [_descriptor()]
+        ..resultJson = '{"formatted":"结果"}';
+      final registry = NebulaServiceRegistry(repo);
+      final approval = ApprovalManager(
+        dialogHandler: (call) async => const ApprovalApproved(),
+      );
+      // 构造带 Provider 的 Router（模拟组合根接线）
+      final providerRegistry = ExternalQueryProviderRegistry()
+        ..registerDefault(_FakeProvider());
+      final router = ExternalQueryRouter(providerRegistry);
+      final provider = NebulaToolProvider(
+        registry: registry,
+        approval: approval,
+        repo: repo,
+        router: router,
+      );
+
+      final result = await provider.executeToolCall(
+        const ToolCall(name: 'web_search', arguments: {'query': 'flutter'}),
+      );
+
+      expect(result.name, 'web_search');
+      expect(result.output['formatted'], '结果');
+      expect(repo.callServiceCount, 1);
+    });
+
+    test('Router 无匹配 Provider -> 抛 UnknownServiceException（FC-03 Router 步骤）', () async {
+      final repo = _FakeRepo()
+        ..descriptors = [_descriptor()]
+        ..resultJson = '{"formatted":"结果"}';
+      final registry = NebulaServiceRegistry(repo);
+      final approval = ApprovalManager(
+        dialogHandler: (call) async => const ApprovalApproved(),
+      );
+      // 构造空 Router（无 Provider 注册）--providerFor 返回 null
+      final providerRegistry = ExternalQueryProviderRegistry();
+      final router = ExternalQueryRouter(providerRegistry);
+      final provider = NebulaToolProvider(
+        registry: registry,
+        approval: approval,
+        repo: repo,
+        router: router,
+      );
+
+      await expectLater(
+        provider.executeToolCall(
+          const ToolCall(name: 'web_search', arguments: {'query': 'x'}),
+        ),
+        throwsA(isA<UnknownServiceException>()),
+      );
+      expect(repo.callServiceCount, 0, reason: 'Router 拦截不应调用 callService');
     });
   });
 }

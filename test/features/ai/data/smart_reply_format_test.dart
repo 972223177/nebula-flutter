@@ -1,57 +1,42 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 
-import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
-import 'package:nebula_flutter/core/services/llm/model_manager.dart';
-import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/features/ai/data/output_filter.dart';
 import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
 
-/// 不就绪的 Fake 引擎通道（与 smart_reply_service_test 同款，避免引入真实推理）。
-class _FakeLlmEngineChannel extends LlmEngineChannel {
-  @override
-  bool get isReady => false;
-}
-
-class _FakeDetector extends PlatformCapabilityDetector {
-  @override
-  Future<int> getAvailableMemoryBytes() async => 8 * 1024 * 1024 * 1024;
-}
-
-/// 捕获型 Fake ModelManager：记录传入 [generateStream] 的 history（用于断言
+/// 捕获型 Fake LlmRuntime：记录传入 [generate] 的 messages（用于断言
 /// chat template 应用），并按 [tokens] 产出固定 token 序列（绕过 LLM 非确定性）。
 ///
-/// 直接继承 [ModelManager]，复用与 smart_reply_service_test.FakeModelManager
-/// 一致的构造（双 FakeLlmEngineChannel + FakeDetector + ModelStorageRepository），
-/// 仅额外保存 [lastHistory] 并允许覆盖输出 token。
-class _CapturingFakeModelManager extends ModelManager {
-  _CapturingFakeModelManager({this.tokens = '- 回复一\n- 回复二\n- 回复三'})
-      : super(
-          _FakeLlmEngineChannel(),
-          _FakeLlmEngineChannel(),
-          _FakeDetector(),
-          ModelStorageRepository(),
-        );
+/// 接线（gsd1.4）：SmartReplyService 经 LlmRuntime 统一推理通道，
+/// 测试用 FakeRuntime 替代真实 ModelManager，验证 prompt + 解析 + 校验链路。
+class _CapturingFakeRuntime extends LlmRuntime {
+  _CapturingFakeRuntime({this.tokens = '- 回复一\n- 回复二\n- 回复三'});
 
-  /// 产出的固定 token 序列（需匹配回复模式 grammar：每条 "- " 开头）。
+  /// 产出的固定 token 序列（需匹配回复格式：每条 "- " 开头）。
   final String tokens;
 
-  /// 最近一次 generateStream 收到的消息列表（断言 chat template 应用的依据）。
-  List<LlamaChatMessage>? lastHistory;
+  /// 最近一次 generate 收到的消息列表（断言 chat template 应用的依据）。
+  ///
+  /// 类型为 [ChatMessage]（core 轻量类型），SmartReplyService 内部已将
+  /// [LlamaChatMessage] 转换为此类型。断言 content 不变（均为 String）。
+  List<ChatMessage>? lastMessages;
 
   @override
-  Stream<String> generateStream(
-    List<LlamaChatMessage> history, {
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
     int maxTokens = 256,
-    double temp = 0.4,
-    double penalty = 1.1,
-    bool enableThinking = false,
-    String? grammar,
+    double temp = 0.3,
+    double penalty = 1.2,
   }) async* {
-    lastHistory = history;
+    lastMessages = messages;
     yield tokens;
   }
+
+  @override
+  void cancel() {}
 }
 
 /// 不过滤的 Fake OutputFilter（空词库退化为不过滤，避免依赖 assets 词库）。
@@ -61,11 +46,11 @@ class _FakeOutputFilter extends OutputFilter {
 }
 
 void main() {
-  group('QUAL-03 Golden：SmartReplyService 输出格式约束（Fake ModelManager 固定 token）', () {
+  group('QUAL-03 Golden：SmartReplyService 输出格式约束（Fake Runtime 固定 token）', () {
     test('contextReply 生成 应 产出 2-3 条、每行非空、无编号、无解释、中文起始',
         () async {
-      final mgr = _CapturingFakeModelManager();
-      final svc = SmartReplyService(mgr, _FakeOutputFilter());
+      final runtime = _CapturingFakeRuntime();
+      final svc = SmartReplyService(runtime, _FakeOutputFilter());
       final history = [
         const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '在吗'),
       ];
@@ -94,8 +79,8 @@ void main() {
     });
 
     test('contextReply 生成 应 经 chat template 注入 system 格式指令', () async {
-      final mgr = _CapturingFakeModelManager();
-      final svc = SmartReplyService(mgr, _FakeOutputFilter());
+      final runtime = _CapturingFakeRuntime();
+      final svc = SmartReplyService(runtime, _FakeOutputFilter());
       await svc
           .generate(
             mode: ReplyMode.contextReply,
@@ -107,20 +92,20 @@ void main() {
           .toList();
 
       // 断言 prompt 经 SmartReplyPrompts 组装：system 消息含「建议」格式指令关键字。
-      expect(mgr.lastHistory, isNotNull);
+      expect(runtime.lastMessages, isNotNull);
       expect(
-        mgr.lastHistory!.any((m) => m.content.contains('建议')),
+        runtime.lastMessages!.any((m) => m.content.contains('建议')),
         isTrue,
       );
     });
 
     test('敏感词候选 应 经 OutputFilter 打码（星号替换、原词不出现）', () async {
-      // FakeManager 产出含敏感词的候选，注入带词库 OutputFilter 验证打码生效。
-      final mgr = _CapturingFakeModelManager(
+      // FakeRuntime 产出含敏感词的候选，注入带词库 OutputFilter 验证打码生效。
+      final runtime = _CapturingFakeRuntime(
         tokens: '- 这是机密内容\n- 正常回复',
       );
       final svc = SmartReplyService(
-        mgr,
+        runtime,
         OutputFilter(initialWords: ['机密']),
       );
       final all = await svc

@@ -1,37 +1,43 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:llamadart/llamadart.dart';
 
+import 'package:nebula_flutter/core/services/llm/agent/agent_event.dart';
+import 'package:nebula_flutter/core/services/llm/agent/agent_hub.dart';
+import 'package:nebula_flutter/core/services/llm/agent/agent_input.dart';
+import 'package:nebula_flutter/core/services/llm/agent/routing_strategy.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_dialog.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/oom_exception.dart';
+import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart';
 import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
 import 'package:nebula_flutter/features/ai/providers/ai_context_pref_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/chat_input_controller_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/dynamic_context_selector_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart';
+import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
+import 'package:nebula_flutter/features/ai/skill/context_reply_skill.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_tracer_provider.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
-import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
-import 'package:nebula_flutter/core/services/llm/model_manager.dart';
-import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
-import 'package:nebula_flutter/core/services/llm/core/skill.dart';
-import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart';
-import 'package:nebula_flutter/core/services/llm/runtime/oom_exception.dart';
-import 'package:nebula_flutter/core/services/llm/approval/approval_dialog.dart';
-import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
-import 'package:nebula_flutter/core/widgets/top_notification.dart';
-import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart';
-import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
-import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
+import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
 /// 润色输入超长上限（E5）：超长草稿截断后再传入模型，避免撑爆 context 窗口。
 const int kMaxPolishInputLength = 4000;
 
 /// 智能回复状态源（SSOT）。
 ///
-/// 持有五状态 [SmartReplyState]，错误传播铁律：Service 异常透传 → 本 Notifier
+/// 持有五状态 [SmartReplyState]，错误传播铁律：Service 异常透传 -> 本 Notifier
 /// [listen] onError 转 [SmartReplyError]，UI 不 bypass filter（[CODEBUDDY.md] 错误传播铁律）。
 ///
 /// 面板化改造（b3/b5/b6）：
@@ -41,6 +47,10 @@ const int kMaxPolishInputLength = 4000;
 /// - 候选点击 `applyCandidate` 写入输入框并置 `_suppressNextInput` 冻结本轮重算；
 ///   冻结仅由「刷新」或「关闭面板后重新编辑」解除（b5，原"面板内手动编辑"因键盘收起
 ///   不可达，已统一语义，见 E3）。
+///
+/// AgentHub 接线（Phase 1b+）：润色与上下文回复两条路径统一经 [AgentHub] 编排入口，
+/// 审批/Tracer 经 Executor 统一拦截。后续增强 SmartReply（多轮/工具调用）时只需扩展
+/// Skill / IntentMap，Notifier 结构不变。
 class SmartReplyNotifier extends Notifier<SmartReplyState> {
   static final _log = const AiSmartReplyLog('SmartReply');
 
@@ -55,6 +65,9 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// 生成候选的流订阅（终态一次性产出）。
   StreamSubscription<SmartReplyResult>? _sub;
 
+  /// AgentHub 事件流订阅（Phase 1b+：SmartReply 经 AgentHub 编排）。
+  StreamSubscription<AgentEvent>? _agentSub;
+
   /// 键盘输入去抖计时器。
   Timer? _debounce;
 
@@ -67,6 +80,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   ReplyMode _mode = ReplyMode.inputPolish;
   PolishStyle? _polishStyle;
   String? _lastInput;
+  // ignore: unused_field
   SmartReplyResult? _currentResult;
 
   /// 底层推理服务引用（[build] 中捕获，供 [cancel] / `onDispose` 使用）。
@@ -76,9 +90,12 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// `_debugCallbackStack == 0` 断言）；缓存字段即可规避。
   SmartReplyService? _svc;
 
-  /// 取消令牌（Phase 1b）：注入 [SkillContext.cancel]，供 Skill 传播取消信号
-  /// （当前为占位 noop，Phase 2/3 接入 CancelScope 后生效）。
-  final CancellationToken _cancelToken = const CancellationToken.noop();
+  /// AgentHub 编排入口（Phase 1b+：SmartReply 经 AgentHub 统一编排）。
+  ///
+  /// 首次生成时懒构造（[_ensureAgentHub]），runtime 切换时置 null 重建。
+  /// 后续增强 SmartReply（多轮/工具调用）时只需扩展 Skill / IntentMap，
+  /// Notifier 结构不变。
+  AgentHub? _agentHub;
 
   /// 面板是否打开（b3/b6 门控）：仅 true 时允许生成。
   bool _panelOpen = false;
@@ -89,7 +106,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
 
   @override
   SmartReplyState build() {
-    // 不再 watch chatNotifierProvider：新消息到达不再触发 build 重建 → 不再自动
+    // 不再 watch chatNotifierProvider：新消息到达不再触发 build 重建 -> 不再自动
     // 重算（b6）。hasHistory 仅取快照用于模式回退，tab 可用性由 UI 的 _ModeSwitch
     // watch chatNotifier 实时反映。
     final aiState = ref.watch(modelProviderProvider);
@@ -106,13 +123,30 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     // 模式回退：上下文回复不可用时回退到输入润色。
     _fallbackModeIfNeeded();
 
-    // 捕获底层推理服务引用（仅在 build 正常阶段用 ref，规避 onDispose 内
-    // 再用 ref 触发断言）。后续 [cancel] / onDispose 均直接操作缓存字段。
-    _svc = ref.read(smartReplyServiceProvider);
+    // 接线（gsd1.4 全部接线）：runtime 策略切换（本地<->云端）时 cancel 在途推理
+    // 并触发重算，实现「切云端即走云端推理」闭环。_svc 在 _ensureAgentHub 中
+    // await activeLlmRuntimeProvider.future 后缓存（runtime 异步解析）。
+    ref.listen<AsyncValue<LlmRuntime>>(
+      activeLlmRuntimeProvider,
+      (previous, next) {
+        if (previous?.hasValue == true &&
+            next.hasValue &&
+            !identical(previous!.value, next.value)) {
+          _svc?.cancel();
+          _agentSub?.cancel();
+          _sub?.cancel();
+          _agentHub = null;
+          _svc = null;
+          if (_panelOpen && ref.mounted) {
+            _generate();
+          }
+        }
+      },
+    );
 
     // 审批桥接：经 globalNavigatorKeyProvider 弹 ApprovalDialog（Phase 1b D）。
-    // 管理器按三层逻辑决策：涉 LLM 的 Skill（如 PolishSkill）弹窗，
-    // 纯计算 Skill / 全局信任模式直接放行。
+    // 管理器按三层逻辑决策：涉 LLM 的 Skill（如 PolishSkill / ContextReplySkill）
+    // 弹窗，纯计算 Skill / 全局信任模式直接放行。
     ref.read(approvalManagerProvider).dialogHandler = (call) async {
       final navCtx = ref.read(globalNavigatorKeyProvider).currentContext;
       if (navCtx == null) return const ApprovalRejected();
@@ -129,8 +163,9 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     ref.onDispose(() {
       // 完整资源回收：除订阅/计时器外，显式取消底层推理流并清空候选，避免
       // provider 被 dispose（如切换会话）后在途 AI 推理泄漏。此处**不**重置
-      // state——provider 即将销毁，状态会被丢弃；状态归零仅发生在 openPanel/
+      // state--provider 即将销毁，状态会被丢弃；状态归零仅发生在 openPanel/
       // refresh 等 UI 触发的 [cancel] 路径。
+      _agentSub?.cancel();
       _sub?.cancel();
       _svc?.cancel();
       _debounce?.cancel();
@@ -142,7 +177,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       'SmartReply 可用性: aiEnabled=$aiEnabled hasChatModel=$hasChatModel',
     );
     if (!aiEnabled) {
-      // reason null → 隐藏（全局开关关）。
+      // reason null -> 隐藏（全局开关关）。
       return SmartReplyUnavailable(null, _mode, _polishStyle);
     }
     if (!hasChatModel) {
@@ -164,6 +199,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// 取消在途推理 + 重启 debounce 预取（仅面板打开时有效）。
   void _schedulePrefetch() {
     if (!_panelOpen) return;
+    _agentSub?.cancel();
     _sub?.cancel();
     _debounce?.cancel();
     final delay = _mode == ReplyMode.contextReply
@@ -172,7 +208,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _debounce = Timer(delay, _generate);
   }
 
-  /// 触发一次完整生成：取消旧流 → 清缓存 → Loading → 懒加载 → 终态 → Ready/Error/Unavailable。
+  /// 触发一次完整生成：取消旧流 -> 清缓存 -> Loading -> 懒加载 -> 终态 -> Ready/Error/Unavailable。
   void _generate() {
     // 仅润色模式需要草稿；建议模式允许空草稿（基于聊天记录生成）。
     // 实时从 chatInputControllerProvider 同步 _lastInput（兜底：切风格/模式时
@@ -203,10 +239,11 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         return;
       }
     }
+    _agentSub?.cancel();
     _sub?.cancel();
     // 取消旧推理的底层原生执行（避免上一条挂起推理的 30s 超时在无人订阅时
     // 成为未捕获异常），新 generateStream 会自行复位取消标志。
-    ref.read(smartReplyServiceProvider).cancel();
+    _svc?.cancel();
     _currentResult = null;
     state = SmartReplyModelLoading(ModelLoadStage.loading, _mode, _polishStyle);
     // 懒加载（方案1）：首次生成时才把 chat 模型 load 进引擎，加载期间维持 Loading。
@@ -245,8 +282,8 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// 模型文件缺失时特别处理为 [SmartReplyUnavailable]，避免在面板展示带模式切换的
   /// 错误态（UI-05 / AIGC 合规：无可用模型时应静默降级，不呈现无效交互）。
   /// 两阶段生成：阶段1 确保 chat 模型已加载（[ModelLoadStage.loading]）；
-  /// 阶段2 模型就绪后进入 [ModelLoadStage.warming] 并分模式执行——
-  /// 润色走 [PolishSkill]，上下文回复走 [SmartReplyService]。
+  /// 阶段2 模型就绪后进入 [ModelLoadStage.warming] 并分模式执行--
+  /// 润色走 [PolishSkill]，上下文回复走 [ContextReplySkill]（均经 AgentHub 编排）。
   ///
   /// OOM 分支：加载期若 [OomException] 抛出（后续 phase 的 OOM 门控接入后触发，
   /// 此处防御性捕获），转 [ModelLoadStage.oomRetry] 阶段提示用户释放内存。
@@ -271,7 +308,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         return;
       } on ModelLoadException catch (e) {
         if (!ref.mounted || !_panelOpen) return;
-        // 文件缺失 → 不可用态（隐藏模式切换、polish 风格等无效交互）。
+        // 文件缺失 -> 不可用态（隐藏模式切换、polish 风格等无效交互）。
         if (e.message.contains('不存在') || e.message.contains('无法加载')) {
           state = SmartReplyUnavailable(
             '模型文件缺失，请前往模型设置下载',
@@ -303,131 +340,106 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     }
   }
 
-  /// 解析当前应加载的 chat 模型 id（优先用户默认，回退到任一已下载非 embedding 模型）。
-  Future<String> _chatModelId() async {
-    final aiState = ref.read(modelProviderProvider);
-    final downloaded = aiState is ModelProviderReady
-        ? aiState.downloadedIds
-        : const <String>[];
-    final defaultId = await ref
-        .read(modelProviderProvider.notifier)
-        .getDefaultModelId();
-    return downloaded.contains(defaultId)
-        ? defaultId
-        : downloaded.firstWhere(
-            (id) => id != 'minilm_embed',
-            orElse: () => defaultId,
-          );
+  // ═══════════════════════════════════════════════════════════════════════
+  // AgentHub 编排入口（Phase 1b+）
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /// 懒构造 [AgentHub]：从 provider 获取 SkillRegistry（含 PolishSkill）+
+  /// SmartReplyService，注册 ContextReplySkill，传入当前 chatModel。
+  ///
+  /// 从 provider 获取依赖（而非自构造）使测试可 override `skillRegistryProvider`
+  /// 注入 FakePolishSkill / _OomPolishSkill，override `smartReplyServiceProvider`
+  /// 注入 FakeSmartReplyService。
+  /// runtime 切换时由 [ref.listen] 置 null，下次生成自动重建。
+  Future<void> _ensureAgentHub() async {
+    if (_agentHub != null) return;
+    // service 从 smartReplyServiceProvider 获取（测试可 override）。
+    _svc = await ref.read(smartReplyServiceProvider.future);
+    // registry 从 skillRegistryProvider 获取（已注册 PolishSkill，测试可 override）。
+    final registry = ref.read(skillRegistryProvider);
+    // 注册 ContextReplySkill（PolishSkill 已由 skillRegistryProvider 注册）。
+    registry.register(ContextReplySkill(service: _svc!));
+    final chatModel = await _resolveChatModelInfo(await _chatModelId());
+    _agentHub = AgentHub(
+      registry: registry,
+      runtime: await ref.read(activeLlmRuntimeProvider.future),
+      resources: ref.read(localLlmResourceManagerProvider),
+      approval: ref.read(approvalManagerProvider),
+      chatModel: chatModel,
+      tracer: ref.read(aiAssistantTracerProvider),
+      intentMap: IntentMapStrategy({
+        'polish': 'polish',
+        'context_reply': 'context_reply',
+      }),
+    );
   }
 
-  /// 上下文回复分支：沿用 [SmartReplyService] 流式生成（终态一次性产出）。
-  Future<void> _runContextReply() async {
-    final svc = ref.read(smartReplyServiceProvider);
-    // 安全网（续 #1）：selectContext 过滤后上下文仍可能为空（消息均为空白/被过滤），
-    // contextReply 绝不在空上下文上臆造，直接回退 Idle，不调模型。
-    final history = await _buildHistory();
-    if (_mode == ReplyMode.contextReply && history.isEmpty) {
-      if (ref.mounted && _panelOpen) {
-        state = SmartReplyIdle(_mode, _polishStyle);
-      }
-      _timeout?.cancel();
-      return;
-    }
+  /// 消费 [AgentHub.run] 事件流：统一处理 Skill 结果 / 错误 / 超时。
+  ///
+  /// SmartReply 为单轮单 Skill 场景，事件流序列：
+  /// [SkillStartEvent]（审批通过后）-> [SkillResultEvent]（结果）-> [DoneEvent]。
+  void _listenAgentEvents(Stream<AgentEvent> events) {
+    _genStart = DateTime.now();
     // L-1：30s 超时保护（避免依赖底层引擎超时的单点）。
-    final timeout = Timer(const Duration(seconds: 30), () {
-      _sub?.cancel();
+    _timeout = Timer(const Duration(seconds: 30), () {
+      _agentSub?.cancel();
+      _svc?.cancel();
       _timeout?.cancel();
       _timeout = null;
       if (ref.mounted && _panelOpen) {
         state = SmartReplyError('生成超时', _mode, _polishStyle, _genElapsed());
       }
     });
-    _timeout = timeout;
-    _log.debug('推理开始: mode=$_mode history=${history.length} input=$_safeInput');
-    _startGeneration(svc, history);
+    _agentSub = events.listen(
+      (event) {
+        if (!ref.mounted || !_panelOpen) return;
+        switch (event) {
+          case SkillStartEvent():
+            _log.debug('Skill 开始: ${event.skill}');
+          case SkillResultEvent(:final result):
+            _handleSkillResult(result);
+          case DoneEvent():
+            _timeout?.cancel();
+            _timeout = null;
+          case ErrorEvent(:final error, :final cause):
+            _handleError(cause ?? Exception(error));
+          case ThinkingEvent():
+          case MessageEvent():
+          case TokenEvent():
+            break;
+        }
+      },
+      onError: (Object e, StackTrace st) {
+        _timeout?.cancel();
+        _timeout = null;
+        if (!ref.mounted || !_panelOpen) return;
+        _log.error('AgentHub 推理异常', error: e, stackTrace: st);
+        state = SmartReplyError(
+          '生成失败，请稍后重试',
+          _mode,
+          _polishStyle,
+          _genElapsed(),
+        );
+      },
+      cancelOnError: true,
+    );
   }
 
-  /// 输入润色分支（Phase 1b）：经 [PolishSkill]（Schema 驱动）生成，取代原
-  /// [SmartReplyService] 的 `<R>/<NONE>` 标签解析路径。
-  ///
-  /// 审批拦截：[PolishSkill] 因 [involvesLLM] 触发 LLM，[Skill.requiresApproval]
-  /// 默认为 true，首次调用需经 [ApprovalManager] 弹窗审批；拦截逻辑对后续
-  /// 高风险 Skill 同样生效。
-  /// 取消/超时：取消经 [cancel] → [SmartReplyService.cancel] → [ModelManager.cancelChat]
-  /// 取消 chat 槽推理（PolishSkill 复用同一 chat 槽），故能中断；超时经 [Future.timeout]
-  /// 兜底保护。
-  Future<void> _runPolishViaSkill() async {
-    final registry = ref.read(skillRegistryProvider);
-    final skill = registry.get('polish');
-    if (skill == null) {
-      if (ref.mounted && _panelOpen) {
-        state = SmartReplyError(
-          '未注册 polish 技能',
-          _mode,
-          _polishStyle,
-          _genElapsed(),
-        );
-      }
+  /// 处理 Skill 结果（润色 / 上下文回复统一入口）。
+  void _handleSkillResult(SkillResult result) {
+    _timeout?.cancel();
+    _timeout = null;
+    if (!ref.mounted || !_panelOpen) return;
+    if (result is SkillFailure) {
+      _log.info('Skill 失败: ${result.error}');
+      state = SmartReplyError(result.error, _mode, _polishStyle, _genElapsed());
       return;
     }
-    // 模型加载完成后、调用 Skill 前经 ApprovalManager 决策（D3）。
-    _log.info(
-      '润色进入: 风格=${_polishStyle?.name ?? 'natural'} 输入=${_safeInput?.trim().isEmpty == true ? '<空>' : '非空'}',
-    );
-    final approval = await ref
-        .read(approvalManagerProvider)
-        .request(
-          SkillCall(skill, {
-            'text': _safeInput ?? '',
-            'style': _polishStyle?.name ?? 'natural',
-          }),
-        );
-    if (!approval.approved) {
-      // 拒绝 → 不调模型，回到空闲态（AC5）。
-      _log.info('润色被审批拦截: approved=false（未调用 LLM）');
-      if (ref.mounted && _panelOpen) {
-        state = SmartReplyIdle(_mode, _polishStyle);
-      }
-      return;
-    }
-    final ctx = SkillContext(
-      llm: await ref.read(activeLlmRuntimeProvider.future),
-      tools: const ToolRuntime.noop(),
-      resources: ref.read(localLlmResourceManagerProvider),
-      skills: registry,
-      tracer: const AgentTracer.noop(),
-      cancel: _cancelToken,
-      chatModel: await _resolveChatModelInfo(await _chatModelId()),
-    );
-    try {
-      _log.info('润色调用 PolishSkill.execute（LLM 推理开始）');
-      final result = await skill
-          .execute(
-            SkillInput({
-              'text': _safeInput ?? '',
-              'style': _polishStyle?.name ?? 'natural',
-            }),
-            ctx,
-          )
-          .timeout(
-            const Duration(seconds: 30),
-            onTimeout: () => throw TimeoutException('润色生成超时'),
-          );
-      if (!ref.mounted || !_panelOpen) return;
-      if (result is SkillFailure) {
-        _log.info('润色 SkillFailure: ${result.error}');
-        state = SmartReplyError(
-          result.error,
-          _mode,
-          _polishStyle,
-          _genElapsed(),
-        );
-        return;
-      }
-      final parsed = SkillInput(result.value);
-      final action = parsed.getString('action');
-      final text = parsed.getStringOrNull('text');
-      final reason = parsed.getStringOrNull('reason');
+    final value = SkillInput((result as SkillSuccess).value);
+    if (_mode == ReplyMode.inputPolish) {
+      final action = value.getString('action');
+      final text = value.getStringOrNull('text');
+      final reason = value.getStringOrNull('reason');
       _log.info(
         '润色结果: action=$action ${action == 'skip' ? 'reason=$reason' : 'text=$text'}',
       );
@@ -447,95 +459,132 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
           _genElapsed(),
         );
       }
-    } on OomException {
-      if (!ref.mounted || !_panelOpen) return; // 与 contextReply 路径一致：面板关闭后不写状态
+      return;
+    }
+    // 上下文回复：candidates_json 反序列化。
+    final candidatesJson = value.getStringOrNull('candidates_json');
+    if (candidatesJson == null || candidatesJson.isEmpty) {
+      state = SmartReplyError(
+        'AI 生成失败，点击重试',
+        _mode,
+        _polishStyle,
+        _genElapsed(),
+      );
+      return;
+    }
+    try {
+      final list = jsonDecode(candidatesJson) as List;
+      final candidates = list
+          .map((c) => SmartReplyCandidate(
+                text: (c as Map)['text'] as String,
+                index: c['index'] as int,
+              ))
+          .toList();
+      _log.info('生成就绪: 模式=$_mode 候选数=${candidates.length}');
+      state = SmartReplyReady(candidates, _mode, _polishStyle, _genElapsed());
+    } catch (e) {
+      _log.error('候选解析失败', error: e);
+      state = SmartReplyError(
+        'AI 生成失败，点击重试',
+        _mode,
+        _polishStyle,
+        _genElapsed(),
+      );
+    }
+  }
+
+  /// 处理 AgentHub 事件流中的错误（含 OOM）。
+  void _handleError(Object error) {
+    _timeout?.cancel();
+    _timeout = null;
+    if (!ref.mounted || !_panelOpen) return;
+    if (error is OomException) {
       state = SmartReplyModelLoading(
         ModelLoadStage.oomRetry,
         _mode,
         _polishStyle,
       );
-    } on TimeoutException {
-      state = SmartReplyError('生成超时', _mode, _polishStyle, _genElapsed());
-    } on Object catch (e, st) {
-      // 真实异常通过 logger 完整输出（含堆栈），便于排查 Native 层问题。
-      _log.error('润色执行异常', error: e, stackTrace: st);
-      // 面向用户给出友好文案，不直接暴露底层 LlamaException/Native 错误。
-      state = SmartReplyError('润色失败，请稍后重试', _mode, _polishStyle, _genElapsed());
+      return;
     }
+    _log.error('推理异常', error: error);
+    state = SmartReplyError(
+      '生成失败，请稍后重试',
+      _mode,
+      _polishStyle,
+      _genElapsed(),
+    );
   }
 
-  /// 建立服务调用订阅，开始流式推理。
+  // ═══════════════════════════════════════════════════════════════════════
+  // 两条执行路径
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /// 上下文回复分支（Phase 1b+）：经 AgentHub 编排 [ContextReplySkill]。
   ///
-  /// 计时起点设在订阅前（仅计模型推理本身），终态通过 onDone/onError 回调写入。
-  /// E1/面板门控：listen 回调中先判 [ref.mounted] && [_panelOpen] 再修改 state，
-  /// 避免面板关闭后仍在写入。
-  void _startGeneration(SmartReplyService svc, List<LlamaChatMessage> history) {
-    // 计时起点：仅计真正调模型推理这一段。
-    _genStart = DateTime.now();
-    _sub = svc
-        .generate(
-          mode: _mode,
-          history: history,
-          currentInput: _safeInput,
-          polishStyle: _mode == ReplyMode.inputPolish ? _polishStyle : null,
-          conversationId: conversationId,
-        )
-        .listen(
-          (result) {
-            if (!ref.mounted || !_panelOpen) return;
-            // 终态一次性产出：listen 仅累积结果，保持 Loading，待 onDone 转 Ready。
-            _currentResult = result;
-          },
-          onError: (e, st) {
-            _timeout?.cancel();
-            _timeout = null;
-            if (!ref.mounted || !_panelOpen) return;
-            // 真实异常通过 logger 完整输出（含堆栈）。
-            _log.error('回复生成异常', error: e, stackTrace: st);
-            // 面向用户给出友好文案。
-            state = SmartReplyError(
-              '生成失败，请稍后重试',
-              _mode,
-              _polishStyle,
-              _genElapsed(),
-            );
-          },
-          onDone: () {
-            _timeout?.cancel();
-            _timeout = null;
-            if (!ref.mounted || !_panelOpen) return;
-            final result = _currentResult;
-            // 无结果 / 候选为空且无 skipReason：生成失败。
-            if (result == null ||
-                (result.candidates.isEmpty && result.skipReason == null)) {
-              state = SmartReplyError(
-                'AI 生成失败，点击重试',
-                _mode,
-                _polishStyle,
-                _genElapsed(),
-              );
-            } else if (result.skipReason != null) {
-              // 模型判定原文无需润色，展示原因而非候选列表。
-              _log.info('润色跳过: 原因=${result.skipReason}');
-              state = SmartReplyReady(
-                const [],
-                _mode,
-                _polishStyle,
-                _genElapsed(),
-                result.skipReason,
-              );
-            } else {
-              _log.info('生成就绪: 模式=$_mode 候选数=${result.candidates.length}');
-              state = SmartReplyReady(
-                List.of(result.candidates),
-                _mode,
-                _polishStyle,
-                _genElapsed(),
-              );
-            }
-          },
-        );
+  /// ContextReplySkill 包装 [SmartReplyService.generate]，审批/Tracer 经
+  /// Executor 统一拦截。当前为薄包装，后续增强可内联 service 逻辑使用 ctx.llm。
+  Future<void> _runContextReply() async {
+    await _ensureAgentHub();
+    final hub = _agentHub;
+    if (hub == null) {
+      if (ref.mounted && _panelOpen) {
+        state = SmartReplyError('编排初始化失败', _mode, _polishStyle, _genElapsed());
+      }
+      return;
+    }
+    // 安全网（续 #1）：selectContext 过滤后上下文仍可能为空（消息均为空白/被过滤），
+    // contextReply 绝不在空上下文上臆造，直接回退 Idle，不调模型。
+    final historyText = await _buildHistoryText();
+    if (_mode == ReplyMode.contextReply && historyText.isEmpty) {
+      if (ref.mounted && _panelOpen) {
+        state = SmartReplyIdle(_mode, _polishStyle);
+      }
+      _timeout?.cancel();
+      return;
+    }
+    _log.debug('推理开始: mode=$_mode input=$_safeInput');
+    final input = AgentInput(
+      intent: 'context_reply',
+      params: {
+        'historyText': historyText,
+        'currentInput': _safeInput,
+        'conversationId': conversationId,
+      },
+    );
+    _listenAgentEvents(hub.run(input));
   }
+
+  /// 输入润色分支（Phase 1b+）：经 AgentHub 编排 [PolishSkill]（Schema 驱动）。
+  ///
+  /// 审批拦截：由 Executor 统一拦截（PolishSkill involvesLLM=true -> 首次弹窗），
+  /// 不再手动调 ApprovalManager.request。
+  /// 取消/超时：取消经 [cancel] -> _agentSub?.cancel + _svc?.cancel；
+  /// 超时经 30s Timer 兜底保护。
+  Future<void> _runPolishViaSkill() async {
+    await _ensureAgentHub();
+    final hub = _agentHub;
+    if (hub == null) {
+      if (ref.mounted && _panelOpen) {
+        state = SmartReplyError('编排初始化失败', _mode, _polishStyle, _genElapsed());
+      }
+      return;
+    }
+    _log.info(
+      '润色进入: 风格=${_polishStyle?.name ?? 'natural'} 输入=${_safeInput?.trim().isEmpty == true ? '<空>' : '非空'}',
+    );
+    final input = AgentInput(
+      intent: 'polish',
+      params: {
+        'text': _safeInput ?? '',
+        'style': _polishStyle?.name ?? 'natural',
+      },
+    );
+    _listenAgentEvents(hub.run(input));
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // 辅助方法
+  // ═══════════════════════════════════════════════════════════════════════
 
   /// 由 [_genStart] 推算本次推理耗时；未置位（如模型加载失败早退）返回 null。
   Duration? _genElapsed() =>
@@ -556,6 +605,23 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     // 与 PolishSkill 内 ensureChatLoaded(chatModel) 为同一模型，保证幂等复用
     // 不重复卸载（RUNTIME-02）。
     await ref.read(localLlmResourceManagerProvider).ensureChatLoaded(model);
+  }
+
+  /// 解析当前应加载的 chat 模型 id（优先用户默认，回退到任一已下载非 embedding 模型）。
+  Future<String> _chatModelId() async {
+    final aiState = ref.read(modelProviderProvider);
+    final downloaded = aiState is ModelProviderReady
+        ? aiState.downloadedIds
+        : const <String>[];
+    final defaultId = await ref
+        .read(modelProviderProvider.notifier)
+        .getDefaultModelId();
+    return downloaded.contains(defaultId)
+        ? defaultId
+        : downloaded.firstWhere(
+            (id) => id != 'minilm_embed',
+            orElse: () => defaultId,
+          );
   }
 
   /// 解析 chat 加载用 [ModelInfo]：已知预置模型（[kModelScopeModels]）直接返回；
@@ -588,19 +654,20 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     return ModelInfo(id: id, name: id, sizeBytes: size, quant: '未知', url: '');
   }
 
-  /// 由聊天历史构造推理上下文（LlamaChatMessage 列表，单条 user 消息承载转写文本）。
+  /// 由聊天历史构造推理上下文文本（转写的对话记录）。
   ///
   /// H-1 修复：经 [DynamicContextSelector.selectContext] 取 top-N，再转写为带说话人
   /// 标签的对话记录（[我方] / [对方]）。
   ///
-  /// E4（隐私守卫覆盖润色）：`disableChatContext` 为 true 时**入口统一**返回 `[]`，
+  /// E4（隐私守卫覆盖润色）：`disableChatContext` 为 true 时**入口统一**返回空串，
   /// 润色与建议一视同仁，避免润色模式仍调用 `selectContext` 读取聊天记录。
   ///
-  /// 角色语义（L-2 重构）：转写 + 显式标签，模型始终是单纯的「帮我方想回复」的助手。
-  Future<List<LlamaChatMessage>> _buildHistory() async {
-    if (ref.read(aiContextPrefProvider)) return const [];
+  /// AgentHub 接线（Phase 1b+）：返回 String 供 [ContextReplySkill] 使用，
+  /// 替代原 [_buildHistory] 返回 `List<LlamaChatMessage>` 的旧路径。
+  Future<String> _buildHistoryText() async {
+    if (ref.read(aiContextPrefProvider)) return '';
     final chat = ref.read(chatNotifierProvider(conversationId));
-    if (chat is! ChatLoaded) return const [];
+    if (chat is! ChatLoaded) return '';
     final me = chat.currentUserId;
     final isGroup = ConversationIdUtils.isPrivate(conversationId) == false;
     final selected = await ref
@@ -615,10 +682,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         .where((m) => m.content.trim().isNotEmpty)
         .map((m) => '${m.senderUid == me ? '[我方]' : '[对方]'} ${m.content}')
         .join('\n');
-    if (transcript.isEmpty) return const [];
-    return [
-      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: transcript),
-    ];
+    return transcript;
   }
 
   /// 打开面板（b3）：门控置真、以当前输入框文本为锚点、模式回退后触发一次生成。
@@ -648,7 +712,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
 
   /// 候选点击填入输入框（b5）：先置一次性冻结标志，再写 controller。
   ///
-  /// 写 `controller.text` 会同步触发 ChatInputBar 的 listener → [setInput]，
+  /// 写 `controller.text` 会同步触发 ChatInputBar 的 listener -> [setInput]，
   /// [setInput] 在 `_panelOpen` 门控**之前**先消费该标志，故不会重算、保留候选。
   void applyCandidate(String text) {
     if (!ref.mounted) return;
@@ -658,11 +722,12 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
 
   /// 切换回复模式（面板打开时即时重 emit；关闭时不生成）。
   ///
-  /// 取消上个模式的在途推理（[_sub.cancel]），并归零 [_genStart] / 丢弃旧耗时，
+  /// 取消上个模式的在途推理（[_agentSub.cancel]），并归零 [_genStart] / 丢弃旧耗时，
   /// 避免切换瞬间残留上个模式的耗时显示；面板打开时按新模式下发一次重算。
   void setMode(ReplyMode m) {
     if (!ref.mounted) return;
     _mode = m;
+    _agentSub?.cancel();
     _sub?.cancel();
     _genStart = null;
     _currentResult = null;
@@ -736,7 +801,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// 设置当前输入（用户键入 / 失焦清空）。
   ///
   /// E3：先消费一次性冻结标志（`applyCandidate` 写入触发），冻结期间不重排、保留候选；
-  /// 否则正常更新。空输入 → 取消回 Idle；非空 → 仅面板打开时安排 debounce 预取（b6）。
+  /// 否则正常更新。空输入 -> 取消回 Idle；非空 -> 仅面板打开时安排 debounce 预取（b6）。
   void setInput(String? input) {
     if (!ref.mounted) return;
     if (_suppressNextInput) {
@@ -753,7 +818,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _schedulePrefetch();
   }
 
-  /// 唯一取消入口（UI-05）：取消流 + 取消底层推理 + 清空候选 + 归零耗时 → Idle（耗时隐藏）。
+  /// 唯一取消入口（UI-05）：取消流 + 取消底层推理 + 清空候选 + 归零耗时 -> Idle（耗时隐藏）。
   ///
   /// [resetState] 控制是否将状态归零为 [SmartReplyIdle]：UI 触发的取消（输入框
   /// 清空 / 面板关闭）需要重置状态以驱动面板回到 Idle；但 widget `dispose` 阶段
@@ -762,6 +827,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// provider 自身的 [build] / `onDispose` 处理。
   void cancel({bool resetState = true}) {
     if (!ref.mounted) return;
+    _agentSub?.cancel();
     _sub?.cancel();
     _svc?.cancel();
     _debounce?.cancel();

@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:llamadart/llamadart.dart';
 
-import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
 import 'package:nebula_flutter/features/ai/data/output_filter.dart';
 import 'package:nebula_flutter/features/ai/data/prompts.dart';
@@ -14,7 +14,7 @@ enum ReplyMode {
 
   /// 输入润色（将用户输入润色后输出 1 条）。
   ///
-  /// ⚠️ Phase 1b 起，输入润色不再经本服务：由 [PolishSkill]（Schema 驱动）接管，
+  /// Phase 1b 起，输入润色不再经本服务：由 [PolishSkill]（Schema 驱动）接管，
   /// 以消除 `<R>/<NONE>` 标签泄漏。本枚举值保留供 UI / Notifier 状态机区分模式。
   inputPolish,
 }
@@ -59,48 +59,44 @@ class SmartReplyResult {
 
 /// 智能回复服务（SVC-02，Phase 1b 仅服务上下文回复）。
 ///
-/// 设计核心：**输出契约（Output Contract）** —— 通过 GBNF grammar 在采样层约束
-/// token 形状，替代原先对自由文本逐 token 正则解析的脆弱做法。
+/// 设计核心：**输出契约（Output Contract）** -- 语义层 prompt 约束角色/意图/格式，
+/// 解析层兜底结构（按行切分 + `- ` 前缀过滤）。
 ///
 /// ## Phase 1b 调整
 /// 输入润色路径（`<R>/<NONE>` 标签解析）已**整体迁移至 [PolishSkill]**（core
 /// Skill + Schema 驱动，根除标签泄漏）。本服务现在**只负责上下文回复**，prompt +
 /// 解析 + 校验逻辑保持原样，仅移除原 inputPolish 分支。
 ///
-/// grammar 只管**结构**，管不了**语义**——弱模型即便在合规结构内也可能吐符号乱码。
-/// 因此对 CJK 模型，grammar 采用**白名单字符类**（而非否定类）：否定类在多字节
-/// token 上做字节级掩码会诱发 mojibake；白名单既从采样层根除符号乱码，又引导弱
-/// 模型走向自然语言。语义兜底由 [_validate] + [_filterCandidates] 三层承担。
+/// ## 接线（gsd1.4 全部接线）
+/// 本服务经 [LlmRuntime] 统一推理通道：本地走 `LlamadartRuntime`，云端走
+/// `CustomRuntime`/`AnthropicRuntime`。调用方（[SmartReplyNotifier]）经
+/// `activeLlmRuntimeProvider` 解析当前激活 runtime 并注入本服务，实现「切云端
+/// 即走云端推理」的接线闭环。
 ///
-/// 流式策略：grammar 强制结构，但中途片段非完整 JSON/结构，故**仅终态产出一次**
-/// 候选快照（不再逐 token 闪半截内容）。Notifier 在生成期间维持 Loading，终态
-/// 直接 Ready。
+/// grammar 约束已移除（[LlmRuntime.generate] 不接受 grammar 参数）：语义层由
+/// [SmartReplyPrompts.replySystem] 约束输出格式（每条 `- ` 开头），解析层
+/// [_parse] 兜底过滤不符合格式的行，[_validate] 兜底过滤符号汤。本地路径失去
+/// 采样层 GBNF 硬约束，但 prompt + 解析 + 校验三层兜底足够可靠，且云端本来
+/// 就不支持 grammar，统一行为更一致。
 ///
-/// 依赖 [ModelManager.generateStream]（双槽 chat 槽，内部单推理队列）与
-/// [OutputFilter]（输出后处理）。
+/// 流式策略：仅终态产出一次候选快照（不再逐 token 闪半截内容）。Notifier 在
+/// 生成期间维持 Loading，终态直接 Ready。
+///
+/// 依赖 [LlmRuntime.generate]（本地/云端统一推理）与 [OutputFilter]（输出后处理）。
 class SmartReplyService {
   static final _log = const AiSmartReplyLog('SmartReplyService');
 
-  /// grammar 总开关（见原设计注释：`.` 通配规避 llama.cpp 多字节字符类 SIGABRT）。
-  static const bool kEnableGrammar = true;
-
-  /// 回复模式 grammar：强制每条候选以 `"- "` 开头独占一行（1~多条）。
-  ///
-  /// 内容任意字符通配 `.`，结构标签纯 ASCII，规避 CJK 字符类字节掩码 abort；
-  /// 多候选由 [_validate] 过滤退化项。
-  static const String _replyGrammar = 'root ::= "- " .* ("\\n- " .*)*';
-
-  final ModelManager _manager;
+  final LlmRuntime _runtime;
   final OutputFilter _filter;
 
-  /// 构造注入模型管理器与输出过滤器。
-  SmartReplyService(this._manager, this._filter);
+  /// 构造注入 LLM 运行时与输出过滤器。
+  SmartReplyService(this._runtime, this._filter);
 
   /// 取消当前正在进行的推理（由 Notifier 在面板关闭时调用）。
   ///
-  /// 委托 [ModelManager.cancelChat] 取消底层原生推理，避免面板关闭后
-  /// [LlmEngineChannel.streamChat] 的 30s 超时仍在后台触发。
-  void cancel() => _manager.cancelChat();
+  /// 委托 [LlmRuntime.cancel] 取消底层推理（本地取消原生引擎流，云端取消
+  /// HTTP 请求），避免面板关闭后在途推理泄漏。
+  void cancel() => _runtime.cancel();
 
   /// 生成上下文回复候选流（终态产出一次）。
   ///
@@ -109,7 +105,7 @@ class SmartReplyService {
   /// [history] 完整对话历史（[LlamaChatMessage] 列表）；[currentInput] 当前用户
   /// 输入（优先作为 user 消息锚点）；[conversationId] 会话标识。
   ///
-  /// 错误传播铁律：[ModelManager.generateStream] 异常直接透传，不捕获。
+  /// 错误传播铁律：[LlmRuntime.generate] 异常直接透传，不捕获。
   Stream<SmartReplyResult> generate({
     required ReplyMode mode,
     required List<LlamaChatMessage> history,
@@ -125,14 +121,20 @@ class SmartReplyService {
 
     final spec = _buildSpec(mode, history, currentInput, polishStyle);
 
-    // 终态一次性生成（受 grammar 约束），中途不产出半截片段。
+    // 经 LlmRuntime 统一推理通道（本地/云端一致）。
+    // LlamaChatMessage -> ChatMessage 转换：LlmRuntime 用 core 轻量 ChatMessage，
+    // SmartReplyPrompts 仍产出 llamadart LlamaChatMessage（角色枚举语义等价）。
+    final chatMessages = spec.messages
+        .map((m) => ChatMessage(role: m.role.name, content: m.content))
+        .toList();
+
+    // 终态一次性生成，中途不产出半截片段。
     final buf = StringBuffer();
-    await for (final token in _manager.generateStream(
-      spec.messages,
+    await for (final token in _runtime.generate(
+      messages: chatMessages,
       maxTokens: spec.maxTokens,
       temp: spec.temp,
       penalty: spec.penalty,
-      grammar: spec.grammar,
     )) {
       buf.write(token);
     }
@@ -152,11 +154,11 @@ class SmartReplyService {
     yield SmartReplyResult(candidates: candidates);
   }
 
-  /// 按模式构建受控解码请求（prompt + grammar + 采样参数）。
+  /// 按模式构建受控解码请求（prompt + 采样参数）。
   ///
-  /// 两种任务独立：语义层 prompt 由 [SmartReplyPrompts] 统一提供（角色/任务/约束/
-  /// 格式/few-shot 分层），结构层由 grammar 兜底；采样参数按模式调参。上下文回复
-  /// 全量纳入 [DynamicContextSelector] 精选上下文（不再只取末条）。
+  /// 语义层 prompt 由 [SmartReplyPrompts] 统一提供（角色/任务/约束/格式/
+  /// few-shot 分层）；采样参数按模式调参。上下文回复全量纳入
+  /// [DynamicContextSelector] 精选上下文（不再只取末条）。
   _Spec _buildSpec(
     ReplyMode mode,
     List<LlamaChatMessage> history,
@@ -164,18 +166,16 @@ class SmartReplyService {
     PolishStyle? polishStyle,
   ) {
     // 上下文回复：语义层由 [SmartReplyPrompts.replySystem] 约束（角色/任务/约束/
-    // 格式/few-shot），结构层由 [_replyGrammar] 兜底；精选上下文（top-N，已做角色映射）
-    // 全量纳入，不再只取末条（修复历史截断漏洞，让上下文选择器真正生效）。
+    // 格式/few-shot），精选上下文（top-N，已做角色映射）全量纳入。
     return _Spec(
       messages: SmartReplyPrompts.buildReplyMessages(history, currentInput),
-      grammar: kEnableGrammar ? _replyGrammar : null,
       maxTokens: 256,
       temp: 0.6,
       penalty: 1.5,
     );
   }
 
-  /// 按模式做结构化解析（grammar 已保证结构，这里只是提取文本）。
+  /// 按模式做结构化解析（prompt 已约束格式，这里提取文本）。
   List<String> _parse(ReplyMode mode, String raw) {
     // 回复：按行切分，过滤以 "- " 开头的行并去前缀。
     return raw
@@ -194,7 +194,7 @@ class SmartReplyService {
   /// 符号/标点匹配（符号汤检测用）。
   static final RegExp _symbolRe = RegExp(r'[\p{S}\p{P}]', unicode: true);
 
-  /// 符号汤判定阈值（字母数字占比低于此值且含符号 → 视为乱码丢弃）。
+  /// 符号汤判定阈值（字母数字占比低于此值且含符号 -> 视为乱码丢弃）。
   ///
   /// 建议模式放宽（0.2）：多候选场景下弱模型偶发单条退化，放宽阈值减少误杀；且
   /// [_validate] 对建议模式额外保留「占比最高一条」兜底，避免全拒时误报「生成失败」。
@@ -204,9 +204,8 @@ class SmartReplyService {
   ///
   /// 过滤空串；若某条**无任何字母/数字**（纯符号），或**符号占比过高**（如
   /// `NoHA+1,!6/%-)`、`$E2=` 这类符号汤），视为弱模型偶发退化丢弃。原 `\p{L}`
-  /// 单点判断会被 `N/o/H/A` 等 ASCII 字母绕过而放行垃圾，这里改用字母-符号比，
-  /// 与白名单 grammar 形成双重兜底。不在此做语言一致性等难以判定的校验，避免
-  /// 误杀正常输出。
+  /// 单点判断会被 `N/o/H/A` 等 ASCII 字母绕过而放行垃圾，这里改用字母-符号比。
+  /// 不在此做语言一致性等难以判定的校验，避免误杀正常输出。
   ///
   /// [mode] 决定阈值：建议模式（[ReplyMode.contextReply]）用更宽松的
   /// [_gibberishThresholdReply]，且全部候选被丢弃时保留占比最高的一条，避免误报
@@ -246,9 +245,9 @@ class SmartReplyService {
 
   /// 判断是否为弱模型退化符号汤。
   ///
-  /// [t] 已 trim。判定：① 无任何字母/数字 → 必为乱码；② 字母数字占比低于 [threshold]
-  /// 且确含符号 → 符号汤。白名单 grammar 已从源头阻止大多数符号乱码，此为最后一道
-  /// 兜底，避免仍漏网的短符号串（如 `$E2=`）展示给用户。
+  /// [t] 已 trim。判定：① 无任何字母/数字 -> 必为乱码；② 字母数字占比低于 [threshold]
+  /// 且确含符号 -> 符号汤。此为最后一道兜底，避免仍漏网的短符号串（如 `$E2=`）
+  /// 展示给用户。
   static bool _isGibberish(String t, double threshold) {
     if (!_alnumRe.hasMatch(t)) return true;
     final alnum = _alnumRe.allMatches(t).length;
@@ -273,9 +272,6 @@ class _Spec {
   /// 推理消息（system/user 列表）。
   final List<LlamaChatMessage> messages;
 
-  /// GBNF grammar（采样层结构约束），为 null 时不用 grammar（仅靠解析+校验兜底）。
-  final String? grammar;
-
   /// 最大生成 token 数。
   final int maxTokens;
 
@@ -287,7 +283,6 @@ class _Spec {
 
   const _Spec({
     required this.messages,
-    required this.grammar,
     required this.maxTokens,
     required this.temp,
     required this.penalty,

@@ -134,10 +134,13 @@ final class AssistantChatSkill implements Skill {
       ctx.tracer.trace('assistant_chat.react.start', data: {'personaId': persona.id});
       // ReAct 流式 + 取消（Phase 10 重构）：逐 chunk 产出 token（流式打字），
       // 每 chunk/每轮检查 ctx.cancel（stopGeneration 语义）。工具调用轮无 token。
+      // 传入 ctx.tracer 使 ReAct 的 react.turn/tool_call/max_turns 埋点经
+      // SkillContext.tracer（与 Executor 同源），而非 AssistantService 私有 tracer。
       final buffer = StringBuffer();
       await for (final chunk in service.processMessageStream(
         query,
         cancelToken: ctx.cancel,
+        reactTracer: ctx.tracer,
       )) {
         ctx.cancel.throwIfCanceled();
         buffer.write(chunk);

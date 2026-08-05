@@ -4,6 +4,10 @@
 /// 写入经串行化异步队列，**[不阻塞]** 调用线程（W1 修复）；提供 [dispose] 关闭底层
 /// 流与控制器，避免长期持有泄漏（W3 修复）。
 /// 依赖 [path_provider] 获取文档目录；不加密（§16 明确生产加密本 phase 不做）。
+///
+/// **接线状态**：预留实现，当前未接入生产组合根。生产环境可通过
+/// `ChainedTracer([InMemoryTracer, FileTracer])` 注入，使 trace 事件
+/// 同时写内存和文件（release mode 用）。当前仅 `InMemoryTracer` 接入。
 library;
 
 import 'dart:async';

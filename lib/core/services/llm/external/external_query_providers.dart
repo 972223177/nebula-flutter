@@ -1,7 +1,7 @@
 /// 外部查询模块 Riverpod 接线（EXTERNAL-01）。
 ///
-/// 组合根：grpcCodecProvider → externalQueryRepositoryProvider →
-/// NebulaExternalQueryProvider → Middleware/Registry/Router。
+/// 组合根：grpcCodecProvider -> externalQueryRepositoryProvider ->
+/// NebulaExternalQueryProvider -> Middleware/Registry/Router。
 /// 对齐 `grpc_codec_provider.dart:15` 模式。
 library;
 
@@ -48,15 +48,21 @@ final externalQueryMiddlewareProvider = Provider<ExternalQueryMiddleware>(
 );
 
 /// ExternalQueryProviderRegistry Provider（默认仅注册 nebula）。
-final externalQueryProviderRegistryProvider = Provider<ExternalQueryProviderRegistry>(
-  (ref) {
-    final registry = ExternalQueryProviderRegistry();
-    registry.registerDefault(ref.watch(externalQueryProvider));
-    return registry;
-  },
-);
+///
+/// 进程内单例，注册 nebula 默认 Provider。为 [externalQueryRouterProvider]
+/// 提供注册表查询能力。customDirect 预留（D-08：custom 不注册）。
+final externalQueryProviderRegistryProvider =
+    Provider<ExternalQueryProviderRegistry>((ref) {
+  final registry = ExternalQueryProviderRegistry();
+  registry.registerDefault(ref.watch(externalQueryProvider));
+  return registry;
+});
 
 /// ExternalQueryRouter Provider（按 serviceId/category 路由到 Provider）。
+///
+/// 为 [NebulaToolProvider] 提供 Provider 选择能力：当前单一 nebula Provider
+/// 总是命中；未来引入 customDirect 时在此扩展 `supportsService` 能力位。
+/// 路由逻辑收敛于此，调用方（NebulaToolProvider）无需关心 Provider 选择。
 final externalQueryRouterProvider = Provider<ExternalQueryRouter>(
   (ref) => ExternalQueryRouter(ref.watch(externalQueryProviderRegistryProvider)),
 );

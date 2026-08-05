@@ -35,6 +35,8 @@ abstract class RoutingStrategy {
 ///
 /// 值均为已注册 Skill 名字符串（非实例；Phase 1a 无 `newInstance()` 工厂）。
 /// `translate` 在 v1.4 范围外，仅保留键结构便于未来扩展（R4）。
+/// `web_search`/`weather` 已移除：由 Phase 10 ReAct 的 ToolSelector 动态选择
+/// NebulaService（svc_* 命名空间），不再经 IntentMap 路由。
 const Map<String, String> _defaultIntentMap = {
   'polish': 'PolishSkill',
   'echo': 'EchoSkill',
@@ -42,8 +44,6 @@ const Map<String, String> _defaultIntentMap = {
   'search_history': 'SearchHistorySkill',
   'translate': 'TranslateSkill',
   'assistant_chat': 'assistant_chat',
-  'web_search': 'WebSearchSkill',
-  'weather': 'WeatherSkill',
 };
 
 /// 静态意图映射策略（快路径）。
@@ -135,7 +135,8 @@ class AdaptiveRoutingStrategy implements RoutingStrategy {
 ///
 /// Phase 1a [SchemaNode] 无 array；[PlanParser] 用固定槽位表达「单步或最多 2 步」
 /// 计划，经 [SchemaParser.parse] 校验顶层后手动读槽位。未知 skill 名忽略、空计划
-/// 返回 [const []]。数组/多步完整支持延后到 Phase 1b schema 扩展。
+/// 返回 [const []]。当前固定 2 槽位（多步支持需升级 SchemaNode 支持 array，
+/// 暂无规划）。
 class PlanParser {
   /// 扁平 object plan schema（thought + 固定步骤槽位）。
   static const SchemaObject planSchema = SchemaObject(

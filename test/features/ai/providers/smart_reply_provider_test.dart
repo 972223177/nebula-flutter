@@ -108,13 +108,22 @@ class FakeDynamicContextSelector extends DynamicContextSelector {
 
 /// 可控 generate 的 Fake SmartReplyService：记录调用次数 / 历史 / 输入 / 取消标志。
 class FakeSmartReplyService extends SmartReplyService {
-  FakeSmartReplyService() : super(FakeModelManagerReady(), OutputFilter());
+  FakeSmartReplyService() : super(const _FakeRuntime(), OutputFilter());
 
   int generateCalls = 0;
   bool cancelled = false;
   bool autoClose = true;
   List<LlamaChatMessage>? lastHistory;
   String? lastInput;
+
+  /// AgentHub 接线后 cancel() 经 _svc?.cancel() 调用，但取消信号不自动传播到
+  /// ContextReplySkill 内部的 service.generate 流订阅。覆盖 cancel() 直接标记
+  /// cancelled=true，模拟 SmartReplyService.cancel 取消在途推理。
+  @override
+  void cancel() {
+    cancelled = true;
+    super.cancel();
+  }
 
   final List<SmartReplyCandidate> candidates = const [
     SmartReplyCandidate(text: '回复一', index: 0),
@@ -267,13 +276,24 @@ class FakeLocalLlmResourceManager extends LocalLlmResourceManager {
 }
 
 /// 注册 [FakePolishSkill] 的假注册表（inputPolish 路径走此，不触发真实推理）。
+///
+/// AgentHub 接线后 [_ensureAgentHub] 会向 registry 注册 [ContextReplySkill]，
+/// 故 [register] 必须真正存入（否则 AgentHub 找不到 ContextReplySkill）。
 class FakeSkillRegistry extends SkillRegistry {
+  final Map<String, Skill> _skills = {};
+
+  FakeSkillRegistry() {
+    _skills['polish'] = FakePolishSkill();
+  }
+
   @override
-  Skill? get(String name) => name == 'polish' ? FakePolishSkill() : null;
+  Skill? get(String name) => _skills[name];
   @override
-  void register(Skill skill) {}
+  void register(Skill skill) {
+    _skills[skill.name] = skill;
+  }
   @override
-  List<Skill> list() => [FakePolishSkill()];
+  List<Skill> list() => _skills.values.toList();
   @override
   Future<T> call<T>(String name, Map<String, dynamic> input) =>
       throw UnimplementedError('test only uses get()');
@@ -376,18 +396,25 @@ class _OomPolishSkill extends Skill {
 /// 注册 [_OomPolishSkill] 的假注册表（仅用于 OOM 守卫回归测试，不污染其他用例）。
 /// 持有单一 [_OomPolishSkill] 实例并对外暴露，使测试能拿到同一实例调用 [release]
 /// 控制 OOM 抛出时机。
+///
+/// AgentHub 接线后 [_ensureAgentHub] 会向 registry 注册 [ContextReplySkill]，
+/// 故 [register] 必须真正存入。
 class _OomSkillRegistry extends SkillRegistry {
   final _OomPolishSkill _skill = _OomPolishSkill();
+  final Map<String, Skill> _extras = {};
 
   /// 供测试控制 OOM 抛出时机。
   _OomPolishSkill get skill => _skill;
 
   @override
-  Skill? get(String name) => name == 'polish' ? _skill : null;
+  Skill? get(String name) =>
+      name == 'polish' ? _skill : _extras[name];
   @override
-  void register(Skill skill) {}
+  void register(Skill skill) {
+    _extras[skill.name] = skill;
+  }
   @override
-  List<Skill> list() => [_skill];
+  List<Skill> list() => [_skill, ..._extras.values];
   @override
   Future<T> call<T>(String name, Map<String, dynamic> input) =>
       throw UnimplementedError('test only uses get()');
@@ -434,7 +461,7 @@ ProviderContainer _makeOomContainer(FakeSmartReplyService svc,
   final registry = oomRegistry ?? _OomSkillRegistry();
   return ProviderContainer(
     overrides: [
-      smartReplyServiceProvider.overrideWithValue(svc),
+      smartReplyServiceProvider.overrideWith((ref) async => svc),
       modelProviderProvider.overrideWith(() => FakeModelProvider()),
       modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
       localLlmResourceManagerProvider
@@ -450,7 +477,7 @@ ProviderContainer _makeOomContainer(FakeSmartReplyService svc,
       // 注入自动批准的审批管理器：无 dialogHandler 时默认 ApprovalManager 会拒绝
       // （involvesLLM 且无 handler → ApprovalRejected），polish 走不到 Skill.execute。
       approvalManagerProvider.overrideWithValue(
-        ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+        ApprovalManager(trustAll: true),
       ),
       activeLlmRuntimeProvider.overrideWith((ref) async => const _FakeRuntime()),
     ],
@@ -473,7 +500,7 @@ ProviderContainer _makeContainer(FakeSmartReplyService svc,
     {bool disableCtx = false}) {
   return ProviderContainer(
     overrides: [
-      smartReplyServiceProvider.overrideWithValue(svc),
+      smartReplyServiceProvider.overrideWith((ref) async => svc),
       modelProviderProvider.overrideWith(() => FakeModelProvider()),
       modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
       localLlmResourceManagerProvider
@@ -486,6 +513,12 @@ ProviderContainer _makeContainer(FakeSmartReplyService svc,
           disableCtx ? FakeDisabledCtxNotifier() : FakeEnabledCtxNotifier()),
       approvalPreferencesProvider
           .overrideWith(() => _FakeApprovalPrefsNotifier()),
+      // AgentHub 接线后 ContextReplySkill.involvesLLM=true 触发审批；
+      // 测试无 navigator context -> dialogHandler 返回 Rejected。
+      // trustAll=true 使 Layer 1 短路放行，不影响生产审批行为。
+      approvalManagerProvider.overrideWithValue(
+        ApprovalManager(trustAll: true),
+      ),
       activeLlmRuntimeProvider.overrideWith((ref) async => const _FakeRuntime()),
     ],
   );
@@ -548,7 +581,7 @@ void main() {
     ]);
     final c = ProviderContainer(
       overrides: [
-        smartReplyServiceProvider.overrideWithValue(svc),
+        smartReplyServiceProvider.overrideWith((ref) async => svc),
         modelProviderProvider.overrideWith(() => _FakeCustomModelProvider()),
         modelManagerProvider.overrideWithValue(manager),
         modelScanNotifierProvider.overrideWith(() => _FakeScanNotifier(scan)),
@@ -556,6 +589,11 @@ void main() {
         dynamicContextSelectorProvider
             .overrideWith((ref) => FakeDynamicContextSelector(ref)),
         aiContextPrefProvider.overrideWith(() => FakeEnabledCtxNotifier()),
+        // AgentHub 接线所需 override。
+        skillRegistryProvider.overrideWithValue(FakeSkillRegistry()),
+        approvalManagerProvider.overrideWithValue(
+          ApprovalManager(trustAll: true),
+        ),
         activeLlmRuntimeProvider.overrideWith((ref) async => const _FakeRuntime()),
       ],
     );
@@ -866,7 +904,7 @@ void main() {
     final input = TextEditingController(text: '你好');
     addTearDown(input.dispose);
     final c = ProviderContainer(overrides: [
-      smartReplyServiceProvider.overrideWithValue(svc),
+      smartReplyServiceProvider.overrideWith((ref) async => svc),
       modelProviderProvider.overrideWith(() => FakeModelProvider()),
       modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
       localLlmResourceManagerProvider

@@ -30,6 +30,7 @@ import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_preferences.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_preferences_notifier.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
@@ -70,18 +71,47 @@ class FakeModelManagerReady extends ModelManager {
   ValueNotifier<ModelLoadStatus> get status => _st;
 }
 
+/// 接线（gsd1.4）：Notifier build 中 ref.listen(activeLlmRuntimeProvider) 需要
+/// runtime 就绪；FakeSmartReplyService 重写了 generate 不调底层 runtime，
+/// _FakeRuntime 仅满足 LlmRuntime 接口约束。
+class _FakeRuntime extends LlmRuntime {
+  const _FakeRuntime();
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) async* {
+    yield '';
+  }
+
+  @override
+  void cancel() {}
+}
+
 /// 可控 generate 的 Fake SmartReplyService。
 ///
 /// - [autoClose] false → 流保持打开（用于需要 Streaming 持续态的场景）；
 /// - [failWithError] true → 流延迟后抛异常（模拟 30s 超时透传）；
 /// - [cancelled] 记录 stream 是否被 cancel；[generateCalls] 记录调用次数。
 class FakeSmartReplyService extends SmartReplyService {
-  FakeSmartReplyService() : super(FakeModelManagerReady(), OutputFilter());
+  FakeSmartReplyService() : super(const _FakeRuntime(), OutputFilter());
 
   int generateCalls = 0;
   bool cancelled = false;
   bool autoClose = true;
   bool failWithError = false;
+
+  /// AgentHub 接线后 cancel() 经 _svc?.cancel() 调用，但取消信号不自动传播到
+  /// ContextReplySkill 内部的 service.generate 流订阅。覆盖 cancel() 直接标记
+  /// cancelled=true，模拟 SmartReplyService.cancel 取消在途推理。
+  @override
+  void cancel() {
+    cancelled = true;
+    super.cancel();
+  }
 
   final List<SmartReplyCandidate> candidates = const [
     SmartReplyCandidate(text: '回复一', index: 0),
@@ -170,13 +200,23 @@ class FakePolishSkill extends Skill {
   }
 }
 
+/// AgentHub 接线后 [_ensureAgentHub] 会向 registry 注册 [ContextReplySkill]，
+/// 故 [register] 必须真正存入（否则 AgentHub 找不到 ContextReplySkill）。
 class FakeSkillRegistry extends SkillRegistry {
+  final Map<String, Skill> _skills = {};
+
+  FakeSkillRegistry() {
+    _skills['polish'] = FakePolishSkill();
+  }
+
   @override
-  Skill? get(String name) => name == 'polish' ? FakePolishSkill() : null;
+  Skill? get(String name) => _skills[name];
   @override
-  void register(Skill skill) {}
+  void register(Skill skill) {
+    _skills[skill.name] = skill;
+  }
   @override
-  List<Skill> list() => [FakePolishSkill()];
+  List<Skill> list() => _skills.values.toList();
   @override
   Future<T> call<T>(String name, Map<String, dynamic> input) =>
       throw UnimplementedError('test only uses get()');
@@ -267,7 +307,8 @@ class _FakeApprovalPrefsNotifier extends ApprovalPreferencesNotifier {
 
 ProviderContainer _makeContainer(FakeSmartReplyService svc) => ProviderContainer(
       overrides: [
-        smartReplyServiceProvider.overrideWithValue(svc),
+        smartReplyServiceProvider.overrideWith((ref) async => svc),
+        activeLlmRuntimeProvider.overrideWith((ref) async => const _FakeRuntime()),
         modelProviderProvider.overrideWith(() => FakeModelProvider()),
         modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
         chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
@@ -279,6 +320,11 @@ ProviderContainer _makeContainer(FakeSmartReplyService svc) => ProviderContainer
         aiContextPrefProvider.overrideWith(() => FakeAiContextNotifier()),
         approvalPreferencesProvider
             .overrideWith(() => _FakeApprovalPrefsNotifier()),
+        // AgentHub 接线后 ContextReplySkill.involvesLLM=true 触发审批；
+        // trustAll=true 使 Layer 1 短路放行。
+        approvalManagerProvider.overrideWithValue(
+          ApprovalManager(trustAll: true),
+        ),
       ],
     );
 
