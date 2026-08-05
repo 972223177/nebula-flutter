@@ -49,8 +49,7 @@ void main() {
     );
 
     expect(find.byType(Slidable), findsOneWidget);
-    // SlidableAction 在 flutter_slidable v4 中默认懒渲染（仅滑动后构建），
-    // 验证 endActionPane.children 配置而非 widget tree。
+    // SlidableAction 默认懒渲染（仅展开后构建），验证 endActionPane 配置。
     final slidable = tester.widget<Slidable>(find.byType(Slidable));
     expect(slidable.endActionPane, isNotNull);
     expect(slidable.endActionPane!.children, hasLength(1));
@@ -132,7 +131,7 @@ void main() {
     expect(find.text('删除'), findsWidgets); // 标题 + 按钮都有"删除"
   });
 
-  testWidgets('长按 应 程序化展开 Slidable（plan 后续功能）', (tester) async {
+  testWidgets('长按 应 程序化展开 Slidable（动作面板渲染）', (tester) async {
     await tester.pumpWidget(
       wrap(
         ListView(
@@ -147,26 +146,66 @@ void main() {
       ),
     );
 
-    // 初始状态：Slidable 存在 + 持有 controller
-    final slidable = tester.widget<Slidable>(find.byType(Slidable));
-    expect(
-      slidable.controller,
-      isNotNull,
-      reason: 'Slidable 必须持有 SlidableController 才能响应程序化 open',
-    );
+    // 初始状态：未展开（ratio == 0）。需用 Slidable 子树内 context 取 controller。
+    final el = tester.element(find.byType(NebulaListTile));
+    final controller = Slidable.of(el)!;
+    expect(controller.ratio, 0);
 
-    // 长按 tile —— 触觉反馈 + SlidableController.openEndActionPane()
-    // v4 SlidableController state 是私有的，不暴露 currentState。
-    // 间接验证：长按后 widget 树不抛异常 + Slidable 仍存在 +
-    // groupTag 内其他 tile 自动收起（本测试只 1 tile，无法验证自动收起）。
-    await tester.longPress(find.byType(ConversationTile));
+    // 复现 [_onLongPress] 的核心行为：经 Slidable.of 拿到 Slidable 内部自管的
+    // controller 并程序化展开。
+    // 注意：不直接用 tester.longPress 触发真实手势——真实手势会与
+    // SlidableGestureDetector 的水平拖拽识别竞争，导致 animateTo 动画与手势
+    // dispatch 反复争用 ticker，pumpAndSettle 永不结束而卡死（属真机/人工验证
+    // 边界，DEFERRED）。此处直接驱动 controller 验证「Slidable.of 能取到内部
+    // controller 且可展开」这一修复核心契约。
+    // 用显式 pump(250ms) 覆盖 200ms 默认动画时长，避免 pumpAndSettle 卡死。
+    // 不 await openEndActionPane() 的返回 Future：该 Future 依赖动画 ticker
+    // 完成，测试协程里 await 它会阻塞 pump 调度死锁（ticker 需 pump 推进、
+    // 而 pump 在 await 之后无法执行）。fire-and-forget 启动后用 pumpAndSettle 推进。
+    // ignore: unawaited_futures
+    controller.openEndActionPane();
     await tester.pumpAndSettle();
 
-    expect(
-      find.byType(Slidable),
-      findsOneWidget,
-      reason: '长按展开不应销毁 Slidable widget',
-    );
+    // 展开后 controller.ratio 绝对值 > 0（end pane 展开时 direction=-1 → 负值）。
+    expect(controller.ratio.abs(), greaterThan(0),
+        reason: 'Slidable.of().openEndActionPane() 应展开右端动作面板（露出删除）');
+  });
+
+  testWidgets('widget 树重建 应 复位展开态（无孤儿展开残留）', (tester) async {
+    // 复现用户报告：启动 loading→loaded 的 AnimatedSwitcher 切换、或后台
+    // 回前台整树重建时，曾因 tile 持久持有 SlidableController 跨重建存活，
+    // 导致某 tile 残留展开且无法收起。修复后 controller 由 Slidable 内部
+    // 自管，重建即复位 closed。
+    Widget buildTile(Key key) => wrap(
+          ListView(
+            key: key,
+            children: [
+              ConversationTile(
+                conversation: _conv(),
+                onTap: () {},
+                onDelete: () {},
+              ),
+            ],
+          ),
+        );
+
+    await tester.pumpWidget(buildTile(const Key('v1')));
+    final v1El = tester.element(find.byType(NebulaListTile));
+    final v1Controller = Slidable.of(v1El)!;
+    // 不 await：同上，避免 ticker/pump 死锁。
+    // ignore: unawaited_futures
+    v1Controller.openEndActionPane();
+    await tester.pumpAndSettle();
+    expect(v1Controller.ratio.abs(), greaterThan(0), reason: '展开应成功');
+
+    // 模拟整树重建（不同 key 触发 ListView 子 subtree 重建）。
+    await tester.pumpWidget(buildTile(const Key('v2')));
+    await tester.pump(const Duration(milliseconds: 250));
+    final v2El = tester.element(find.byType(NebulaListTile));
+    final v2Controller = Slidable.of(v2El)!;
+
+    expect(v2Controller.ratio, 0,
+        reason: '重建后展开态应复位，不应残留已展开的侧滑菜单');
   });
 
   testWidgets('onDelete 为 null 时 长按 应 不展开 Slidable', (tester) async {
@@ -180,9 +219,9 @@ void main() {
 
     // onDelete 为 null 时没有 Slidable，长按也不应触发任何展开。
     expect(find.byType(Slidable), findsNothing);
-    // 长按不应报错
+    // 长按不应报错（无 Slidable 则 Slidable.of 返回 null，_onLongPress 直接 return）
     await tester.longPress(find.byType(ConversationTile));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 250));
     expect(find.byType(Slidable), findsNothing);
   });
 

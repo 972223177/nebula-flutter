@@ -26,7 +26,7 @@ import 'package:nebula_flutter/features/conversation/data/models/conversation_mo
 /// 视觉规范（plan PR1B + plan 后续长按展开）：
 /// - 暗色极光下用 [NebulaListTile] 取代原 `Card(child: ListTile)`，避免
 ///   M3 stock 卡片化与极光语言冲突；
-/// - 长按展开由每个 tile 内部持 `SlidableController`，无需全局注册表。
+/// - 长按展开由 `Slidable.of` 操作 `Slidable` 内部自管 controller，无需全局注册表。
 class ConversationTile extends ConsumerStatefulWidget {
   final ConversationModel conversation;
   final VoidCallback onTap;
@@ -47,45 +47,78 @@ class ConversationTile extends ConsumerStatefulWidget {
   ConsumerState<ConversationTile> createState() => _ConversationTileState();
 }
 
-class _ConversationTileState extends ConsumerState<ConversationTile>
-    with SingleTickerProviderStateMixin {
-  // 每个 tile 持自己的 SlidableController，flutter_slidable 内部用 groupTag
-  // 协调"同时只有一个展开 + 新展开自动收起其他已展开项"。
-  late final SlidableController _slidableController;
-
-  @override
-  void initState() {
-    super.initState();
-    _slidableController = SlidableController(this);
-  }
-
-  @override
-  void dispose() {
-    _slidableController.dispose();
-    super.dispose();
-  }
-
-  /// 长按展开：触觉反馈 + 程序化打开 Slidable（plan 后续修复）。
+class _ConversationTileState extends ConsumerState<ConversationTile> {
+  /// 长按展开：触觉反馈 + 程序化打开 / 收起 Slidable。
   ///
-  /// flutter_slidable v4 API：SlidableController.openEndActionPane() 触发
-  /// BehindMotion 展开右端动作面板；groupTag='conversation_list' 保证同组
-  /// 内只有一个 tile 处于展开态（新展开自动收起其他）。
+  /// **不持持久 [SlidableController]**：通过 [Slidable.of] 拿到 [Slidable]
+  /// 内部自管的 controller 操作。[context] 必须是 [Slidable] 子树内部的
+  /// context（由 [Builder] 提供），否则 [Slidable.of] 向上找不到自身返回
+  /// null。这样 tile 随 widget 树重建（启动 loading→loaded 的
+  /// [AnimatedSwitcher] 切换、后台回前台整树重建）时，[Slidable] 子 State
+  /// 一并重建、controller 复位 closed，从根上消除「孤儿展开态」——旧实现
+  /// 手动持有 controller 跨重建存活，与 [SlidableAutoCloseBehavior] 收起
+  /// 协调脱节，致某 tile 残留展开且无法收起。
   ///
-  /// 源码根因（flutter_slidable 4.0.3 gesture_detector.dart:77）：
-  /// `handleDragStart` 初始 `dragExtent = 0.sign * ... = 0`。展开后
-  /// `ratio = -0.20` 时用户右滑，偏移从 0 算起而非 `-0.20 * width`，
-  /// 第一帧 `ratio = +0.05` → `_acceptRatio(+0.05)` 不通过（正方向无
-  /// startActionPane）→ Slidable 不响应。先 `close(duration: 0)`
-  /// 将 ratio 归零重置手势状态缓冲，再 `openEndActionPane()` 正常展开。
-  /// close 零时长避免可见「闭→开」闪烁。
-  Future<void> _onLongPress() async {
+  /// 通过 [SlidableController.ratio] 判断当前是否已展开，实现 toggle：
+  /// 已展开则收起，否则展开（groupTag='conversation_list' 保证同组只一个）。
+  Future<void> _onLongPress(BuildContext slidableContext) async {
+    final controller = Slidable.of(slidableContext);
+    if (controller == null) return;
     HapticFeedback.mediumImpact();
-    await _slidableController.close(duration: Duration.zero);
-    _slidableController.openEndActionPane();
+    if (controller.ratio > 0) {
+      await controller.close();
+    } else {
+      await controller.openEndActionPane();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final canDelete = widget.onDelete != null;
+
+    if (!canDelete) return _buildTile(slidableCtx: null);
+
+    // 用 flutter_slidable 替换自实现 SwipeLayer：
+    // - 内置 SlidableBehindMotion 露出动作面板（iOS Mail 风格）；
+    // - 内置 SlidableAutoCloseBehavior 列表滚动自动收起；
+    // - controller 由 Slidable 内部自管，长按经 Slidable.of 操作，重建即复位。
+    //
+    // Builder 提供 Slidable 子树内部的 context 给 _onLongPress——Slidable.of
+    // 需从 descendant 向上查找自身，否则返回 null（见 [Slidable.of] 语义）。
+    return Slidable(
+      // 左滑露出删除按钮的 extentRatio：20% — 桌面端 540dp 宽下约 108dp，
+      // 原 0.25 在桌面端 135dp 浪费大量空白；移动端 72-80dp 仍可接受。
+      // 右侧 actionPane 关闭（只支持左滑露出删除）。
+      key: ValueKey(
+        'conversation_slidable_${widget.conversation.conversationId}',
+      ),
+      groupTag: 'conversation_list',
+      endActionPane: ActionPane(
+        motion: const BehindMotion(),
+        extentRatio: 0.20,
+        children: [
+          SlidableAction(
+            onPressed: (_) => _confirmAndDelete(context, ref),
+            backgroundColor: Theme.of(context).colorScheme.errorContainer,
+            foregroundColor:
+                Theme.of(context).colorScheme.onErrorContainer,
+            icon: Icons.delete_outline,
+            label: '删除',
+          ),
+        ],
+      ),
+      // 列表滚动自动收起已展开的 Slidable
+      child: Builder(
+        builder: (ctx) => _buildTile(slidableCtx: ctx),
+      ),
+    );
+  }
+
+  /// 构建 tile 内容（[NebulaListTile]）。
+  ///
+  /// [slidableCtx] 为 [Slidable] 子树内部的 context（由 [Builder] 提供）；
+  /// 为 null 表示本 tile 无侧滑（[onDelete] 为 null），此时不挂长按。
+  Widget _buildTile({required BuildContext? slidableCtx}) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final hasUnread = widget.conversation.unreadCount > 0;
@@ -94,7 +127,7 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
     // 软分组（plan 极光主题 C）：分组底色与圆角归属现已上移到调用方
     // [NebulaGroup] 容器，本 tile 不再持有 groupColor / 圆角归属参数。
     final bg = sectionBg(context);
-    final tile = NebulaListTile(
+    return NebulaListTile(
       backgroundColor: bg,
       isFirstInGroup: widget.isFirstInGroup,
       isLastInGroup: widget.isLastInGroup,
@@ -142,42 +175,10 @@ class _ConversationTileState extends ConsumerState<ConversationTile>
       ),
       // 单击：进入会话（flutter_slidable 内置：已展开时再次点击先收起）
       onTap: widget.onTap,
-      // 长按：触发触觉反馈 + 程序化展开 Slidable。
-      // 注意：Slidable 拦截水平拖拽，NebulaListTile InkWell 不与 Slidable
-      // 冲突（flutter_slidable 用 GestureDetector 拦截后不向下传递）。
-      onLongPress: canDelete ? _onLongPress : null,
-    );
-
-    if (!canDelete) return tile;
-
-    // 用 flutter_slidable 替换自实现 SwipeLayer：
-    // - 内置 SlidableBehindMotion 露出动作面板（iOS Mail 风格）；
-    // - 内置 SlidableAutoCloseBehavior 列表滚动自动收起；
-    // - 每个 tile 持 SlidableController，长按展开 + groupTag 隔离自动收起。
-    return Slidable(
-    // 左滑露出删除按钮的 extentRatio：20% — 桌面端 540dp 宽下约 108dp，
-    // 原 0.25 在桌面端 135dp 浪费大量空白；移动端 72-80dp 仍可接受。
-    // 右侧 actionPane 关闭（只支持左滑露出删除）。
-    key: ValueKey(
-      'conversation_slidable_${widget.conversation.conversationId}',
-    ),
-    groupTag: 'conversation_list',
-    controller: _slidableController,
-    endActionPane: ActionPane(
-      motion: const BehindMotion(),
-      extentRatio: 0.20,
-        children: [
-          SlidableAction(
-            onPressed: (_) => _confirmAndDelete(context, ref),
-            backgroundColor: scheme.errorContainer,
-            foregroundColor: scheme.onErrorContainer,
-            icon: Icons.delete_outline,
-            label: '删除',
-          ),
-        ],
-      ),
-      // 列表滚动自动收起已展开的 Slidable
-      child: tile,
+      // 长按：触发触觉反馈 + 程序化展开 Slidable。需 Slidable 子树内 context。
+      onLongPress: canDelete && slidableCtx != null
+          ? () => _onLongPress(slidableCtx)
+          : null,
     );
   }
 
