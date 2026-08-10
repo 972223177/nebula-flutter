@@ -119,6 +119,27 @@ class SchemaField {
   const SchemaField(this.node, {this.description, this.required = false});
 }
 
+/// 多选一节点：合法输出为 [options] 中**恰好一个**分支的完整结构。
+///
+/// 用于 ReAct 工具调用 envelope：多个候选服务（tool）各自有独立的
+/// `arguments` 结构，[SchemaUnion] 让采样层在「选 weather 必须填 city」与
+/// 「选 web_search 必须填 query」之间二选一，**根治**弱模型在参数必填时仍
+/// 输出空 `arguments:{}` 的问题——GBNF/JSON Schema 交替使每个分支的参数
+/// 都受各自 schema 约束（含 required）。
+///
+/// 对应 JSON Schema `{"oneOf":[...]}`（OpenAI/Anthropic 均支持）。
+class SchemaUnion extends SchemaNode {
+  /// 候选分支（至少 1 个；空则无合法输出，由上层避免构造空 union）。
+  final List<SchemaNode> options;
+
+  const SchemaUnion(this.options);
+
+  @override
+  Map<String, dynamic> toJsonSchema() => {
+        'oneOf': [for (final o in options) o.toJsonSchema()],
+      };
+}
+
 /// Schema 类型别名（与 [SchemaNode] 同义），用于 [Skill.inputSchema] /
 /// [Skill.outputSchema]，强调「这是一份结构契约」。
 typedef SchemaSchema = SchemaNode;

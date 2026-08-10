@@ -50,7 +50,11 @@ class SchemaParser {
       if (data is! String) return false;
       return schema.values.contains(data);
     }
-    // 基础类型分支（SchemaObject/SchemaEnum 之外的弱模型子集扩展点）。
+    if (schema is SchemaUnion) {
+      // 多选一：任一候选分支完全匹配即通过。
+      return schema.options.any((option) => _validate(data, option));
+    }
+    // 基础类型分支（SchemaObject/SchemaEnum/SchemaUnion 之外的弱模型子集扩展点）。
     return _validateType(data, schema);
   }
 

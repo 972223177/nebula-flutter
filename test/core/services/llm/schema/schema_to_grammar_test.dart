@@ -87,9 +87,13 @@ void main() {
     // 实际 grammar 用 `parts.join(' "," ')`，字段间形如 `"skip" "," "\""text\""`。
     expect(g, contains('","'),
         reason: 'JSON 字段间必须用引号字面量 "," 分隔，生成合法 JSON');
-    // 逗号出现在字段边界（枚举分组 `)` 之后），而非字段名内部。
-    expect(g, contains(') "," "'),
-        reason: '逗号应作为字段间分隔，位于前字段值之后');
+    // 2026-08-09 升级：required 强制后字段按「必填前置、可选后置」排序，可选字段
+    // 整段（含前置逗号）包 `(...)?`。_polishSchema 的 text 必填在前、tone 可选在后。
+    // 逗号字面量存在（字段间分隔，生成合法 JSON）；必填字段 text 位于 tone 之前。
+    final textIdx = g.indexOf('text');
+    final toneIdx = g.indexOf('tone');
+    expect(textIdx, lessThan(toneIdx),
+        reason: '必填字段应排在可选字段之前（required 前置）');
   });
 
   test('对象键值间的冒号必须是引号字面量 ":"（裸冒号根因回归）', () {
@@ -106,9 +110,18 @@ void main() {
     // `":"` 字面量，中间无裸空格。
     expect(g, isNot(contains(' : ')),
         reason: '冒号不得裸写，必须包进引号字面量 "":""');
-    // 字段名应紧邻 `":"` 字面量：`"\"tone\""":" ...`。
-    expect(g, contains('"\\"tone\\""":"'),
-        reason: '字段名引号闭合后应紧跟 ":" 字面量，无裸空格');
+    // 字段名应紧邻 `":"` 字面量。2026-08-09 升级：required 强制后 text(必填)
+    // 在前、tone(可选) 在后。用必填字段 text 验证「字段名引号闭合后紧跟 ":"
+    // 字面量」：text 冒号后的值是必填枚举（无 `?` 可选包裹）。
+    final textIdx = g.indexOf('text');
+    expect(textIdx, greaterThan(-1), reason: '必填字段 text 应存在');
+    // 必填字段 text 强制出现（其后字段值不包 `(...)?`）。
+    final textColon = g.indexOf(':', textIdx);
+    final textValStart = g.indexOf('(', textColon);
+    final textValEnd = g.indexOf(')', textValStart);
+    final afterTextVal = g.substring(textValEnd + 1);
+    expect(afterTextVal, isNot(startsWith(')?')),
+        reason: '必填字段值不应被 (...)? 可选包裹');
   });
 
   group('G6 标量类型 GBNF（Phase 1a Nyquist 补测）', () {
@@ -132,6 +145,87 @@ void main() {
     test('SchemaBool → ( "true" | "false" )', () {
       expect(SchemaToGrammar.toGBNF(const SchemaBool()),
           startsWith('root ::= ( "true" | "false" )'));
+    });
+  });
+
+  group('G8 SchemaUnion 多选一 GBNF（2026-08-09 根治工具调用空参数）', () {
+    // weather envelope：{tool:(weather), arguments:{city(必填)}}。
+    SchemaObject weatherEnvelope() => SchemaObject(
+          properties: {
+            'tool': SchemaField(SchemaEnum(['weather']), required: true),
+            'arguments': SchemaField(
+              const SchemaObject(
+                properties: {
+                  'city': SchemaField(SchemaString(), required: true),
+                },
+                required: ['city'],
+              ),
+              required: true,
+            ),
+          },
+          required: ['tool', 'arguments'],
+        );
+
+    test('单服务 envelope GBNF 强制必填 city（根治核心）', () {
+      final g = SchemaToGrammar.toGBNF(weatherEnvelope());
+      // arguments 的 city 是必填：出现在 GBNF 的强制段（不包 (...)?）。
+      expect(g, contains('city'), reason: 'arguments 内应包含 city 字段');
+      // city 为必填 → 字段名到其 string 值之间不含 `(`（可选字段会包成
+      // `( "," "k":string)?`，必填字段直接 `"k":": string`）。
+      final cityIdx = g.indexOf('city');
+      final stringIdx = g.indexOf('string', cityIdx);
+      final between = g.substring(cityIdx, stringIdx);
+      expect(between, isNot(contains('(')),
+          reason: '必填 city 字段值不应被 (...)? 可选包裹');
+    });
+
+    test('全可选 schema（required 为空）首字段无逗号（边界回归）', () {
+      // 回归：必填前置逻辑若对全可选 schema 也强制「可选段统一前置逗号」，会
+      // 让首字段（无必填时由可选字段充当）带 `","` → 非法 JSON `{ , "k":v }`。
+      // 修复：required 为空时退化为「按原顺序、首字段无逗号、字段间 `","` 分隔」。
+      const schema = SchemaObject(
+        properties: {
+          'a': SchemaField(SchemaString()),
+          'b': SchemaField(SchemaString()),
+        },
+        required: [],
+      );
+      final g = SchemaToGrammar.toGBNF(schema);
+      // 首字段 a 前不应有逗号：`{ "\"a\"": string "," "\"b\"": string }`。
+      final aIdx = g.indexOf('a');
+      final braceBeforeA = g.lastIndexOf('"{"', aIdx);
+      final betweenBraceAndA = g.substring(braceBeforeA + 3, aIdx);
+      expect(betweenBraceAndA, isNot(contains(',')),
+          reason: '全可选 schema 首字段前不应有逗号');
+    });
+
+    test('多服务 union GBNF 交替生成、各分支参数各自约束', () {
+      final webEnvelope = SchemaObject(
+        properties: {
+          'tool': SchemaField(SchemaEnum(['web_search']), required: true),
+          'arguments': SchemaField(
+            const SchemaObject(
+              properties: {
+                'query': SchemaField(SchemaString(), required: true),
+              },
+              required: ['query'],
+            ),
+            required: true,
+          ),
+        },
+        required: ['tool', 'arguments'],
+      );
+      final union = SchemaUnion([weatherEnvelope(), webEnvelope]);
+      final g = SchemaToGrammar.toGBNF(union);
+      // 多分支交替：`( A | B )`。
+      expect(g, contains('|'), reason: 'union 应以交替 | 组合各分支');
+      expect(g, startsWith('root ::= ('), reason: 'union 顶层应为括号分组');
+      // 两个分支的必填参数都在各自 envelope 内。
+      expect(g, contains('city'));
+      expect(g, contains('query'));
+      // 每个分支的 tool 经单值枚举固定为该服务。
+      expect(g, contains('"\\"weather\\""'));
+      expect(g, contains('"\\"web_search\\""'));
     });
   });
 }

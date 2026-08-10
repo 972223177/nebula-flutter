@@ -8,6 +8,17 @@ import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 /// number / bool）；不支持的节点（如 future array/ref）返回空串，由
 /// [LlamadartRuntime] 退化为非约束流（[SchemaParser] 兜底）。
 ///
+/// **2026-08-10 对齐 llamadart 官方 `JsonSchemaConverter` 格式**：
+/// 之前版本用裸空格分隔 token、字段名与冒号直接拼接（`"\"key\""":"`），
+/// llama.cpp `llama_grammar_init` 无法切分相邻字面量而报
+/// `expecting newline or end`（LLamaException）。现对齐 llamadart
+/// （lib/src/core/grammar/json_schema_converter.dart）的可靠格式：
+/// - 定义 `space` 规则，token 间用 `space`（而非裸空格）；
+/// - 字段 KV：`"\"key\"" space ":" space value`（字段名、冒号间用 `space`）；
+/// - 对象包裹：`"{" space ... "}" space`；字段间 `"," space`；
+/// - 枚举/基础类型后跟 `space`（如 `( "a" | "b" ) space`、`string space`），
+///   避免规则引用（如 `string`）后紧跟右花括号字面量时切分歧义。
+///
 /// 本文件为纯 Dart，**不 import package:flutter**。
 class SchemaToGrammar {
   /// 自包含 `string` 规则定义（llamadart 封装的 GBNF 解析器**不提供** llama.cpp
@@ -35,68 +46,119 @@ class SchemaToGrammar {
   // `unknown escape`）。`\n` / `\t` 在类内合法。
   static const String _charRule = r"char ::= [a-zA-Z0-9 .,!?;:'，。！？；：、（）()「」【】『』《》\n\t /_+@#$%&*=~|一-龥-]";
 
-  /// 自包含 `string` 规则：以 `"` 包裹、内容为 [char] 的 0 或多次重复。
+  /// 自包含 `string` 规则：以 `"` 包裹、内容为 [char] 的 0 或多次重复，末尾
+  /// 消耗 [space]（对齐 llamadart，避免 `string` 规则引用后紧跟右花括号/逗号
+  /// 字面量时切分歧义）。
   /// 与 [_charRule] 配合使用时，grammar 结尾需先定义 `char` 再定义 `string`
   /// （规则引用顺序无关，llama.cpp 按名称解析）。
-  static const String _stringRule = 'string ::= "\\"" char* "\\""';
+  static const String _stringRule = 'string ::= "\\"" char* "\\"" space';
+
+  /// `space` 规则（对齐 llamadart）：可匹配空、单个空格、或换行 + 缩进。
+  /// llama.cpp 要求 token 之间可被明确分隔，`space` 保证所有字面量/规则引用
+  /// 之间都有合法空白，避免 `expecting newline or end`。
+  static const String _spaceRule = 'space ::= | " " | "\\n"{1,2} [ \\t]{0,20}';
 
   /// 将 [schema] 转为 GBNF 文法串；若无法生成（空结构/未支持节点）返回空串。
   ///
-  /// 始终追加自包含 [char] + [string] 规则定义，确保 `string` 引用合法
-  /// （无引用时仅为休眠规则，无害）。[string] 依赖 [char] 作为内容白名单，
-  /// 故需先定义 [char] 再定义 [string]（llama.cpp 按名称解析，顺序无关）。
+  /// 始终追加自包含 [char] + [string] + [space] 规则定义，确保 `string`/`space`
+  /// 引用合法（无引用时仅为休眠规则，无害）。[string] 依赖 [char] 作为内容
+  /// 白名单，故需先定义 [char] 再定义 [string]（llama.cpp 按名称解析，顺序无关）。
   static String toGBNF(SchemaNode schema) {
     final g = _generateGBNF(schema);
     if (g.isEmpty) return '';
-    return 'root ::= $g\n$_charRule\n$_stringRule';
+    return 'root ::= $g\n$_charRule\n$_stringRule\n$_spaceRule';
   }
 
   /// 递归生成节点文法片段（不含 `root ::=` 前缀）。
   static String _generateGBNF(SchemaNode schema) {
     if (schema is SchemaObject) return _objectGBNF(schema);
     if (schema is SchemaEnum) return _enumGBNF(schema);
+    if (schema is SchemaUnion) return _unionGBNF(schema);
     return _baseGBNF(schema);
   }
 
-  /// 对象文法：`{ "k1":<v1> "k2":<v2> ... }`，字段间仅用空格分隔。
+  /// 多选一文法：`( option1 | option2 | ... ) space`，采样层在分支间二选一，
+  /// 选定后强制走完该分支的完整结构。
+  ///
+  /// 必须用括号分组：与 [_enumGBNF] 同因——GBNF 的 `|` 优先级最低，不加括号
+  /// 会与外层对象序列冲突，导致 llama.cpp 编译 grammar 失败。
+  static String _unionGBNF(SchemaUnion schema) {
+    final alts = <String>[];
+    for (final option in schema.options) {
+      final g = _generateGBNF(option);
+      if (g.isNotEmpty) alts.add(g);
+    }
+    if (alts.isEmpty) return '';
+    return '( ${alts.join(' | ')} ) space';
+  }
+
+  /// 对象文法：`"{" space (k1:v1) "," space (k2:v2) ... "}" space`。
   ///
   /// **关键语法约束（llama.cpp GBNF 解析器）**：
   /// 1. 字段名必须作为**单个字面量 token** 生成（如 `"\"action\""`），即把 key
   ///    整体嵌入引号字面量内部，绝不能写成 `"\"" action "\""` 这种三段式——后者
   ///    会把裸 `action` 暴露为 GBNF **规则引用**（且 `action` 从未被定义），原生
   ///    解析器随即报 `error parsing grammar: expecting newline or end`。
-  /// 2. **冒号 `:` 必须写成引号字面量 `":"`**，绝不能裸写 ` : `。GBNF 的序列元素
-  ///    只认引号字面量 / 字符类 `[...]` / 规则引用（小写单词）/ 分组 `(...)` / `.`
-  ///    这些起始字符，**裸 `:` 不是任何合法元素的起始**，解析器遇到它会提前结束
-  ///    序列，剩余字符触发 `expecting newline or end`（进而
-  ///    `failed to initialize the requested grammar sampler`）。官方
-  ///    `json_schema_to_grammar.py` 正是用 `"\"" space ":" space ...` 把 `:` 包进
-  ///    引号字面量。
-  /// 3. 字段间必须用逗号字面量 `","` 分隔，**不能仅靠空格**。GBNF 序列元素间的裸
-  ///    空格会被解析器跳过，但本 grammar 生成的文本需被下游 [SchemaParser] 当作
-  ///    **合法 JSON** 解析（`jsonDecode`）；JSON 对象字段间必须用逗号，否则
-  ///    `jsonDecode` 抛 FormatException → 业务层报「输出格式无法识别」。官方
-  ///    `json_schema_to_grammar.py` 正是用 `","` 字面量分隔 KV。
+  /// 2. **冒号 `:` 必须写成引号字面量 `":"`**，且字段名与 `":"` 之间、`":"` 与值
+  ///    之间都用 `space` 分隔（对齐 llamadart）。绝不能把字段名与冒号直接拼接
+  ///    成 `"\"key\""":"`（相邻字面量无分隔，llama.cpp 无法切分 → `expecting
+  ///    newline or end`），也不能裸写 ` : `。
+  /// 3. 字段间必须用逗号字面量 `"," space` 分隔（对齐 llamadart），不能仅靠空格
+  ///    ——本 grammar 生成的文本需被下游 [SchemaParser] 当作**合法 JSON** 解析
+  ///    （`jsonDecode`），JSON 对象字段间必须用逗号。
+  ///
+  /// **required 强制（根治弱模型输出空 arguments）**：
+  /// - [SchemaObject.required] 中的字段为**强制**：不加 `?`，采样层必须产出。
+  /// - 非 required 字段为可选：整段包 `( "," space "key" space ":" space value )?`。
+  /// - 若 required 为空（全可选），退化为「全部可选、首字段无逗号、字段间
+  ///   `"," space`」的旧逻辑，保证首字段无孤立逗号（合法 JSON）。
+  /// - **字段排序**：必填字段统一排在前面（强制出现），可选字段追加在后。
+  ///   原因：若可选字段排在必填前且被省略，必填字段的前置逗号会变成「对象内
+  ///   首字段前逗号」→ 非法 JSON。必填前置保证省略可选字段后，必填序列仍以
+  ///   无逗号字段开头。
   static String _objectGBNF(SchemaObject schema) {
     final entries = schema.properties.entries.toList();
-    if (entries.isEmpty) return '"{ }"';
-    final parts = <String>[];
-    for (var i = 0; i < entries.length; i++) {
-      final key = entries[i].key;
-      final value = _generateGBNF(entries[i].value.node);
-      // 字段名整体包进字面量引号：`"\"<key>\""`（一个连续 token，表示字符串
-      // 字面量 "<key>"）；其后紧跟 `":"` 字面量（而非裸 `:`）。二者之间不留裸
-      // 空格，避免被误解；值之前的裸空格由解析器统一跳过。
-      parts.add('"\\"$key\\""":" $value');
+    if (entries.isEmpty) return '"{" space "}" space';
+    final requiredNames = schema.required.toSet();
+
+    // 全可选 schema（required 为空）：退化为「按原顺序、首字段无逗号、字段间
+    // `"," space`」的旧逻辑，保证首字段无孤立逗号（合法 JSON）。
+    if (requiredNames.isEmpty) {
+      final parts = <String>[];
+      for (var i = 0; i < entries.length; i++) {
+        final key = entries[i].key;
+        final value = _generateGBNF(entries[i].value.node);
+        parts.add('"\\"$key\\"" space ":" space $value');
+      }
+      return '"{" space ${parts.join(' "," space ')} "}" space';
     }
-    // 引号内的 JSON 对象：用字面量 `"{"` / `"}"` 包裹字段序列，字段间用 `","`
-    // 字面量分隔（逗号必须包进引号，裸逗号 `,` 同样不是 GBNF 合法元素起始，
-    // 会触发 expecting newline or end），生成合法 JSON 便于下游 jsonDecode。
-    return '"{" ${parts.join(' "," ')} "}"';
+
+    // 必填在前、可选在后。必填字段强制出现（不包 `?`）；可选字段每段自含
+    // 前置逗号并整段包 `(...)?`（省略时逗号一并省略）。
+    final requiredEntries =
+        entries.where((e) => requiredNames.contains(e.key)).toList();
+    final optionalEntries =
+        entries.where((e) => !requiredNames.contains(e.key)).toList();
+
+    final requiredParts = <String>[];
+    for (final e in requiredEntries) {
+      requiredParts.add(
+          '"\\"${e.key}\\"" space ":" space ${_generateGBNF(e.value.node)}');
+    }
+    final optionalParts = <String>[];
+    for (final e in optionalEntries) {
+      optionalParts.add(
+          '( "," space "\\"${e.key}\\"" space ":" space ${_generateGBNF(e.value.node)})?');
+    }
+    final inner = <String>[
+      if (requiredParts.isNotEmpty) requiredParts.join(' "," space '),
+      if (optionalParts.isNotEmpty) optionalParts.join(' '),
+    ].join(' ');
+    return '"{" space $inner "}" space';
   }
 
-  /// 枚举文法：各取值用引号字面量包裹，用 `|` 连接
-  /// （如 `( "\"a\"" | "\"b\"" | "\"c\"" )`）。
+  /// 枚举文法：各取值用引号字面量包裹，用 `|` 连接，末尾消耗 [space]。
+  /// （如 `( "\"a\"" | "\"b\"" | "\"c\"" ) space`）。
   ///
   /// 必须用括号分组：GBNF 中 `|` 是优先级最低的交替操作符，若不加括号，
   /// 当枚举作为对象字段取值被嵌入到 `root ::= ...` 对象规则里时，`|` 会与
@@ -113,22 +175,22 @@ class SchemaToGrammar {
     if (schema.values.isEmpty) return '';
     // `"\"" + v + "\""` → GBNF 字面量 `"\"polish\""` → 输出 `"polish"`
     final alt = schema.values.map((v) => '"\\"$v\\""').join(' | ');
-    return '( $alt )';
+    return '( $alt ) space';
   }
 
-  /// 基础类型文法（string / number / bool）。
+  /// 基础类型文法（string / number / bool），末尾均消耗 [space]。
   static String _baseGBNF(SchemaNode schema) {
     // 字符串内容引用自包含的 `string` 规则（见 [toGBNF] 末尾追加的 [_charRule]
     // + [_stringRule] 定义）；`string` 内部用 `char*` 白名单正向字符类，排除
-    // `"` 同时规避 CJK 否定字符类 SIGABRT。
+    // `"` 同时规避 CJK 否定字符类 SIGABRT。`string` 规则末尾自带 `space`。
     if (schema is SchemaString) return 'string';
     if (schema is SchemaNumber) {
       // 数字通配：整数或小数（弱模型可靠子集）。仅 ASCII 数字，无 CJK 风险。
-      return '[0-9]+ ("." [0-9]+)?';
+      return '[0-9]+ ("." [0-9]+)? space';
     }
     // 同枚举：bool 的 `|` 表达式必须用括号分组，避免破坏外层对象规则（见
     // [_enumGBNF] 注释）。
-    if (schema is SchemaBool) return '( "true" | "false" )';
+    if (schema is SchemaBool) return '( "true" | "false" ) space';
     // 未知基础节点（不应出现）退化为 string 通配，避免文法为空使采样失控。
     return 'string';
   }

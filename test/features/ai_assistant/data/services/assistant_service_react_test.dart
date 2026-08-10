@@ -279,6 +279,52 @@ void main() {
     expect(result, contains('上限'), reason: '10 轮不收敛应强制终止');
   });
 
+  // 失败收敛（2026-08-10 通用方案）：同一调用（tool+参数）连续失败达阈值即
+  // 提前收敛，不再空转 ReAct 跑满 10 轮。对任意外部服务通用（不特判服务），
+  // 解决弱模型对确定性失败（参数值无效/服务不可用）反复重试同一调用的问题。
+  test('ReAct 失败收敛：同一调用连续失败达阈值即收敛（通用 Guardrail）', () async {
+    final repo = _FailingRepo()..descriptors = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    // adapter 每轮返回同一 tool call（web_search），FailingRepo 每轮抛错。
+    final adapter = _NonConvergingAdapter();
+    final tracer = _RecordingTracer();
+    final runtime = _FakeRuntime([
+      for (var i = 0; i < 8; i++)
+        Stream<String>.fromIterable(['{"tool":"svc_web_search","arguments":{}}']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+      tracer: tracer,
+    );
+
+    final result = await service.processMessage('搜索');
+    // 失败 2 次后收敛（非 10 轮上限），带错误说明。
+    expect(result, contains('服务「web_search」调用失败'),
+        reason: '同一调用连续失败应提前收敛并带错误说明');
+    expect(result, isNot(contains('上限')),
+        reason: '确定性失败应收敛，不应走到 10 轮硬上限');
+    expect(tracer.events['react.converge'], isNotNull,
+        reason: '收敛应发 react.converge 事件（reason=tool_failure）');
+    expect(tracer.events['react.converge']!['reason'], 'tool_failure',
+        reason: '收敛原因应为 tool_failure');
+  });
+
   // 单 tool 失败隔离：callService 抛错不中断整轮，错误回填后继续
   test('ReAct 单 tool 失败隔离：错误回填不中断（FC-05 / AC7）', () async {
     final repo = _FailingRepo()..descriptors = [_descriptor()];
@@ -429,7 +475,7 @@ class _NonConvergingAdapter implements LLMToolAdapter {
     required SchemaNode outputSchema,
   }) async {
     await response.forEach((_) {});
-    return const [ToolCall(name: 'svc_web_search', arguments: {})];
+    return const [ToolCall(name: 'web_search', arguments: {})];
   }
 
   @override

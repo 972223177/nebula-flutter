@@ -76,4 +76,90 @@ void main() {
       expect(SchemaParser.parse('{"outer":{"inner":"z"}}', nestedSchema), isNull);
     });
   });
+
+  group('G7 SchemaUnion 多选一校验（2026-08-09 根治工具调用空参数）', () {
+    // 单服务 envelope：{tool:(weather), arguments:{city(必填)}}。
+    final weatherEnvelope = SchemaObject(
+      properties: {
+        'tool': SchemaField(SchemaEnum(['weather']), required: true),
+        'arguments': SchemaField(
+          const SchemaObject(
+            properties: {
+              'city': SchemaField(SchemaString(), required: true),
+            },
+            required: ['city'],
+          ),
+          required: true,
+        ),
+      },
+      required: ['tool', 'arguments'],
+    );
+
+    test('空 arguments（缺必填 city）被拦截', () {
+      const empty = '{"tool":"weather","arguments":{}}';
+      expect(SchemaParser.parse(empty, weatherEnvelope), isNull,
+          reason: 'arguments 缺必填参数 city 应被拦截，避免 call_service 反复失败');
+    });
+
+    test('含必填 city 的合法调用通过', () {
+      const ok = '{"tool":"weather","arguments":{"city":"北京"}}';
+      final r = SchemaParser.parse(ok, weatherEnvelope);
+      expect(r, isNotNull);
+      expect(r!['arguments']['city'], '北京');
+    });
+
+    test('多服务 union 各分支参数各自约束', () {
+      final webEnvelope = SchemaObject(
+        properties: {
+          'tool': SchemaField(SchemaEnum(['web_search']), required: true),
+          'arguments': SchemaField(
+            const SchemaObject(
+              properties: {
+                'query': SchemaField(SchemaString(), required: true),
+              },
+              required: ['query'],
+            ),
+            required: true,
+          ),
+        },
+        required: ['tool', 'arguments'],
+      );
+      final union = SchemaUnion([weatherEnvelope, webEnvelope]);
+      // weather 分支缺 city 被拦截
+      expect(SchemaParser.parse('{"tool":"weather","arguments":{}}', union), isNull);
+      // web_search 分支缺 query 被拦截
+      expect(SchemaParser.parse('{"tool":"web_search","arguments":{}}', union), isNull);
+      // 各自合法调用通过
+      expect(SchemaParser.parse('{"tool":"weather","arguments":{"city":"北京"}}', union), isNotNull);
+      expect(SchemaParser.parse('{"tool":"web_search","arguments":{"query":"新闻"}}', union), isNotNull);
+    });
+
+    test('选 A 分支却用 B 分支参数（tool 与 arguments 不匹配）被拦截', () {
+      // weather 分支要求 city；query 是 web_search 的参数，不应通过 weather 分支。
+      final webEnvelope = SchemaObject(
+        properties: {
+          'tool': SchemaField(SchemaEnum(['web_search']), required: true),
+          'arguments': SchemaField(
+            const SchemaObject(
+              properties: {
+                'query': SchemaField(SchemaString(), required: true),
+              },
+              required: ['query'],
+            ),
+            required: true,
+          ),
+        },
+        required: ['tool', 'arguments'],
+      );
+      final union = SchemaUnion([weatherEnvelope, webEnvelope]);
+      expect(
+        SchemaParser.parse(
+          '{"tool":"weather","arguments":{"query":"新闻"}}',
+          union,
+        ),
+        isNull,
+        reason: 'weather 分支不认 query 参数（tool 与 arguments 结构应一致）',
+      );
+    });
+  });
 }

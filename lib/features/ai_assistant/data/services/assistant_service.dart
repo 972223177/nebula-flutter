@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:llamadart/llamadart.dart';
 
+import 'dart:convert' show jsonEncode;
 import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart'
     show AgentTracer, CancellationToken;
 import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
@@ -258,6 +259,12 @@ class AssistantService {
   /// ReAct 循环最大轮数（Guardrail「ReAct 10 轮」）。
   static const int reactMaxTurns = 10;
 
+  /// 同一工具调用（tool + 参数签名）连续失败阈值（通用收敛，Guardrail）。
+  /// 任一外部服务（weather/web_search/...）的同一调用（tool+相同参数）连续失败
+  /// 达此阈值 → 强制收敛（不再回填让模型重试），避免弱模型对确定性失败反复
+  /// 重试同一调用而跑满 [reactMaxTurns]。临时性失败（网络抖动）给 1 次重试机会。
+  static const int reactMaxToolFailures = 2;
+
   /// ReAct 是否已装配（toolProvider 或 getter 存在）——供 AssistantChatSkill
   /// 判断走 ReAct 还是 legacy 文本路径。
   bool get isReactEnabled =>
@@ -510,6 +517,13 @@ class AssistantService {
     // system 消息只注入一次，后续轮更新（移除旧的后插入新的），避免重复。
     const systemSlotIndex = 0;
 
+    var lastFailureMessage = '';
+    var convergedByFailure = false;
+    final Map<String, int> toolFailures = {};
+    // 重试同一调用达阈值即收敛，避免 ReAct 跑满上限。
+    // 不针对具体服务——任一外部服务确定性失败（参数值无效/服务不可用）反复
+    // 通用收敛状态：同一调用（tool+参数签名）连续失败计数，跨轮累加。
+
     var turn = 0;
     while (turn < reactMaxTurns) {
       cancelToken?.throwIfCanceled();
@@ -587,7 +601,18 @@ class AssistantService {
             },
           );
         } catch (e) {
-          // 单 tool 失败隔离：错误回填给模型，不中断整轮
+          // 单 tool 失败隔离 + 通用收敛：同一调用（tool+参数签名）连续失败达
+          // [reactMaxToolFailures] → 强制收敛，不再回填让模型重试。解决弱模型
+          // 对确定性失败（参数值无效/服务不可用）反复重试同一调用导致 ReAct
+          // 跑满 [reactMaxTurns] 的问题；对任意外部服务通用（不特判服务）。
+          final sigKey = jsonEncode([call.name, call.arguments]);
+          toolFailures[sigKey] = (toolFailures[sigKey] ?? 0) + 1;
+          if (toolFailures[sigKey]! >= reactMaxToolFailures) {
+            convergedByFailure = true;
+            lastFailureMessage = '服务「${call.name}」调用失败：$e';
+            break; // 跳出 for 工具循环，直接收敛（不再进入下一轮）
+          }
+          // 首次失败：错误回填给模型，允许一次重试（临时性失败可恢复）。
           messages.add(
             ChatMessage(
               role: 'assistant',
@@ -605,6 +630,18 @@ class AssistantService {
             },
           );
         }
+      }
+      if (convergedByFailure) {
+        // 同一调用连续失败达阈值 → 收敛：产出带错误说明的最终回复，不再进入下一轮。
+        tracer.trace(
+          'react.converge',
+          data: <String, dynamic>{
+            'reason': 'tool_failure',
+            'detail': lastFailureMessage,
+          },
+        );
+        yield '（$lastFailureMessage）';
+        return;
       }
       turn++;
     }
@@ -636,23 +673,40 @@ class AssistantService {
   /// `{"tool":"<id>","arguments":{...}}`（GBNF），tool 枚举当前注入的服务 id。
   /// 无可用服务时返回 null（不约束，直接文本回复）。
   static SchemaNode? _buildToolCallSchema(List<NebulaService> services) {
-    // 工具调用名用原始 serviceId（不带 svc_ 前缀，与 executeToolCall 的
-    // 'svc_${call.name}' prepend 约定一致 —— CR-01b 双重前缀修复）。
-    final ids = services.map((s) => s.serviceId).toList();
-    if (ids.isEmpty) return null;
-    return SchemaObject(
-      properties: {
-        'tool': SchemaField(
-          SchemaEnum(ids),
-          required: true,
-        ),
-        'arguments': const SchemaField(
-          SchemaObject(properties: {}),
-          required: true,
-        ),
-      },
-      required: ['tool', 'arguments'],
-    );
+    // 根治：让 `arguments` 用候选服务真实的 inputSchema（而非硬编码空对象），
+    // 配合 [SchemaToGrammar] 的 required 强制，从采样层杜绝弱模型在必填参数时
+    // 仍输出 `arguments:{}`（旧实现导致 weather 缺 city → call_service 反复
+    // 失败 → ReAct 跑满 10 轮上限，见 2026-08-09 诊断）。
+    //
+    // 每个候选服务构造独立 envelope `{tool:<该服务>, arguments:<其inputSchema>}`：
+    // - 单服务：直接返回该 envelope（tool 枚举单一值，arguments 强制必填参数）。
+    // - 多服务：用 [SchemaUnion] 组合各 envelope，模型选哪个分支就走哪个分支的
+    //   参数约束（tool 经单值枚举自动固定为该服务）。
+    // - schemaUnsupported 的服务（inputSchema 含 array/ref 等）无法可靠 GBNF/
+    //   校验，跳过；全部跳过则返回 null（退化为非约束文本回复）。
+    final usable = services
+        .where((s) => !s.schemaUnsupported)
+        .toList(growable: false);
+    if (usable.isEmpty) return null;
+
+    // 单个候选 envelope：`{ "tool":<单值枚举>, "arguments":<inputSchema> }`。
+    SchemaObject envelopeFor(NebulaService s) => SchemaObject(
+          properties: {
+            'tool': SchemaField(
+              SchemaEnum([s.serviceId]),
+              required: true,
+            ),
+            'arguments': SchemaField(
+              s.inputSchema,
+              required: true,
+            ),
+          },
+          required: ['tool', 'arguments'],
+        );
+
+    final envelopes = [for (final s in usable) envelopeFor(s)];
+    if (envelopes.length == 1) return envelopes.first;
+    return SchemaUnion(envelopes);
   }
 
   /// 把工具定义列表编码为注入提示文本。
