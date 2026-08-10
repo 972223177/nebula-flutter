@@ -143,8 +143,10 @@ class _SkillTrustTile extends StatelessWidget {
     final cost = skill.costEstimate;
 
     final isTrustAll = globalMode == ApprovalGlobalMode.trustAll;
+    // trustAll 为全局叠加层：已单独信任的 Skill 标注「已信任（自动通过）」以保留
+    // per-skill 信任信息，未单独信任的仅显示「自动通过」。
     final statusText = isTrustAll
-        ? '自动通过'
+        ? (trusted ? '已信任（自动通过）' : '自动通过')
         : (trusted ? '已信任' : '需询问');
     final canAct = !isTrustAll;
 

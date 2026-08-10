@@ -240,5 +240,25 @@ void main() {
       expect(find.widgetWithText(TextButton, '取消信任'), findsNothing);
       c.dispose();
     });
+
+    testWidgets('trustAll 下已单独信任 Skill 显示「已信任（自动通过）」，未信任显示「自动通过」', (tester) async {
+      final c = _container();
+      await _pump(tester, c);
+      // 先永久信任 LlmSkill（alwaysAsk 下）。
+      final trustFinder = find.byKey(const Key('trust-LlmSkill'));
+      await tester.ensureVisible(trustFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(trustFinder);
+      await tester.pumpAndSettle();
+      // 断言 alwaysAsk 下已显示「已信任」。
+      expect(find.text('状态：已信任'), findsOneWidget);
+      // 切到全局 trustAll。
+      await tester.tap(find.text('完全信任所有'));
+      await tester.pumpAndSettle();
+      // 已单独信任的 LlmSkill 保留信任信息；未单独信任的 NoLlmSkill 仅「自动通过」。
+      expect(find.text('状态：已信任（自动通过）'), findsOneWidget);
+      expect(find.text('状态：自动通过'), findsOneWidget);
+      c.dispose();
+    });
   });
 }

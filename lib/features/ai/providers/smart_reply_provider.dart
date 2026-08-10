@@ -144,22 +144,6 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       },
     );
 
-    // 审批桥接：经 globalNavigatorKeyProvider 弹 ApprovalDialog（Phase 1b D）。
-    // 管理器按三层逻辑决策：涉 LLM 的 Skill（如 PolishSkill / ContextReplySkill）
-    // 弹窗，纯计算 Skill / 全局信任模式直接放行。
-    ref.read(approvalManagerProvider).dialogHandler = (call) async {
-      final navCtx = ref.read(globalNavigatorKeyProvider).currentContext;
-      if (navCtx == null) return const ApprovalRejected();
-      final decision = await showDialog<ApprovalDecision>(
-        context: navCtx,
-        builder: (_) => ApprovalDialog(
-          call: call,
-          onResult: (d) => Navigator.of(navCtx).pop(d),
-        ),
-      );
-      return decision ?? const ApprovalRejected();
-    };
-
     ref.onDispose(() {
       // 完整资源回收：除订阅/计时器外，显式取消底层推理流并清空候选，避免
       // provider 被 dispose（如切换会话）后在途 AI 推理泄漏。此处**不**重置
@@ -353,6 +337,23 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// runtime 切换时由 [ref.listen] 置 null，下次生成自动重建。
   Future<void> _ensureAgentHub() async {
     if (_agentHub != null) return;
+    // 审批桥接注入：经 globalNavigatorKeyProvider 弹 ApprovalDialog（Phase 1b D）。
+    // 在 build() 之外（本异步方法内）设置，避免 build 期间 `ref.read` 依赖刚被
+    // invalidate 的 approvalPreferencesProvider 触发 Riverpod「build 期间刷新」异常。
+    // 管理器按三层逻辑决策：涉 LLM 的 Skill（如 PolishSkill / ContextReplySkill）
+    // 弹窗，纯计算 Skill / 全局信任模式直接放行。
+    ref.read(approvalManagerProvider).dialogHandler = (call) async {
+      final navCtx = ref.read(globalNavigatorKeyProvider).currentContext;
+      if (navCtx == null) return const ApprovalRejected();
+      final decision = await showDialog<ApprovalDecision>(
+        context: navCtx,
+        builder: (_) => ApprovalDialog(
+          call: call,
+          onResult: (d) => Navigator.of(navCtx).pop(d),
+        ),
+      );
+      return decision ?? const ApprovalRejected();
+    };
     // service 从 smartReplyServiceProvider 获取（测试可 override）。
     _svc = await ref.read(smartReplyServiceProvider.future);
     // registry 从 skillRegistryProvider 获取（已注册 PolishSkill，测试可 override）。
