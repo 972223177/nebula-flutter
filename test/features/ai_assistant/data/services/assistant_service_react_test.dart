@@ -203,6 +203,50 @@ void main() {
     expect(repo.callServiceCount, greaterThan(0));
   });
 
+  // 2026-08-10 收敛 bug 回归：外部服务调用成功后，工具结果已回填，ReAct 必须
+  // 释放 GBNF 约束（outputSchema=null）让模型能输出文本收敛。修复前每轮都注入
+  // `{"tool":...}` 硬 grammar，模型被强制永远输出工具调用、无法产出文本回复，
+  // 即使外部服务调用成功也会跑满 reactMaxTurns 并回滚为「已达到工具调用上限」。
+  test('ReAct 工具成功后的轮次释放 GBNF 约束，允许文本收敛（回归）', () async {
+    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: {'query': 'AI'}),
+    ]);
+    final runtime = _SchemaRecordingRuntime([
+      Stream<String>.fromIterable(['{"tool":"svc_web_search","arguments":{"query":"AI"}}']),
+      Stream<String>.fromIterable(['搜索到：AI 新闻']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    final result = await service.processMessage('搜索AI');
+    expect(result, '搜索到：AI 新闻',
+        reason: '工具成功后应能文本收敛，而非回滚为上限消息');
+    expect(repo.callServiceCount, greaterThan(0), reason: '外部服务应被成功调用');
+    // 首轮注入工具调用 schema（GBNF 约束），工具结果回填后的轮次必须释放约束。
+    expect(runtime.schemas.first, isNotNull, reason: '首轮应带工具调用 schema');
+    expect(runtime.schemas.skip(1).every((s) => s == null), isTrue,
+        reason: '工具结果回填后应释放 outputSchema，允许模型输出文本收敛');
+  });
+
   // AI-SPEC §7 可观测性：ReAct 链路发 react.turn / react.tool_call trace 事件
   test('ReAct 埋点：react.turn 与 react.tool_call 事件被 tracer 记录（AI-SPEC §7）', () async {
     final tracer = _RecordingTracer();
@@ -453,6 +497,35 @@ void main() {
     expect(result, '天气：晴');
     expect(repo.callServiceCount, greaterThan(0), reason: '新服务应被动态发现并调用');
   });
+}
+
+/// Fake LlmRuntime：记录每次 generate 传入的 [outputSchema]，用于断言 ReAct
+/// 工具结果回填后是否释放 GBNF 约束（2026-08-10 收敛 bug 回归测试）。
+class _SchemaRecordingRuntime implements LlmRuntime {
+  final List<Stream<String>> responses;
+  final List<SchemaNode?> schemas = [];
+  int generateCount = 0;
+  _SchemaRecordingRuntime(this.responses);
+
+  @override
+  bool get isLocal => true;
+
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) {
+    schemas.add(outputSchema);
+    final idx = generateCount < responses.length ? generateCount : responses.length - 1;
+    generateCount++;
+    return responses[idx];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// 记录 trace 事件的 tracer（AI-SPEC §7 可观测性测试）。

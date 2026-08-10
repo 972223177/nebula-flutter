@@ -263,8 +263,12 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       ref.listen(activeLlmRuntimeProvider, (_, _) async {
         _agentHub = await _buildAgentHub(registry);
       });
+      // [DIAG] 定位「重试卡 AiRestoring」：_buildAgentHub 阻塞 await runtime.future
+      _log.info('[DIAG] buildAgentHub start (await activeLlmRuntimeProvider.future)');
       _agentHub = await _buildAgentHub(registry);
+      _log.info('[DIAG] buildAgentHub done');
 
+      _log.info('[DIAG] loadPersonas start');
       // 当前人格：SP 持久化（key 切换为 persona id），默认取内置 default
       final prefs = ref.read(sharedPreferencesProvider);
       final savedPersonaId = prefs.getString('ai_assistant_current_persona');
@@ -295,7 +299,9 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         ),
       );
 
+      _log.info('[DIAG] loadSession start');
       await _loadSession();
+      _log.info('[DIAG] loadSession done');
     } catch (e, st) {
       // 关键修复：原 try 无 catch，异常导致 try 中断 + finally complete ready，
       // 但 state 永远停留在 AiRestoring（"正在恢复对话"卡死，UI 一直转），

@@ -562,9 +562,16 @@ class AssistantService {
       //    取消检查：generate 调用前再检查一次，避免首个 chunk 到达前无法取消。
       cancelToken?.throwIfCanceled();
       final callSchema = _buildToolCallSchema(selected);
+      // 关键：仅首轮（尚无工具结果回填）用 GBNF 强约束输出工具调用 JSON。
+      // 一旦任一工具结果（content 以 `tool:` 开头）已回填，后续轮次模型须能
+      // 自由输出最终文本回复收敛——若每轮都注入 `{"tool":...,"arguments":...}`
+      // 的硬 grammar（本地 LlamadartRuntime 转 GBNF 注入采样层），模型被强制
+      // 永远输出工具调用、无法产出文本，即使外部服务调用成功也会跑满
+      // [reactMaxTurns] 上限并回滚为「（已达到工具调用上限，未收敛）」。
+      final hasToolResult = messages.any((m) => m.content.startsWith('tool:'));
       final stream = runtime.generate(
         messages: messages,
-        outputSchema: callSchema,
+        outputSchema: hasToolResult ? null : callSchema,
         temp: 0.3,
         maxTokens: 256,
       );
