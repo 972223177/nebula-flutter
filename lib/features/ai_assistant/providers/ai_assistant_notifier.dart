@@ -260,15 +260,12 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       registry.register(ReplySkill(messages: db.messagesDao));
       registry.register(SearchHistorySkill(messages: db.messagesDao));
       // 激活 runtime 变更（策略/默认 Provider 切换）时重建 AgentHub，确保实时生效。
-      ref.listen(activeLlmRuntimeProvider, (_, _) async {
-        _agentHub = await _buildAgentHub(registry);
+      ref.listen(activeLlmRuntimeProvider, (_, _) {
+        // runtime 变更（策略/默认 Provider 切换）时重建 AgentHub（同步，非阻塞）。
+        _agentHub = _buildAgentHub(registry);
       });
-      // [DIAG] 定位「重试卡 AiRestoring」：_buildAgentHub 阻塞 await runtime.future
-      _log.info('[DIAG] buildAgentHub start (await activeLlmRuntimeProvider.future)');
-      _agentHub = await _buildAgentHub(registry);
-      _log.info('[DIAG] buildAgentHub done');
+      _agentHub = _buildAgentHub(registry);
 
-      _log.info('[DIAG] loadPersonas start');
       // 当前人格：SP 持久化（key 切换为 persona id），默认取内置 default
       final prefs = ref.read(sharedPreferencesProvider);
       final savedPersonaId = prefs.getString('ai_assistant_current_persona');
@@ -299,9 +296,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         ),
       );
 
-      _log.info('[DIAG] loadSession start');
       await _loadSession();
-      _log.info('[DIAG] loadSession done');
     } catch (e, st) {
       // 关键修复：原 try 无 catch，异常导致 try 中断 + finally complete ready，
       // 但 state 永远停留在 AiRestoring（"正在恢复对话"卡死，UI 一直转），
@@ -337,8 +332,16 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   /// 统一经 [activeLlmRuntimeProvider] 取激活 [LlmRuntime]（含云端策略生效 +
   /// 切换释放治理），替换已删除的"永远本地" [llmRuntimeProvider] 死入口。
   /// [ref.listen] 在策略/默认 Provider 切换时调用本方法重建，保证实时生效。
-  Future<AgentHub> _buildAgentHub(SkillRegistry registry) async {
-    final runtime = await ref.read(activeLlmRuntimeProvider.future);
+  /// 构建 [AgentHub]（**非阻塞**：runtime 未就绪时返回 null，不 await future）。
+  ///
+  /// 根治「重试卡 AiRestoring」：旧实现 `await ref.read(activeLlmRuntimeProvider.future)`
+  /// 在 runtime future 永不 resolve（runtime 未就绪 / 异常态）时令 `_seedAndInit`
+  /// 永久挂起，状态停在 AiRestoring。现改为读取当前同步值（`.value`），runtime
+  /// 未就绪直接返回 null（AgentHub 暂缺），`_seedAndInit` 正常推进到 AiReady；
+  /// runtime 就绪后由 [ref.listen](activeLlmRuntimeProvider) 重建 [AgentHub]。
+  AgentHub? _buildAgentHub(SkillRegistry registry) {
+    final runtime = ref.read(activeLlmRuntimeProvider).value;
+    if (runtime == null) return null; // runtime 未就绪 → 降级（不阻塞初始化）
     return AgentHub(
       registry: registry,
       runtime: runtime,
@@ -856,7 +859,17 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
 
     final full = StringBuffer();
 
-    _currentSubscription = _agentHub!.run(input, cancel: _cancelToken).listen(
+    // A 方案根治：runtime 未就绪时 _agentHub 可能为 null（_buildAgentHub 非阻塞
+    // 降级），此时不走 agent，直接报 AiError 提示推理引擎未就绪，避免 `!` 崩。
+    final agentHub = _agentHub;
+    if (agentHub == null) {
+      await _handleError(
+        StateError('AI 推理引擎未就绪，请稍后重试'),
+      );
+      return;
+    }
+
+    _currentSubscription = agentHub.run(input, cancel: _cancelToken).listen(
       (event) async {
         if (_disposed || token != _idToken) return;
         switch (event) {
