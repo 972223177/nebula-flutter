@@ -265,6 +265,49 @@ class AssistantService {
   /// 重试同一调用而跑满 [reactMaxTurns]。临时性失败（网络抖动）给 1 次重试机会。
   static const int reactMaxToolFailures = 2;
 
+  /// 通用工具使用引导（方案 A：prompt 事前引导，不特判任何服务）。
+  ///
+  /// 注入 ReAct 工具清单 system 消息，让模型在填参时主动考虑参数补充途径，
+  /// 而非缺参时编造值或直接空参调用：优先看其它可用工具能否提供（如 geo_ip
+  /// 可定位用户城市），再考虑用户上下文，都拿不到才如实说明缺失。
+  static const String _reactToolGuidance =
+      '工具使用引导：若某工具缺少其参数，先判断能否用其它工具获取（如 geo_ip '
+      '可提供用户城市），或从用户已提供的信息/对话上下文推断；无法获得时如实'
+      '说明缺失，不要编造参数。';
+
+  /// 补参引导语义词（方案 B：ReAct 事后回填引导的通用检测，不特判服务）。
+  ///
+  /// 工具调用结果（成功文本或异常文案）含这些词时，判定该服务在提示补参，
+  /// 回填通用引导而非原样结果，让模型转向其它工具 / 本地信息 / 询问用户，
+  /// 避免弱模型反复用空参重试同一调用。
+  static const List<String> _paramHintMarkers = [
+    '未指定',
+    '请提供',
+    '请填写',
+    '缺少参数',
+    '缺少必填参数',
+    '不能为空',
+  ];
+
+  /// 是否把 [text] 判定为"服务提示补参"（命中任一词即视为补参引导）。
+  static bool _isParamHint(String text) =>
+      _paramHintMarkers.any(text.contains);
+
+  /// 把工具执行结果 [output]（Map / String / 其它）展平为可检测文本。
+  ///
+  /// 供方案 B 判断结果是否在提示补参：Map（如 weather 的
+  /// `{'formatted': '未指定城市...'}`）取各字段值拼接，String 直接用，
+  /// 其它类型经 toString。不抛出、不改变原始结果。
+  static String _resultToText(Object? output) {
+    if (output is String) return output;
+    if (output is Map) {
+      return output.values
+          .map((v) => v is String ? v : v?.toString() ?? '')
+          .join(' ');
+    }
+    return output?.toString() ?? '';
+  }
+
   /// ReAct 是否已装配（toolProvider 或 getter 存在）——供 AssistantChatSkill
   /// 判断走 ReAct 还是 legacy 文本路径。
   bool get isReactEnabled =>
@@ -552,8 +595,9 @@ class AssistantService {
           systemSlotIndex,
           ChatMessage(
             role: 'system',
-            content: '可用工具：${_encodeTools(toolDefs)}。如需调用工具，'
-                '输出工具调用 JSON；否则直接回答用户。',
+            content: '可用工具：${_encodeTools(toolDefs)}。'
+                '$_reactToolGuidance'
+                '如需调用工具，输出工具调用 JSON；否则直接回答用户。',
           ),
         );
       }
@@ -597,7 +641,23 @@ class AssistantService {
         final sw = Stopwatch()..start();
         try {
           final result = await provider.executeToolCall(call);
-          messages.add(adapter.formatToolResult(call, result).toChatMessage());
+          // 方案 B：通用补参引导。工具结果若命中"提示补参"语义词（如
+          // weather 缺 city 返回"未指定城市"），回填通用引导而非原样结果，
+          // 让模型转向其它工具（如 geo_ip）或询问用户补充参数，避免弱模型
+          // 反复用空参重试同一调用。
+          final resultText = _resultToText(result.output);
+          if (_isParamHint(resultText)) {
+            messages.add(
+              ChatMessage(
+                role: 'assistant',
+                content: 'tool:${call.name} 提示需要补充参数：$resultText。'
+                    '请优先考虑用其它工具获取该参数（如 geo_ip 提供用户城市），'
+                    '或从用户上下文推断；无法获得时向用户询问，不要编造。',
+              ),
+            );
+          } else {
+            messages.add(adapter.formatToolResult(call, result).toChatMessage());
+          }
           // 可观测性：工具调用成功（含耗时）
           tracer.trace(
             'react.tool_call',
@@ -620,10 +680,17 @@ class AssistantService {
             break; // 跳出 for 工具循环，直接收敛（不再进入下一轮）
           }
           // 首次失败：错误回填给模型，允许一次重试（临时性失败可恢复）。
+          // 方案 B：若异常本身是"提示补参"（如服务端缺参报错），回填通用引导，
+          // 让模型考虑用其它工具 / 询问用户，而非反复用同一空参重试。
+          final errText = e.toString();
           messages.add(
             ChatMessage(
               role: 'assistant',
-              content: 'tool:${call.name} result=错误: $e',
+              content: _isParamHint(errText)
+                  ? 'tool:${call.name} 提示需要补充参数（错误：$errText）。'
+                      '请优先考虑用其它工具获取该参数（如 geo_ip 提供用户城市），'
+                      '或从用户上下文推断；无法获得时向用户询问，不要编造。'
+                  : 'tool:${call.name} result=错误: $errText',
             ),
           );
           // 可观测性：工具调用失败（含耗时）

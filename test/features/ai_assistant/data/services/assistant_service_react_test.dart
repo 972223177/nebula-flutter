@@ -497,6 +497,145 @@ void main() {
     expect(result, '天气：晴');
     expect(repo.callServiceCount, greaterThan(0), reason: '新服务应被动态发现并调用');
   });
+
+  // 方案 A（通用 prompt 引导）：注入工具清单的 system 消息须含通用引导规则，
+  // 引导模型缺参时考虑其它工具（如 geo_ip）或本地上下文，而非特判某服务。
+  test('ReAct 方案A：system 消息注入通用补参引导（不特判服务）', () async {
+    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: {'query': 'AI'}),
+    ]);
+    final runtime = _MessageRecordingRuntime([
+      Stream<String>.fromIterable(['{"tool":"svc_web_search","arguments":{"query":"AI"}}']),
+      Stream<String>.fromIterable(['结果']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    await service.processMessage('查询');
+    final systemMsg = runtime.messageLogs.first
+        .where((m) => m.role == 'system')
+        .map((m) => m.content)
+        .join();
+    expect(systemMsg, contains('工具使用引导'),
+        reason: 'system 消息应注入通用工具使用引导');
+    expect(systemMsg, contains('geo_ip'),
+        reason: '引导应提示可考虑其它工具（如 geo_ip 提供用户城市）');
+    expect(systemMsg, contains('不要编造'),
+        reason: '引导应要求缺参时不编造');
+  });
+
+  // 方案 B（通用事后回填引导）：工具**成功**返回但结果是"提示补参"时，回填
+  // 通用引导消息（转向其它工具 / 询问用户），而非原样结果——对任意外部服务通用。
+  test('ReAct 方案B：工具成功但结果提示补参时回填通用引导', () async {
+    final repo = _FakeRepo()
+      ..descriptors = [_descriptor()]
+      // weather 缺 city 的服务端提示（经 schema 校验后 output 含"未指定城市"）
+      ..resultJson = '{"formatted":"未指定城市，请在请求参数中提供 city（如 北京）"}';
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: <String, dynamic>{}),
+    ]);
+    final runtime = _MessageRecordingRuntime([
+      Stream<String>.fromIterable(['{"tool":"svc_web_search","arguments":{}}']),
+      Stream<String>.fromIterable(['结果']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    await service.processMessage('查询');
+    // 第二轮 messages 里应有 assistant 回填的引导消息（非原样 tool result）
+    final assistantText = runtime.messageLogs[1]
+        .where((m) => m.role == 'assistant')
+        .map((m) => m.content)
+        .join();
+    expect(assistantText, contains('提示需要补充参数'),
+        reason: '结果命中补参词时应回填"提示需要补充参数"引导');
+    expect(assistantText, contains('geo_ip'),
+        reason: '引导应提示考虑其它工具（如 geo_ip）');
+    expect(assistantText, contains('不要编造'),
+        reason: '引导应要求不编造参数');
+  });
+
+  // 方案 B（通用事后回填引导）：工具调用**异常**文案含补参词时，同样回填通用
+  // 引导而非错误原文，让模型转向其它工具 / 询问用户。
+  test('ReAct 方案B：工具异常含补参词时回填通用引导', () async {
+    final repo = _ParamHintFailingRepo()..descriptors = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: <String, dynamic>{}),
+    ]);
+    final runtime = _MessageRecordingRuntime([
+      Stream<String>.fromIterable(['{"tool":"svc_web_search","arguments":{}}']),
+      Stream<String>.fromIterable(['结果']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    await service.processMessage('查询');
+    final assistantText = runtime.messageLogs[1]
+        .where((m) => m.role == 'assistant')
+        .map((m) => m.content)
+        .join();
+    expect(assistantText, contains('提示需要补充参数'),
+        reason: '异常含补参词时应回填"提示需要补充参数"引导');
+    expect(assistantText, contains('geo_ip'),
+        reason: '引导应提示考虑其它工具（如 geo_ip）');
+    expect(assistantText, contains('不要编造'),
+        reason: '引导应要求不编造参数');
+  });
 }
 
 /// Fake LlmRuntime：记录每次 generate 传入的 [outputSchema]，用于断言 ReAct
@@ -519,6 +658,35 @@ class _SchemaRecordingRuntime implements LlmRuntime {
     double penalty = 1.2,
   }) {
     schemas.add(outputSchema);
+    final idx = generateCount < responses.length ? generateCount : responses.length - 1;
+    generateCount++;
+    return responses[idx];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Fake LlmRuntime：记录每轮 generate 收到的完整 [messages]，供断言 ReAct
+/// system 引导（方案 A）与补参回填引导（方案 B）。
+class _MessageRecordingRuntime implements LlmRuntime {
+  final List<Stream<String>> responses;
+  final List<List<ChatMessage>> messageLogs = [];
+  int generateCount = 0;
+  _MessageRecordingRuntime(this.responses);
+
+  @override
+  bool get isLocal => true;
+
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) {
+    messageLogs.add(List<ChatMessage>.from(messages));
     final idx = generateCount < responses.length ? generateCount : responses.length - 1;
     generateCount++;
     return responses[idx];
@@ -576,6 +744,29 @@ class _FailingRepo extends ExternalQueryRepository {
   @override
   Future<String> callService(String serviceId, String paramsJson) async {
     throw const NetworkException('服务不可用', code: 1601);
+  }
+}
+
+/// callService 抛"缺少必填参数"异常的 Fake repo（方案 B 异常补参引导测试）。
+class _ParamHintFailingRepo extends ExternalQueryRepository {
+  _ParamHintFailingRepo() : super(_NoopCodec());
+  List<ServiceDescriptor> descriptors = [];
+
+  @override
+  Future<ListServicesResponse> listServices({
+    String? category,
+    bool onlyAvailable = false,
+    List<String>? ids,
+    String? searchKeyword,
+  }) async => ListServicesResponse(
+    services: descriptors,
+    cacheTtlSeconds: fixnum.Int64(300),
+    versionHash: 'v1',
+  );
+
+  @override
+  Future<String> callService(String serviceId, String paramsJson) async {
+    throw const NetworkException('缺少必填参数 city', code: 4009);
   }
 }
 
