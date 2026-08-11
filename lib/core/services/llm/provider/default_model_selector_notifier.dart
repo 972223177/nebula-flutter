@@ -27,8 +27,26 @@ class DefaultModelSelectorNotifier extends Notifier<DefaultModelSelector> {
   }
 
   /// 设置选择模式（本地 / 指定云 / 自适应）并落盘。
+  ///
+  /// 切到 [ModelSelectionMode.localOnly] 时顺带清除云端目标
+  /// （`cloudProviderId`/`cloudModelName`）——本地模式不需要云端目标，且避免
+  /// 残留悬挂引用导致 `_buildCloudRuntime` 构造占位 cloud（断链 C 修复，
+  /// 2026-08-11）。
   void setMode(ModelSelectionMode mode) {
-    state = state.copyWith(mode: mode);
+    state = (mode == ModelSelectionMode.localOnly)
+        ? state.copyWith(
+            mode: mode,
+            cloudProviderId: null,
+            cloudModelName: null,
+          )
+        : state.copyWith(mode: mode);
+    _persist();
+  }
+
+  /// 清除云端目标（`cloudProviderId`/`cloudModelName`）并回落到
+  /// [ModelSelectionMode.localOnly]。供删除默认 Provider 时彻底清除悬挂引用。
+  void clearCloudTarget() {
+    state = const DefaultModelSelector();
     _persist();
   }
 

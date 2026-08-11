@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider_registry.dart';
+import 'package:nebula_flutter/core/services/llm/provider/default_model_selector.dart'
+    show ModelSelectionMode;
 import 'package:nebula_flutter/core/services/llm/provider/default_model_selector_notifier.dart';
 import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storage.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
@@ -113,6 +115,18 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
       await _storage.saveApiKey(config.providerId, config.apiKey);
     }
     await _persistConfigs();
+    // 断链 B 修复（2026-08-11）：用户首次配置云端 Provider（当前仍 localOnly、
+    // 无任何默认）时，保存即自动设为默认，让「配置云端即生效」。若用户已有
+    // 云端选择（specificCloud/adaptive），不覆盖其显式选择。
+    final selector = ref.read(defaultModelSelectorProvider);
+    if (selector.mode == ModelSelectionMode.localOnly &&
+        selector.cloudProviderId == null &&
+        config.modelName.isNotEmpty) {
+      ref.read(defaultModelSelectorProvider.notifier).setCloudTarget(
+            config.providerId,
+            config.modelName,
+          );
+    }
     state = CloudProviderLoaded(_registry.configuredProviders());
   }
 
@@ -127,7 +141,10 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
     if (removed) {
       final selector = ref.read(defaultModelSelectorProvider);
       if (selector.cloudProviderId == id) {
-        ref.read(defaultModelSelectorProvider.notifier).setMode(selector.mode);
+        // 断链 C 修复（2026-08-11）：删除默认 Provider 时必须**彻底清除**云端
+        // 目标并回落本地。旧实现 `setMode(selector.mode)` 原地写不清理
+        // cloudProviderId，导致悬挂 id 让 `_buildCloudRuntime` 构造占位 cloud。
+        ref.read(defaultModelSelectorProvider.notifier).clearCloudTarget();
       }
       await _persistConfigs();
       state = CloudProviderLoaded(_registry.configuredProviders());

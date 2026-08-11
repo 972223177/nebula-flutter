@@ -63,7 +63,8 @@ void main() {
         isTrue);
   });
 
-  test('删除当前生效的默认 Provider 应回退默认选择，避免悬挂引用', () async {
+  test('删除当前生效的默认 Provider 应彻底清除云端目标并回落本地（断链C修复）',
+      () async {
     final container = await _container();
     final notifier = container.read(cloudProviderNotifierProvider.notifier);
 
@@ -80,11 +81,12 @@ void main() {
     final deleted = await notifier.deleteProvider('custom-x');
     expect(deleted, isTrue);
 
-    // 默认选择仍在 specificCloud，但 cloudProviderId 指向已删除的 id（运行层
-    // 经 registry.get 返回 null 回落占位，不会崩溃）；此处验证 selector 未抛、
-    // cloudProviderId 仍一致（调用方不强行清空，由运行层惰性回落）。
+    // 断链 C 修复（2026-08-11）：删除默认 Provider 后必须清 cloudProviderId 并
+    // 回落 localOnly，彻底消除悬挂引用（旧实现 setMode(selector.mode) 原地写
+    // 不清 id，导致 _buildCloudRuntime 构造占位 cloud）。
     final selector = container.read(defaultModelSelectorProvider);
-    expect(selector.mode, ModelSelectionMode.specificCloud);
+    expect(selector.mode, ModelSelectionMode.localOnly);
+    expect(selector.cloudProviderId, isNull);
     expect(container.read(cloudProviderRegistryProvider).contains('custom-x'), isFalse);
   });
 
@@ -106,6 +108,70 @@ void main() {
     await notifier.loadProviders();
     final state = container.read(cloudProviderNotifierProvider);
     expect(state, isA<CloudProviderLoaded>());
+  });
+
+  test('首次保存 Provider（含 modelName）应自动设为默认（断链B修复）', () async {
+    final container = await _container();
+    final notifier = container.read(cloudProviderNotifierProvider.notifier);
+
+    // 初始 selector 默认 localOnly，无云端目标。
+    expect(container.read(defaultModelSelectorProvider).mode,
+        ModelSelectionMode.localOnly);
+
+    // 保存一个带 modelName 的 Provider（首次配置云端）。
+    await notifier.saveProvider(
+      const ProviderConfig(
+        providerId: 'custom-vllm',
+        apiKey: 'sk-test',
+        modelName: 'qwen',
+      ),
+    );
+
+    // 断链 B 修复：保存后自动切 specificCloud + 设 cloudProviderId，让「配置
+    // 云端即生效」（旧实现只注册不联动 selector，导致配置了云端仍走本地）。
+    final selector = container.read(defaultModelSelectorProvider);
+    expect(selector.mode, ModelSelectionMode.specificCloud);
+    expect(selector.cloudProviderId, 'custom-vllm');
+    expect(selector.cloudModelName, 'qwen');
+  });
+
+  test('已有云端选择时保存 Provider 不应覆盖默认', () async {
+    final container = await _container();
+    final notifier = container.read(cloudProviderNotifierProvider.notifier);
+
+    // 先设一个已有默认（specificCloud + custom-x）。
+    await notifier.saveProvider(
+      const ProviderConfig(providerId: 'custom-x', apiKey: 'sk-x', modelName: 'm1'),
+    );
+    expect(container.read(defaultModelSelectorProvider).cloudProviderId, 'custom-x');
+
+    // 再保存另一个 Provider（此时 selector 已是 specificCloud，不应被覆盖）。
+    await notifier.saveProvider(
+      const ProviderConfig(
+        providerId: 'custom-y',
+        apiKey: 'sk-y',
+        modelName: 'm2',
+      ),
+    );
+
+    // 默认仍指向第一个（custom-x），不因保存第二个而覆盖。
+    final selector = container.read(defaultModelSelectorProvider);
+    expect(selector.mode, ModelSelectionMode.specificCloud);
+    expect(selector.cloudProviderId, 'custom-x');
+  });
+
+  test('保存不带 modelName 的 Provider 不应自动设为默认（避免空 model）', () async {
+    final container = await _container();
+    final notifier = container.read(cloudProviderNotifierProvider.notifier);
+
+    await notifier.saveProvider(
+      const ProviderConfig(providerId: 'custom-no-model', apiKey: 'sk-x'),
+    );
+
+    // modelName 为空时跳过自动设默认，selector 保持默认 localOnly。
+    final selector = container.read(defaultModelSelectorProvider);
+    expect(selector.mode, ModelSelectionMode.localOnly);
+    expect(selector.cloudProviderId, isNull);
   });
 
   test('保存后配置持久化，重建容器（模拟 hot reload）仍恢复该 Provider', () async {
