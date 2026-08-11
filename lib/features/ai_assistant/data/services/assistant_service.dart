@@ -308,6 +308,35 @@ class AssistantService {
     return output?.toString() ?? '';
   }
 
+  /// 是否把 [text] 判定为「垃圾收敛文本」（UAT 02-1/02-2 BLOCKER-01/04）。
+  ///
+  /// 本地弱模型在工具结果回填后（`outputSchema=null`、无 GBNF 约束）自由输出，
+  /// 有时不生成最终回答，而是复述工具结果消息（`tool:weather result=...`）或
+  /// 输出残缺/完整工具 JSON（`query:"Nebula"`、`{"tool":...}`）。这些都会被
+  /// [LLMToolAdapter.parseToolCalls] 解析为空 tool_calls，若直接当作收敛文本
+  /// `yield` 给 UI，用户会看到垃圾内容。此函数保守识别这些工具协议特征，
+  /// 避免误伤正常文本回复：
+  /// - `tool:<id> result=...`：复述工具结果回填消息
+  /// - 含 `{"tool"` / `"tool"`：输出（残缺/完整）工具调用 JSON
+  ///
+  /// 命中时由 ReAct 回填引导让模型重新组织最终回答，而非当作收敛产出。
+  static bool _isGarbageConvergence(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return true;
+    // 工具结果回填消息复述：`tool:<serviceId> result=...`
+    if (t.startsWith('tool:')) return true;
+    // 工具调用 JSON（残缺或完整，但未被 parseToolCalls 正确解析）。
+    // 仅匹配对象/键特征，避免误伤正文提到"工具"的普通回复。
+    if (t.contains('{"tool') || t.contains('"tool"')) return true;
+    // 残缺 JSON 键值对片段（如 `query:"Nebula"`、`"key": value`）：弱模型
+    // 被截断/自由输出时遗留的工具 JSON 残片。用正则匹配 `key:` 后紧跟
+    // 字符串/数组/对象的 JSON 结构特征；中文全角冒号（`：`）不匹配，
+    // 降低误伤自然语言回复。
+    final jsonKeyVal = RegExp(r'[A-Za-z_][\w]*\s*:\s*["\[{]');
+    if (jsonKeyVal.hasMatch(t)) return true;
+    return false;
+  }
+
   /// ReAct 是否已装配（toolProvider 或 getter 存在）——供 AssistantChatSkill
   /// 判断走 ReAct 还是 legacy 文本路径。
   bool get isReactEnabled =>
@@ -630,12 +659,31 @@ class AssistantService {
         outputSchema: callSchema ?? const SchemaObject(properties: {}),
       );
       if (calls.isEmpty) {
-        // 收敛：无工具调用，流式产出最终回复文本
-        yield text;
-        return;
+        // 收敛：无工具调用，流式产出最终回复文本。
+        // 但须过滤「垃圾收敛」：本地弱模型在工具结果回填后（无 GBNF 约束）
+        // 可能复述工具结果消息（`tool:weather result=...`）或输出残缺工具
+        // JSON（`query:"Nebula"`），这些被 parseToolCalls 判空后若直接 yield
+        // 会泄漏到 UI（UAT 02-1/02-2 BLOCKER-01/04）。命中时回填引导重试
+        // （受 [reactMaxTurns] 保护），而非当作最终回复。
+        // 仅当已有工具结果回填（hasToolResult）时才启用垃圾检测，避免误伤
+        // 纯文本对话（无工具调用）时模型的自然语言回复。
+        if (!hasToolResult || !_isGarbageConvergence(text)) {
+          yield text;
+          return;
+        }
+        messages.add(
+          const ChatMessage(
+            role: 'assistant',
+            content: '您输出了工具调用格式而非最终回答。'
+                '请基于已获得的工具结果，用自然语言直接对用户的问题给出'
+                '最终回答，不要输出工具调用 JSON。',
+          ),
+        );
       }
 
-      // 5. 执行每个工具调用（Approval + callService，单 tool 失败隔离）
+      // 5. 执行每个工具调用（Approval + callService，单 tool 失败隔离）。
+      //    注意：calls 为空（垃圾收敛）时 for 自然不迭代，本段无副作用。
+      //    垃圾收敛已回填引导，下一轮重试。
       for (final call in calls) {
         cancelToken?.throwIfCanceled();
         final sw = Stopwatch()..start();

@@ -498,6 +498,124 @@ void main() {
     expect(repo.callServiceCount, greaterThan(0), reason: '新服务应被动态发现并调用');
   });
 
+  // UAT 02-2 BLOCKER-04 回归：工具结果回填后，弱模型复述工具消息
+  // （`tool:weather result=...`）被 parseToolCalls 判空，若直接当收敛文本 yield
+  // 会泄漏到 UI。修复：垃圾收敛检测命中后回填引导重试，而非当作最终回复。
+  // 场景：轮0 真实工具调用并回填 → 轮1 复述工具消息（垃圾）→ 轮2 正常回答。
+  test('ReAct 垃圾收敛过滤：工具结果消息复述不当作最终回复（BLOCKER-04）', () async {
+    final repo = _FakeRepo()..descriptors = [_descriptor(id: 'weather')];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'weather', arguments: {'city': '北京'}),
+    ]);
+    final runtime = _FakeRuntime([
+      // 轮0：真实工具调用（被 adapter 首轮解析）→ 执行成功并回填 tool:weather
+      Stream<String>.fromIterable(['{"tool":"weather","arguments":{"city":"北京"}}']),
+      // 轮1：模型复述工具结果消息（垃圾收敛）→ 应过滤重试
+      Stream<String>.fromIterable(['tool:weather result={city:"北京"}']),
+      // 轮2：正常文本回复 → 收敛
+      Stream<String>.fromIterable(['北京今日 28°C，天气晴朗。']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    final result = await service.processMessage('北京天气');
+    expect(result, '北京今日 28°C，天气晴朗。',
+        reason: '工具消息复述不应直接当作最终回复，应重试后输出正常回答');
+  });
+
+  // UAT 02-1 BLOCKER-01 回归：弱模型输出残缺工具 JSON（`query:"Nebula"`）被
+  // parseToolCalls 判空，若直接当收敛文本 yield 会泄漏到 UI。修复同上。
+  test('ReAct 垃圾收敛过滤：残缺工具 JSON 不当作最终回复（BLOCKER-01）', () async {
+    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: {'query': 'Nebula'}),
+    ]);
+    final runtime = _FakeRuntime([
+      // 轮0：真实工具调用 → 执行成功并回填 tool:web_search
+      Stream<String>.fromIterable(['{"tool":"web_search","arguments":{"query":"Nebula"}}']),
+      // 轮1：残缺工具 JSON（垃圾收敛）→ 应过滤重试
+      Stream<String>.fromIterable(['query:"Nebula"']),
+      // 轮2：正常文本回复 → 收敛
+      Stream<String>.fromIterable(['Nebula 是宇宙中的气体尘埃云。']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    final result = await service.processMessage('搜索Nebula');
+    expect(result, 'Nebula 是宇宙中的气体尘埃云。',
+        reason: '残缺工具 JSON 不应直接当作最终回复，应重试后输出正常回答');
+  });
+
+  // 纯文本对话（无工具结果回填）时模型输出自然语言，不应被垃圾检测误伤。
+  test('ReAct 垃圾收敛过滤：无工具回填时自然语言回复不误伤', () async {
+    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter(const []);
+    final runtime = _FakeRuntime([
+      // 首轮即正常文本，无工具调用
+      Stream<String>.fromIterable(['你好，我是你的 AI 助手。']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    final result = await service.processMessage('你好');
+    expect(result, '你好，我是你的 AI 助手。',
+        reason: '纯文本对话不应被垃圾收敛检测误伤');
+  });
+
   // 方案 A（通用 prompt 引导）：注入工具清单的 system 消息须含通用引导规则，
   // 引导模型缺参时考虑其它工具（如 geo_ip）或本地上下文，而非特判某服务。
   test('ReAct 方案A：system 消息注入通用补参引导（不特判服务）', () async {
