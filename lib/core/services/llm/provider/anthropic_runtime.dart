@@ -79,16 +79,21 @@ class AnthropicRuntime extends LlmRuntime {
     final data = response.data;
     if (data == null) return;
     final content = data['content'] as List<dynamic>? ?? const [];
+    // Phase 10 原生 fc：先收集所有 tool_use 块，若有则**一次 yield 完整
+    // `{content:[...]}` JSON**（匹配 AnthropicToolAdapter._parseToolCallsFromJson
+    // 期望的 `decoded['content']` 结构，支持并行多 tool_use）；否则照常逐个
+    // yield text 块。
+    final toolUseBlocks = <Map<String, dynamic>>[
+      for (final block in content)
+        if (block is Map<String, dynamic> && block['type'] == 'tool_use')
+          block,
+    ];
+    if (toolUseBlocks.isNotEmpty) {
+      yield jsonEncode({'content': toolUseBlocks});
+      return;
+    }
     for (final block in content) {
-      if (block is! Map<String, dynamic>) continue;
-      // Phase 10 原生 fc：tool_use 块序列化为文本流（文本承载结构化，供 adapter
-      // jsonDecode 反解析 `tool_use[]`）。
-      if (block['type'] == 'tool_use') {
-        final toolUse = jsonEncode(block);
-        yield toolUse;
-        continue;
-      }
-      if (block['type'] == 'text') {
+      if (block is Map<String, dynamic> && block['type'] == 'text') {
         final text = block['text'];
         if (text is String && text.isNotEmpty) {
           yield text;

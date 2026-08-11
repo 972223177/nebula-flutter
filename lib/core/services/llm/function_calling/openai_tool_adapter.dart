@@ -52,6 +52,27 @@ class OpenAiToolAdapter extends LLMToolAdapter {
     return _parseToolCallsFromJson(text);
   }
 
+  @override
+  Future<ReActStep> parseReActStep(
+    Stream<String> response, {
+    required SchemaNode outputSchema,
+  }) async {
+    // 聚合流为完整文本（每轮单独消息）。
+    final buffer = StringBuffer();
+    await for (final chunk in response) {
+      buffer.write(chunk);
+    }
+    final text = buffer.toString().trim();
+    if (text.isEmpty) return const ReActInvalid('空输出');
+    // 优先原生 tool_calls（Phase 10 原生 fc：云端注入 tools 后输出 `tool_calls[]`，
+    // 天然支持并行多工具）。
+    final native = _parseToolCallsFromJson(text);
+    if (native.isNotEmpty) return ReActAction(native);
+    // 回退判别式 JSON（`type:finish/action`）：云端 response_format 也可能输出
+    // 判别式收敛/action（与本地一致），复用共享判别式解析。
+    return LLMToolAdapter.parseReActStepDiscriminative(text, outputSchema);
+  }
+
   /// 从 OpenAI tool_calls JSON 解析工具调用。
   static List<ToolCall> _parseToolCallsFromJson(String json) {
     try {

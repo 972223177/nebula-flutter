@@ -46,6 +46,26 @@ class AnthropicToolAdapter extends LLMToolAdapter {
     return _parseToolCallsFromJson(buffer.toString());
   }
 
+  @override
+  Future<ReActStep> parseReActStep(
+    Stream<String> response, {
+    required SchemaNode outputSchema,
+  }) async {
+    // 聚合流为完整文本（每轮单独消息）。
+    final buffer = StringBuffer();
+    await for (final chunk in response) {
+      buffer.write(chunk);
+    }
+    final text = buffer.toString().trim();
+    if (text.isEmpty) return const ReActInvalid('空输出');
+    // 优先原生 tool_use（Phase 10 原生 fc：AnthropicRuntime yield `{content:[...]}`，
+    // 支持并行多 tool_use）。
+    final native = _parseToolCallsFromJson(text);
+    if (native.isNotEmpty) return ReActAction(native);
+    // 回退判别式 JSON（`type:finish/action`），复用共享判别式解析。
+    return LLMToolAdapter.parseReActStepDiscriminative(text, outputSchema);
+  }
+
   /// 从 Anthropic content[].type=='tool_use' JSON 解析工具调用。
   static List<ToolCall> _parseToolCallsFromJson(String json) {
     try {

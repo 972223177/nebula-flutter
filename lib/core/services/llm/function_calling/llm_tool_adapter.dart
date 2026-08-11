@@ -17,6 +17,7 @@ import 'package:nebula_flutter/core/services/llm/function_calling/openai_tool_ad
 import 'package:nebula_flutter/core/services/llm/provider/anthropic_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_parser.dart';
 import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
 
 /// ReAct 单轮解析结果（LangChain AgentAction/AgentFinish 对齐，Phase C）。
@@ -80,6 +81,46 @@ abstract class LLMToolAdapter {
 
   /// 把工具结果序列化为 [ToolResultMessage]（回填 ChatMessage）。
   ToolResultMessage formatToolResult(ToolCall call, ToolResult result);
+
+  /// 判别式单轮解析（Phase C，LangChain AgentFinish/AgentAction 对齐）。
+  ///
+  /// 用 [SchemaParser.parse] 按判别式 union schema（`type:finish/action`）校验
+  /// 输出：
+  /// - `type:action` 且 `tool`/`arguments` 通过 [outputSchema] 校验 → [ReActAction]
+  ///   （含解析出的工具调用）；arguments 缺必填 → 校验失败 → [ReActInvalid]
+  ///   （根治"空参调用"）。
+  /// - `type:finish` → [ReActFinish]（收敛，携带判别式 `text` 字段）。
+  /// - 非法 JSON / 缺 `type` / 校验失败 → [ReActInvalid]，由调用方回填引导重试
+  ///   而非当作收敛产出（根治"垃圾文本泄漏 UI"）。
+  ///
+  /// 供 [LocalToolAdapter]（本地 prompt+GBNF）与云端 adapter
+  /// （OpenAI/Anthropic 原生 fc 的判别式回退分支）复用。
+  static ReActStep parseReActStepDiscriminative(
+    String text,
+    SchemaNode outputSchema,
+  ) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return const ReActInvalid('空输出');
+    final parsed = SchemaParser.parse(trimmed, outputSchema);
+    if (parsed == null) return const ReActInvalid('非法 JSON 或校验失败');
+    switch (parsed['type']) {
+      case 'finish':
+        // 判别式提取 `text` 字段（而非完整 JSON），供收敛轮 yield。
+        return ReActFinish(parsed['text'] as String?);
+      case 'action':
+        final args = parsed['arguments'];
+        return ReActAction([
+          ToolCall(
+            name: parsed['tool'] as String,
+            arguments: args is Map
+                ? Map<String, dynamic>.from(args)
+                : <String, dynamic>{},
+          ),
+        ]);
+      default:
+        return const ReActInvalid('未知 type');
+    }
+  }
 
   /// 按 [runtime] 类型/能力分派到对应实现。
   ///

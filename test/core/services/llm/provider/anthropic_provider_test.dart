@@ -171,8 +171,9 @@ void main() {
       );
     });
 
-    // Phase 10 原生 fc（10-A）：tool_use 块应被 yield（文本承载结构化供 adapter 反解析）。
-    test('generate 遇 tool_use 块应 yield 其 JSON', () async {
+    // Phase 10 原生 fc（10-A/B）：tool_use 块应被 yield 为完整 `{content:[...]}` JSON
+    // （文本承载结构化，匹配 AnthropicToolAdapter 期望结构，支持并行多 tool_use）。
+    test('generate 遇 tool_use 块应 yield {content:[...]} 完整 JSON', () async {
       final adapter = FakeDioAdapter(
         handler: (_) async => (
           200,
@@ -196,9 +197,67 @@ void main() {
           .toList();
       expect(chunks, isNotEmpty);
       final joined = chunks.join();
+      // 10-B 改为一次 yield 完整 `{content:[tool_use...]}`（适配 adapter 反解析）。
+      expect(joined, contains('"content"'));
       expect(joined, contains('tool_use'));
       expect(joined, contains('web_search'));
       expect(joined, contains('toolu_01'));
+    });
+
+    // Phase 10 原生 fc（10-B）：多个 tool_use 块应一次 yield 完整 content 数组。
+    test('generate 遇多 tool_use 块应 yield content 数组（并行多工具）', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {
+            'content': [
+              {
+                'type': 'tool_use',
+                'id': 'toolu_01',
+                'name': 'web_search',
+                'input': {'query': 'AI'},
+              },
+              {
+                'type': 'tool_use',
+                'id': 'toolu_02',
+                'name': 'weather',
+                'input': {'city': 'Beijing'},
+              },
+            ],
+          },
+        ),
+      );
+      final runtime = AnthropicRuntime(config, dio: buildTestDio(adapter));
+      final chunks = await runtime
+          .generate(
+            messages: const [ChatMessage(role: 'user', content: 'x')],
+          )
+          .toList();
+      expect(chunks.join(), contains('toolu_02'),
+          reason: '两个 tool_use 应打包在同一 content 数组 yield');
+      expect(chunks.join(), contains('weather'));
+    });
+
+    // Phase 10 原生 fc（10-B）：无 tool_use 时仍逐个 yield text 块。
+    test('generate 仅 text 块应逐个 yield 文本', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {
+            'content': [
+              {'type': 'text', 'text': 'hello '},
+              {'type': 'text', 'text': 'world'},
+            ],
+          },
+        ),
+      );
+      final runtime = AnthropicRuntime(config, dio: buildTestDio(adapter));
+      final chunks = await runtime
+          .generate(
+            messages: const [ChatMessage(role: 'user', content: 'x')],
+          )
+          .toList();
+      expect(chunks.join(), 'hello world');
     });
   });
 }

@@ -217,6 +217,95 @@ void main() {
     });
   });
 
+  group('parseReActStep 云端原生 fc（Phase 10-B）', () {
+    // 复用判别式 union schema（与上 group 相同）。
+    final discriminativeSchema = const SchemaUnion([
+      SchemaObject(
+        properties: {
+          'type': SchemaField(SchemaEnum(['finish']), required: true),
+          'text': SchemaField(SchemaString(), required: true),
+        },
+        required: ['type', 'text'],
+      ),
+      SchemaObject(
+        properties: {
+          'type': SchemaField(SchemaEnum(['action']), required: true),
+          'tool': SchemaField(SchemaEnum(['web_search']), required: true),
+          'arguments': SchemaField(
+            SchemaObject(
+              properties: {
+                'query': SchemaField(SchemaString(), required: true),
+              },
+              required: ['query'],
+            ),
+            required: true,
+          ),
+        },
+        required: ['type', 'tool', 'arguments'],
+      ),
+    ]);
+
+    test('OpenAI 原生 tool_calls[] → ReActAction（并行多工具）', () async {
+      const adapter = OpenAiToolAdapter();
+      final step = await adapter.parseReActStep(
+        Stream<String>.fromIterable([
+          '{"tool_calls":['
+          '{"function":{"name":"web_search","arguments":"{\\"query\\":\\"AI\\"}"}},'
+          '{"function":{"name":"weather","arguments":"{\\"city\\":\\"北京\\"}"}}'
+          ']}',
+        ]),
+        outputSchema: discriminativeSchema,
+      );
+      expect(step, isA<ReActAction>());
+      final action = step as ReActAction;
+      expect(action.calls, hasLength(2),
+          reason: '原生 tool_calls[] 支持并行多工具');
+      expect(action.calls[0].name, 'web_search');
+      expect(action.calls[1].name, 'weather');
+    });
+
+    test('OpenAI 判别式 type:finish → ReActFinish（回退分支）', () async {
+      const adapter = OpenAiToolAdapter();
+      final step = await adapter.parseReActStep(
+        Stream<String>.fromIterable(
+            ['{"type":"finish","text":"Nebula 是图数据库"}']),
+        outputSchema: discriminativeSchema,
+      );
+      expect(step, isA<ReActFinish>());
+      expect((step as ReActFinish).text, 'Nebula 是图数据库');
+    });
+
+    test('Anthropic 原生 content[].tool_use[] → ReActAction（并行多工具）', () async {
+      const adapter = AnthropicToolAdapter();
+      final step = await adapter.parseReActStep(
+        Stream<String>.fromIterable([
+          '{"content":['
+          '{"type":"tool_use","id":"t1","name":"web_search","input":{"query":"AI"}},'
+          '{"type":"tool_use","id":"t2","name":"weather","input":{"city":"北京"}}'
+          ']}',
+        ]),
+        outputSchema: discriminativeSchema,
+      );
+      expect(step, isA<ReActAction>());
+      final action = step as ReActAction;
+      expect(action.calls, hasLength(2),
+          reason: 'Anthropic tool_use[] 支持并行多工具');
+      expect(action.calls[0].name, 'web_search');
+      expect(action.calls[1].name, 'weather');
+    });
+
+    test('Anthropic 判别式 type:finish → ReActFinish（回退分支）', () async {
+      const adapter = AnthropicToolAdapter();
+      final step = await adapter.parseReActStep(
+        Stream<String>.fromIterable(
+            ['{"type":"finish","text":"完成"}']),
+        outputSchema: discriminativeSchema,
+      );
+      expect(step, isA<ReActFinish>());
+      expect((step as ReActFinish).text, '完成');
+    });
+  });
+
   group('formatToolResult（FC-04）', () {
     test('返回 ToolResultMessage 序列化为 tool:<name> result=...', () {
       const adapter = OpenAiToolAdapter();

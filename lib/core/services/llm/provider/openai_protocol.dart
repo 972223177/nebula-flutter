@@ -129,12 +129,25 @@ Future<List<CloudModelInfo>> openAiListModels({
 /// OpenAI-compatible 共享逻辑归入本协议文件）。对 `choices[].message.content`
 /// 取首个非空文本；结构不符返回 null。
 String? extractOpenAiText(Object? data) {
+  final message = extractOpenAiMessage(data);
+  if (message == null) return null;
+  final text = message['content'];
+  return text is String ? text : null;
+}
+
+/// 取 OpenAI chat completion 响应中 `choices[0].message`（含 content / tool_calls）。
+///
+/// Phase 10 原生 fc（10-B）：模型在注入 tools 后可能返回 `message.tool_calls`
+/// （原生工具调用），而旧 [extractOpenAiText] 只取 content 会**丢弃 tool_calls**。
+/// 此函数返回完整 message，由 [CustomRuntime] 决定 yield tool_calls（文本承载
+/// 结构化）还是 content。结构不符返回 null。
+Map<String, dynamic>? extractOpenAiMessage(Object? data) {
   if (data is! Map<String, dynamic>) return null;
   final choices = data['choices'] as List<dynamic>? ?? const [];
   for (final choice in choices) {
     if (choice is Map<String, dynamic>) {
-      final text = choice['message']?['content'];
-      if (text is String) return text;
+      final message = choice['message'];
+      if (message is Map<String, dynamic>) return message;
     }
   }
   return null;

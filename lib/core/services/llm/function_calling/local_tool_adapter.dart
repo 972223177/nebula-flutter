@@ -103,38 +103,10 @@ class LocalToolAdapter implements LLMToolAdapter {
 
   /// 判别式单轮解析（Phase C，LangChain AgentFinish/AgentAction 对齐）。
   ///
-  /// 用 [SchemaParser.parse] 按判别式 union schema（`type:finish/action`）
-  /// 校验输出：
-  /// - `type:action` 且 `tool`/`arguments` 通过 [outputSchema] 校验 →
-  ///   [ReActAction]（含解析出的工具调用）；arguments 缺必填 → 校验失败 →
-  ///   [ReActInvalid]（根治"空参调用"）。
-  /// - `type:finish` → [ReActFinish]（收敛）。
-  /// - 非法 JSON / 缺 `type` / 校验失败 → [ReActInvalid]，由调用方回填引导
-  ///   重试而非当作收敛产出（根治"垃圾文本泄漏 UI"，替代 `_isGarbageConvergence`
-  ///   正则补丁）。
-  static ReActStep _parseReActStepFromText(String text, SchemaNode outputSchema) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) return const ReActInvalid('空输出');
-    final parsed = SchemaParser.parse(trimmed, outputSchema);
-    if (parsed == null) return const ReActInvalid('非法 JSON 或校验失败');
-    switch (parsed['type']) {
-      case 'finish':
-        // 判别式提取 `text` 字段（而非完整 JSON），供收敛轮 yield。
-        return ReActFinish(parsed['text'] as String?);
-      case 'action':
-        final args = parsed['arguments'];
-        return ReActAction([
-          ToolCall(
-            name: parsed['tool'] as String,
-            arguments: args is Map
-                ? Map<String, dynamic>.from(args)
-                : <String, dynamic>{},
-          ),
-        ]);
-      default:
-        return const ReActInvalid('未知 type');
-    }
-  }
+  /// 委托共享的 [LLMToolAdapter.parseReActStepDiscriminative]（2026-08-11 提升，
+  /// 供本地与云端 adapter 复用），避免重复实现。
+  static ReActStep _parseReActStepFromText(String text, SchemaNode outputSchema) =>
+      LLMToolAdapter.parseReActStepDiscriminative(text, outputSchema);
 
   @override
   ToolResultMessage formatToolResult(ToolCall call, ToolResult result) {

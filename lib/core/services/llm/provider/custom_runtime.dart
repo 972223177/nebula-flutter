@@ -7,10 +7,12 @@
 /// 本文件为纯 Dart，仅封装 HTTP，**不引 AgentTracer**（D1 安全红线）。
 library;
 
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/openai_protocol.dart'
-    show extractOpenAiText, validateEndpointScheme;
+    show extractOpenAiMessage, validateEndpointScheme;
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
@@ -79,9 +81,20 @@ class CustomRuntime extends LlmRuntime {
       cancelToken: _cancelToken,
     );
 
-    final text = extractOpenAiText(response.data);
-    if (text != null && text.isNotEmpty) {
-      yield text;
+    // Phase 10 原生 fc（10-B）：模型注入 tools 后可能返回 `message.tool_calls`
+    // （原生并行工具调用）。优先 yield tool_calls（文本承载结构化，供 adapter
+    // 反解析 `tool_calls[]`）；无 tool_calls 时回落 content 文本（收敛/普通回复）。
+    final message = extractOpenAiMessage(response.data);
+    if (message != null) {
+      final toolCalls = message['tool_calls'];
+      if (toolCalls is List && toolCalls.isNotEmpty) {
+        yield jsonEncode({'tool_calls': toolCalls});
+        return;
+      }
+      final text = message['content'];
+      if (text is String && text.isNotEmpty) {
+        yield text;
+      }
     }
   }
 

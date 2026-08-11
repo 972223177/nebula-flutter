@@ -248,6 +248,57 @@ void main() {
           reason: '未注入工具时不应写 tools 字段');
     });
 
+    // Phase 10 原生 fc（10-B）：模型返回 message.tool_calls 时应 yield 原生
+    // tool_calls（文本承载结构化，供 adapter 反解析），而非丢弃。
+    test('generate 响应含 tool_calls 应 yield 原生 tool_calls（原生 fc）', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {
+            'choices': [
+              {
+                'message': {
+                  'role': 'assistant',
+                  'content': null,
+                  'tool_calls': [
+                    {'function': {'name': 'web_search', 'arguments': '{}'}},
+                  ],
+                },
+              },
+            ],
+          },
+        ),
+      );
+      final runtime = CustomRuntime(config, dio: buildTestDio(adapter));
+      final chunks = await runtime
+          .generate(messages: const [ChatMessage(role: 'user', content: 'x')])
+          .toList();
+      expect(chunks, isNotEmpty);
+      final joined = chunks.join();
+      expect(joined, contains('tool_calls'));
+      expect(joined, contains('web_search'));
+    });
+
+    test('generate 响应仅 content 时应 yield content 文本', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {
+            'choices': [
+              {'message': {'role': 'assistant', 'content': 'plain reply'}},
+            ],
+          },
+        ),
+      );
+      final runtime = CustomRuntime(config, dio: buildTestDio(adapter));
+      final chunks = await runtime
+          .generate(messages: const [ChatMessage(role: 'user', content: 'x')])
+          .toList();
+      // 用 ASCII fixture（FakeDioAdapter 的 codeUnits→Uint8List 对 >255 code unit
+      // 的中文截断损坏 UTF-8，是测试设施缺陷非生产 bug）。
+      expect(chunks.join(), 'plain reply');
+    });
+
     test('releaseResources 应关闭 Dio 连接池（完全释放方案 A）', () async {
       // 释放后 Dio 已 close，再次 generate 应抛错（连接池不可用），验证资源被释放。
       final closed = FakeDioAdapter(handler: (_) async => null);
