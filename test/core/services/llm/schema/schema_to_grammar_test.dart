@@ -5,12 +5,12 @@ import 'package:nebula_flutter/core/services/llm/schema/schema_to_grammar.dart';
 
 /// PolishSkill 风格 outputSchema（与 schema_parser_test 对齐）。
 SchemaObject get _polishSchema => const SchemaObject(
-      properties: {
-        'tone': SchemaField(SchemaEnum(['formal', 'casual'])),
-        'text': SchemaField(SchemaEnum(['ok']), required: true),
-      },
-      required: ['text'],
-    );
+  properties: {
+    'tone': SchemaField(SchemaEnum(['formal', 'casual'])),
+    'text': SchemaField(SchemaEnum(['ok']), required: true),
+  },
+  required: ['text'],
+);
 
 void main() {
   test('SchemaEnum 生成含字面量枚举分支（引号化）', () {
@@ -47,8 +47,11 @@ void main() {
     final afterColon = g.substring(nextColon + 1).trim();
     // afterColon 形如 `" ( "\"formal\"" | "\"casual\"" ) ...`（枚举值已引号化，
     // 以产出合法 JSON 字符串"。"
-    expect(afterColon, contains('( "\\"formal\\"" | "\\"casual\\"" )'),
-        reason: '枚举字段取值应以括号分组，且值需引号化产出合法 JSON');
+    expect(
+      afterColon,
+      contains('( "\\"formal\\"" | "\\"casual\\"" )'),
+      reason: '枚举字段取值应以括号分组，且值需引号化产出合法 JSON',
+    );
     expect(afterColon, contains('|'));
   });
 
@@ -69,10 +72,12 @@ void main() {
     final g = SchemaToGrammar.toGBNF(_polishSchema);
     // 正确形态：字段名被引号字面量完整包裹，key 两侧紧邻反斜杠转义引号，
     // 不会被空格孤立成裸规则引用（如 ` action `）。
-    expect(g, isNot(contains(' action ')),
-        reason: '字段名不得暴露为裸规则引用，必须嵌在字面量引号内');
-    expect(g, contains('"\\"tone\\""'),
-        reason: '字段名应整体作为字面量 token："\\"tone\\""');
+    expect(g, isNot(contains(' action ')), reason: '字段名不得暴露为裸规则引用，必须嵌在字面量引号内');
+    expect(
+      g,
+      contains('"\\"tone\\""'),
+      reason: '字段名应整体作为字面量 token："\\"tone\\""',
+    );
     expect(g, contains('"\\"text\\""'));
   });
 
@@ -85,15 +90,13 @@ void main() {
     // 字段间必须有逗号分隔（生成合法 JSON）。逗号必须包进引号字面量 `","`
     // （裸逗号 `,` 同样不是 GBNF 合法元素起始，会触发 expecting newline or end）。
     // 实际 grammar 用 `parts.join(' "," ')`，字段间形如 `"skip" "," "\""text\""`。
-    expect(g, contains('","'),
-        reason: 'JSON 字段间必须用引号字面量 "," 分隔，生成合法 JSON');
+    expect(g, contains('","'), reason: 'JSON 字段间必须用引号字面量 "," 分隔，生成合法 JSON');
     // 2026-08-09 升级：required 强制后字段按「必填前置、可选后置」排序，可选字段
     // 整段（含前置逗号）包 `(...)?`。_polishSchema 的 text 必填在前、tone 可选在后。
     // 逗号字面量存在（字段间分隔，生成合法 JSON）；必填字段 text 位于 tone 之前。
     final textIdx = g.indexOf('text');
     final toneIdx = g.indexOf('tone');
-    expect(textIdx, lessThan(toneIdx),
-        reason: '必填字段应排在可选字段之前（required 前置）');
+    expect(textIdx, lessThan(toneIdx), reason: '必填字段应排在可选字段之前（required 前置）');
   });
 
   test('对象键值间的冒号必须是引号字面量 ":"（裸冒号根因回归）', () {
@@ -104,12 +107,10 @@ void main() {
     // json_schema_to_grammar.py 用 `"\"" space ":" space ...` 把 `:` 包进引号
     // 字面量。断言生成的 grammar 使用 `":"` 字面量且不含裸 ` : ` 分隔。
     final g = SchemaToGrammar.toGBNF(_polishSchema);
-    expect(g, contains('":"'),
-        reason: '键值分隔冒号必须写成引号字面量 "":"" 而非裸冒号');
+    expect(g, contains('":"'), reason: '键值分隔冒号必须写成引号字面量 "":"" 而非裸冒号');
     // 裸 ` : `（冒号两侧为裸空格）应不存在：正确形态是字段名引号闭合后紧跟
     // `":"` 字面量，中间无裸空格。
-    expect(g, isNot(contains(' : ')),
-        reason: '冒号不得裸写，必须包进引号字面量 "":""');
+    expect(g, isNot(contains(' : ')), reason: '冒号不得裸写，必须包进引号字面量 "":""');
     // 字段名应紧邻 `":"` 字面量。2026-08-09 升级：required 强制后 text(必填)
     // 在前、tone(可选) 在后。用必填字段 text 验证「字段名引号闭合后紧跟 ":"
     // 字面量」：text 冒号后的值是必填枚举（无 `?` 可选包裹）。
@@ -120,8 +121,11 @@ void main() {
     final textValStart = g.indexOf('(', textColon);
     final textValEnd = g.indexOf(')', textValStart);
     final afterTextVal = g.substring(textValEnd + 1);
-    expect(afterTextVal, isNot(startsWith(')?')),
-        reason: '必填字段值不应被 (...)? 可选包裹');
+    expect(
+      afterTextVal,
+      isNot(startsWith(')?')),
+      reason: '必填字段值不应被 (...)? 可选包裹',
+    );
   });
 
   group('G6 标量类型 GBNF（Phase 1a Nyquist 补测）', () {
@@ -131,40 +135,48 @@ void main() {
       // （llamadart 解析器不提供 llama.cpp 原生的 string 内置规则，未定义会报
       // `Undefined rule identifier 'string'`）。
       expect(g, startsWith('root ::= string'));
-      expect(g, contains('string ::= "\\"" char* "\\""'),
-          reason: 'string 规则应使用 char* 白名单（排除 "），避免 .* 贪婪截断');
-      expect(g, contains('char ::= [a-zA-Z0-9'),
-          reason: '必须自包含定义 char 白名单规则，string 依赖它');
+      expect(
+        g,
+        contains('string ::= "\\"" char* "\\""'),
+        reason: 'string 规则应使用 char* 白名单（排除 "），避免 .* 贪婪截断',
+      );
+      expect(
+        g,
+        contains('char ::= [a-zA-Z0-9'),
+        reason: '必须自包含定义 char 白名单规则，string 依赖它',
+      );
     });
 
     test('SchemaNumber → [0-9]+ ("." [0-9]+)?', () {
-      expect(SchemaToGrammar.toGBNF(const SchemaNumber()),
-          startsWith('root ::= [0-9]+ ("." [0-9]+)?'));
+      expect(
+        SchemaToGrammar.toGBNF(const SchemaNumber()),
+        startsWith('root ::= [0-9]+ ("." [0-9]+)?'),
+      );
     });
 
     test('SchemaBool → ( "true" | "false" )', () {
-      expect(SchemaToGrammar.toGBNF(const SchemaBool()),
-          startsWith('root ::= ( "true" | "false" )'));
+      expect(
+        SchemaToGrammar.toGBNF(const SchemaBool()),
+        startsWith('root ::= ( "true" | "false" )'),
+      );
     });
   });
 
   group('G8 SchemaUnion 多选一 GBNF（2026-08-09 根治工具调用空参数）', () {
     // weather envelope：{tool:(weather), arguments:{city(必填)}}。
-    SchemaObject weatherEnvelope() => SchemaObject(
-          properties: {
-            'tool': SchemaField(SchemaEnum(['weather']), required: true),
-            'arguments': SchemaField(
-              const SchemaObject(
-                properties: {
-                  'city': SchemaField(SchemaString(), required: true),
-                },
-                required: ['city'],
-              ),
-              required: true,
-            ),
-          },
-          required: ['tool', 'arguments'],
-        );
+    SchemaObject weatherEnvelope() => const SchemaObject(
+      properties: {
+        'tool': SchemaField(SchemaEnum(['weather']), required: true),
+        'arguments': SchemaField(
+          SchemaObject(
+            properties: {'city': SchemaField(SchemaString(), required: true)},
+            required: ['city'],
+          ),
+          required: true,
+        ),
+      },
+      required: ['tool', 'arguments'],
+    );
 
     test('单服务 envelope GBNF 强制必填 city（根治核心）', () {
       final g = SchemaToGrammar.toGBNF(weatherEnvelope());
@@ -175,8 +187,11 @@ void main() {
       final cityIdx = g.indexOf('city');
       final stringIdx = g.indexOf('string', cityIdx);
       final between = g.substring(cityIdx, stringIdx);
-      expect(between, isNot(contains('(')),
-          reason: '必填 city 字段值不应被 (...)? 可选包裹');
+      expect(
+        between,
+        isNot(contains('(')),
+        reason: '必填 city 字段值不应被 (...)? 可选包裹',
+      );
     });
 
     test('全可选 schema（required 为空）首字段无逗号（边界回归）', () {
@@ -195,16 +210,19 @@ void main() {
       final aIdx = g.indexOf('a');
       final braceBeforeA = g.lastIndexOf('"{"', aIdx);
       final betweenBraceAndA = g.substring(braceBeforeA + 3, aIdx);
-      expect(betweenBraceAndA, isNot(contains(',')),
-          reason: '全可选 schema 首字段前不应有逗号');
+      expect(
+        betweenBraceAndA,
+        isNot(contains(',')),
+        reason: '全可选 schema 首字段前不应有逗号',
+      );
     });
 
     test('多服务 union GBNF 交替生成、各分支参数各自约束', () {
-      final webEnvelope = SchemaObject(
+      final webEnvelope = const SchemaObject(
         properties: {
           'tool': SchemaField(SchemaEnum(['web_search']), required: true),
           'arguments': SchemaField(
-            const SchemaObject(
+            SchemaObject(
               properties: {
                 'query': SchemaField(SchemaString(), required: true),
               },
