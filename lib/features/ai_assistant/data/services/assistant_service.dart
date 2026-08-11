@@ -157,15 +157,21 @@ class AssistantService {
   /// 重试同一调用而跑满 [reactMaxTurns]。临时性失败（网络抖动）给 1 次重试机会。
   static const int reactMaxToolFailures = 2;
 
-  /// 通用工具使用引导（方案 A：prompt 事前引导，不特判任何服务）。
+  /// 通用工具使用引导（方案 A + 方案 B 多问题分解：prompt 事前引导，不特判任何服务）。
   ///
-  /// 注入 ReAct 工具清单 system 消息，让模型在填参时主动考虑参数补充途径，
-  /// 而非缺参时编造值或直接空参调用：优先看其它可用工具能否提供（如 geo_ip
-  /// 可定位用户城市），再考虑用户上下文，都拿不到才如实说明缺失。
+  /// 注入 ReAct 工具清单 system 消息，引导两点（本地弱模型与云端强模型共用）：
+  /// 1. **补参途径**：某工具缺参时先判断能否用其它工具获取（如 geo_ip 可定位
+  ///    用户城市），或从用户上下文推断，都拿不到才如实说明缺失，不编造。
+  /// 2. **多问题逐轮分解**：用户请求含多个独立子问题时，每轮只调用一个工具
+  ///    解决一个子问题，收集结果后再决定下一步，最终用 finish 综合回答——
+  ///    根治弱模型把「搜AI新闻+查天气」合并成一个工具调用（Phase D 真机
+  ///    验证发现弱模型单 action 槽位合并意图）。
   static const String _reactToolGuidance =
       '工具使用引导：若某工具缺少其参数，先判断能否用其它工具获取（如 geo_ip '
       '可提供用户城市），或从用户已提供的信息/对话上下文推断；无法获得时如实'
-      '说明缺失，不要编造参数。';
+      '说明缺失，不要编造参数。若用户请求包含多个独立问题，请逐步处理：每轮'
+      '先调用一个工具解决一个子问题，收集结果后再决定下一步，全部完成后用'
+      'finish 综合回答，不要在一个工具调用里合并多个问题。';
 
   /// 补参引导语义词（方案 B：ReAct 事后回填引导的通用检测，不特判服务）。
   ///
@@ -513,75 +519,30 @@ class AssistantService {
       }
 
       // 5. 执行每个工具调用（Approval + callService，单 tool 失败隔离）。
-      //    ReActFinish 已 return；ReActInvalid 已回填引导（calls 为空，for 不迭代）。
-      for (final call in calls) {
-        cancelToken?.throwIfCanceled();
-        final sw = Stopwatch()..start();
-        try {
-          final result = await provider.executeToolCall(call);
-          // 方案 B：通用补参引导。工具结果若命中"提示补参"语义词（如
-          // weather 缺 city 返回"未指定城市"），回填通用引导而非原样结果，
-          // 让模型转向其它工具（如 geo_ip）或询问用户补充参数，避免弱模型
-          // 反复用空参重试同一调用。
-          final resultText = _resultToText(result.output);
-          if (_isParamHint(resultText)) {
-            messages.add(
-              ChatMessage(
-                role: 'assistant',
-                content: 'tool:${call.name} 提示需要补充参数：$resultText。'
-                    '请优先考虑用其它工具获取该参数（如 geo_ip 提供用户城市），'
-                    '或从用户上下文推断；无法获得时向用户询问，不要编造。',
-              ),
-            );
-          } else {
-            messages.add(adapter.formatToolResult(call, result).toChatMessage());
-          }
-          // 可观测性：工具调用成功（含耗时）
-          tracer.trace(
-            'react.tool_call',
-            data: <String, dynamic>{
-              'serviceId': call.name,
-              'ok': true,
-              'elapsedMs': sw.elapsedMilliseconds,
-            },
-          );
-        } catch (e) {
-          // 单 tool 失败隔离 + 通用收敛：同一调用（tool+参数签名）连续失败达
-          // [reactMaxToolFailures] → 强制收敛，不再回填让模型重试。解决弱模型
-          // 对确定性失败（参数值无效/服务不可用）反复重试同一调用导致 ReAct
-          // 跑满 [reactMaxTurns] 的问题；对任意外部服务通用（不特判服务）。
-          final sigKey = jsonEncode([call.name, call.arguments]);
-          toolFailures[sigKey] = (toolFailures[sigKey] ?? 0) + 1;
-          if (toolFailures[sigKey]! >= reactMaxToolFailures) {
-            convergedByFailure = true;
-            lastFailureMessage = '服务「${call.name}」调用失败：$e';
-            break; // 跳出 for 工具循环，直接收敛（不再进入下一轮）
-          }
-          // 首次失败：错误回填给模型，允许一次重试（临时性失败可恢复）。
-          // 方案 B：若异常本身是"提示补参"（如服务端缺参报错），回填通用引导，
-          // 让模型考虑用其它工具 / 询问用户，而非反复用同一空参重试。
-          final errText = e.toString();
-          messages.add(
-            ChatMessage(
-              role: 'assistant',
-              content: _isParamHint(errText)
-                  ? 'tool:${call.name} 提示需要补充参数（错误：$errText）。'
-                      '请优先考虑用其它工具获取该参数（如 geo_ip 提供用户城市），'
-                      '或从用户上下文推断；无法获得时向用户询问，不要编造。'
-                  : 'tool:${call.name} result=错误: $errText',
+      //    ReActFinish 已 return；ReActInvalid 已回填引导（calls 为空，不迭代）。
+      //    **并发执行**（方案 B 多工具）：一轮内多个 call 用 [Future.wait] 并行
+      //    执行（工具间无依赖时并行加速），为 Phase 10 并行 tool calls 铺路；
+      //    单 call 失败隔离 + toolFailures 收敛逻辑保持在各自任务内，互不中断。
+      //    收敛判定（convergedByFailure）在全部并发任务落定后统一评估。
+      final convergedBy = (await Future.wait(
+        [
+          for (final call in calls)
+            _executeOneToolCall(
+              call,
+              provider: provider,
+              adapter: adapter,
+              messages: messages,
+              toolFailures: toolFailures,
+              cancelToken: cancelToken,
+              tracer: tracer,
             ),
-          );
-          // 可观测性：工具调用失败（含耗时）
-          tracer.trace(
-            'react.tool_call',
-            data: <String, dynamic>{
-              'serviceId': call.name,
-              'ok': false,
-              'elapsedMs': sw.elapsedMilliseconds,
-              'error': e.toString(),
-            },
-          );
-        }
+        ],
+      ))
+          .whereType<String>()
+          .toList(growable: false);
+      if (convergedBy.isNotEmpty) {
+        convergedByFailure = true;
+        lastFailureMessage = convergedBy.first;
       }
       if (convergedByFailure) {
         // 同一调用连续失败达阈值 → 收敛：产出带错误说明的最终回复，不再进入下一轮。
@@ -681,6 +642,105 @@ class AssistantService {
   /// 把工具定义列表编码为注入提示文本。
   static String _encodeTools(List<Map<String, dynamic>> toolDefs) =>
       toolDefs.map((t) => t['prompt'] ?? t.toString()).join('\n');
+
+  /// 执行单个工具调用（方案 B 多工具：被 ReAct 并发执行层逐个调用）。
+  ///
+  /// 返回 [String]?——非 null 表示该调用**同一签名连续失败达 [reactMaxToolFailures]**
+  /// 需触发收敛（值为带错误说明的最终回复）；null 表示正常（成功 / 首次失败已回填，
+  /// 允许模型下一轮重试）。由并发层用 `Future.wait` 聚合后统一评估收敛。
+  ///
+  /// 保持原顺序执行的全部语义（单 tool 失败隔离 / toolFailures 累计 / 方案 B
+  /// 补参引导 / tracer 埋点），仅从 for 循环体内抽出以便并发调用。
+  ///
+  /// [messages] 为共享的可变消息列表：多个并发任务可能同时追加，Dart 单线程
+  /// 事件循环下 add 原子，无竞态。
+  Future<String?> _executeOneToolCall(
+    ToolCall call, {
+    required NebulaToolProvider provider,
+    required LLMToolAdapter adapter,
+    required List<ChatMessage> messages,
+    required Map<String, int> toolFailures,
+    CancellationToken? cancelToken,
+    AgentTracer? tracer,
+  }) async {
+    cancelToken?.throwIfCanceled();
+    final sw = Stopwatch()..start();
+    try {
+      final result = await provider.executeToolCall(call);
+      // 方案 B：通用补参引导。工具结果若命中"提示补参"语义词（如 weather 缺
+      // city 返回"未指定城市"），回填通用引导而非原样结果，让模型转向其它工具
+      // （如 geo_ip）或询问用户补充参数，避免弱模型反复用空参重试同一调用。
+      final resultText = _resultToText(result.output);
+      if (_isParamHint(resultText)) {
+        messages.add(
+          ChatMessage(
+            role: 'assistant',
+            content: 'tool:${call.name} 提示需要补充参数：$resultText。'
+                '请优先考虑用其它工具获取该参数（如 geo_ip 提供用户城市），'
+                '或从用户上下文推断；无法获得时向用户询问，不要编造。',
+          ),
+        );
+      } else {
+        messages.add(adapter.formatToolResult(call, result).toChatMessage());
+      }
+      // 可观测性：工具调用成功（含耗时）
+      tracer?.trace(
+        'react.tool_call',
+        data: <String, dynamic>{
+          'serviceId': call.name,
+          'ok': true,
+          'elapsedMs': sw.elapsedMilliseconds,
+        },
+      );
+      return null;
+    } catch (e) {
+      // 单 tool 失败隔离 + 通用收敛：同一调用（tool+参数签名）连续失败达
+      // [reactMaxToolFailures] → 返回收敛信号。解决弱模型对确定性失败（参数值
+      // 无效/服务不可用）反复重试同一调用导致 ReAct 跑满 [reactMaxTurns] 的
+      // 问题；对任意外部服务通用（不特判服务）。
+      final sigKey = jsonEncode([call.name, call.arguments]);
+      toolFailures[sigKey] = (toolFailures[sigKey] ?? 0) + 1;
+      if (toolFailures[sigKey]! >= reactMaxToolFailures) {
+        final failureMessage = '服务「${call.name}」调用失败：$e';
+        // 可观测性：失败触发收敛（含耗时）
+        tracer?.trace(
+          'react.tool_call',
+          data: <String, dynamic>{
+            'serviceId': call.name,
+            'ok': false,
+            'elapsedMs': sw.elapsedMilliseconds,
+            'error': e.toString(),
+          },
+        );
+        return failureMessage;
+      }
+      // 首次失败：错误回填给模型，允许一次重试（临时性失败可恢复）。
+      // 方案 B：若异常本身是"提示补参"（如服务端缺参报错），回填通用引导，
+      // 让模型考虑用其它工具 / 询问用户，而非反复用同一空参重试。
+      final errText = e.toString();
+      messages.add(
+        ChatMessage(
+          role: 'assistant',
+          content: _isParamHint(errText)
+              ? 'tool:${call.name} 提示需要补充参数（错误：$errText）。'
+                  '请优先考虑用其它工具获取该参数（如 geo_ip 提供用户城市），'
+                  '或从用户上下文推断；无法获得时向用户询问，不要编造。'
+              : 'tool:${call.name} result=错误: $errText',
+        ),
+      );
+      // 可观测性：工具调用失败（含耗时）
+      tracer?.trace(
+        'react.tool_call',
+        data: <String, dynamic>{
+          'serviceId': call.name,
+          'ok': false,
+          'elapsedMs': sw.elapsedMilliseconds,
+          'error': e.toString(),
+        },
+      );
+      return null;
+    }
+  }
 
   /// 收集流为完整文本，逐 chunk 检查取消（流式打字期间可 stopGeneration）。
   static Future<String> _collectStreamCancellable(

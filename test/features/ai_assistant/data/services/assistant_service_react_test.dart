@@ -768,6 +768,102 @@ void main() {
         reason: '引导应要求缺参时不编造');
   });
 
+  // 方案 B 多问题分解引导（2026-08-11）：system 消息应含「多问题逐轮分解」
+  // 引导，治弱模型在单 action 槽位时把「搜AI新闻+查天气」合并成一个工具调用
+  // （Phase D 真机验证发现合并意图）。本地弱模型与云端强模型共用同一引导。
+  test('ReAct 方案B：system 消息注入多问题逐轮分解引导', () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: {'query': 'AI'}),
+    ]);
+    final runtime = _MessageRecordingRuntime([
+      Stream<String>.fromIterable(['{"tool":"svc_web_search","arguments":{"query":"AI"}}']),
+      Stream<String>.fromIterable(['结果']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    await service.processMessage('查询');
+    final systemMsg = runtime.messageLogs.first
+        .where((m) => m.role == 'system')
+        .map((m) => m.content)
+        .join();
+    expect(systemMsg, contains('多个独立问题'),
+        reason: '引导应提及用户请求可能含多个独立问题');
+    expect(systemMsg, contains('逐步处理'),
+        reason: '引导应要求多问题逐轮逐步处理');
+    expect(systemMsg, contains('每轮'),
+        reason: '引导应说明每轮只处理一个子问题');
+    expect(systemMsg, contains('不要在一个工具调用里合并多个问题'),
+        reason: '引导应明确禁止合并多问题到单个工具调用');
+    expect(systemMsg, contains('finish 综合回答'),
+        reason: '引导应说明全部完成后再用 finish 综合回答');
+  });
+
+  // 方案 B 多工具并发执行（2026-08-11）：一轮解析出多个 ToolCall 时，用
+  // Future.wait 并发执行（工具间无依赖时并行加速），单 call 失败隔离不中断
+  // 其它工具。验证多个工具都被执行（callServiceCount 累加）。
+  test('ReAct 方案B：一轮多工具调用被并发执行（多个都触发）', () async {
+    final repo = _FakeRepo()
+      ..tools = [_descriptor(), _descriptor(id: 'weather')];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    // 首轮解析出两个工具调用（web_search + weather）。
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: {'query': 'AI'}),
+      const ToolCall(name: 'weather', arguments: {'city': '北京'}),
+    ]);
+    final runtime = _FakeRuntime([
+      Stream<String>.fromIterable([
+        '{"tool":"svc_web_search","arguments":{"query":"AI"}}',
+      ]),
+      Stream<String>.fromIterable(['综合：AI 新闻 + 北京天气']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    final result = await service.processMessage('搜AI新闻并查北京天气');
+    expect(result, '综合：AI 新闻 + 北京天气',
+        reason: '多工具执行后应收敛出综合回答');
+    // 两个工具都应被调用（callServiceCount 累加 >= 2，而非只执行一个）。
+    expect(repo.callServiceCount, greaterThanOrEqualTo(2),
+        reason: '一轮内的多个工具调用应全部被并发执行');
+  });
+
   // 方案 B（通用事后回填引导）：工具**成功**返回但结果是"提示补参"时，回填
   // 通用引导消息（转向其它工具 / 询问用户），而非原样结果——对任意外部服务通用。
   test('ReAct 方案B：工具成功但结果提示补参时回填通用引导', () async {
