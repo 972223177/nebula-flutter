@@ -110,6 +110,17 @@ void main() {
         expect(resp.code, GrpcErrorCode.invalidRequest);
       });
 
+      test('二级路径 method（external/tools/list）合法，不被拒', () async {
+        // MCP 对齐：`external/tools/list` 是模块/子模块/方法 三层，正则
+        // `^[a-zA-Z_]+(/[a-zA-Z_]+)+$` 应放行（旧 `^[a-zA-Z_]+/[a-zA-Z_]+$`
+        // 只允许两层，会误拒）。
+        connection.isConnectedValue = true;
+
+        final resp = await caller.send('external/tools/list', [1, 2, 3]);
+        expect(resp.code, isNot(GrpcErrorCode.invalidRequest),
+            reason: '二级路径 method 不应被判非法');
+      });
+
       test('超大请求 -> 返回 requestTooLarge', () async {
         connection.isConnectedValue = true;
 

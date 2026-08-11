@@ -25,7 +25,7 @@ class GrpcErrorCode {
   /// 通用兜底：未连接、Isolate 未就绪、连接已断开。
   static const int internalError = 1005;
 
-  /// method 格式非法（不匹配 `^[a-z_]+/[a-z_]+$`）。
+  /// method 格式非法（不匹配 `^[a-zA-Z_]+(/[a-zA-Z_]+)+$`）。
   static const int invalidRequest = 1006;
 
   /// 请求超过 5MB 上限。

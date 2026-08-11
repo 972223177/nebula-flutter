@@ -58,8 +58,9 @@ class GrpcConnection {
   /// 单次请求最大字节数（5 MB），防止恶意或异常大请求撑爆内存。
   static const int _maxRequestBytes = 5 * 1024 * 1024;
 
-  /// method 名称格式校验：仅允许 `模块/方法`（支持 camelCase）。
-  static final RegExp _methodPattern = RegExp(r'^[a-zA-Z_]+/[a-zA-Z_]+$');
+  /// method 名称格式校验：允许 `模块/方法` 或 `模块/子模块/方法`（支持 camelCase）。
+  /// 二级路径（如 MCP 对齐后的 `external/tools/list`）合法，故用 `+/...` 至少一层。
+  static final RegExp _methodPattern = RegExp(r'^[a-zA-Z_]+(/[a-zA-Z_]+)+$');
 
   // ════════════════════════════════════════════════════
   // 子组件 + 字段
