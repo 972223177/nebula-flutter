@@ -23,7 +23,14 @@ import 'package:nebula_flutter/features/chat/data/models/message_search_result.d
 class _CaptureLlmRuntime extends LlmRuntime {
   List<ChatMessage>? captured;
   final String output;
-  _CaptureLlmRuntime(this.output);
+
+  /// 推理来源（Phase 10 优化：云端跳过本地 chat 模型校验/加载）。
+  /// 本地语义测试（chatModel 校验 / ensureChatLoaded）传 true。
+  final bool local;
+  _CaptureLlmRuntime(this.output, {this.local = true});
+
+  @override
+  bool get isLocal => local;
 
   @override
   Stream<String> generate({
@@ -143,6 +150,22 @@ void main() {
       );
       expect(result, isA<SkillFailure>());
       expect(result.error, contains('聊天模型'));
+    });
+
+    // Phase 10 优化（2026-08-11）：云端推理（isLocal=false）跳过本地 chat 模型
+    // 校验——chatModel 为 null 不失败（云端用网络模型，不需要本地 GGUF）。
+    test('execute 云端推理 chatModel null 不应失败（跳过本地校验）', () async {
+      final skill = ReplySkill(messages: _FakeMessagesDao());
+      final result = await skill.execute(
+        const SkillInput({'conversationId': 'c1'}),
+        _ctx(
+          llm: _CaptureLlmRuntime('{"reply":"ok","tone":"casual"}', local: false),
+          resources: _NoopResourceManager(),
+          chatModel: null,
+        ),
+      );
+      expect(result, isA<SkillSuccess>(),
+          reason: '云端推理不需要本地 chat 模型，不应因 chatModel null 失败');
     });
 
     test('execute 正常 应 SkillSuccess 且 reply 非空，并调用 ensureChatLoaded', () async {

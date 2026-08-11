@@ -101,11 +101,17 @@ class PolishSkill extends Skill {
     final text = input.getString('text');
     final style = input.getStringOrNull('style') ?? 'natural';
     final chatModel = ctx.chatModel;
-    if (chatModel == null) {
-      return const SkillFailure('未配置 chat 模型');
+    // Phase 10 优化（2026-08-11）：云端推理（ctx.llm 为 AnthropicRuntime 等，
+    // isLocal=false）走网络请求，**不需要**本地 chat 模型——跳过 ensureChatLoaded
+    // 本地装载，消除「好几秒模型装载」假象。仅本地推理（LlamadartRuntime）才
+    // 需要本地 chat 模型加载。
+    if (ctx.llm.isLocal) {
+      if (chatModel == null) {
+        return const SkillFailure('未配置 chat 模型');
+      }
+      // 幂等：与 Notifier 加载为同一模型，不重复卸载（LocalLlmResourceManager 内部保证）。
+      await ctx.resources.ensureChatLoaded(chatModel);
     }
-    // 幂等：与 Notifier 加载为同一模型，不重复卸载（LocalLlmResourceManager 内部保证）。
-    await ctx.resources.ensureChatLoaded(chatModel);
 
     final messages = _buildPolishMessages(_styleInstruction(style), text);
     // LlmRuntime.generate 返回分块流，需拼接为完整响应再交给 SchemaParser。

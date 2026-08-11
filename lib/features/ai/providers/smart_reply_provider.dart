@@ -272,41 +272,48 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// OOM 分支：加载期若 [OomException] 抛出（后续 phase 的 OOM 门控接入后触发，
   /// 此处防御性捕获），转 [ModelLoadStage.oomRetry] 阶段提示用户释放内存。
   Future<void> _runGenerate() async {
-    final resources = ref.read(localLlmResourceManagerProvider);
-    // 阶段1：冷加载展示 loading 阶段（已加载经 isChatLoaded 短路，跳过）。
-    if (!resources.isChatLoaded) {
-      state = SmartReplyModelLoading(
-        ModelLoadStage.loading,
-        _mode,
-        _polishStyle,
-      );
-      try {
-        await _ensureChatLoaded();
-      } on OomException {
-        if (!ref.mounted || !_panelOpen) return;
+    // Phase 10 优化（2026-08-11）：云端推理（AnthropicRuntime 等，isLocal=false）
+    // 走网络请求，不需要本地 chat 模型——跳过阶段1本地装载，消除「好几秒模型
+    // 装载」假象（用户观察云端推理却等本地 GGUF 装载）。仅本地推理需要加载。
+    final runtime = await ref.read(activeLlmRuntimeProvider.future);
+    final isCloud = !runtime.isLocal;
+    if (!isCloud) {
+      final resources = ref.read(localLlmResourceManagerProvider);
+      // 阶段1：冷加载展示 loading 阶段（已加载经 isChatLoaded 短路，跳过）。
+      if (!resources.isChatLoaded) {
         state = SmartReplyModelLoading(
-          ModelLoadStage.oomRetry,
+          ModelLoadStage.loading,
           _mode,
           _polishStyle,
         );
-        return;
-      } on ModelLoadException catch (e) {
-        if (!ref.mounted || !_panelOpen) return;
-        // 文件缺失 -> 不可用态（隐藏模式切换、polish 风格等无效交互）。
-        if (e.message.contains('不存在') || e.message.contains('无法加载')) {
-          state = SmartReplyUnavailable(
-            '模型文件缺失，请前往模型设置下载',
+        try {
+          await _ensureChatLoaded();
+        } on OomException {
+          if (!ref.mounted || !_panelOpen) return;
+          state = SmartReplyModelLoading(
+            ModelLoadStage.oomRetry,
             _mode,
             _polishStyle,
           );
-        } else {
+          return;
+        } on ModelLoadException catch (e) {
+          if (!ref.mounted || !_panelOpen) return;
+          // 文件缺失 -> 不可用态（隐藏模式切换、polish 风格等无效交互）。
+          if (e.message.contains('不存在') || e.message.contains('无法加载')) {
+            state = SmartReplyUnavailable(
+              '模型文件缺失，请前往模型设置下载',
+              _mode,
+              _polishStyle,
+            );
+          } else {
+            state = SmartReplyError('模型加载失败：$e', _mode, _polishStyle);
+          }
+          return;
+        } on Object catch (e) {
+          if (!ref.mounted || !_panelOpen) return;
           state = SmartReplyError('模型加载失败：$e', _mode, _polishStyle);
+          return;
         }
-        return;
-      } on Object catch (e) {
-        if (!ref.mounted || !_panelOpen) return;
-        state = SmartReplyError('模型加载失败：$e', _mode, _polishStyle);
-        return;
       }
     }
     // E1：加载完成后若面板已关闭，不再建立监听，避免后台推理。

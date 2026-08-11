@@ -433,8 +433,14 @@ class _FakeApprovalPrefsNotifier extends ApprovalPreferencesNotifier {
 /// 测试用 [LlmRuntime] 空实现（不真正推理），供 SmartReply 经
 /// [activeLlmRuntimeProvider] 解析时提供确定性 runtime，避免触发真实
 /// llmRuntimeFactoryProvider / SharedPreferences 依赖。
+///
+/// 默认 [isLocal]=true（本地推理语义，智能回复多数测试断言本地模型加载）；
+/// Phase 10 云端跳过本地加载的用例显式传 false。
 class _FakeRuntime extends LlmRuntime {
-  const _FakeRuntime();
+  final bool local;
+  const _FakeRuntime({this.local = true});
+  @override
+  bool get isLocal => local;
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,
@@ -607,6 +613,54 @@ void main() {
     expect(manager.lastLoadedModel?.id, 'my-custom-7b-q4',
         reason: '应加载用户自带模型而非预置模型');
     expect(sub.read(), isA<SmartReplyReady>(), reason: '生成应正常完成');
+    sub.close();
+    c.dispose();
+  });
+
+  // Phase 10 优化（2026-08-11）：云端推理（isLocal=false）跳过本地 chat 模型
+  // 装载——不再触发 manager.loadCalled，消除「好几秒模型装载」假象。
+  test('云端推理 不触发本地模型加载（跳过阶段1装载）', () async {
+    final svc = FakeSmartReplyService();
+    final manager = FakeModelManagerNotReady();
+    // 与「用户自带 GGUF」测试一致的 scan（含真实模型 id），避免 _resolveChatModelInfo
+    // 走 path_provider 兜底（测试设施限制），仅验证云端跳过本地加载。
+    final scan = const ModelScanDone([
+      ScannedModel(
+        id: 'my-custom-7b-q4',
+        fileName: 'my-custom-7b-q4.gguf',
+        sizeBytes: 1024 * 1024 * 512,
+        sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        quant: 'Q4_K_M',
+      ),
+    ]);
+    final c = ProviderContainer(
+      overrides: [
+        smartReplyServiceProvider.overrideWith((ref) async => svc),
+        modelProviderProvider.overrideWith(() => _FakeCustomModelProvider()),
+        modelManagerProvider.overrideWithValue(manager),
+        modelScanNotifierProvider.overrideWith(() => _FakeScanNotifier(scan)),
+        chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+        dynamicContextSelectorProvider
+            .overrideWith((ref) => FakeDynamicContextSelector(ref)),
+        aiContextPrefProvider.overrideWith(() => FakeEnabledCtxNotifier()),
+        skillRegistryProvider.overrideWithValue(FakeSkillRegistry()),
+        approvalManagerProvider.overrideWithValue(
+          ApprovalManager(trustAll: true),
+        ),
+        // 云端 runtime（isLocal=false）。
+        activeLlmRuntimeProvider
+            .overrideWith((ref) async => const _FakeRuntime(local: false)),
+      ],
+    );
+    final sub = c.listen(smartReplyProvider('c1'), (_, _) {});
+    final notifier = c.read(smartReplyProvider('c1').notifier);
+    notifier.openPanel();
+    notifier.setMode(ReplyMode.contextReply);
+    notifier.setInput('在吗');
+    await Future.delayed(const Duration(milliseconds: 700));
+    // 云端推理不加载本地模型。
+    expect(manager.loadCalled, isFalse,
+        reason: '云端推理应跳过本地 chat 模型装载');
     sub.close();
     c.dispose();
   });

@@ -101,12 +101,17 @@ class ReplySkill extends Skill {
       return const SkillFailure('conversationId 必填');
     }
     final chat = ctx.chatModel;
-    if (chat == null) {
+    // Phase 10 优化（2026-08-11）：云端推理（ctx.llm.isLocal=false）走网络请求，
+    // 不需要本地 chat 模型——跳过 ensureChatLoaded 本地装载。仅本地推理需要。
+    if (ctx.llm.isLocal && chat == null) {
       return const SkillFailure('未配置聊天模型');
     }
     try {
-      // 复用 Notifier 已加载/将要加载的同一 chat 模型，保证幂等、不重复卸载。
-      await ctx.resources.ensureChatLoaded(chat);
+      if (ctx.llm.isLocal) {
+        // 复用 Notifier 已加载/将要加载的同一 chat 模型，保证幂等、不重复卸载。
+        // 此处 chat 非空：前面已判 `ctx.llm.isLocal && chat == null` 时返回。
+        await ctx.resources.ensureChatLoaded(chat!);
+      }
 
       final history = await _messages.listRecentByConversation(
         convId,
