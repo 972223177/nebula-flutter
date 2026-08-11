@@ -14,6 +14,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant
 import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_service.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
+import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
 
 /// embedding 槽可控的 Fake ModelManager（复用 retriever_test 模式）。
@@ -104,7 +105,7 @@ class FakeAssistantSessionRepo implements AssistantSessionStore {
   }
 }
 
-/// 可控返回的天气/搜索后端 Fake。
+/// 可控返回的外部工具后端 Fake（MCP 对齐：listTools/callTool）。
 class FakeExternalServiceRepository implements ExternalServiceGateway {
   FakeExternalServiceRepository({this.weather, this.search});
 
@@ -112,10 +113,22 @@ class FakeExternalServiceRepository implements ExternalServiceGateway {
   final String? search;
 
   @override
-  Future<String?> queryWeather(String city) async => weather;
+  Future<ListToolsResult> listTools({
+    String? category,
+    bool onlyAvailable = false,
+    List<String>? names,
+    String? searchKeyword,
+  }) async => ListToolsResult(tools: [], versionHash: 'test');
 
   @override
-  Future<String?> webSearch(String query) async => search;
+  Future<CallToolResult> callTool(String name, String arguments) async {
+    final json = switch (name) {
+      'weather' => weather,
+      'web_search' => search,
+      _ => null,
+    };
+    return CallToolResult(resultJson: json ?? '{}', isError: false);
+  }
 }
 
 AssistantSessionMessage _msg(String id, String role, String content,
@@ -147,7 +160,6 @@ const AssistantPersona _persona = AssistantPersona(
 
 AssistantService _buildService({
   RagRetriever? retriever,
-  ToolRegistry? tools,
   ExternalServiceGateway? external,
   AssistantSessionStore? repo,
   ContextWindowManager? cwm,
@@ -163,7 +175,6 @@ AssistantService _buildService({
     sessionRepo: repo_,
     externalRepo: external ?? FakeExternalServiceRepository(),
     contextWindowManager: cwm,
-    tools: tools,
   );
 }
 
@@ -328,94 +339,6 @@ void main() {
       // 若 buildRequest 直接调 sessionRepo.loadMessages，也会是 1 次（无法区分），
       // 但结合上方的「二次调用」测试，可以确认走的是 loadRetrievalAnchor 缓存路径。
       expect(repo.loadMessagesCount, 1);
-    });
-  });
-
-  group('AssistantService runTools', () {
-    test('替换已注册工具的标记', () async {
-      // 工具名按标记约定使用大写（[WEATHER:...]）。
-      final tools = ToolRegistry([
-        ExternalServiceTool(
-            FakeExternalServiceRepository(weather: '北京 晴 25°C'), 'WEATHER'),
-      ]);
-      final svc = _buildService(tools: tools);
-
-      final out = await svc.runTools('今天天气：[WEATHER:北京]');
-
-      expect(out, contains('北京 晴 25°C'));
-      expect(out, isNot(contains('[WEATHER:北京]')));
-    });
-
-    test('未注册工具保留标记并追加未注册提示', () async {
-      // 仅注册 WEATHER，测试 UNKNOWN 应被识别为未注册。
-      final tools = ToolRegistry([
-        ExternalServiceTool(
-            FakeExternalServiceRepository(weather: '晴'), 'WEATHER'),
-      ]);
-      final svc = _buildService(tools: tools);
-
-      final out = await svc.runTools('测试 [UNKNOWN:foo]');
-
-      expect(out, contains('[UNKNOWN:foo]'));
-      expect(out, contains('工具未注册'));
-    });
-
-    test('默认构造即注册 weather/search 外部服务工具', () async {
-      // WR-01：系统提示诱导的 [WEATHER:]/[SEARCH:] 标记必须能被解析回填，
-      // 因此默认 AssistantService 应自带这两个工具（无需调用方显式传入）。
-      final svc = _buildService();
-      expect(svc.tools.names, containsAll(['WEATHER', 'SEARCH']));
-    });
-
-    test('显式传空工具表时未注册标记原样返回', () async {
-      // 「无工具」语义现为「调用方显式传入空 ToolRegistry」；默认构造已注册
-      // weather/search（见上），故此处需显式清空以测试未注册路径。
-      final svc = _buildService(tools: ToolRegistry());
-      const text = '普通回复 [WEATHER:北京]';
-      expect(await svc.runTools(text), text);
-    });
-
-    test('多个工具标记依次回填', () async {
-      final tools = ToolRegistry([
-        ExternalServiceTool(
-            FakeExternalServiceRepository(weather: '晴'), 'WEATHER'),
-        ExternalServiceTool(
-            FakeExternalServiceRepository(search: '结果X'), 'SEARCH'),
-      ]);
-      final svc = _buildService(tools: tools);
-
-      final out = await svc.runTools('[WEATHER:北京] 和 [SEARCH:flutter]');
-
-      expect(out, contains('晴'));
-      expect(out, contains('结果X'));
-    });
-
-    test('WR-01: SEARCH 空串（配额耗尽）返回配额提示，不静默吞掉', () async {
-      // 契约：webSearch 返回 ''（code 1600 配额耗尽）表示配额提示。空串非 null，
-      // 旧代码直接返回空串导致配额告警被吞掉；修复后应返回「免费配额已用完」提示。
-      final tools = ToolRegistry([
-        ExternalServiceTool(
-            FakeExternalServiceRepository(search: ''), 'SEARCH'),
-      ]);
-      final svc = _buildService(tools: tools);
-
-      final out = await svc.runTools('[SEARCH:flutter]');
-
-      expect(out, contains('免费配额已用完'));
-      expect(out, isNot('[SEARCH:flutter]'));
-    });
-
-    test('WR-01: SEARCH null（查询失败）返回失败提示', () async {
-      // 契约：webSearch 返回 null 表示查询失败，应返回「查询失败」提示。
-      final tools = ToolRegistry([
-        ExternalServiceTool(
-            FakeExternalServiceRepository(search: null), 'SEARCH'),
-      ]);
-      final svc = _buildService(tools: tools);
-
-      final out = await svc.runTools('[SEARCH:flutter]');
-
-      expect(out, contains('查询失败'));
     });
   });
 

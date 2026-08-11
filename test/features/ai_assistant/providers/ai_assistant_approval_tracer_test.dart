@@ -106,9 +106,15 @@ class _FakeTokenManager implements TokenManager {
 
 class _FakeExternalService implements ExternalServiceGateway {
   @override
-  Future<String?> queryWeather(String city) async => null;
+  Future<ListToolsResult> listTools({
+    String? category,
+    bool onlyAvailable = false,
+    List<String>? names,
+    String? searchKeyword,
+  }) async => ListToolsResult(tools: [], versionHash: 'test');
   @override
-  Future<String?> webSearch(String query, {int maxResults = 5, String searchType = 'search'}) async => null;
+  Future<CallToolResult> callTool(String name, String arguments) async =>
+      CallToolResult(resultJson: '{}', isError: false);
 }
 
 /// Phase 10 ReAct：Fake LlmRuntime（慢速分块，内容含「你好」对齐断言）。
@@ -132,16 +138,16 @@ class FakeLlmRuntime extends LlmRuntime {
   }
 }
 
-/// Phase 10 ReAct：Fake ExternalQueryRepository（listServices 空，不触发 gRPC）。
+/// Phase 10 ReAct：Fake ExternalQueryRepository（listTools 空，不触发 gRPC）。
 class FakeExternalQueryRepo extends ExternalQueryRepository {
   FakeExternalQueryRepo() : super(_NoopGrpcCodec());
   @override
-  Future<ListServicesResponse> listServices({
+  Future<ListToolsResult> listTools({
     String? category,
     bool onlyAvailable = false,
-    List<String>? ids,
+    List<String>? names,
     String? searchKeyword,
-  }) async => ListServicesResponse(services: [], versionHash: 'test');
+  }) async => ListToolsResult(tools: [], versionHash: 'test');
 }
 
 class _NoopGrpcCodec implements GrpcCodec {

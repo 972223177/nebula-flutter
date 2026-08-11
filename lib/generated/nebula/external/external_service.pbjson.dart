@@ -31,18 +31,6 @@ final $typed_data.Uint8List riskLevelDescriptor = $convert.base64Decode(
     'CglSaXNrTGV2ZWwSFgoSUklTS19MRVZFTF9VTktOT1dOEAASBwoDTE9XEAESBwoDTUlEEAISCA'
     'oESElHSBAD');
 
-@$core.Deprecated('Use weatherRequestDescriptor instead')
-const WeatherRequest$json = {
-  '1': 'WeatherRequest',
-  '2': [
-    {'1': 'city', '3': 1, '4': 1, '5': 9, '10': 'city'},
-  ],
-};
-
-/// Descriptor for `WeatherRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List weatherRequestDescriptor =
-    $convert.base64Decode('Cg5XZWF0aGVyUmVxdWVzdBISCgRjaXR5GAEgASgJUgRjaXR5');
-
 @$core.Deprecated('Use weatherResponseDescriptor instead')
 const WeatherResponse$json = {
   '1': 'WeatherResponse',
@@ -107,15 +95,6 @@ final $typed_data.Uint8List searchResponseDescriptor = $convert.base64Decode(
     'gCIAMoCzIqLmNvbS5uZWJ1bGEuY2hhdC5leHRlcm5hbC5TZWFyY2hSZXN1bHRJdGVtUgVpdGVt'
     'cw==');
 
-@$core.Deprecated('Use ipLocationRequestDescriptor instead')
-const IpLocationRequest$json = {
-  '1': 'IpLocationRequest',
-};
-
-/// Descriptor for `IpLocationRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List ipLocationRequestDescriptor =
-    $convert.base64Decode('ChFJcExvY2F0aW9uUmVxdWVzdA==');
-
 @$core.Deprecated('Use ipLocationResponseDescriptor instead')
 const IpLocationResponse$json = {
   '1': 'IpLocationResponse',
@@ -139,22 +118,16 @@ final $typed_data.Uint8List ipLocationResponseDescriptor = $convert.base64Decode
     'FSCWxvbmdpdHVkZRIaCgh0aW1lem9uZRgHIAEoCVIIdGltZXpvbmUSEAoDaXNwGAggASgJUgNp'
     'c3A=');
 
-@$core.Deprecated('Use serviceDescriptorDescriptor instead')
-const ServiceDescriptor$json = {
-  '1': 'ServiceDescriptor',
+@$core.Deprecated('Use toolDescriptor instead')
+const Tool$json = {
+  '1': 'Tool',
   '2': [
-    {'1': 'id', '3': 1, '4': 1, '5': 9, '10': 'id'},
-    {'1': 'name', '3': 2, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'title', '3': 2, '4': 1, '5': 9, '10': 'title'},
     {'1': 'description', '3': 3, '4': 1, '5': 9, '10': 'description'},
     {'1': 'category', '3': 4, '4': 1, '5': 9, '10': 'category'},
-    {'1': 'input_schema_json', '3': 5, '4': 1, '5': 9, '10': 'inputSchemaJson'},
-    {
-      '1': 'output_schema_json',
-      '3': 6,
-      '4': 1,
-      '5': 9,
-      '10': 'outputSchemaJson'
-    },
+    {'1': 'input_schema', '3': 5, '4': 1, '5': 9, '10': 'inputSchema'},
+    {'1': 'output_schema', '3': 6, '4': 1, '5': 9, '10': 'outputSchema'},
     {
       '1': 'risk_level',
       '3': 7,
@@ -171,82 +144,137 @@ const ServiceDescriptor$json = {
       '5': 8,
       '10': 'requiresUserConsent'
     },
+    {'1': 'display_name', '3': 10, '4': 1, '5': 9, '10': 'displayName'},
+    {'1': 'annotations', '3': 11, '4': 1, '5': 9, '10': 'annotations'},
   ],
 };
 
-/// Descriptor for `ServiceDescriptor`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List serviceDescriptorDescriptor = $convert.base64Decode(
-    'ChFTZXJ2aWNlRGVzY3JpcHRvchIOCgJpZBgBIAEoCVICaWQSEgoEbmFtZRgCIAEoCVIEbmFtZR'
-    'IgCgtkZXNjcmlwdGlvbhgDIAEoCVILZGVzY3JpcHRpb24SGgoIY2F0ZWdvcnkYBCABKAlSCGNh'
-    'dGVnb3J5EioKEWlucHV0X3NjaGVtYV9qc29uGAUgASgJUg9pbnB1dFNjaGVtYUpzb24SLAoSb3'
-    'V0cHV0X3NjaGVtYV9qc29uGAYgASgJUhBvdXRwdXRTY2hlbWFKc29uEkIKCnJpc2tfbGV2ZWwY'
-    'ByABKA4yIy5jb20ubmVidWxhLmNoYXQuZXh0ZXJuYWwuUmlza0xldmVsUglyaXNrTGV2ZWwSGA'
-    'oHdmVyc2lvbhgIIAEoCVIHdmVyc2lvbhIyChVyZXF1aXJlc191c2VyX2NvbnNlbnQYCSABKAhS'
-    'E3JlcXVpcmVzVXNlckNvbnNlbnQ=');
+/// Descriptor for `Tool`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List toolDescriptor = $convert.base64Decode(
+    'CgRUb29sEhIKBG5hbWUYASABKAlSBG5hbWUSFAoFdGl0bGUYAiABKAlSBXRpdGxlEiAKC2Rlc2'
+    'NyaXB0aW9uGAMgASgJUgtkZXNjcmlwdGlvbhIaCghjYXRlZ29yeRgEIAEoCVIIY2F0ZWdvcnkS'
+    'IQoMaW5wdXRfc2NoZW1hGAUgASgJUgtpbnB1dFNjaGVtYRIjCg1vdXRwdXRfc2NoZW1hGAYgAS'
+    'gJUgxvdXRwdXRTY2hlbWESQgoKcmlza19sZXZlbBgHIAEoDjIjLmNvbS5uZWJ1bGEuY2hhdC5l'
+    'eHRlcm5hbC5SaXNrTGV2ZWxSCXJpc2tMZXZlbBIYCgd2ZXJzaW9uGAggASgJUgd2ZXJzaW9uEj'
+    'IKFXJlcXVpcmVzX3VzZXJfY29uc2VudBgJIAEoCFITcmVxdWlyZXNVc2VyQ29uc2VudBIhCgxk'
+    'aXNwbGF5X25hbWUYCiABKAlSC2Rpc3BsYXlOYW1lEiAKC2Fubm90YXRpb25zGAsgASgJUgthbm'
+    '5vdGF0aW9ucw==');
 
-@$core.Deprecated('Use listServicesRequestDescriptor instead')
-const ListServicesRequest$json = {
-  '1': 'ListServicesRequest',
+@$core.Deprecated('Use listToolsRequestDescriptor instead')
+const ListToolsRequest$json = {
+  '1': 'ListToolsRequest',
   '2': [
     {'1': 'category', '3': 1, '4': 1, '5': 9, '10': 'category'},
     {'1': 'only_available', '3': 2, '4': 1, '5': 8, '10': 'onlyAvailable'},
-    {'1': 'ids', '3': 3, '4': 3, '5': 9, '10': 'ids'},
+    {'1': 'names', '3': 3, '4': 3, '5': 9, '10': 'names'},
     {'1': 'search_keyword', '3': 4, '4': 1, '5': 9, '10': 'searchKeyword'},
   ],
 };
 
-/// Descriptor for `ListServicesRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List listServicesRequestDescriptor = $convert.base64Decode(
-    'ChNMaXN0U2VydmljZXNSZXF1ZXN0EhoKCGNhdGVnb3J5GAEgASgJUghjYXRlZ29yeRIlCg5vbm'
-    'x5X2F2YWlsYWJsZRgCIAEoCFINb25seUF2YWlsYWJsZRIQCgNpZHMYAyADKAlSA2lkcxIlCg5z'
-    'ZWFyY2hfa2V5d29yZBgEIAEoCVINc2VhcmNoS2V5d29yZA==');
+/// Descriptor for `ListToolsRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listToolsRequestDescriptor = $convert.base64Decode(
+    'ChBMaXN0VG9vbHNSZXF1ZXN0EhoKCGNhdGVnb3J5GAEgASgJUghjYXRlZ29yeRIlCg5vbmx5X2'
+    'F2YWlsYWJsZRgCIAEoCFINb25seUF2YWlsYWJsZRIUCgVuYW1lcxgDIAMoCVIFbmFtZXMSJQoO'
+    'c2VhcmNoX2tleXdvcmQYBCABKAlSDXNlYXJjaEtleXdvcmQ=');
 
-@$core.Deprecated('Use listServicesResponseDescriptor instead')
-const ListServicesResponse$json = {
-  '1': 'ListServicesResponse',
+@$core.Deprecated('Use listToolsResultDescriptor instead')
+const ListToolsResult$json = {
+  '1': 'ListToolsResult',
   '2': [
     {
-      '1': 'services',
+      '1': 'tools',
       '3': 1,
       '4': 3,
       '5': 11,
-      '6': '.com.nebula.chat.external.ServiceDescriptor',
-      '10': 'services'
+      '6': '.com.nebula.chat.external.Tool',
+      '10': 'tools'
     },
     {'1': 'cache_ttl_seconds', '3': 2, '4': 1, '5': 3, '10': 'cacheTtlSeconds'},
     {'1': 'version_hash', '3': 3, '4': 1, '5': 9, '10': 'versionHash'},
+    {'1': 'next_cursor', '3': 4, '4': 1, '5': 9, '10': 'nextCursor'},
   ],
 };
 
-/// Descriptor for `ListServicesResponse`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List listServicesResponseDescriptor = $convert.base64Decode(
-    'ChRMaXN0U2VydmljZXNSZXNwb25zZRJHCghzZXJ2aWNlcxgBIAMoCzIrLmNvbS5uZWJ1bGEuY2'
-    'hhdC5leHRlcm5hbC5TZXJ2aWNlRGVzY3JpcHRvclIIc2VydmljZXMSKgoRY2FjaGVfdHRsX3Nl'
-    'Y29uZHMYAiABKANSD2NhY2hlVHRsU2Vjb25kcxIhCgx2ZXJzaW9uX2hhc2gYAyABKAlSC3Zlcn'
-    'Npb25IYXNo');
+/// Descriptor for `ListToolsResult`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listToolsResultDescriptor = $convert.base64Decode(
+    'Cg9MaXN0VG9vbHNSZXN1bHQSNAoFdG9vbHMYASADKAsyHi5jb20ubmVidWxhLmNoYXQuZXh0ZX'
+    'JuYWwuVG9vbFIFdG9vbHMSKgoRY2FjaGVfdHRsX3NlY29uZHMYAiABKANSD2NhY2hlVHRsU2Vj'
+    'b25kcxIhCgx2ZXJzaW9uX2hhc2gYAyABKAlSC3ZlcnNpb25IYXNoEh8KC25leHRfY3Vyc29yGA'
+    'QgASgJUgpuZXh0Q3Vyc29y');
 
-@$core.Deprecated('Use callServiceRequestDescriptor instead')
-const CallServiceRequest$json = {
-  '1': 'CallServiceRequest',
+@$core.Deprecated('Use callToolRequestDescriptor instead')
+const CallToolRequest$json = {
+  '1': 'CallToolRequest',
   '2': [
-    {'1': 'service_id', '3': 1, '4': 1, '5': 9, '10': 'serviceId'},
-    {'1': 'params_json', '3': 2, '4': 1, '5': 9, '10': 'paramsJson'},
+    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'arguments', '3': 2, '4': 1, '5': 9, '10': 'arguments'},
   ],
 };
 
-/// Descriptor for `CallServiceRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List callServiceRequestDescriptor = $convert.base64Decode(
-    'ChJDYWxsU2VydmljZVJlcXVlc3QSHQoKc2VydmljZV9pZBgBIAEoCVIJc2VydmljZUlkEh8KC3'
-    'BhcmFtc19qc29uGAIgASgJUgpwYXJhbXNKc29u');
+/// Descriptor for `CallToolRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List callToolRequestDescriptor = $convert.base64Decode(
+    'Cg9DYWxsVG9vbFJlcXVlc3QSEgoEbmFtZRgBIAEoCVIEbmFtZRIcCglhcmd1bWVudHMYAiABKA'
+    'lSCWFyZ3VtZW50cw==');
 
-@$core.Deprecated('Use callServiceResponseDescriptor instead')
-const CallServiceResponse$json = {
-  '1': 'CallServiceResponse',
+@$core.Deprecated('Use callToolResultDescriptor instead')
+const CallToolResult$json = {
+  '1': 'CallToolResult',
   '2': [
     {'1': 'result_json', '3': 1, '4': 1, '5': 9, '10': 'resultJson'},
+    {
+      '1': 'param_issues',
+      '3': 2,
+      '4': 3,
+      '5': 11,
+      '6': '.com.nebula.chat.external.ParamIssue',
+      '10': 'paramIssues'
+    },
+    {'1': 'is_error', '3': 3, '4': 1, '5': 8, '10': 'isError'},
+    {
+      '1': 'content',
+      '3': 4,
+      '4': 3,
+      '5': 11,
+      '6': '.com.nebula.chat.external.Content',
+      '10': 'content'
+    },
   ],
 };
 
-/// Descriptor for `CallServiceResponse`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List callServiceResponseDescriptor = $convert.base64Decode(
-    'ChNDYWxsU2VydmljZVJlc3BvbnNlEh8KC3Jlc3VsdF9qc29uGAEgASgJUgpyZXN1bHRKc29u');
+/// Descriptor for `CallToolResult`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List callToolResultDescriptor = $convert.base64Decode(
+    'Cg5DYWxsVG9vbFJlc3VsdBIfCgtyZXN1bHRfanNvbhgBIAEoCVIKcmVzdWx0SnNvbhJHCgxwYX'
+    'JhbV9pc3N1ZXMYAiADKAsyJC5jb20ubmVidWxhLmNoYXQuZXh0ZXJuYWwuUGFyYW1Jc3N1ZVIL'
+    'cGFyYW1Jc3N1ZXMSGQoIaXNfZXJyb3IYAyABKAhSB2lzRXJyb3ISOwoHY29udGVudBgEIAMoCz'
+    'IhLmNvbS5uZWJ1bGEuY2hhdC5leHRlcm5hbC5Db250ZW50Ugdjb250ZW50');
+
+@$core.Deprecated('Use contentDescriptor instead')
+const Content$json = {
+  '1': 'Content',
+  '2': [
+    {'1': 'type', '3': 1, '4': 1, '5': 9, '10': 'type'},
+    {'1': 'text', '3': 2, '4': 1, '5': 9, '10': 'text'},
+    {'1': 'data', '3': 3, '4': 1, '5': 12, '10': 'data'},
+    {'1': 'mime_type', '3': 4, '4': 1, '5': 9, '10': 'mimeType'},
+  ],
+};
+
+/// Descriptor for `Content`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List contentDescriptor = $convert.base64Decode(
+    'CgdDb250ZW50EhIKBHR5cGUYASABKAlSBHR5cGUSEgoEdGV4dBgCIAEoCVIEdGV4dBISCgRkYX'
+    'RhGAMgASgMUgRkYXRhEhsKCW1pbWVfdHlwZRgEIAEoCVIIbWltZVR5cGU=');
+
+@$core.Deprecated('Use paramIssueDescriptor instead')
+const ParamIssue$json = {
+  '1': 'ParamIssue',
+  '2': [
+    {'1': 'param', '3': 1, '4': 1, '5': 9, '10': 'param'},
+    {'1': 'reason', '3': 2, '4': 1, '5': 9, '10': 'reason'},
+    {'1': 'hint', '3': 3, '4': 1, '5': 9, '10': 'hint'},
+  ],
+};
+
+/// Descriptor for `ParamIssue`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List paramIssueDescriptor = $convert.base64Decode(
+    'CgpQYXJhbUlzc3VlEhQKBXBhcmFtGAEgASgJUgVwYXJhbRIWCgZyZWFzb24YAiABKAlSBnJlYX'
+    'NvbhISCgRoaW50GAMgASgJUgRoaW50');

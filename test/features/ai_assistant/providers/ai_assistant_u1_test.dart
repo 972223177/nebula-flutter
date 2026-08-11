@@ -9,6 +9,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.d
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart'
     show ExternalServiceGateway, externalServiceRepositoryProvider;
+import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
@@ -39,9 +40,15 @@ class _FakeTokenManager implements TokenManager {
 
 class _FakeExternalService implements ExternalServiceGateway {
   @override
-  Future<String?> queryWeather(String city) async => null;
+  Future<ListToolsResult> listTools({
+    String? category,
+    bool onlyAvailable = false,
+    List<String>? names,
+    String? searchKeyword,
+  }) async => ListToolsResult(tools: [], versionHash: 'test');
   @override
-  Future<String?> webSearch(String query, {int maxResults = 5, String searchType = 'search'}) async => null;
+  Future<CallToolResult> callTool(String name, String arguments) async =>
+      CallToolResult(resultJson: '{}', isError: false);
 }
 
 void main() {

@@ -1,11 +1,15 @@
 /// NebulaServiceRegistry：外部服务动态发现与缓存（Phase 10，FC-02）。
 ///
-/// 从 [ExternalQueryRepository.listServices] 动态拉取 `ServiceDescriptor`，映射为
+/// 从 [ExternalQueryRepository.listTools] 动态拉取 `Tool`（MCP 对齐），映射为
 /// [NebulaService] 列表，带 **5 分钟 TTL 缓存** + **versionHash 失效检测**——
 /// 后端新增服务时，经 versionHash 变化检测强制刷新，实现「客户端零发版」（AC8）。
 ///
+/// **MCP 对齐（2026-08-11）**：后端已从 `external/list_services`+`ServiceDescriptor`
+/// 迁移到 `external/tools/list`+`Tool`，本类改用 [listTools]/[resp.tools]/
+/// [NebulaService.fromTool]。
+///
 /// 设计要点：
-/// - **strict 不 try-catch**：`listServices()` 抛 [AppException] 时原样上抛
+/// - **strict 不 try-catch**：`listTools()` 抛 [AppException] 时原样上抛
 ///   （错误传播铁律，registry 自身不重试风暴，T-10-03 accept）。
 /// - 缓存 TTL 用常量 5 分钟（[ttl]），可经构造覆盖（测试用短 TTL）。
 /// - [getService] 按 `'svc_$id'` skillId 命中（命名空间铁律）。
@@ -37,12 +41,12 @@ final class NebulaServiceRegistry {
 
   /// 强制拉取服务列表并刷新缓存。
   ///
-  /// strict：`_repo.listServices()` 抛 [AppException] 时上抛（不 try-catch）。
+  /// strict：`_repo.listTools()` 抛 [AppException] 时上抛（不 try-catch）。
   /// 返回刷新后的服务列表。
   Future<List<NebulaService>> refresh() async {
-    final resp = await _repo.listServices();
-    final services = resp.services
-        .map((d) => NebulaService.fromProto(d, _repo))
+    final resp = await _repo.listTools();
+    final services = resp.tools
+        .map((t) => NebulaService.fromTool(t, _repo))
         .toList();
     _services = services;
     _versionHash = resp.versionHash;
@@ -70,12 +74,12 @@ final class NebulaServiceRegistry {
       return refresh();
     }
     // TTL 内：显式版本核对
-    final resp = await _repo.listServices();
+    final resp = await _repo.listTools();
     final newHash = resp.versionHash;
     if (newHash != _versionHash) {
       // 服务端变化 → 刷新缓存
-      _services = resp.services
-          .map((d) => NebulaService.fromProto(d, _repo))
+      _services = resp.tools
+          .map((t) => NebulaService.fromTool(t, _repo))
           .toList();
       _versionHash = newHash;
       _fetchedAt = DateTime.now();

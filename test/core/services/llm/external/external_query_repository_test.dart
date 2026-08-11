@@ -1,8 +1,9 @@
 /// ExternalQueryRepository 单测（EXTERNAL-02 / D-01 / D-02）。
 ///
-/// 验证：legacy 容错（queryWeather/webSearch 失败返回 null/''）、
-/// strict callService/listServices 异常原样上抛、provider 类型。
-/// 手动 Fake GrpcCodec（implements GrpcCodec），禁 mockito。
+/// 验证：strict listTools/callTool 异常原样上抛、provider 类型。
+/// **MCP 对齐（2026-08-11）**：legacy queryWeather/webSearch/callService/listServices
+/// 已删（决策1），收敛到 listTools/callTool。手动 Fake GrpcCodec（implements
+/// GrpcCodec），禁 mockito。
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -48,115 +49,61 @@ class _FakeGrpcCodec implements GrpcCodec {
 }
 
 void main() {
-  group('ExternalQueryRepository legacy 容错', () {
-    test('queryWeather 成功返回 formatted 文本', () async {
-      final codec = _FakeGrpcCodec([WeatherResponse(formatted: '北京 晴')]);
+  group('ExternalQueryRepository strict callTool', () {
+    test('callTool 成功返回 CallToolResult', () async {
+      final codec = _FakeGrpcCodec([
+        CallToolResult(resultJson: '{"formatted":"结果"}', isError: false),
+      ]);
       final repo = ExternalQueryRepository(codec);
 
-      final result = await repo.queryWeather('北京');
+      final result = await repo.callTool('web_search', '{"query":"flutter"}');
 
-      expect(result, '北京 晴');
-      expect(codec._methodsCalled.single, ApiMethods.externalQueryWeather);
+      expect(result.resultJson, '{"formatted":"结果"}');
+      expect(result.isError, isFalse);
+      expect(codec._methodsCalled.single, ApiMethods.externalCallTool);
     });
 
-    test('queryWeather 失败返回 null（legacy 容错不抛错）', () async {
-      final codec = _FakeGrpcCodec([])..throwOnSend = true;
-      final repo = ExternalQueryRepository(codec);
-
-      final result = await repo.queryWeather('北京');
-
-      expect(result, isNull);
-      expect(codec._methodsCalled.single, ApiMethods.externalQueryWeather);
-    });
-
-    test('webSearch 成功返回 formatted 文本', () async {
-      final codec = _FakeGrpcCodec([SearchResponse(formatted: '结果')]);
-      final repo = ExternalQueryRepository(codec);
-
-      final result = await repo.webSearch('flutter');
-
-      expect(result, '结果');
-      expect(codec._methodsCalled.single, ApiMethods.externalWebSearch);
-    });
-
-    test('webSearch 配额耗尽（1600）返回空串', () async {
+    test('callTool 抛 AppException 原样上抛（strict 不 try-catch）', () async {
       final codec = _FakeGrpcCodec([])
         ..throwOnSend = true
-        ..throwError = const ServerException('quota', code: 1600);
-      final repo = ExternalQueryRepository(codec);
-
-      final result = await repo.webSearch('flutter');
-
-      expect(result, '');
-    });
-
-    test('webSearch 普通失败返回 null', () async {
-      final codec = _FakeGrpcCodec([])
-        ..throwOnSend = true
-        ..throwError = const NetworkException('boom', code: 1005);
-      final repo = ExternalQueryRepository(codec);
-
-      final result = await repo.webSearch('flutter');
-
-      expect(result, isNull);
-    });
-  });
-
-  group('ExternalQueryRepository strict callService/listServices', () {
-    test('callService 成功返回 resultJson', () async {
-      final codec = _FakeGrpcCodec([CallServiceResponse(resultJson: '{"formatted":"结果"}')]);
-      final repo = ExternalQueryRepository(codec);
-
-      final result = await repo.callService('web_search', '{"query":"flutter"}');
-
-      expect(result, '{"formatted":"结果"}');
-      expect(codec._methodsCalled.single, ApiMethods.externalCallService);
-    });
-
-    test('callService 抛 AppException 原样上抛（strict 不 try-catch）', () async {
-      final codec = _FakeGrpcCodec([])
-        ..throwOnSend = true
-        ..throwError = const NetworkException('bad', code: 1000);
+        ..throwError = const ServerException('boom', code: 1005);
       final repo = ExternalQueryRepository(codec);
 
       await expectLater(
-        repo.callService('web_search', '{}'),
+        repo.callTool('web_search', '{}'),
         throwsA(isA<AppException>()),
       );
     });
+  });
 
-    test('listServices 成功返回 ListServicesResponse', () async {
-      final codec = _FakeGrpcCodec([ListServicesResponse()]);
+  group('ExternalQueryRepository strict listTools', () {
+    test('listTools 成功返回 ListToolsResult', () async {
+      final codec = _FakeGrpcCodec([ListToolsResult()]);
       final repo = ExternalQueryRepository(codec);
 
-      final result = await repo.listServices(category: 'external');
+      final result = await repo.listTools(category: 'external');
 
-      expect(result, isA<ListServicesResponse>());
-      expect(codec._methodsCalled.single, ApiMethods.externalListServices);
+      expect(result, isA<ListToolsResult>());
+      expect(codec._methodsCalled.single, ApiMethods.externalListTools);
     });
 
-    test('listServices 异常透传（不 try-catch）', () async {
+    test('listTools 抛 AppException 原样上抛（strict 不 try-catch）', () async {
       final codec = _FakeGrpcCodec([])
         ..throwOnSend = true
-        ..throwError = const NetworkException('down', code: 1000);
+        ..throwError = const NetworkException('boom', code: 1003);
       final repo = ExternalQueryRepository(codec);
 
       await expectLater(
-        repo.listServices(),
+        repo.listTools(),
         throwsA(isA<AppException>()),
       );
     });
   });
 
   group('ExternalQueryRepository 契约', () {
-    test('implements ExternalServiceGateway（queryWeather/webSearch）', () {
+    test('implements ExternalServiceGateway（listTools/callTool）', () {
       final repo = ExternalQueryRepository(_FakeGrpcCodec([]));
       expect(repo, isA<ExternalServiceGateway>());
-    });
-
-    test('externalServiceRepositoryProvider 为 Provider<ExternalServiceGateway>', () {
-      // provider 类型验证：外部无法直接检查泛型，验证符号存在即可。
-      expect(externalServiceRepositoryProvider, isNotNull);
     });
   });
 }

@@ -1,11 +1,11 @@
 /// NebulaExternalQueryProvider：唯一默认外部查询 Provider（EXTERNAL-03 / D-04）。
 ///
-/// 走统一 `external/call_service`（[ApiMethods.externalCallService]），
+/// 走统一 `external/tools/call`（[ApiMethods.externalCallTool]，MCP 对齐 2026-08-11），
 /// 不经 direct `external/web_search` / `external/query_weather`（D-04）。
 /// 客户端零 API Key，所有调用经 nebula_server 后端转发。
 ///
 /// [query] 为 strict 路径（不 try-catch，[AppException] 原样上抛），
-/// [healthCheck] 经 [ExternalQueryRepository.listServices] 探测。
+/// [healthCheck] 经 [ExternalQueryRepository.listTools] 探测。
 library;
 
 import 'dart:convert';
@@ -32,24 +32,27 @@ class NebulaExternalQueryProvider implements ExternalQueryProvider {
   @override
   ExternalQueryMode get mode => ExternalQueryMode.nebula;
 
-  /// 执行外部查询：经 [ExternalQueryRepository.callService] 调用服务端，
+  /// 执行外部查询：经 [ExternalQueryRepository.callTool] 调用服务端，
   /// 解析 result_json 为 [ExternalQueryResult]。
   ///
   /// **strict 路径不 try-catch**，[AppException] 原样上抛（错误传播铁律）。
   @override
   Future<ExternalQueryResult> query(String serviceId, Map<String, dynamic> params) async {
-    final resultJson = await _repo.callService(serviceId, jsonEncode(params));
-    return ExternalQueryResult.fromResultJson(serviceId, resultJson);
+    final result = await _repo.callTool(serviceId, jsonEncode(params));
+    if (result.isError) {
+      throw ServerException(result.resultJson, code: 1000);
+    }
+    return ExternalQueryResult.fromResultJson(serviceId, result.resultJson);
   }
 
-  /// 健康检查：经 [ExternalQueryRepository.listServices] 探测服务可用性。
+  /// 健康检查：经 [ExternalQueryRepository.listTools] 探测服务可用性。
   ///
   /// 成功返回 [TestResult.ok]；抛 [AppException] 返回 [TestResult.error]。
   @override
   Future<TestResult> healthCheck() async {
     final sw = Stopwatch()..start();
     try {
-      await _repo.listServices(ids: ['web_search', 'weather']);
+      await _repo.listTools(names: ['web_search', 'weather']);
       sw.stop();
       return TestResult(ok: true, latency: sw.elapsed);
     } on AppException catch (e) {

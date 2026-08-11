@@ -22,103 +22,6 @@ import 'package:nebula_flutter/features/ai_assistant/data/models/character_role.
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
 
-/// 工具调用参数（从助手回复中的标记解析得到）。
-///
-/// 例如 `[WEATHER:北京]` → [AssistantToolCall(name: 'weather', args: '北京')]。
-class AssistantToolCall {
-  const AssistantToolCall({required this.name, required this.args});
-
-  final String name;
-  final String args;
-
-  @override
-  String toString() => 'AssistantToolCall($name: $args)';
-}
-
-/// 单个 Agent 工具的抽象（Agent Skill 框架）。
-///
-/// 服务在助手回复中扫描 `[NAME:args]` 形式的标记，调用对应工具的
-/// [execute]，将结果回填。T11 的 Approval / Tracer 可在 [execute]
-/// 外层包裹实现审批与埋点，本抽象保持与具体后端无关、可注入测试。
-abstract class AssistantTool {
-  /// 工具名（大写，对应标记前缀），如 `weather` / `search`。
-  String get name;
-
-  /// 解析标记参数。默认取冒号后整段；可被子类覆写（如 JSON 参数）。
-  AssistantToolCall parse(String rawArgs) =>
-      AssistantToolCall(name: name, args: rawArgs);
-
-  /// 执行工具，返回回填给模型的文本结果（不含标记本身）。
-  ///
-  /// 失败应返回可读的错误说明而非抛异常，避免中断整条回复处理。
-  Future<String> execute(String args);
-}
-
-/// 外部服务工具：天气 / 搜索（复用 [ExternalServiceGateway]）。
-///
-/// 标记语法沿用历史约定：`[WEATHER:city]` / `[SEARCH:query]`，工具名统一大写
-/// （与标记一致）。[ExternalServiceGateway] 失败时返回 null/空串，本工具统一
-/// 包装为可读提示，避免模型拿到空结果误判。
-class ExternalServiceTool implements AssistantTool {
-  ExternalServiceTool(this._repo, this._markerName);
-
-  final ExternalServiceGateway _repo;
-
-  /// 大写标记名（如 'WEATHER' / 'SEARCH'），同时作为注册表 key。
-  final String _markerName;
-
-  @override
-  String get name => _markerName;
-
-  @override
-  AssistantToolCall parse(String rawArgs) =>
-      AssistantToolCall(name: name, args: rawArgs);
-
-  @override
-  Future<String> execute(String args) async {
-    final arg = args.trim();
-    if (arg.isEmpty) return '[$_markerName: 缺少参数]';
-    try {
-      switch (_markerName) {
-        case 'WEATHER':
-          final out = await _repo.queryWeather(arg);
-          return out ?? '[$_markerName: 查询失败]';
-        case 'SEARCH':
-          final out = await _repo.webSearch(arg);
-          // WR-01：webSearch 契约「null 表示查询失败、''（code 1600 配额耗尽）表示
-          // 配额提示」。空串非 null，须显式处理避免静默吞掉配额告警（D-02 零破坏：
-          // 只改工具展示层，不改 ExternalServiceGateway 的 null/'' 返回契约）。
-          if (out == null) return '[$_markerName: 查询失败]';
-          if (out.isEmpty) return '[$_markerName: 免费配额已用完，请稍后再试]';
-          return out;
-        default:
-          return '[$_markerName: 未注册]';
-      }
-    } catch (e) {
-      return '[$_markerName 调用失败: $e]';
-    }
-  }
-}
-
-/// 工具注册表：名称 → 工具。
-class ToolRegistry {
-  ToolRegistry([Iterable<AssistantTool> tools = const []])
-      : _tools = {for (final t in tools) t.name: t};
-
-  final Map<String, AssistantTool> _tools;
-
-  /// 注册 / 覆盖一个工具。
-  void register(AssistantTool tool) => _tools[tool.name] = tool;
-
-  /// 是否已注册某工具（用于助手提示中声明可用能力）。
-  bool has(String name) => _tools.containsKey(name);
-
-  AssistantTool? operator [](String name) => _tools[name];
-
-  /// 已注册工具名列表（大写），供构造系统提示能力声明。
-  List<String> get names => _tools.keys.toList();
-}
-
 /// 单轮请求上下文构建结果。
 class BuiltRequest {
   const BuiltRequest({
@@ -158,7 +61,6 @@ class AssistantService {
     required this.sessionRepo,
     required this.externalRepo,
     ContextWindowManager? contextWindowManager,
-    ToolRegistry? tools,
     this.hardCapTokens = 4096,
     // Phase 10 ReAct 依赖（可选注入，默认 null → processMessage 不可用；
     // 由组合根装配后传入。测试用 Fake 注入）。
@@ -186,15 +88,7 @@ class AssistantService {
     AgentTracer? tracer,
   })  :         _tracer = tracer ?? const AgentTracer.noop(),
         contextWindow = contextWindowManager ??
-            ContextWindowManager(ContextWindowConfig(hardCap: hardCapTokens)),
-        // 系统提示声明的天气/搜索能力（[WEATHER:]/[SEARCH:] 标记）必须对应
-        // 注册的工具，否则模型吐出的标记永不被解析回填（WR-01）。默认注册
-        // weather/search 两个外部服务工具；调用方可传 tools: 覆盖/扩展。
-        tools = tools ??
-            ToolRegistry([
-              ExternalServiceTool(externalRepo, 'WEATHER'),
-              ExternalServiceTool(externalRepo, 'SEARCH'),
-            ]);
+            ContextWindowManager(ContextWindowConfig(hardCap: hardCapTokens));
 
   /// 人格 / k-shot / 系统提示构建（复用既有能力边界/天气技能/守卫文本）。
   final LlmContextBuilder contextBuilder;
@@ -216,9 +110,6 @@ class AssistantService {
 
   /// 无状态分层预算装配器。
   final ContextWindowManager contextWindow;
-
-  /// Agent 工具注册表（默认空，由外部注册 weather/search 等）。
-  final ToolRegistry tools;
 
   /// 硬上限兜底 token（超过则强制截断最近对话层）。
   final int hardCapTokens;
@@ -512,39 +403,6 @@ class AssistantService {
       truncatedByHardCap: built.truncatedByHardCap,
       layerTokens: built.layerTokens,
     );
-  }
-
-  /// 扫描助手回复中的工具标记并执行，回填结果。
-  ///
-  /// 返回替换后的文本（标记 `[NAME:args]` → 工具结果）。无工具或无标记时
-  /// 原样返回。未知工具名保留原标记并追加 `[工具未注册]` 提示，不静默吞掉。
-  ///
-  /// **ReAct 启用时 no-op**：当 `isReactEnabled` 为 true 时，工具调用由
-  /// ReAct 循环（`processMessageStream`）的动态 `NebulaService` 取代，
-  /// legacy `[WEATHER:]/[SEARCH:]` 标记不再产生，此方法直接返回原文。
-  Future<String> runTools(String assistantReply) async {
-    if (isReactEnabled) return assistantReply;
-    if (tools.names.isEmpty) return assistantReply;
-    // 匹配 [NAME:args]，NAME 为大写字母/下划线。
-    final pattern = RegExp(r'\[([A-Z_]+):([^\]]*)\]');
-    final matches = pattern.allMatches(assistantReply).toList();
-    if (matches.isEmpty) return assistantReply;
-
-    var result = assistantReply;
-    for (final m in matches) {
-      final name = m.group(1)!;
-      final args = m.group(2)!;
-      final tool = tools[name];
-      final marker = m.group(0)!;
-      if (tool == null) {
-        result = result.replaceFirst(marker, '$marker [工具未注册: $name]');
-        continue;
-      }
-      final call = tool.parse(args);
-      final out = await tool.execute(call.args);
-      result = result.replaceFirst(marker, out);
-    }
-    return result;
   }
 
   /// Phase 10 ReAct 循环入口（FC-05，A4：集成到 [AssistantService]，不新建

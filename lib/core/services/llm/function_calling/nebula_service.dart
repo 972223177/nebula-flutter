@@ -3,8 +3,8 @@
 
 /// NebulaService：动态发现的外部服务 Skill 模型（Phase 10，FC-01）。
 ///
-/// 将后端 [ServiceDescriptor]（来自 `ListServices` RPC）映射为客户端可调用的
-/// [Skill] 实例，实现「后端新增服务客户端零发版」——服务描述运行时动态生成，
+/// 将后端 [Tool]（来自 `external/tools/list` RPC，MCP 对齐）映射为客户端可调用
+/// 的 [Skill] 实例，实现「后端新增服务客户端零发版」——服务描述运行时动态生成，
 /// **不硬编码**服务定义（AC8）。
 ///
 /// 设计要点：
@@ -14,14 +14,19 @@
 /// - [inputSchema] / [outputSchema] 由 [parseJsonSchema] 从服务端 JSON Schema
 ///   字符串解析；含不支持特性（array/ref/oneOf）回落非结构化并暴露
 ///   `schemaUnsupported`（RESEARCH Pitfall 4）。
-/// - `execute` 走 **strict** [ExternalQueryRepository.callService]（不 try-catch，
+/// - `execute` 走 **strict** [ExternalQueryRepository.callTool]（不 try-catch，
 ///   错误传播铁律），成功后 `jsonDecode(resultJson)` 为 [SkillSuccess]。
+///
+/// **MCP 对齐（2026-08-11）**：后端已从 `ServiceDescriptor`（`ListServices` RPC）
+/// 迁移到 `Tool`（`external/tools/list` + `external/tools/call`）。本类由
+/// [NebulaService.fromTool] 从 [Tool] 构造。
 ///
 /// 本文件为纯 Dart，**不 import package:flutter**。
 library;
 
 import 'dart:convert';
 
+import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/json_schema_parser.dart';
@@ -30,13 +35,13 @@ import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dar
 
 /// 动态外部服务 Skill。
 ///
-/// 一个实例对应后端一个 `svc_*` 服务（经 [NebulaService.fromProto] 从
-/// [ServiceDescriptor] 构造）。风险等级、输入/输出 schema 均来自服务端描述，
+/// 一个实例对应后端一个 `svc_*` 服务（经 [NebulaService.fromTool] 从
+/// [Tool] 构造）。风险等级、输入/输出 schema 均来自服务端描述，
 /// 客户端不硬编码。
 class NebulaService extends Skill {
   final ExternalQueryRepository _repo;
 
-  /// 原始服务 id（如 `'web_search'`），不含 `svc_` 前缀。
+  /// 原始工具名（如 `'web_search'`），不含 `svc_` 前缀。
   final String serviceId;
 
   @override
@@ -48,7 +53,7 @@ class NebulaService extends Skill {
   @override
   final String description;
 
-  /// 服务分类（如 `'search'` / `'weather'`）。
+  /// 工具分类（如 `'search'` / `'weather'`）。
   final String category;
 
   /// 是否强制用户确认（服务端声明，与风险等级正交）。
@@ -111,22 +116,25 @@ class NebulaService extends Skill {
        _inputSchema = inputSchema,
        _outputSchema = outputSchema;
 
-  /// 从 [ServiceDescriptor] 构造（字段映射 + RiskLevel 枚举 switch）。
-  factory NebulaService.fromProto(
-    ServiceDescriptor d,
+  /// 从 [Tool] 构造（MCP 对齐字段映射 + RiskLevel 枚举 switch）。
+  ///
+  /// MCP 对齐（2026-08-11）：后端 `Tool.name` 对应旧 `ServiceDescriptor.id`
+  /// （工具唯一名，如 `'web_search'`），`Tool.title` 对应旧 `name`（显示名）。
+  factory NebulaService.fromTool(
+    Tool t,
     ExternalQueryRepository repo,
   ) {
-    final input = parseJsonSchema(d.inputSchemaJson);
-    final output = parseJsonSchema(d.outputSchemaJson);
+    final input = parseJsonSchema(t.inputSchema);
+    final output = parseJsonSchema(t.outputSchema);
     return NebulaService(
       repo: repo,
-      serviceId: d.id,
-      name: d.name,
-      version: d.version,
-      description: d.description,
-      category: d.category,
-      requiresUserConsent: d.requiresUserConsent,
-      riskLevel: _mapRisk(d.riskLevel),
+      serviceId: t.name,
+      name: t.title,
+      version: t.version,
+      description: t.description,
+      category: t.category,
+      requiresUserConsent: t.requiresUserConsent,
+      riskLevel: _mapRisk(t.riskLevel),
       inputSchema: input.node,
       outputSchema: output.node,
       schemaUnsupported: input.unsupported || output.unsupported,
@@ -134,15 +142,21 @@ class NebulaService extends Skill {
     );
   }
 
-  /// 执行服务调用：strict [ExternalQueryRepository.callService]（不 try-catch）。
+  /// 执行服务调用：strict [ExternalQueryRepository.callTool]（不 try-catch）。
   ///
   /// 把 [SkillInput] 的原始入参（[SkillInput.raw]）JSON 编码后传给服务端；成功
   /// 解析 result_json 为 [SkillSuccess]；失败 [AppException] 原样上抛（单 tool
   /// 失败隔离由上层 ReAct 循环处理，此处不吞异常，符合错误传播铁律）。
+  ///
+  /// MCP 对齐：服务端返回 [CallToolResult]，is_error 为 true 时按失败处理。
   @override
   Future<SkillResult> execute(SkillInput input, SkillContext ctx) async {
     final paramsJson = jsonEncode(input.raw);
-    final resultJson = await _repo.callService(serviceId, paramsJson);
+    final result = await _repo.callTool(serviceId, paramsJson);
+    if (result.isError) {
+      throw ServerException(result.resultJson, code: 1000);
+    }
+    final resultJson = result.resultJson;
     dynamic decoded;
     try {
       decoded = jsonDecode(resultJson);

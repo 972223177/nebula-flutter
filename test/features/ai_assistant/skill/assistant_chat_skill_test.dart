@@ -91,10 +91,16 @@ class _FakeAssistantSessionRepo implements AssistantSessionStore {
 
 class _FakeExternalServiceRepository implements ExternalServiceGateway {
   @override
-  Future<String?> queryWeather(String city) async => null;
+  Future<ListToolsResult> listTools({
+    String? category,
+    bool onlyAvailable = false,
+    List<String>? names,
+    String? searchKeyword,
+  }) async => ListToolsResult(tools: [], versionHash: 'test');
 
   @override
-  Future<String?> webSearch(String query) async => null;
+  Future<CallToolResult> callTool(String name, String arguments) async =>
+      CallToolResult(resultJson: '{}', isError: false);
 }
 
 class _FakeRagRetriever extends RagRetriever {
@@ -402,24 +408,24 @@ class _NoopCodec implements GrpcCodec {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// ReAct Fake repo：listServices 返回一个服务，callService 返回结果。
+/// ReAct Fake repo：listTools 返回一个工具，callTool 返回结果。
 class _ReactFakeRepo extends ExternalQueryRepository {
   _ReactFakeRepo() : super(_NoopCodec());
   @override
-  Future<ListServicesResponse> listServices({
+  Future<ListToolsResult> listTools({
     String? category,
     bool onlyAvailable = false,
-    List<String>? ids,
+    List<String>? names,
     String? searchKeyword,
-  }) async => ListServicesResponse(
-    services: [
-      ServiceDescriptor(
-        id: 'web_search',
-        name: '搜索',
+  }) async => ListToolsResult(
+    tools: [
+      Tool(
+        name: 'web_search',
+        title: '搜索',
         description: '搜索互联网',
         category: 'search',
-        inputSchemaJson: '{"type":"object"}',
-        outputSchemaJson: '{"type":"object"}',
+        inputSchema: '{"type":"object"}',
+        outputSchema: '{"type":"object"}',
         riskLevel: RiskLevel.LOW,
         version: '1.0.0',
         requiresUserConsent: false,
@@ -430,8 +436,8 @@ class _ReactFakeRepo extends ExternalQueryRepository {
   );
 
   @override
-  Future<String> callService(String serviceId, String paramsJson) async =>
-      '{"formatted":"搜索到：AI"}';
+  Future<CallToolResult> callTool(String serviceId, String paramsJson) async =>
+      CallToolResult(resultJson: '{"formatted":"搜索到：AI"}', isError: false);
 }
 
 class _ReactFakeAdapter implements LLMToolAdapter {

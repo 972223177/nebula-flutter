@@ -95,8 +95,10 @@ final class NebulaToolProvider {
       }
     }
 
-    // 4. strict callService（AppException 透传，不 try-catch）
+    // 4. strict callTool（AppException 透传，不 try-catch）
     //    经 middleware 调用（缓存/限流/超时/取消保护），为 null 时直调 repo。
+    //    MCP 对齐：repo.callTool 返回 CallToolResult（resultJson/isError），
+    //    middleware.query 返回 ExternalQueryResult（formatted 文本）。
     final sanitizedArgs = _sanitizeArguments(call.arguments);
     final String resultJson;
     if (_middleware != null) {
@@ -105,7 +107,11 @@ final class NebulaToolProvider {
       final result = await _middleware.query(call.name, sanitizedArgs);
       resultJson = result.formatted;
     } else {
-      resultJson = await _repo.callService(call.name, jsonEncode(sanitizedArgs));
+      final result = await _repo.callTool(call.name, jsonEncode(sanitizedArgs));
+      if (result.isError) {
+        throw UnknownServiceException('svc_${call.name}');
+      }
+      resultJson = result.resultJson;
     }
     dynamic decoded;
     try {

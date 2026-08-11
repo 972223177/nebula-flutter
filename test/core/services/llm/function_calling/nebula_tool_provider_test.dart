@@ -22,33 +22,33 @@ import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_pr
 import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 
-/// Fake ExternalQueryRepository：override listServices / callService。
+/// Fake ExternalQueryRepository：override listTools / callTool。
 class _FakeRepo extends ExternalQueryRepository {
   _FakeRepo() : super(_NoopCodec());
 
-  List<ServiceDescriptor> descriptors = [];
+  List<Tool> tools = [];
   String resultJson = '{}';
   AppException? callError;
-  int callServiceCount = 0;
+  int callToolCount = 0;
 
   @override
-  Future<ListServicesResponse> listServices({
+  Future<ListToolsResult> listTools({
     String? category,
     bool onlyAvailable = false,
-    List<String>? ids,
+    List<String>? names,
     String? searchKeyword,
-  }) async => ListServicesResponse(
-    services: descriptors,
+  }) async => ListToolsResult(
+    tools: tools,
     cacheTtlSeconds: fixnum.Int64(300),
     versionHash: 'v1',
   );
 
   @override
-  Future<String> callService(String serviceId, String paramsJson) async {
-    callServiceCount++;
+  Future<CallToolResult> callTool(String serviceId, String paramsJson) async {
+    callToolCount++;
     final err = callError;
     if (err != null) throw err;
-    return resultJson;
+    return CallToolResult(resultJson: resultJson, isError: false);
   }
 }
 
@@ -82,18 +82,18 @@ class _FakeProvider implements ExternalQueryProvider {
   }
 }
 
-/// 构造一个 web_search 服务描述。
-ServiceDescriptor _descriptor({
+/// 构造一个 web_search 服务 Tool（MCP 对齐）。
+Tool _descriptor({
   RiskLevel risk = RiskLevel.LOW,
   String outputSchema =
       '{"type":"object","properties":{"formatted":{"type":"string"}},"required":["formatted"]}',
-}) => ServiceDescriptor(
-  id: 'web_search',
-  name: '网页搜索',
+}) => Tool(
+  name: 'web_search',
+  title: '网页搜索',
   description: '搜索互联网信息',
   category: 'search',
-  inputSchemaJson: '{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}',
-  outputSchemaJson: outputSchema,
+  inputSchema: '{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}',
+  outputSchema: outputSchema,
   riskLevel: risk,
   version: '1.0.0',
   requiresUserConsent: false,
@@ -103,7 +103,7 @@ void main() {
   group('NebulaToolProvider.executeToolCall', () {
     test('三层编排：查服务->Approval Approved->callService->返回 ToolResult（FC-03）', () async {
       final repo = _FakeRepo()
-        ..descriptors = [_descriptor()]
+        ..tools = [_descriptor()]
         ..resultJson = '{"formatted":"结果"}';
       final registry = NebulaServiceRegistry(repo);
       // dialogHandler 返回 Approved（信任一次）
@@ -122,12 +122,12 @@ void main() {
 
       expect(result.name, 'web_search');
       expect(result.output['formatted'], '结果');
-      expect(repo.callServiceCount, 1);
+      expect(repo.callToolCount, 1);
     });
 
     test('Approval Rejected -> abort，不调 callService，返回错误 ToolResult（FC-03）', () async {
       // 需用 high risk 服务，否则 ApprovalManager Layer3 免审（requiresApproval=false）
-      final repo = _FakeRepo()..descriptors = [_descriptor(risk: RiskLevel.HIGH)];
+      final repo = _FakeRepo()..tools = [_descriptor(risk: RiskLevel.HIGH)];
       final registry = NebulaServiceRegistry(repo);
       final approval = ApprovalManager(
         dialogHandler: (call) async => const ApprovalRejected(),
@@ -144,7 +144,7 @@ void main() {
 
       expect(result.name, 'web_search');
       expect(result.output['error'], contains('拒绝'));
-      expect(repo.callServiceCount, 0, reason: 'Rejected 不应调用 callService');
+      expect(repo.callToolCount, 0, reason: 'Rejected 不应调用 callService');
     });
 
     test('查服务未命中 -> 抛 UnknownServiceException（FC-03）', () async {
@@ -164,7 +164,7 @@ void main() {
 
     test('callService 抛 AppException -> strict 透传（AC7）', () async {
       final repo = _FakeRepo()
-        ..descriptors = [_descriptor()]
+        ..tools = [_descriptor()]
         ..callError = const NetworkException('服务不存在', code: 1003);
       final registry = NebulaServiceRegistry(repo);
       final provider = NebulaToolProvider(
@@ -181,7 +181,7 @@ void main() {
 
     test('outputSchema 校验失败 -> 返回带 error 的 ToolResult（AC7 单 tool 失败隔离）', () async {
       final repo = _FakeRepo()
-        ..descriptors = [_descriptor()]
+        ..tools = [_descriptor()]
         // resultJson 不含 outputSchema 声明的 formatted 字段 -> 校验失败
         ..resultJson = '{"unexpected":"x"}';
       final registry = NebulaServiceRegistry(repo);
@@ -199,7 +199,7 @@ void main() {
     });
 
     test('工具参数消毒：控制字符被去除（WR-04）', () async {
-      final repo = _FakeRepo()..descriptors = [_descriptor()];
+      final repo = _FakeRepo()..tools = [_descriptor()];
       final registry = NebulaServiceRegistry(repo);
       final provider = NebulaToolProvider(
         registry: registry,
@@ -213,14 +213,14 @@ void main() {
 
       // callService 收到的参数已消毒（控制字符去除）--通过 Fake 无法直接断言
       // 参数内容，但可断言未抛且调用发生
-      expect(repo.callServiceCount, 1);
+      expect(repo.callToolCount, 1);
     });
   });
 
   group('NebulaToolProvider Router 路由验证', () {
     test('Router 有匹配 Provider -> 正常执行（FC-03 Router 步骤）', () async {
       final repo = _FakeRepo()
-        ..descriptors = [_descriptor()]
+        ..tools = [_descriptor()]
         ..resultJson = '{"formatted":"结果"}';
       final registry = NebulaServiceRegistry(repo);
       final approval = ApprovalManager(
@@ -243,12 +243,12 @@ void main() {
 
       expect(result.name, 'web_search');
       expect(result.output['formatted'], '结果');
-      expect(repo.callServiceCount, 1);
+      expect(repo.callToolCount, 1);
     });
 
     test('Router 无匹配 Provider -> 抛 UnknownServiceException（FC-03 Router 步骤）', () async {
       final repo = _FakeRepo()
-        ..descriptors = [_descriptor()]
+        ..tools = [_descriptor()]
         ..resultJson = '{"formatted":"结果"}';
       final registry = NebulaServiceRegistry(repo);
       final approval = ApprovalManager(
@@ -270,7 +270,7 @@ void main() {
         ),
         throwsA(isA<UnknownServiceException>()),
       );
-      expect(repo.callServiceCount, 0, reason: 'Router 拦截不应调用 callService');
+      expect(repo.callToolCount, 0, reason: 'Router 拦截不应调用 callService');
     });
   });
 }

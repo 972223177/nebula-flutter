@@ -14,27 +14,27 @@ import 'package:nebula_flutter/core/services/llm/external/external_query_reposit
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 
-/// Fake ExternalQueryRepository：override listServices 返回可控结果。
+/// Fake ExternalQueryRepository：override listTools 返回可控结果。
 class _FakeExternalQueryRepository extends ExternalQueryRepository {
   _FakeExternalQueryRepository() : super(_NoopCodec());
 
-  List<ServiceDescriptor> descriptors = [];
+  List<Tool> tools = [];
   String versionHash = 'v1';
   AppException? throwError;
-  int listServicesCallCount = 0;
+  int listToolsCallCount = 0;
 
   @override
-  Future<ListServicesResponse> listServices({
+  Future<ListToolsResult> listTools({
     String? category,
     bool onlyAvailable = false,
-    List<String>? ids,
+    List<String>? names,
     String? searchKeyword,
   }) async {
-    listServicesCallCount++;
+    listToolsCallCount++;
     final err = throwError;
     if (err != null) throw err;
-    return ListServicesResponse(
-      services: descriptors,
+    return ListToolsResult(
+      tools: tools,
       cacheTtlSeconds: Int64(300),
       versionHash: versionHash,
     );
@@ -46,14 +46,14 @@ class _NoopCodec implements GrpcCodec {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-ServiceDescriptor _svc(String id, {String name = '服务', String desc = '描述'}) =>
-    ServiceDescriptor(
-      id: id,
-      name: name,
+Tool _svc(String id, {String name = '服务', String desc = '描述'}) =>
+    Tool(
+      name: id,
+      title: name,
       description: desc,
       category: 'search',
-      inputSchemaJson: '{"type":"object"}',
-      outputSchemaJson: '{"type":"object"}',
+      inputSchema: '{"type":"object"}',
+      outputSchema: '{"type":"object"}',
       riskLevel: RiskLevel.LOW,
       version: '1.0.0',
       requiresUserConsent: false,
@@ -63,7 +63,7 @@ void main() {
   group('NebulaServiceRegistry', () {
     test('refresh 拉取服务并缓存（FC-02）', () async {
       final repo = _FakeExternalQueryRepository()
-        ..descriptors = [_svc('web_search'), _svc('weather')];
+        ..tools = [_svc('web_search'), _svc('weather')];
       final registry = NebulaServiceRegistry(repo);
 
       final services = await registry.refresh();
@@ -74,33 +74,33 @@ void main() {
     });
 
     test('TTL 内返回缓存，不重复 listServices（FC-02）', () async {
-      final repo = _FakeExternalQueryRepository()..descriptors = [_svc('web_search')];
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
       final registry = NebulaServiceRegistry(repo);
 
       await registry.getServices(); // 首次拉取
       await registry.getServices(); // TTL 内 → 命中缓存
 
-      expect(repo.listServicesCallCount, 1, reason: 'TTL 内不应重复拉取');
+      expect(repo.listToolsCallCount, 1, reason: 'TTL 内不应重复拉取');
     });
 
     test('超过 TTL 触发重拉（FC-02）', () async {
-      final repo = _FakeExternalQueryRepository()..descriptors = [_svc('web_search')];
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
       // TTL = 0 → 每次都过期
       final registry = NebulaServiceRegistry(repo, ttl: Duration.zero);
 
       await registry.getServices();
       await registry.getServices();
 
-      expect(repo.listServicesCallCount, 2, reason: 'TTL 过期应重拉');
+      expect(repo.listToolsCallCount, 2, reason: 'TTL 过期应重拉');
     });
 
     test('versionHash 变化强制刷新（FC-02）', () async {
-      final repo = _FakeExternalQueryRepository()..descriptors = [_svc('web_search')];
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
       final registry = NebulaServiceRegistry(repo);
 
       await registry.getServices();
       // 后端新增服务，versionHash 变化
-      repo.descriptors = [_svc('web_search'), _svc('weather')];
+      repo.tools = [_svc('web_search'), _svc('weather')];
       repo.versionHash = 'v2';
 
       await registry.getServicesWithVersionCheck();
@@ -110,18 +110,18 @@ void main() {
     });
 
     test('versionHash 未变且 TTL 内返回旧缓存（FC-02）', () async {
-      final repo = _FakeExternalQueryRepository()..descriptors = [_svc('web_search')];
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
       final registry = NebulaServiceRegistry(repo);
 
       await registry.getServices();
       await registry.getServicesWithVersionCheck();
 
-      expect(repo.listServicesCallCount, 2,
+      expect(repo.listToolsCallCount, 2,
           reason: 'version check 需一次 listServices 比对 hash，但服务不变不刷新');
     });
 
     test('getService 按 svc_ 前缀命中，未找到返回 null（FC-02）', () async {
-      final repo = _FakeExternalQueryRepository()..descriptors = [_svc('web_search')];
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
       final registry = NebulaServiceRegistry(repo);
 
       final found = await registry.getService('svc_web_search');
@@ -133,7 +133,7 @@ void main() {
     });
 
     test('list 返回不可变快照（FC-02）', () async {
-      final repo = _FakeExternalQueryRepository()..descriptors = [_svc('web_search')];
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
       final registry = NebulaServiceRegistry(repo);
 
       final services = await registry.list();

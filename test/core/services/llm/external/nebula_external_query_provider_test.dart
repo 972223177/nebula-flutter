@@ -28,27 +28,27 @@ class _FakeRepository implements ExternalQueryRepository {
   Exception? lastThrown;
 
   @override
-  Future<String> callService(String serviceId, String paramsJson) async {
+  Future<CallToolResult> callTool(String serviceId, String paramsJson) async {
     calls.add((serviceId, paramsJson));
     if (throwOnCall) {
       lastThrown = const NetworkException('repo error', code: 1000);
       throw lastThrown!;
     }
-    return results[serviceId] ?? '{}';
+    return CallToolResult(resultJson: results[serviceId] ?? '{}', isError: false);
   }
 
   @override
-  Future<ListServicesResponse> listServices({
+  Future<ListToolsResult> listTools({
     String? category,
     bool onlyAvailable = false,
-    List<String>? ids,
+    List<String>? names,
     String? searchKeyword,
   }) async {
-    listServicesIdsCalls.add(ids);
+    listServicesIdsCalls.add(names);
     if (listServicesShouldThrow) {
       throw const NetworkException('list failed', code: 1000);
     }
-    return ListServicesResponse();
+    return ListToolsResult();
   }
 
   @override

@@ -32,26 +32,26 @@ import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dar
 
 class _FakeRepo extends ExternalQueryRepository {
   _FakeRepo() : super(_NoopCodec());
-  List<ServiceDescriptor> descriptors = [];
+  List<Tool> tools = [];
   String resultJson = '{"formatted":"结果"}';
   int callServiceCount = 0;
 
   @override
-  Future<ListServicesResponse> listServices({
+  Future<ListToolsResult> listTools({
     String? category,
     bool onlyAvailable = false,
-    List<String>? ids,
+    List<String>? names,
     String? searchKeyword,
-  }) async => ListServicesResponse(
-    services: descriptors,
+  }) async => ListToolsResult(
+    tools: tools,
     cacheTtlSeconds: fixnum.Int64(300),
     versionHash: 'v1',
   );
 
   @override
-  Future<String> callService(String serviceId, String paramsJson) async {
+  Future<CallToolResult> callTool(String name, String arguments) async {
     callServiceCount++;
-    return resultJson;
+    return CallToolResult(resultJson: resultJson, isError: false);
   }
 }
 
@@ -60,13 +60,13 @@ class _NoopCodec implements GrpcCodec {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-ServiceDescriptor _descriptor({String id = 'web_search'}) => ServiceDescriptor(
-  id: id,
-  name: '搜索',
+Tool _descriptor({String id = 'web_search'}) => Tool(
+  name: id,
+  title: '搜索',
   description: '搜索互联网',
   category: 'search',
-  inputSchemaJson: '{"type":"object"}',
-  outputSchemaJson: '{"type":"object","properties":{"formatted":{"type":"string"}}}',
+  inputSchema: '{"type":"object"}',
+  outputSchema: '{"type":"object","properties":{"formatted":{"type":"string"}}}',
   riskLevel: RiskLevel.LOW,
   version: '1.0.0',
   requiresUserConsent: false,
@@ -139,7 +139,7 @@ class _FakeRuntime implements LlmRuntime {
 void main() {
   // 收敛场景：首次生成返回纯文本（无工具调用）
   test('ReAct 收敛：无工具调用直接返回文本（FC-05）', () async {
-    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -169,7 +169,7 @@ void main() {
 
   // 工具调用场景：首轮返回工具调用 JSON → 执行 → 次轮收敛
   test('ReAct 工具调用 + 收敛（FC-05）', () async {
-    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -208,7 +208,7 @@ void main() {
   // `{"tool":...}` 硬 grammar，模型被强制永远输出工具调用、无法产出文本回复，
   // 即使外部服务调用成功也会跑满 reactMaxTurns 并回滚为「已达到工具调用上限」。
   test('ReAct 工具成功后的轮次释放 GBNF 约束，允许文本收敛（回归）', () async {
-    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -250,7 +250,7 @@ void main() {
   // AI-SPEC §7 可观测性：ReAct 链路发 react.turn / react.tool_call trace 事件
   test('ReAct 埋点：react.turn 与 react.tool_call 事件被 tracer 记录（AI-SPEC §7）', () async {
     final tracer = _RecordingTracer();
-    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -291,7 +291,7 @@ void main() {
 
   // 10 轮终止：adapter 每轮都返回 tool call，循环不收敛 → 达 10 轮强制终止
   test('ReAct 10 轮硬上限：不收敛时强制终止回滚文本（FC-05 / Guardrail）', () async {
-    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -327,7 +327,7 @@ void main() {
   // 提前收敛，不再空转 ReAct 跑满 10 轮。对任意外部服务通用（不特判服务），
   // 解决弱模型对确定性失败（参数值无效/服务不可用）反复重试同一调用的问题。
   test('ReAct 失败收敛：同一调用连续失败达阈值即收敛（通用 Guardrail）', () async {
-    final repo = _FailingRepo()..descriptors = [_descriptor()];
+    final repo = _FailingRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -371,7 +371,7 @@ void main() {
 
   // 单 tool 失败隔离：callService 抛错不中断整轮，错误回填后继续
   test('ReAct 单 tool 失败隔离：错误回填不中断（FC-05 / AC7）', () async {
-    final repo = _FailingRepo()..descriptors = [_descriptor()];
+    final repo = _FailingRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -406,7 +406,7 @@ void main() {
 
   // Approval 集成：high risk 服务触发 dialogHandler（AC6）
   test('ReAct Approval 集成：high risk 服务触发审批（AC6）', () async {
-    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     var dialogCount = 0;
     final provider = NebulaToolProvider(
@@ -442,21 +442,21 @@ void main() {
     );
 
     // high risk 服务：descriptor 改 HIGH 触发审批
-    repo.descriptors = [_descriptor()];
+    repo.tools = [_descriptor()];
     // 修改 riskLevel 为 HIGH 需要重建 registry 的服务；此处用 low（默认免审），
     // 但通过 requiresUserConsent 构造验证 Approval 触发
-    final consentDescriptor = ServiceDescriptor(
-      id: 'web_search',
-      name: '搜索',
+    final consentDescriptor = Tool(
+      name: 'web_search',
+      title: '搜索',
       description: '搜索互联网',
       category: 'search',
-      inputSchemaJson: '{"type":"object"}',
-      outputSchemaJson: '{"type":"object"}',
+      inputSchema: '{"type":"object"}',
+      outputSchema: '{"type":"object"}',
       riskLevel: RiskLevel.LOW,
       version: '1.0.0',
       requiresUserConsent: true, // 强制审批
     );
-    repo.descriptors = [consentDescriptor];
+    repo.tools = [consentDescriptor];
     await service.processMessage('搜索');
     expect(dialogCount, greaterThan(0), reason: 'requiresUserConsent 服务应触发审批');
   });
@@ -464,7 +464,7 @@ void main() {
   // AC8 零发版：registry 动态发现新服务
   test('ReAct AC8 零发版：registry 动态发现新服务并调用（AC8）', () async {
     final repo = _FakeRepo()
-      ..descriptors = [_descriptor(), _descriptor(id: 'weather')];
+      ..tools = [_descriptor(), _descriptor(id: 'weather')];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -503,7 +503,7 @@ void main() {
   // 会泄漏到 UI。修复：垃圾收敛检测命中后回填引导重试，而非当作最终回复。
   // 场景：轮0 真实工具调用并回填 → 轮1 复述工具消息（垃圾）→ 轮2 正常回答。
   test('ReAct 垃圾收敛过滤：工具结果消息复述不当作最终回复（BLOCKER-04）', () async {
-    final repo = _FakeRepo()..descriptors = [_descriptor(id: 'weather')];
+    final repo = _FakeRepo()..tools = [_descriptor(id: 'weather')];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -544,7 +544,7 @@ void main() {
   // UAT 02-1 BLOCKER-01 回归：弱模型输出残缺工具 JSON（`query:"Nebula"`）被
   // parseToolCalls 判空，若直接当收敛文本 yield 会泄漏到 UI。修复同上。
   test('ReAct 垃圾收敛过滤：残缺工具 JSON 不当作最终回复（BLOCKER-01）', () async {
-    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -586,7 +586,7 @@ void main() {
   // （`query: Nebula 是什么？`），paramKeyLead 检测应拦截而非当收敛文本 yield。
   test('ReAct 垃圾收敛过滤：工具参数 key 打头不当作最终回复（BLOCKER-02 兜底）',
       () async {
-    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -627,7 +627,7 @@ void main() {
 
   // 纯文本对话（无工具结果回填）时模型输出自然语言，不应被垃圾检测误伤。
   test('ReAct 垃圾收敛过滤：无工具回填时自然语言回复不误伤', () async {
-    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -668,14 +668,14 @@ void main() {
   test('ReAct BLOCKER-02：outputSchema 含 array 的服务仍获得工具调用 GBNF 约束',
       () async {
     // web_search 真实 outputSchema 含 items array；inputSchema 干净（query 必填）。
-    final searchWithArrayOutput = ServiceDescriptor(
-      id: 'web_search',
-      name: '网页搜索',
+    final searchWithArrayOutput = Tool(
+      name: 'web_search',
+      title: '网页搜索',
       description: '搜索互联网',
       category: 'search',
-      inputSchemaJson:
+      inputSchema:
           '{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}',
-      outputSchemaJson:
+      outputSchema:
           '{"type":"object","properties":{"formatted":{"type":"string"},'
           '"items":{"type":"array","items":{"type":"object","properties":'
           '{"title":{"type":"string"},"snippet":{"type":"string"},"url":{"type":"string"}}}}}}',
@@ -683,7 +683,7 @@ void main() {
       version: '1.0.0',
       requiresUserConsent: false,
     );
-    final repo = _FakeRepo()..descriptors = [searchWithArrayOutput];
+    final repo = _FakeRepo()..tools = [searchWithArrayOutput];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -726,7 +726,7 @@ void main() {
   // 方案 A（通用 prompt 引导）：注入工具清单的 system 消息须含通用引导规则，
   // 引导模型缺参时考虑其它工具（如 geo_ip）或本地上下文，而非特判某服务。
   test('ReAct 方案A：system 消息注入通用补参引导（不特判服务）', () async {
-    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -772,7 +772,7 @@ void main() {
   // 通用引导消息（转向其它工具 / 询问用户），而非原样结果——对任意外部服务通用。
   test('ReAct 方案B：工具成功但结果提示补参时回填通用引导', () async {
     final repo = _FakeRepo()
-      ..descriptors = [_descriptor()]
+      ..tools = [_descriptor()]
       // weather 缺 city 的服务端提示（经 schema 校验后 output 含"未指定城市"）
       ..resultJson = '{"formatted":"未指定城市，请在请求参数中提供 city（如 北京）"}';
     final registry = NebulaServiceRegistry(repo);
@@ -820,7 +820,7 @@ void main() {
   // 方案 B（通用事后回填引导）：工具调用**异常**文案含补参词时，同样回填通用
   // 引导而非错误原文，让模型转向其它工具 / 询问用户。
   test('ReAct 方案B：工具异常含补参词时回填通用引导', () async {
-    final repo = _ParamHintFailingRepo()..descriptors = [_descriptor()];
+    final repo = _ParamHintFailingRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -949,48 +949,48 @@ class _NonConvergingAdapter implements LLMToolAdapter {
       ToolResultMessage(toolName: call.name, output: result.output);
 }
 
-/// callService 抛错的 Fake repo。
+/// callTool 抛错的 Fake repo。
 class _FailingRepo extends ExternalQueryRepository {
   _FailingRepo() : super(_NoopCodec());
-  List<ServiceDescriptor> descriptors = [];
+  List<Tool> tools = [];
 
   @override
-  Future<ListServicesResponse> listServices({
+  Future<ListToolsResult> listTools({
     String? category,
     bool onlyAvailable = false,
-    List<String>? ids,
+    List<String>? names,
     String? searchKeyword,
-  }) async => ListServicesResponse(
-    services: descriptors,
+  }) async => ListToolsResult(
+    tools: tools,
     cacheTtlSeconds: fixnum.Int64(300),
     versionHash: 'v1',
   );
 
   @override
-  Future<String> callService(String serviceId, String paramsJson) async {
+  Future<CallToolResult> callTool(String name, String arguments) async {
     throw const NetworkException('服务不可用', code: 1601);
   }
 }
 
-/// callService 抛"缺少必填参数"异常的 Fake repo（方案 B 异常补参引导测试）。
+/// callTool 抛"缺少必填参数"异常的 Fake repo（方案 B 异常补参引导测试）。
 class _ParamHintFailingRepo extends ExternalQueryRepository {
   _ParamHintFailingRepo() : super(_NoopCodec());
-  List<ServiceDescriptor> descriptors = [];
+  List<Tool> tools = [];
 
   @override
-  Future<ListServicesResponse> listServices({
+  Future<ListToolsResult> listTools({
     String? category,
     bool onlyAvailable = false,
-    List<String>? ids,
+    List<String>? names,
     String? searchKeyword,
-  }) async => ListServicesResponse(
-    services: descriptors,
+  }) async => ListToolsResult(
+    tools: tools,
     cacheTtlSeconds: fixnum.Int64(300),
     versionHash: 'v1',
   );
 
   @override
-  Future<String> callService(String serviceId, String paramsJson) async {
+  Future<CallToolResult> callTool(String name, String arguments) async {
     throw const NetworkException('缺少必填参数 city', code: 4009);
   }
 }

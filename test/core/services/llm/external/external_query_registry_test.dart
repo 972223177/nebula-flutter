@@ -10,12 +10,13 @@ import 'package:nebula_flutter/core/services/llm/external/external_query_registr
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_router.dart';
 import 'package:nebula_flutter/core/services/llm/external/nebula_external_query_provider.dart';
+import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 
 /// 手动 Fake Repository（implements ExternalQueryRepository，noSuchMethod 兜底）。
 class _FakeRepository implements ExternalQueryRepository {
   @override
-  Future<String> callService(String serviceId, String paramsJson) async {
-    return '{}';
+  Future<CallToolResult> callTool(String serviceId, String paramsJson) async {
+    return CallToolResult(resultJson: '{}', isError: false);
   }
 
   @override

@@ -23,7 +23,7 @@ import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart'
     show AgentTracer, CancellationToken, ToolRuntime;
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 
-/// Fake ExternalQueryRepository：override callService 返回可控 result_json。
+/// Fake ExternalQueryRepository：override callTool 返回可控 result_json。
 class _FakeExternalQueryRepository extends ExternalQueryRepository {
   _FakeExternalQueryRepository({this.resultJson = '{}', this.throwError})
       : super(_NoopCodec());
@@ -33,11 +33,11 @@ class _FakeExternalQueryRepository extends ExternalQueryRepository {
   final List<(String, String)> calls = [];
 
   @override
-  Future<String> callService(String serviceId, String paramsJson) async {
+  Future<CallToolResult> callTool(String serviceId, String paramsJson) async {
     calls.add((serviceId, paramsJson));
     final err = throwError;
     if (err != null) throw err;
-    return resultJson;
+    return CallToolResult(resultJson: resultJson, isError: false);
   }
 }
 
@@ -65,21 +65,21 @@ class _NoopResourceManager implements LocalLlmResourceManager {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// 构造一个 web_search 服务的 ServiceDescriptor。
-ServiceDescriptor _descriptor({
+/// 构造一个 web_search 服务的 Tool（MCP 对齐）。
+Tool _descriptor({
   String id = 'web_search',
   RiskLevel risk = RiskLevel.LOW,
   String inputSchema = '{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}',
   String outputSchema = '{"type":"object","properties":{"formatted":{"type":"string"}}}',
   bool requiresUserConsent = false,
   String version = '1.0.0',
-}) => ServiceDescriptor(
-  id: id,
-  name: '网页搜索',
+}) => Tool(
+  name: id,
+  title: '网页搜索',
   description: '搜索互联网信息',
   category: 'search',
-  inputSchemaJson: inputSchema,
-  outputSchemaJson: outputSchema,
+  inputSchema: inputSchema,
+  outputSchema: outputSchema,
   riskLevel: risk,
   version: version,
   requiresUserConsent: requiresUserConsent,
@@ -89,7 +89,7 @@ void main() {
   group('NebulaService.fromProto', () {
     test('字段映射正确 + id 为 svc_ 前缀（FC-01）', () {
       final repo = _FakeExternalQueryRepository();
-      final s = NebulaService.fromProto(_descriptor(), repo);
+      final s = NebulaService.fromTool(_descriptor(), repo);
 
       expect(s.id, 'svc_web_search', reason: 'id 须为 svc_ 前缀命名空间铁律');
       expect(s.name, '网页搜索');
@@ -102,19 +102,19 @@ void main() {
     test('RiskLevel 枚举映射（FC-01）', () {
       final repo = _FakeExternalQueryRepository();
       expect(
-        NebulaService.fromProto(_descriptor(risk: RiskLevel.LOW), repo).riskLevel,
+        NebulaService.fromTool(_descriptor(risk: RiskLevel.LOW), repo).riskLevel,
         SkillRiskLevel.low,
       );
       expect(
-        NebulaService.fromProto(_descriptor(risk: RiskLevel.MID), repo).riskLevel,
+        NebulaService.fromTool(_descriptor(risk: RiskLevel.MID), repo).riskLevel,
         SkillRiskLevel.medium,
       );
       expect(
-        NebulaService.fromProto(_descriptor(risk: RiskLevel.HIGH), repo).riskLevel,
+        NebulaService.fromTool(_descriptor(risk: RiskLevel.HIGH), repo).riskLevel,
         SkillRiskLevel.high,
       );
       expect(
-        NebulaService.fromProto(_descriptor(risk: RiskLevel.RISK_LEVEL_UNKNOWN), repo)
+        NebulaService.fromTool(_descriptor(risk: RiskLevel.RISK_LEVEL_UNKNOWN), repo)
             .riskLevel,
         SkillRiskLevel.medium,
         reason: 'A3 保守：UNKNOWN → medium 需审批',
@@ -123,7 +123,7 @@ void main() {
 
     test('inputSchema/outputSchema 由 JSON Schema 解析（FC-01）', () {
       final repo = _FakeExternalQueryRepository();
-      final s = NebulaService.fromProto(
+      final s = NebulaService.fromTool(
         _descriptor(inputSchema: '{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}'),
         repo,
       );
@@ -135,7 +135,7 @@ void main() {
 
     test('含 array/ref/oneOf 回落非结构化不抛错（FC-01）', () {
       final repo = _FakeExternalQueryRepository();
-      final s = NebulaService.fromProto(
+      final s = NebulaService.fromTool(
         _descriptor(inputSchema: '{"type":"object","properties":{"items":{"type":"array"}}}'),
         repo,
       );
@@ -146,7 +146,7 @@ void main() {
 
     test('非法/空 JSON Schema 回落空对象不抛错（FC-01）', () {
       final repo = _FakeExternalQueryRepository();
-      final s = NebulaService.fromProto(
+      final s = NebulaService.fromTool(
         _descriptor(inputSchema: 'not-json{{{'),
         repo,
       );
@@ -158,17 +158,17 @@ void main() {
       final repo = _FakeExternalQueryRepository();
       // low + 无 consent → 免审批
       expect(
-        NebulaService.fromProto(_descriptor(risk: RiskLevel.LOW), repo).requiresApproval,
+        NebulaService.fromTool(_descriptor(risk: RiskLevel.LOW), repo).requiresApproval,
         isFalse,
       );
       // medium → 需审批
       expect(
-        NebulaService.fromProto(_descriptor(risk: RiskLevel.MID), repo).requiresApproval,
+        NebulaService.fromTool(_descriptor(risk: RiskLevel.MID), repo).requiresApproval,
         isTrue,
       );
       // low + requiresUserConsent → 需审批
       expect(
-        NebulaService.fromProto(
+        NebulaService.fromTool(
           _descriptor(risk: RiskLevel.LOW, requiresUserConsent: true),
           repo,
         ).requiresApproval,
@@ -182,7 +182,7 @@ void main() {
       final repo = _FakeExternalQueryRepository(
         resultJson: jsonEncode({'formatted': '结果', 'items': []}),
       );
-      final s = NebulaService.fromProto(_descriptor(), repo);
+      final s = NebulaService.fromTool(_descriptor(), repo);
 
       final result = await s.execute(const SkillInput({'query': 'flutter'}), _ctx());
 
@@ -198,7 +198,7 @@ void main() {
       final repo = _FakeExternalQueryRepository(
         throwError: const NetworkException('服务不存在', code: 1003),
       );
-      final s = NebulaService.fromProto(_descriptor(), repo);
+      final s = NebulaService.fromTool(_descriptor(), repo);
 
       await expectLater(
         s.execute(const SkillInput({'query': 'x'}), _ctx()),

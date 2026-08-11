@@ -36,15 +36,13 @@ class ApiMethods {
   // ── chat ──
   static const String chatSend = 'chat/send';
 
-  // ── external service ──
-  /// 天气查询（和风天气），走服务端代理以保护 API Key 和配额。
-  static const String externalQueryWeather = 'external/query_weather';
-  /// 网页搜索（Serper API），走服务端代理以保护 API Key 和配额。
-  static const String externalWebSearch = 'external/web_search';
-  /// 外部服务发现（LLM Agent 工具目录），返回当前可用服务清单及客户端缓存建议。
-  static const String externalListServices = 'external/list_services';
-  /// 外部服务通用调用（LLM Agent 工具执行入口），按 service_id 路由执行。
-  static const String externalCallService = 'external/call_service';
+  // ── external service（MCP 对齐，2026-08-11） ──
+  /// 外部工具发现（LLM Agent 工具目录），返回 MCP Tool 清单及版本哈希/缓存 TTL。
+  /// 后端 MCP 对齐后替代旧 `external/list_services`（weather/web_search/geo_ip
+  /// 已归入 listTools 统一暴露，独立 query_weather/web_search method 已删）。
+  static const String externalListTools = 'external/tools/list';
+  /// 外部工具通用调用（LLM Agent 工具执行入口），按 name 路由执行。
+  static const String externalCallTool = 'external/tools/call';
 
   // ── privacy ──
   static const String userSetPrivacy = 'user/setPrivacy';

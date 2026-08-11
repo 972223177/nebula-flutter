@@ -931,10 +931,9 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   Future<void> _finalizeAssistant(int token, String rawFull) async {
     if (_disposed || token != _idToken) return;
 
-    // 工具标记回填（[WEATHER:]/[SEARCH:] -> 实际结果，返回 ⟦...⟧）
-    final toolEnriched = await _service.runTools(rawFull);
-    final finalContent =
-        toolEnriched != rawFull ? toolEnriched : rawFull;
+    // MCP 对齐（2026-08-11）：legacy 工具标记回填（runTools）已删，工具调用
+    // 由 ReAct 循环（processMessageStream）处理，最终内容即模型原始输出。
+    final finalContent = rawFull;
 
     final assistantMsg = AssistantSessionMessage(
       id: const Uuid().v4(),
@@ -950,7 +949,8 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       if (_disposed) return;
       await _service.recordAssistantMessage(
         message: assistantMsg,
-        toolEnriched: toolEnriched != rawFull ? toolEnriched : null,
+        // MCP 对齐：legacy 工具标记回填已删，ReAct 最终内容即模型原始输出。
+        toolEnriched: null,
       );
       _messages.add(assistantMsg);
       state = AiReady(

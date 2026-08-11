@@ -128,18 +128,18 @@ class FakeLlmRuntime extends LlmRuntime {
   }
 }
 
-/// Phase 10 ReAct：Fake ExternalQueryRepository，listServices 返回空（不触发
+/// Phase 10 ReAct：Fake ExternalQueryRepository，listTools 返回空（不触发
 /// 真实 gRPC）。
 class FakeExternalQueryRepo extends ExternalQueryRepository {
   FakeExternalQueryRepo() : super(_NoopGrpcCodec());
 
   @override
-  Future<ListServicesResponse> listServices({
+  Future<ListToolsResult> listTools({
     String? category,
     bool onlyAvailable = false,
-    List<String>? ids,
+    List<String>? names,
     String? searchKeyword,
-  }) async => ListServicesResponse(services: [], versionHash: 'test');
+  }) async => ListToolsResult(tools: [], versionHash: 'test');
 }
 
 class _NoopGrpcCodec implements GrpcCodec {
@@ -149,9 +149,15 @@ class _NoopGrpcCodec implements GrpcCodec {
 
 class _FakeExternalService implements ExternalServiceGateway {
   @override
-  Future<String?> queryWeather(String city) async => null;
+  Future<ListToolsResult> listTools({
+    String? category,
+    bool onlyAvailable = false,
+    List<String>? names,
+    String? searchKeyword,
+  }) async => ListToolsResult(tools: [], versionHash: 'test');
   @override
-  Future<String?> webSearch(String query, {int maxResults = 5, String searchType = 'search'}) async => null;
+  Future<CallToolResult> callTool(String name, String arguments) async =>
+      CallToolResult(resultJson: '{}', isError: false);
 }
 
 void main() {

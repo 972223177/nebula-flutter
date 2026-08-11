@@ -21,63 +21,7 @@ export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
 
 export 'external_service.pbenum.dart';
 
-/// external/query_weather 请求。
-class WeatherRequest extends $pb.GeneratedMessage {
-  factory WeatherRequest({
-    $core.String? city,
-  }) {
-    final result = create();
-    if (city != null) result.city = city;
-    return result;
-  }
-
-  WeatherRequest._();
-
-  factory WeatherRequest.fromBuffer($core.List<$core.int> data,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromBuffer(data, registry);
-  factory WeatherRequest.fromJson($core.String json,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromJson(json, registry);
-
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      _omitMessageNames ? '' : 'WeatherRequest',
-      package: const $pb.PackageName(
-          _omitMessageNames ? '' : 'com.nebula.chat.external'),
-      createEmptyInstance: create)
-    ..aOS(1, _omitFieldNames ? '' : 'city')
-    ..hasRequiredFields = false;
-
-  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  WeatherRequest clone() => deepCopy();
-  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  WeatherRequest copyWith(void Function(WeatherRequest) updates) =>
-      super.copyWith((message) => updates(message as WeatherRequest))
-          as WeatherRequest;
-
-  @$core.override
-  $pb.BuilderInfo get info_ => _i;
-
-  @$core.pragma('dart2js:noInline')
-  static WeatherRequest create() => WeatherRequest._();
-  @$core.override
-  WeatherRequest createEmptyInstance() => create();
-  @$core.pragma('dart2js:noInline')
-  static WeatherRequest getDefault() => _defaultInstance ??=
-      $pb.GeneratedMessage.$_defaultFor<WeatherRequest>(create);
-  static WeatherRequest? _defaultInstance;
-
-  @$pb.TagNumber(1)
-  $core.String get city => $_getSZ(0);
-  @$pb.TagNumber(1)
-  set city($core.String value) => $_setString(0, value);
-  @$pb.TagNumber(1)
-  $core.bool hasCity() => $_has(0);
-  @$pb.TagNumber(1)
-  void clearCity() => $_clearField(1);
-}
-
-/// external/query_weather 响应。
+/// 天气查询响应。
 class WeatherResponse extends $pb.GeneratedMessage {
   factory WeatherResponse({
     $core.String? formatted,
@@ -133,7 +77,7 @@ class WeatherResponse extends $pb.GeneratedMessage {
   void clearFormatted() => $_clearField(1);
 }
 
-/// external/web_search 请求。
+/// 网页搜索请求。
 class SearchRequest extends $pb.GeneratedMessage {
   factory SearchRequest({
     $core.String? query,
@@ -292,7 +236,7 @@ class SearchResultItem extends $pb.GeneratedMessage {
   void clearUrl() => $_clearField(3);
 }
 
-/// external/web_search 响应。
+/// 网页搜索响应。
 class SearchResponse extends $pb.GeneratedMessage {
   factory SearchResponse({
     $core.String? formatted,
@@ -355,49 +299,7 @@ class SearchResponse extends $pb.GeneratedMessage {
   $pb.PbList<SearchResultItem> get items => $_getList(1);
 }
 
-/// external/geo_ip 请求。
-/// 此接口响应不包含业务参数（无 params 字段），仅通过 Response.code 和 Response.msg 表示操作结果。
-/// IP 由服务端从连接元数据（x-client-ip / x-forwarded-for）提取客户端真实 IP，客户端无需传参。
-class IpLocationRequest extends $pb.GeneratedMessage {
-  factory IpLocationRequest() => create();
-
-  IpLocationRequest._();
-
-  factory IpLocationRequest.fromBuffer($core.List<$core.int> data,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromBuffer(data, registry);
-  factory IpLocationRequest.fromJson($core.String json,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromJson(json, registry);
-
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      _omitMessageNames ? '' : 'IpLocationRequest',
-      package: const $pb.PackageName(
-          _omitMessageNames ? '' : 'com.nebula.chat.external'),
-      createEmptyInstance: create)
-    ..hasRequiredFields = false;
-
-  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  IpLocationRequest clone() => deepCopy();
-  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  IpLocationRequest copyWith(void Function(IpLocationRequest) updates) =>
-      super.copyWith((message) => updates(message as IpLocationRequest))
-          as IpLocationRequest;
-
-  @$core.override
-  $pb.BuilderInfo get info_ => _i;
-
-  @$core.pragma('dart2js:noInline')
-  static IpLocationRequest create() => IpLocationRequest._();
-  @$core.override
-  IpLocationRequest createEmptyInstance() => create();
-  @$core.pragma('dart2js:noInline')
-  static IpLocationRequest getDefault() => _defaultInstance ??=
-      $pb.GeneratedMessage.$_defaultFor<IpLocationRequest>(create);
-  static IpLocationRequest? _defaultInstance;
-}
-
-/// external/geo_ip 响应。
+/// IP 定位响应。
 class IpLocationResponse extends $pb.GeneratedMessage {
   factory IpLocationResponse({
     $core.String? formatted,
@@ -537,95 +439,107 @@ class IpLocationResponse extends $pb.GeneratedMessage {
   void clearIsp() => $_clearField(8);
 }
 
-/// 单个可被 LLM 调用的外部服务描述（工具定义）。
-class ServiceDescriptor extends $pb.GeneratedMessage {
-  factory ServiceDescriptor({
-    $core.String? id,
+/// 单个可被 LLM 调用的工具定义，语义完全对齐 MCP Tool 规范。
+/// MCP 字段映射：
+///   MCP Tool.name         → Tool.name
+///   MCP Tool.title        → Tool.title
+///   MCP Tool.description  → Tool.description
+///   MCP Tool.inputSchema  → Tool.inputSchema
+///   MCP Tool.outputSchema → Tool.outputSchema
+///   MCP Tool.annotations  → Tool.annotations
+class Tool extends $pb.GeneratedMessage {
+  factory Tool({
     $core.String? name,
+    $core.String? title,
     $core.String? description,
     $core.String? category,
-    $core.String? inputSchemaJson,
-    $core.String? outputSchemaJson,
+    $core.String? inputSchema,
+    $core.String? outputSchema,
     RiskLevel? riskLevel,
     $core.String? version,
     $core.bool? requiresUserConsent,
+    $core.String? displayName,
+    $core.String? annotations,
   }) {
     final result = create();
-    if (id != null) result.id = id;
     if (name != null) result.name = name;
+    if (title != null) result.title = title;
     if (description != null) result.description = description;
     if (category != null) result.category = category;
-    if (inputSchemaJson != null) result.inputSchemaJson = inputSchemaJson;
-    if (outputSchemaJson != null) result.outputSchemaJson = outputSchemaJson;
+    if (inputSchema != null) result.inputSchema = inputSchema;
+    if (outputSchema != null) result.outputSchema = outputSchema;
     if (riskLevel != null) result.riskLevel = riskLevel;
     if (version != null) result.version = version;
     if (requiresUserConsent != null)
       result.requiresUserConsent = requiresUserConsent;
+    if (displayName != null) result.displayName = displayName;
+    if (annotations != null) result.annotations = annotations;
     return result;
   }
 
-  ServiceDescriptor._();
+  Tool._();
 
-  factory ServiceDescriptor.fromBuffer($core.List<$core.int> data,
+  factory Tool.fromBuffer($core.List<$core.int> data,
           [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
       create()..mergeFromBuffer(data, registry);
-  factory ServiceDescriptor.fromJson($core.String json,
+  factory Tool.fromJson($core.String json,
           [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
       create()..mergeFromJson(json, registry);
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      _omitMessageNames ? '' : 'ServiceDescriptor',
+      _omitMessageNames ? '' : 'Tool',
       package: const $pb.PackageName(
           _omitMessageNames ? '' : 'com.nebula.chat.external'),
       createEmptyInstance: create)
-    ..aOS(1, _omitFieldNames ? '' : 'id')
-    ..aOS(2, _omitFieldNames ? '' : 'name')
+    ..aOS(1, _omitFieldNames ? '' : 'name')
+    ..aOS(2, _omitFieldNames ? '' : 'title')
     ..aOS(3, _omitFieldNames ? '' : 'description')
     ..aOS(4, _omitFieldNames ? '' : 'category')
-    ..aOS(5, _omitFieldNames ? '' : 'inputSchemaJson')
-    ..aOS(6, _omitFieldNames ? '' : 'outputSchemaJson')
+    ..aOS(5, _omitFieldNames ? '' : 'inputSchema')
+    ..aOS(6, _omitFieldNames ? '' : 'outputSchema')
     ..aE<RiskLevel>(7, _omitFieldNames ? '' : 'riskLevel',
         enumValues: RiskLevel.values)
     ..aOS(8, _omitFieldNames ? '' : 'version')
     ..aOB(9, _omitFieldNames ? '' : 'requiresUserConsent')
+    ..aOS(10, _omitFieldNames ? '' : 'displayName')
+    ..aOS(11, _omitFieldNames ? '' : 'annotations')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  ServiceDescriptor clone() => deepCopy();
+  Tool clone() => deepCopy();
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  ServiceDescriptor copyWith(void Function(ServiceDescriptor) updates) =>
-      super.copyWith((message) => updates(message as ServiceDescriptor))
-          as ServiceDescriptor;
+  Tool copyWith(void Function(Tool) updates) =>
+      super.copyWith((message) => updates(message as Tool)) as Tool;
 
   @$core.override
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
-  static ServiceDescriptor create() => ServiceDescriptor._();
+  static Tool create() => Tool._();
   @$core.override
-  ServiceDescriptor createEmptyInstance() => create();
+  Tool createEmptyInstance() => create();
   @$core.pragma('dart2js:noInline')
-  static ServiceDescriptor getDefault() => _defaultInstance ??=
-      $pb.GeneratedMessage.$_defaultFor<ServiceDescriptor>(create);
-  static ServiceDescriptor? _defaultInstance;
+  static Tool getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Tool>(create);
+  static Tool? _defaultInstance;
 
   @$pb.TagNumber(1)
-  $core.String get id => $_getSZ(0);
+  $core.String get name => $_getSZ(0);
   @$pb.TagNumber(1)
-  set id($core.String value) => $_setString(0, value);
+  set name($core.String value) => $_setString(0, value);
   @$pb.TagNumber(1)
-  $core.bool hasId() => $_has(0);
+  $core.bool hasName() => $_has(0);
   @$pb.TagNumber(1)
-  void clearId() => $_clearField(1);
+  void clearName() => $_clearField(1);
 
   @$pb.TagNumber(2)
-  $core.String get name => $_getSZ(1);
+  $core.String get title => $_getSZ(1);
   @$pb.TagNumber(2)
-  set name($core.String value) => $_setString(1, value);
+  set title($core.String value) => $_setString(1, value);
   @$pb.TagNumber(2)
-  $core.bool hasName() => $_has(1);
+  $core.bool hasTitle() => $_has(1);
   @$pb.TagNumber(2)
-  void clearName() => $_clearField(2);
+  void clearTitle() => $_clearField(2);
 
   @$pb.TagNumber(3)
   $core.String get description => $_getSZ(2);
@@ -646,22 +560,22 @@ class ServiceDescriptor extends $pb.GeneratedMessage {
   void clearCategory() => $_clearField(4);
 
   @$pb.TagNumber(5)
-  $core.String get inputSchemaJson => $_getSZ(4);
+  $core.String get inputSchema => $_getSZ(4);
   @$pb.TagNumber(5)
-  set inputSchemaJson($core.String value) => $_setString(4, value);
+  set inputSchema($core.String value) => $_setString(4, value);
   @$pb.TagNumber(5)
-  $core.bool hasInputSchemaJson() => $_has(4);
+  $core.bool hasInputSchema() => $_has(4);
   @$pb.TagNumber(5)
-  void clearInputSchemaJson() => $_clearField(5);
+  void clearInputSchema() => $_clearField(5);
 
   @$pb.TagNumber(6)
-  $core.String get outputSchemaJson => $_getSZ(5);
+  $core.String get outputSchema => $_getSZ(5);
   @$pb.TagNumber(6)
-  set outputSchemaJson($core.String value) => $_setString(5, value);
+  set outputSchema($core.String value) => $_setString(5, value);
   @$pb.TagNumber(6)
-  $core.bool hasOutputSchemaJson() => $_has(5);
+  $core.bool hasOutputSchema() => $_has(5);
   @$pb.TagNumber(6)
-  void clearOutputSchemaJson() => $_clearField(6);
+  void clearOutputSchema() => $_clearField(6);
 
   @$pb.TagNumber(7)
   RiskLevel get riskLevel => $_getN(6);
@@ -689,62 +603,80 @@ class ServiceDescriptor extends $pb.GeneratedMessage {
   $core.bool hasRequiresUserConsent() => $_has(8);
   @$pb.TagNumber(9)
   void clearRequiresUserConsent() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  $core.String get displayName => $_getSZ(9);
+  @$pb.TagNumber(10)
+  set displayName($core.String value) => $_setString(9, value);
+  @$pb.TagNumber(10)
+  $core.bool hasDisplayName() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearDisplayName() => $_clearField(10);
+
+  @$pb.TagNumber(11)
+  $core.String get annotations => $_getSZ(10);
+  @$pb.TagNumber(11)
+  set annotations($core.String value) => $_setString(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasAnnotations() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearAnnotations() => $_clearField(11);
 }
 
-/// external/list_services 请求。
-class ListServicesRequest extends $pb.GeneratedMessage {
-  factory ListServicesRequest({
+/// external/tools/list 请求（MCP 对齐：tools/list）。
+class ListToolsRequest extends $pb.GeneratedMessage {
+  factory ListToolsRequest({
     $core.String? category,
     $core.bool? onlyAvailable,
-    $core.Iterable<$core.String>? ids,
+    $core.Iterable<$core.String>? names,
     $core.String? searchKeyword,
   }) {
     final result = create();
     if (category != null) result.category = category;
     if (onlyAvailable != null) result.onlyAvailable = onlyAvailable;
-    if (ids != null) result.ids.addAll(ids);
+    if (names != null) result.names.addAll(names);
     if (searchKeyword != null) result.searchKeyword = searchKeyword;
     return result;
   }
 
-  ListServicesRequest._();
+  ListToolsRequest._();
 
-  factory ListServicesRequest.fromBuffer($core.List<$core.int> data,
+  factory ListToolsRequest.fromBuffer($core.List<$core.int> data,
           [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
       create()..mergeFromBuffer(data, registry);
-  factory ListServicesRequest.fromJson($core.String json,
+  factory ListToolsRequest.fromJson($core.String json,
           [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
       create()..mergeFromJson(json, registry);
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      _omitMessageNames ? '' : 'ListServicesRequest',
+      _omitMessageNames ? '' : 'ListToolsRequest',
       package: const $pb.PackageName(
           _omitMessageNames ? '' : 'com.nebula.chat.external'),
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'category')
     ..aOB(2, _omitFieldNames ? '' : 'onlyAvailable')
-    ..pPS(3, _omitFieldNames ? '' : 'ids')
+    ..pPS(3, _omitFieldNames ? '' : 'names')
     ..aOS(4, _omitFieldNames ? '' : 'searchKeyword')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  ListServicesRequest clone() => deepCopy();
+  ListToolsRequest clone() => deepCopy();
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  ListServicesRequest copyWith(void Function(ListServicesRequest) updates) =>
-      super.copyWith((message) => updates(message as ListServicesRequest))
-          as ListServicesRequest;
+  ListToolsRequest copyWith(void Function(ListToolsRequest) updates) =>
+      super.copyWith((message) => updates(message as ListToolsRequest))
+          as ListToolsRequest;
 
   @$core.override
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
-  static ListServicesRequest create() => ListServicesRequest._();
+  static ListToolsRequest create() => ListToolsRequest._();
   @$core.override
-  ListServicesRequest createEmptyInstance() => create();
+  ListToolsRequest createEmptyInstance() => create();
   @$core.pragma('dart2js:noInline')
-  static ListServicesRequest getDefault() => _defaultInstance ??=
-      $pb.GeneratedMessage.$_defaultFor<ListServicesRequest>(create);
-  static ListServicesRequest? _defaultInstance;
+  static ListToolsRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ListToolsRequest>(create);
+  static ListToolsRequest? _defaultInstance;
 
   @$pb.TagNumber(1)
   $core.String get category => $_getSZ(0);
@@ -765,7 +697,7 @@ class ListServicesRequest extends $pb.GeneratedMessage {
   void clearOnlyAvailable() => $_clearField(2);
 
   @$pb.TagNumber(3)
-  $pb.PbList<$core.String> get ids => $_getList(2);
+  $pb.PbList<$core.String> get names => $_getList(2);
 
   @$pb.TagNumber(4)
   $core.String get searchKeyword => $_getSZ(3);
@@ -777,61 +709,63 @@ class ListServicesRequest extends $pb.GeneratedMessage {
   void clearSearchKeyword() => $_clearField(4);
 }
 
-/// external/list_services 响应。
-class ListServicesResponse extends $pb.GeneratedMessage {
-  factory ListServicesResponse({
-    $core.Iterable<ServiceDescriptor>? services,
+/// external/tools/list 响应（MCP 对齐：tools/list result）。
+class ListToolsResult extends $pb.GeneratedMessage {
+  factory ListToolsResult({
+    $core.Iterable<Tool>? tools,
     $fixnum.Int64? cacheTtlSeconds,
     $core.String? versionHash,
+    $core.String? nextCursor,
   }) {
     final result = create();
-    if (services != null) result.services.addAll(services);
+    if (tools != null) result.tools.addAll(tools);
     if (cacheTtlSeconds != null) result.cacheTtlSeconds = cacheTtlSeconds;
     if (versionHash != null) result.versionHash = versionHash;
+    if (nextCursor != null) result.nextCursor = nextCursor;
     return result;
   }
 
-  ListServicesResponse._();
+  ListToolsResult._();
 
-  factory ListServicesResponse.fromBuffer($core.List<$core.int> data,
+  factory ListToolsResult.fromBuffer($core.List<$core.int> data,
           [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
       create()..mergeFromBuffer(data, registry);
-  factory ListServicesResponse.fromJson($core.String json,
+  factory ListToolsResult.fromJson($core.String json,
           [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
       create()..mergeFromJson(json, registry);
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      _omitMessageNames ? '' : 'ListServicesResponse',
+      _omitMessageNames ? '' : 'ListToolsResult',
       package: const $pb.PackageName(
           _omitMessageNames ? '' : 'com.nebula.chat.external'),
       createEmptyInstance: create)
-    ..pPM<ServiceDescriptor>(1, _omitFieldNames ? '' : 'services',
-        subBuilder: ServiceDescriptor.create)
+    ..pPM<Tool>(1, _omitFieldNames ? '' : 'tools', subBuilder: Tool.create)
     ..aInt64(2, _omitFieldNames ? '' : 'cacheTtlSeconds')
     ..aOS(3, _omitFieldNames ? '' : 'versionHash')
+    ..aOS(4, _omitFieldNames ? '' : 'nextCursor')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  ListServicesResponse clone() => deepCopy();
+  ListToolsResult clone() => deepCopy();
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  ListServicesResponse copyWith(void Function(ListServicesResponse) updates) =>
-      super.copyWith((message) => updates(message as ListServicesResponse))
-          as ListServicesResponse;
+  ListToolsResult copyWith(void Function(ListToolsResult) updates) =>
+      super.copyWith((message) => updates(message as ListToolsResult))
+          as ListToolsResult;
 
   @$core.override
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
-  static ListServicesResponse create() => ListServicesResponse._();
+  static ListToolsResult create() => ListToolsResult._();
   @$core.override
-  ListServicesResponse createEmptyInstance() => create();
+  ListToolsResult createEmptyInstance() => create();
   @$core.pragma('dart2js:noInline')
-  static ListServicesResponse getDefault() => _defaultInstance ??=
-      $pb.GeneratedMessage.$_defaultFor<ListServicesResponse>(create);
-  static ListServicesResponse? _defaultInstance;
+  static ListToolsResult getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ListToolsResult>(create);
+  static ListToolsResult? _defaultInstance;
 
   @$pb.TagNumber(1)
-  $pb.PbList<ServiceDescriptor> get services => $_getList(0);
+  $pb.PbList<Tool> get tools => $_getList(0);
 
   @$pb.TagNumber(2)
   $fixnum.Int64 get cacheTtlSeconds => $_getI64(1);
@@ -850,121 +784,141 @@ class ListServicesResponse extends $pb.GeneratedMessage {
   $core.bool hasVersionHash() => $_has(2);
   @$pb.TagNumber(3)
   void clearVersionHash() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get nextCursor => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set nextCursor($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasNextCursor() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearNextCursor() => $_clearField(4);
 }
 
-/// external/call_service 请求。
-class CallServiceRequest extends $pb.GeneratedMessage {
-  factory CallServiceRequest({
-    $core.String? serviceId,
-    $core.String? paramsJson,
+/// external/tools/call 请求（MCP 对齐：tools/call）。
+class CallToolRequest extends $pb.GeneratedMessage {
+  factory CallToolRequest({
+    $core.String? name,
+    $core.String? arguments,
   }) {
     final result = create();
-    if (serviceId != null) result.serviceId = serviceId;
-    if (paramsJson != null) result.paramsJson = paramsJson;
+    if (name != null) result.name = name;
+    if (arguments != null) result.arguments = arguments;
     return result;
   }
 
-  CallServiceRequest._();
+  CallToolRequest._();
 
-  factory CallServiceRequest.fromBuffer($core.List<$core.int> data,
+  factory CallToolRequest.fromBuffer($core.List<$core.int> data,
           [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
       create()..mergeFromBuffer(data, registry);
-  factory CallServiceRequest.fromJson($core.String json,
+  factory CallToolRequest.fromJson($core.String json,
           [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
       create()..mergeFromJson(json, registry);
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      _omitMessageNames ? '' : 'CallServiceRequest',
+      _omitMessageNames ? '' : 'CallToolRequest',
       package: const $pb.PackageName(
           _omitMessageNames ? '' : 'com.nebula.chat.external'),
       createEmptyInstance: create)
-    ..aOS(1, _omitFieldNames ? '' : 'serviceId')
-    ..aOS(2, _omitFieldNames ? '' : 'paramsJson')
+    ..aOS(1, _omitFieldNames ? '' : 'name')
+    ..aOS(2, _omitFieldNames ? '' : 'arguments')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  CallServiceRequest clone() => deepCopy();
+  CallToolRequest clone() => deepCopy();
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  CallServiceRequest copyWith(void Function(CallServiceRequest) updates) =>
-      super.copyWith((message) => updates(message as CallServiceRequest))
-          as CallServiceRequest;
+  CallToolRequest copyWith(void Function(CallToolRequest) updates) =>
+      super.copyWith((message) => updates(message as CallToolRequest))
+          as CallToolRequest;
 
   @$core.override
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
-  static CallServiceRequest create() => CallServiceRequest._();
+  static CallToolRequest create() => CallToolRequest._();
   @$core.override
-  CallServiceRequest createEmptyInstance() => create();
+  CallToolRequest createEmptyInstance() => create();
   @$core.pragma('dart2js:noInline')
-  static CallServiceRequest getDefault() => _defaultInstance ??=
-      $pb.GeneratedMessage.$_defaultFor<CallServiceRequest>(create);
-  static CallServiceRequest? _defaultInstance;
+  static CallToolRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CallToolRequest>(create);
+  static CallToolRequest? _defaultInstance;
 
   @$pb.TagNumber(1)
-  $core.String get serviceId => $_getSZ(0);
+  $core.String get name => $_getSZ(0);
   @$pb.TagNumber(1)
-  set serviceId($core.String value) => $_setString(0, value);
+  set name($core.String value) => $_setString(0, value);
   @$pb.TagNumber(1)
-  $core.bool hasServiceId() => $_has(0);
+  $core.bool hasName() => $_has(0);
   @$pb.TagNumber(1)
-  void clearServiceId() => $_clearField(1);
+  void clearName() => $_clearField(1);
 
   @$pb.TagNumber(2)
-  $core.String get paramsJson => $_getSZ(1);
+  $core.String get arguments => $_getSZ(1);
   @$pb.TagNumber(2)
-  set paramsJson($core.String value) => $_setString(1, value);
+  set arguments($core.String value) => $_setString(1, value);
   @$pb.TagNumber(2)
-  $core.bool hasParamsJson() => $_has(1);
+  $core.bool hasArguments() => $_has(1);
   @$pb.TagNumber(2)
-  void clearParamsJson() => $_clearField(2);
+  void clearArguments() => $_clearField(2);
 }
 
-/// external/call_service 响应。
-class CallServiceResponse extends $pb.GeneratedMessage {
-  factory CallServiceResponse({
+/// external/tools/call 响应，语义完全对齐 MCP CallToolResult。
+class CallToolResult extends $pb.GeneratedMessage {
+  factory CallToolResult({
     $core.String? resultJson,
+    $core.Iterable<ParamIssue>? paramIssues,
+    $core.bool? isError,
+    $core.Iterable<Content>? content,
   }) {
     final result = create();
     if (resultJson != null) result.resultJson = resultJson;
+    if (paramIssues != null) result.paramIssues.addAll(paramIssues);
+    if (isError != null) result.isError = isError;
+    if (content != null) result.content.addAll(content);
     return result;
   }
 
-  CallServiceResponse._();
+  CallToolResult._();
 
-  factory CallServiceResponse.fromBuffer($core.List<$core.int> data,
+  factory CallToolResult.fromBuffer($core.List<$core.int> data,
           [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
       create()..mergeFromBuffer(data, registry);
-  factory CallServiceResponse.fromJson($core.String json,
+  factory CallToolResult.fromJson($core.String json,
           [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
       create()..mergeFromJson(json, registry);
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      _omitMessageNames ? '' : 'CallServiceResponse',
+      _omitMessageNames ? '' : 'CallToolResult',
       package: const $pb.PackageName(
           _omitMessageNames ? '' : 'com.nebula.chat.external'),
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'resultJson')
+    ..pPM<ParamIssue>(2, _omitFieldNames ? '' : 'paramIssues',
+        subBuilder: ParamIssue.create)
+    ..aOB(3, _omitFieldNames ? '' : 'isError')
+    ..pPM<Content>(4, _omitFieldNames ? '' : 'content',
+        subBuilder: Content.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  CallServiceResponse clone() => deepCopy();
+  CallToolResult clone() => deepCopy();
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  CallServiceResponse copyWith(void Function(CallServiceResponse) updates) =>
-      super.copyWith((message) => updates(message as CallServiceResponse))
-          as CallServiceResponse;
+  CallToolResult copyWith(void Function(CallToolResult) updates) =>
+      super.copyWith((message) => updates(message as CallToolResult))
+          as CallToolResult;
 
   @$core.override
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
-  static CallServiceResponse create() => CallServiceResponse._();
+  static CallToolResult create() => CallToolResult._();
   @$core.override
-  CallServiceResponse createEmptyInstance() => create();
+  CallToolResult createEmptyInstance() => create();
   @$core.pragma('dart2js:noInline')
-  static CallServiceResponse getDefault() => _defaultInstance ??=
-      $pb.GeneratedMessage.$_defaultFor<CallServiceResponse>(create);
-  static CallServiceResponse? _defaultInstance;
+  static CallToolResult getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CallToolResult>(create);
+  static CallToolResult? _defaultInstance;
 
   @$pb.TagNumber(1)
   $core.String get resultJson => $_getSZ(0);
@@ -974,6 +928,196 @@ class CallServiceResponse extends $pb.GeneratedMessage {
   $core.bool hasResultJson() => $_has(0);
   @$pb.TagNumber(1)
   void clearResultJson() => $_clearField(1);
+
+  /// 参数约束未满足时的结构化提示（如缺必填/类型不符/空值）。
+  /// 非空表示本次调用未真正执行外部上游，前端应据此引导用户补全参数，而非当作成功结果展示。
+  @$pb.TagNumber(2)
+  $pb.PbList<ParamIssue> get paramIssues => $_getList(1);
+
+  @$pb.TagNumber(3)
+  $core.bool get isError => $_getBF(2);
+  @$pb.TagNumber(3)
+  set isError($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasIsError() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearIsError() => $_clearField(3);
+
+  /// true 时 content 中应包含错误描述，false 为正常执行结果
+  @$pb.TagNumber(4)
+  $pb.PbList<Content> get content => $_getList(3);
+}
+
+/// MCP 对齐：工具调用返回的单个内容块，支持 text / image（resource 预留）。
+/// 对应 MCP TextContent / ImageContent，通过 type 字段区分。
+class Content extends $pb.GeneratedMessage {
+  factory Content({
+    $core.String? type,
+    $core.String? text,
+    $core.List<$core.int>? data,
+    $core.String? mimeType,
+  }) {
+    final result = create();
+    if (type != null) result.type = type;
+    if (text != null) result.text = text;
+    if (data != null) result.data = data;
+    if (mimeType != null) result.mimeType = mimeType;
+    return result;
+  }
+
+  Content._();
+
+  factory Content.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory Content.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Content',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.external'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'type')
+    ..aOS(2, _omitFieldNames ? '' : 'text')
+    ..a<$core.List<$core.int>>(
+        3, _omitFieldNames ? '' : 'data', $pb.PbFieldType.OY)
+    ..aOS(4, _omitFieldNames ? '' : 'mimeType')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Content clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Content copyWith(void Function(Content) updates) =>
+      super.copyWith((message) => updates(message as Content)) as Content;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static Content create() => Content._();
+  @$core.override
+  Content createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static Content getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Content>(create);
+  static Content? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get type => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set type($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasType() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearType() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get text => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set text($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasText() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearText() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.List<$core.int> get data => $_getN(2);
+  @$pb.TagNumber(3)
+  set data($core.List<$core.int> value) => $_setBytes(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasData() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearData() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get mimeType => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set mimeType($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasMimeType() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearMimeType() => $_clearField(4);
+}
+
+/// 单个参数约束问题（缺参/类型错/空值等），供前端程序化识别并引导用户补全。
+class ParamIssue extends $pb.GeneratedMessage {
+  factory ParamIssue({
+    $core.String? param,
+    $core.String? reason,
+    $core.String? hint,
+  }) {
+    final result = create();
+    if (param != null) result.param = param;
+    if (reason != null) result.reason = reason;
+    if (hint != null) result.hint = hint;
+    return result;
+  }
+
+  ParamIssue._();
+
+  factory ParamIssue.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ParamIssue.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ParamIssue',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'com.nebula.chat.external'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'param')
+    ..aOS(2, _omitFieldNames ? '' : 'reason')
+    ..aOS(3, _omitFieldNames ? '' : 'hint')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ParamIssue clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ParamIssue copyWith(void Function(ParamIssue) updates) =>
+      super.copyWith((message) => updates(message as ParamIssue)) as ParamIssue;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ParamIssue create() => ParamIssue._();
+  @$core.override
+  ParamIssue createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ParamIssue getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ParamIssue>(create);
+  static ParamIssue? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get param => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set param($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasParam() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearParam() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get reason => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set reason($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasReason() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearReason() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get hint => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set hint($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasHint() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearHint() => $_clearField(3);
 }
 
 const $core.bool _omitFieldNames =
