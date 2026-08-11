@@ -68,7 +68,10 @@ class _Body extends StatelessWidget {
       conversationId: conversationId,
     );
     final content = switch (state) {
-      SmartReplyModelLoading(:final stage) => _ModelLoadingBody(stage: stage),
+      SmartReplyModelLoading(:final stage) => _ModelLoadingBody(
+          stage: stage,
+          conversationId: conversationId,
+        ),
       SmartReplyReady(:final candidates, :final skipReason) => skipReason != null
           ? _SkipReasonRow(reason: skipReason)
           : _CandidateList(
@@ -335,13 +338,21 @@ class _SkipReasonRow extends StatelessWidget {
 /// Loading（spinner + 「AI 推理中...」）。b7 诚实终态：移除伪流式光标。
 /// 两阶段加载体（Task C2）：按 [ModelLoadStage] 差异化文案，spinner 暗色走
 /// auroraColors.aurora（与全栈级加载过渡派生一致）。
-class _ModelLoadingBody extends StatelessWidget {
+///
+/// OOM 分支（[ModelLoadStage.oomRetry]）附「重试」按钮：文案「内存不足，请
+/// 释放内存后重试」+ 点击 [SmartReplyNotifier.retry] 重新触发生成（原实现仅
+/// 文字提示且文案暗示自动重试，实则停在 Loading 态死等，见 UAT 01B-5）。
+class _ModelLoadingBody extends ConsumerWidget {
   final ModelLoadStage stage;
+  final String conversationId;
 
-  const _ModelLoadingBody({required this.stage});
+  const _ModelLoadingBody({
+    required this.stage,
+    required this.conversationId,
+  });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final textTheme = theme.textTheme;
     final scheme = theme.colorScheme;
@@ -357,7 +368,7 @@ class _ModelLoadingBody extends StatelessWidget {
       ModelLoadStage.loading => '模型加载中...',
       ModelLoadStage.warming => 'AI 推理中...',
       ModelLoadStage.switching => '切换模型中...',
-      ModelLoadStage.oomRetry => '内存不足，正在重试...',
+      ModelLoadStage.oomRetry => '内存不足，请释放内存后重试',
     };
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -377,6 +388,20 @@ class _ModelLoadingBody extends StatelessWidget {
             color: scheme.onSurfaceVariant,
           ),
         ),
+        if (stage == ModelLoadStage.oomRetry) ...[
+          AppSpacing.gapSm,
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: scheme.error,
+              padding: EdgeInsets.zero,
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: () =>
+                ref.read(smartReplyProvider(conversationId).notifier).retry(),
+            child: const Text('重试'),
+          ),
+        ],
       ],
     );
   }

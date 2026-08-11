@@ -108,6 +108,22 @@ class _MutableSmartReplyNotifier extends SmartReplyNotifier {
   }
 }
 
+/// 记录 retry 调用次数的假 Notifier（UAT 01B-5：验证 OOM 重试按钮触发 retry）。
+class _RetryTrackingNotifier extends SmartReplyNotifier {
+  _RetryTrackingNotifier(this._forced, super.conversationId);
+
+  final SmartReplyState _forced;
+  bool retried = false;
+
+  @override
+  SmartReplyState build() => _forced;
+
+  @override
+  void retry() {
+    retried = true;
+  }
+}
+
 const _kConversationId = 'c1';
 
 Widget _build(SmartReplyState state,
@@ -133,8 +149,8 @@ Widget _build(SmartReplyState state,
   );
 }
 
-/// 用可变 Notifier 构建 [SmartReplyContent]（用于 AnimatedSize 态切换断言）。
-Widget _buildNotifier(_MutableSmartReplyNotifier notifier,
+/// 用指定 Notifier 构建 [SmartReplyContent]（用于 AnimatedSize 态切换 / OOM 重试断言）。
+Widget _buildNotifier(SmartReplyNotifier notifier,
     {TextEditingController? inputController}) {
   return ProviderScope(
     overrides: [
@@ -263,6 +279,37 @@ void main() {
     );
     expect(find.text('AI 推理中...'), findsOneWidget);
     expect(find.text(_kAiTag), findsNothing);
+  });
+
+  testWidgets('Loading(oomRetry) → 显示 OOM 提示 + 重试按钮（UAT 01B-5）',
+      (tester) async {
+    await tester.pumpWidget(
+      _build(const SmartReplyModelLoading(
+        ModelLoadStage.oomRetry,
+        ReplyMode.inputPolish,
+      )),
+    );
+    expect(find.text('内存不足，请释放内存后重试'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '重试'), findsOneWidget);
+    expect(find.text(_kAiTag), findsNothing);
+  });
+
+  testWidgets('Loading(oomRetry) → 点击重试触发 retry 重新生成', (tester) async {
+    final notifier = _RetryTrackingNotifier(
+      const SmartReplyModelLoading(
+        ModelLoadStage.oomRetry,
+        ReplyMode.inputPolish,
+      ),
+      _kConversationId,
+    );
+    await tester.pumpWidget(_buildNotifier(notifier));
+    // 用固定帧 pump 而非 pumpAndSettle：Loading 态含无限旋转 spinner，
+    // pumpAndSettle 会因动画永不结束而超时。
+    await tester.pump();
+    await tester.tap(find.widgetWithText(TextButton, '重试'));
+    await tester.pump();
+    expect(notifier.retried, isTrue,
+        reason: '点击 OOM 重试按钮应触发 notifier.retry');
   });
 
   testWidgets('Ready → 候选卡片渲染 + 无伪流式光标（诚实终态 b7）', (tester) async {
