@@ -328,6 +328,15 @@ class AssistantService {
     // 工具调用 JSON（残缺或完整，但未被 parseToolCalls 正确解析）。
     // 仅匹配对象/键特征，避免误伤正文提到"工具"的普通回复。
     if (t.contains('{"tool') || t.contains('"tool"')) return true;
+    // 工具参数 key 打头（如 `query: Nebula 是什么？`）：弱模型把用户输入
+    // 或工具参数 key 当回复输出（BLOCKER-02 兜底，GBNF 失效时常见）。匹配
+    // 行首/文本开头的 `key:`（英文 key + 半角冒号）——正常中文回复以中文
+    // 开头、用全角冒号，不会命中。覆盖常见 NebulaService 参数名。
+    final paramKeyLead = RegExp(
+      r'^\s*(query|q|city|search|keyword|text|prompt|input|message)\s*[:：]',
+      caseSensitive: false,
+    );
+    if (paramKeyLead.hasMatch(t)) return true;
     // 残缺 JSON 键值对片段（如 `query:"Nebula"`、`"key": value`）：弱模型
     // 被截断/自由输出时遗留的工具 JSON 残片。用正则匹配 `key:` 后紧跟
     // 字符串/数组/对象的 JSON 结构特征；中文全角冒号（`：`）不匹配，
@@ -804,10 +813,15 @@ class AssistantService {
     // - 单服务：直接返回该 envelope（tool 枚举单一值，arguments 强制必填参数）。
     // - 多服务：用 [SchemaUnion] 组合各 envelope，模型选哪个分支就走哪个分支的
     //   参数约束（tool 经单值枚举自动固定为该服务）。
-    // - schemaUnsupported 的服务（inputSchema 含 array/ref 等）无法可靠 GBNF/
-    //   校验，跳过；全部跳过则返回 null（退化为非约束文本回复）。
+    // - inputSchemaUnsupported 的服务（inputSchema 含 array/ref 等）无法可靠
+    //   GBNF/校验，跳过；全部跳过则返回 null（退化为非约束文本回复）。
+    //   注意：必须用「仅 input」的 inputSchemaUnsupported 而非合并的
+    //   schemaUnsupported —— outputSchema 含 array（如 web_search 的 `items`）
+    //   不影响工具调用轮的 GBNF（该轮只约束 inputSchema 的 `arguments`），
+    //   若用 schemaUnsupported 会把这类服务错误排除，导致全程 GBNF 失效、
+    //   弱模型自由输出垃圾（BLOCKER-02，2026-08-11）。
     final usable = services
-        .where((s) => !s.schemaUnsupported)
+        .where((s) => !s.inputSchemaUnsupported)
         .toList(growable: false);
     if (usable.isEmpty) return null;
 

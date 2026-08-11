@@ -66,6 +66,15 @@ class NebulaService extends Skill {
   /// 输入/输出 schema 是否含本客户端不支持的特性（已回落非结构化）。
   final bool schemaUnsupported;
 
+  /// 仅输入 schema 是否含本客户端不支持的特性（array/ref/oneOf 等）。
+  ///
+  /// 与 [schemaUnsupported] 的差异：后者混入 outputSchema 的 unsupported 判定。
+  /// GBNF 约束工具调用轮只用 **inputSchema**（`arguments` 字段），因此输出
+  /// schema 含 array（如 web_search 的 `items`）不应排除该服务进入工具调用
+  /// GBNF —— 否则像 web_search 这类「outputSchema 含 array 但 inputSchema 干净」
+  /// 的服务会全程失去 GBNF 约束，弱模型自由输出产生垃圾（BLOCKER-02）。
+  final bool inputSchemaUnsupported;
+
   /// Skill 唯一 id（命名空间铁律：`svc_` 前缀）。
   @override
   String get id => skillId;
@@ -97,6 +106,7 @@ class NebulaService extends Skill {
     required SchemaSchema inputSchema,
     required SchemaSchema outputSchema,
     this.schemaUnsupported = false,
+    this.inputSchemaUnsupported = false,
   }) : _repo = repo,
        _inputSchema = inputSchema,
        _outputSchema = outputSchema;
@@ -120,6 +130,7 @@ class NebulaService extends Skill {
       inputSchema: input.node,
       outputSchema: output.node,
       schemaUnsupported: input.unsupported || output.unsupported,
+      inputSchemaUnsupported: input.unsupported,
     );
   }
 

@@ -582,6 +582,49 @@ void main() {
         reason: '残缺工具 JSON 不应直接当作最终回复，应重试后输出正常回答');
   });
 
+  // UAT 02-2 BLOCKER-02 兜底：GBNF 失效时弱模型把用户输入当工具参数 key 输出
+  // （`query: Nebula 是什么？`），paramKeyLead 检测应拦截而非当收敛文本 yield。
+  test('ReAct 垃圾收敛过滤：工具参数 key 打头不当作最终回复（BLOCKER-02 兜底）',
+      () async {
+    final repo = _FakeRepo()..descriptors = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: {'query': 'Nebula'}),
+    ]);
+    final runtime = _FakeRuntime([
+      // 轮0：真实工具调用 → 回填 tool:web_search
+      Stream<String>.fromIterable(
+          ['{"tool":"web_search","arguments":{"query":"Nebula"}}']),
+      // 轮1：模型输出工具参数 key 打头（垃圾收敛）→ 应过滤重试
+      Stream<String>.fromIterable(['query: Nebula 是什么？']),
+      // 轮2：正常文本回复 → 收敛
+      Stream<String>.fromIterable(['Nebula 是宇宙中的气体尘埃云。']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    final result = await service.processMessage('搜索Nebula');
+    expect(result, 'Nebula 是宇宙中的气体尘埃云。',
+        reason: '工具参数 key 打头的输出不应直接当作最终回复，应重试后输出正常回答');
+  });
+
   // 纯文本对话（无工具结果回填）时模型输出自然语言，不应被垃圾检测误伤。
   test('ReAct 垃圾收敛过滤：无工具回填时自然语言回复不误伤', () async {
     final repo = _FakeRepo()..descriptors = [_descriptor()];
@@ -614,6 +657,70 @@ void main() {
     final result = await service.processMessage('你好');
     expect(result, '你好，我是你的 AI 助手。',
         reason: '纯文本对话不应被垃圾收敛检测误伤');
+  });
+
+  // UAT 02-1/02-2 BLOCKER-02 回归：web_search 的 outputSchema 含 array（items）
+  // 会被 schemaUnsupported 标记，但 GBNF 约束工具调用轮只用 inputSchema
+  // （arguments 字段）。修复前 _buildToolCallSchema 用合并的 schemaUnsupported
+  // 把 web_search 排除 → 首轮 outputSchema=null（grammar=false）→ 弱模型失控
+  // 输出 `query: Nebula 是什么？` 垃圾。修复后用 inputSchemaUnsupported 过滤，
+  // web_search（inputSchema 干净）应能进入 GBNF（首轮 outputSchema 非 null）。
+  test('ReAct BLOCKER-02：outputSchema 含 array 的服务仍获得工具调用 GBNF 约束',
+      () async {
+    // web_search 真实 outputSchema 含 items array；inputSchema 干净（query 必填）。
+    final searchWithArrayOutput = ServiceDescriptor(
+      id: 'web_search',
+      name: '网页搜索',
+      description: '搜索互联网',
+      category: 'search',
+      inputSchemaJson:
+          '{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}',
+      outputSchemaJson:
+          '{"type":"object","properties":{"formatted":{"type":"string"},'
+          '"items":{"type":"array","items":{"type":"object","properties":'
+          '{"title":{"type":"string"},"snippet":{"type":"string"},"url":{"type":"string"}}}}}}',
+      riskLevel: RiskLevel.LOW,
+      version: '1.0.0',
+      requiresUserConsent: false,
+    );
+    final repo = _FakeRepo()..descriptors = [searchWithArrayOutput];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: {'query': 'Nebula'}),
+    ]);
+    final runtime = _SchemaRecordingRuntime([
+      // 轮0：工具调用 → 应带 GBNF（outputSchema 非 null）
+      Stream<String>.fromIterable(
+          ['{"tool":"web_search","arguments":{"query":"Nebula"}}']),
+      // 轮1：正常文本收敛
+      Stream<String>.fromIterable(['Nebula 是宇宙中的气体尘埃云。']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    final result = await service.processMessage('搜索Nebula');
+    expect(result, 'Nebula 是宇宙中的气体尘埃云。');
+    // 关键断言：outputSchema 含 array 的服务，首轮仍须注入工具调用 GBNF。
+    expect(runtime.schemas.first, isNotNull,
+        reason: 'BLOCKER-02：outputSchema 含 array 不应排除 web_search 的 GBNF 约束');
+    expect(repo.callServiceCount, greaterThan(0), reason: 'web_search 应被调用');
   });
 
   // 方案 A（通用 prompt 引导）：注入工具清单的 system 消息须含通用引导规则，
