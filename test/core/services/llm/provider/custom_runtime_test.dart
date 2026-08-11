@@ -197,6 +197,57 @@ void main() {
       expect(true, isTrue); // cancel 幂等且不抛错
     });
 
+    // Phase 10 原生 fc（10-A）：setTools 注入工具后，generate 请求体应含 tools。
+    test('setTools 后 generate 应写 tools 进请求体（原生 fc）', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {
+            'choices': [
+              {'message': {'role': 'assistant', 'content': '{}'}},
+            ],
+          },
+        ),
+      );
+      final runtime = CustomRuntime(config, dio: buildTestDio(adapter));
+      runtime.setTools(const [
+        {
+          'type': 'function',
+          'function': {
+            'name': 'web_search',
+            'description': '搜索',
+            'parameters': {'type': 'object'},
+          },
+        },
+      ]);
+      await runtime
+          .generate(messages: const [ChatMessage(role: 'user', content: 'x')])
+          .toList();
+      final tools = adapter.lastBody!['tools'] as List<dynamic>;
+      expect(tools, hasLength(1));
+      final fn = tools.first as Map<String, dynamic>;
+      expect((fn['function'] as Map<String, dynamic>)['name'], 'web_search');
+    });
+
+    test('未 setTools 时 generate 请求体不应含 tools', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {
+            'choices': [
+              {'message': {'role': 'assistant', 'content': 'hi'}},
+            ],
+          },
+        ),
+      );
+      final runtime = CustomRuntime(config, dio: buildTestDio(adapter));
+      await runtime
+          .generate(messages: const [ChatMessage(role: 'user', content: 'x')])
+          .toList();
+      expect(adapter.lastBody!.containsKey('tools'), isFalse,
+          reason: '未注入工具时不应写 tools 字段');
+    });
+
     test('releaseResources 应关闭 Dio 连接池（完全释放方案 A）', () async {
       // 释放后 Dio 已 close，再次 generate 应抛错（连接池不可用），验证资源被释放。
       final closed = FakeDioAdapter(handler: (_) async => null);

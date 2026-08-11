@@ -21,6 +21,10 @@ class CustomRuntime extends LlmRuntime {
   final CancelToken _cancelToken = CancelToken();
   final bool _supportsStructuredOutput;
 
+  /// 当前轮原生工具定义（Phase 10 原生 fc，经 [setTools] 注入）。
+  /// 状态性：ReAct 循环串行调用，非重入安全。
+  List<Map<String, dynamic>> _tools = const [];
+
   CustomRuntime(
     this._config, {
     Dio? dio,
@@ -57,6 +61,11 @@ class CustomRuntime extends LlmRuntime {
         },
       };
     }
+    // Phase 10 原生 fc：setTools 注入的工具定义非空时写入 `tools`，让云端
+    // 模型输出原生 `tool_calls[]`（OpenAI 支持 response_format + tools 并存）。
+    if (_tools.isNotEmpty) {
+      body['tools'] = _tools;
+    }
 
     final response = await _dio.post<Map<String, dynamic>>(
       endpoint,
@@ -81,6 +90,11 @@ class CustomRuntime extends LlmRuntime {
     if (!_cancelToken.isCancelled) {
       _cancelToken.cancel('CustomRuntime cancelled');
     }
+  }
+
+  @override
+  void setTools(List<Map<String, dynamic>> tools) {
+    _tools = List<Map<String, dynamic>>.unmodifiable(tools);
   }
 
   @override

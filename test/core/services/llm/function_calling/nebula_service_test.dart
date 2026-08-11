@@ -57,6 +57,11 @@ SkillContext _ctx() => SkillContext(
 
 class _NoopLlmRuntime implements LlmRuntime {
   @override
+  void setTools(List<Map<String, dynamic>> tools) {
+    // 本地弱模型 no-op：忽略 tools 走 GBNF（Phase 10 原生 fc 仅云端生效）。
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

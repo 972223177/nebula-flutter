@@ -261,5 +261,9 @@ class _FakeCloudRuntime implements LlmRuntime {
   @override
   bool get isLocal => false;
   @override
+  void setTools(List<Map<String, dynamic>> tools) {
+    // 云端 runtime 记录 tools（原生 fc），供断言。
+  }
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

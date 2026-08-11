@@ -123,6 +123,18 @@ abstract class LlmRuntime {
   /// 取消当前进行中的生成（停止底层订阅/关闭流）。
   void cancel();
 
+  /// 设置下一次 [generate] 可用的原生工具定义（Phase 10 原生 fc）。
+  ///
+  /// 云端 runtime（[CustomRuntime]/[AnthropicRuntime]）覆写以把 [tools] 写入
+  /// 请求体 `tools` 字段，使模型输出原生 `tool_calls[]`/`tool_use[]`；本地
+  /// runtime（[LlamadartRuntime]）默认 no-op（忽略 tools，走 prompt+GBNF）。
+  ///
+  /// [tools] 为 provider 原生工具定义（`Map` 列表，如 OpenAI function 定义 /
+  /// Anthropic tool 定义）；空列表表示无工具。**状态性**：ReAct 循环串行
+  /// 调用（每轮 generate 前设置当前轮选中的工具），非重入场景安全
+  /// （见 [LlamadartRuntime.generate] 非重入注释）。
+  void setTools(List<Map<String, dynamic>> tools) {}
+
   /// 是否支持 Agent 规划能力（弱模型恒 false，云端强模型可 override）。
   bool get supportsPlanning => false;
 

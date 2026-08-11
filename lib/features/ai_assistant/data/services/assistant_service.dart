@@ -471,6 +471,12 @@ class AssistantService {
       //    取消检查：generate 调用前再检查一次，避免首个 chunk 到达前无法取消。
       cancelToken?.throwIfCanceled();
       final callSchema = _buildToolCallSchema(selected);
+      // Phase 10 原生 fc（10-A）：把当前轮选中的工具定义注入 runtime（每轮
+      // selected 可能变，循环内每次 generate 前设置）。云端 runtime（Custom/
+      // Anthropic）经 setTools 把原生 tools 写进请求体，使模型输出原生
+      // tool_calls[]/tool_use[]；本地 LlamadartRuntime 默认 no-op 忽略（走 GBNF）。
+      // toolDefs 对云端 adapter（OpenAi/AnthropicToolAdapter）即原生 tools 格式。
+      runtime.setTools(toolDefs);
       // Phase C 判别式：全程用判别式双态 schema（type:finish/action）做 GBNF
       // 约束，收敛轮也有结构约束。旧实现 `hasToolResult ? null`（收敛轮
       // outputSchema=null / grammar=false）导致弱模型自由输出垃圾

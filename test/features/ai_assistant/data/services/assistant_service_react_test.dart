@@ -122,6 +122,11 @@ class _FakeRuntime implements LlmRuntime {
   bool get isLocal => true;
 
   @override
+  void setTools(List<Map<String, dynamic>> tools) {
+    // 本地弱模型 no-op：忽略 tools 走 GBNF（Phase 10 原生 fc 仅云端生效）。
+  }
+
+  @override
   Stream<String> generate({
     required List<ChatMessage> messages,
     SchemaNode? outputSchema,
@@ -971,6 +976,11 @@ class _SchemaRecordingRuntime implements LlmRuntime {
   bool get isLocal => true;
 
   @override
+  void setTools(List<Map<String, dynamic>> tools) {
+    // 本地弱模型 no-op：忽略 tools 走 GBNF（Phase 10 原生 fc 仅云端生效）。
+  }
+
+  @override
   Stream<String> generate({
     required List<ChatMessage> messages,
     SchemaNode? outputSchema,
@@ -998,6 +1008,11 @@ class _MessageRecordingRuntime implements LlmRuntime {
 
   @override
   bool get isLocal => true;
+
+  @override
+  void setTools(List<Map<String, dynamic>> tools) {
+    // 本地弱模型 no-op：忽略 tools 走 GBNF（Phase 10 原生 fc 仅云端生效）。
+  }
 
   @override
   Stream<String> generate({

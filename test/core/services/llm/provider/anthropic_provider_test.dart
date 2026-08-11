@@ -142,5 +142,63 @@ void main() {
       final tools = adapter.lastBody!['tools'] as List<dynamic>;
       expect(tools, isNotEmpty);
     });
+
+    // Phase 10 原生 fc（10-A）：setTools 注入的工具优先于 outputSchema 单一 tool。
+    test('setTools 后 generate 应写 _tools 进请求体（原生 fc）', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {'content': <dynamic>[]},
+        ),
+      );
+      final runtime = AnthropicRuntime(config, dio: buildTestDio(adapter));
+      runtime.setTools(const [
+        {'name': 'web_search', 'input_schema': {'type': 'object'}},
+        {'name': 'weather', 'input_schema': {'type': 'object'}},
+      ]);
+      await runtime
+          .generate(
+            messages: const [ChatMessage(role: 'user', content: 'x')],
+            outputSchema: const SchemaObject(properties: {}),
+          )
+          .toList();
+      final tools = adapter.lastBody!['tools'] as List<dynamic>;
+      expect(tools, hasLength(2), reason: 'setTools 注入 2 个工具应全部写入');
+      // 不再回退到单一 structured_output 占位（避免双重 tool 冲突）。
+      expect(
+        tools.map((t) => (t as Map<String, dynamic>)['name']),
+        isNot(contains('structured_output')),
+      );
+    });
+
+    // Phase 10 原生 fc（10-A）：tool_use 块应被 yield（文本承载结构化供 adapter 反解析）。
+    test('generate 遇 tool_use 块应 yield 其 JSON', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {
+            'content': [
+              {
+                'type': 'tool_use',
+                'id': 'toolu_01',
+                'name': 'web_search',
+                'input': {'query': 'AI'},
+              },
+            ],
+          },
+        ),
+      );
+      final runtime = AnthropicRuntime(config, dio: buildTestDio(adapter));
+      final chunks = await runtime
+          .generate(
+            messages: const [ChatMessage(role: 'user', content: 'x')],
+          )
+          .toList();
+      expect(chunks, isNotEmpty);
+      final joined = chunks.join();
+      expect(joined, contains('tool_use'));
+      expect(joined, contains('web_search'));
+      expect(joined, contains('toolu_01'));
+    });
   });
 }

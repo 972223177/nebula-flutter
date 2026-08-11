@@ -8,6 +8,8 @@
 /// 本文件为纯 Dart，仅封装 HTTP，**不引 AgentTracer**（D1 安全红线）。
 library;
 
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
@@ -18,6 +20,10 @@ class AnthropicRuntime extends LlmRuntime {
   final ProviderConfig _config;
   final Dio _dio;
   final CancelToken _cancelToken = CancelToken();
+
+  /// 当前轮原生工具定义（Phase 10 原生 fc，经 [setTools] 注入）。
+  /// 状态性：ReAct 循环串行调用，非重入安全。
+  List<Map<String, dynamic>> _tools = const [];
 
   AnthropicRuntime(this._config, {Dio? dio}) : _dio = dio ?? Dio();
 
@@ -42,8 +48,13 @@ class AnthropicRuntime extends LlmRuntime {
           .map((m) => {'role': m.role, 'content': m.content})
           .toList(),
     };
-    // tool use 初版：outputSchema 非空时映射为单一 tool（确保契约可用）。
-    if (outputSchema != null) {
+    // Phase 10 原生 fc：setTools 注入的 `_tools` 非空时优先写 `_tools`（真正的
+    // 多工具），不再把 outputSchema 映射为单一 `structured_output`（避免双重 tool
+    // 冲突）。outputSchema 契约仍由上层（ReAct 判别式）经 tool 的 input_schema 约束。
+    if (_tools.isNotEmpty) {
+      body['tools'] = _tools;
+    } else if (outputSchema != null) {
+      // tool use 初版：无 setTools 时 outputSchema 非空映射为单一 tool（契约可用）。
       body['tools'] = [
         {
           'name': 'structured_output',
@@ -69,7 +80,15 @@ class AnthropicRuntime extends LlmRuntime {
     if (data == null) return;
     final content = data['content'] as List<dynamic>? ?? const [];
     for (final block in content) {
-      if (block is Map<String, dynamic> && block['type'] == 'text') {
+      if (block is! Map<String, dynamic>) continue;
+      // Phase 10 原生 fc：tool_use 块序列化为文本流（文本承载结构化，供 adapter
+      // jsonDecode 反解析 `tool_use[]`）。
+      if (block['type'] == 'tool_use') {
+        final toolUse = jsonEncode(block);
+        yield toolUse;
+        continue;
+      }
+      if (block['type'] == 'text') {
         final text = block['text'];
         if (text is String && text.isNotEmpty) {
           yield text;
@@ -83,6 +102,11 @@ class AnthropicRuntime extends LlmRuntime {
     if (!_cancelToken.isCancelled) {
       _cancelToken.cancel('AnthropicRuntime cancelled');
     }
+  }
+
+  @override
+  void setTools(List<Map<String, dynamic>> tools) {
+    _tools = List<Map<String, dynamic>>.unmodifiable(tools);
   }
 
   @override
