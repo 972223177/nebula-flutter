@@ -45,7 +45,14 @@ class LocalToolAdapter implements LLMToolAdapter {
         ..writeln('- ${s.serviceId}: ${s.description}')
         ..writeln('  input_schema: ${jsonEncode(s.inputSchema.toJsonSchema())}');
     }
-    buf.writeln('如需调用工具，请输出 JSON：{"tool":"<id>","arguments":{...}}');
+    // Phase C 判别式：提示模型输出 `{"type":"finish","text":"..."}`（最终回答）
+    // 或 `{"type":"action","tool":"<id>","arguments":{...}}`（调用工具）。
+    // 由 GBNF（判别式 union schema）约束格式；非法输出会被判 ReActInvalid 重试。
+    buf.writeln(
+      '请输出如下 JSON 之一：\n'
+      '- 若已得到答案：{"type":"finish","text":"<最终回答>"}\n'
+      '- 若需调用工具：{"type":"action","tool":"<id>","arguments":{...}}',
+    );
     return buf.toString();
   }
 
@@ -61,7 +68,7 @@ class LocalToolAdapter implements LLMToolAdapter {
     return _parseToolCallsFromText(buffer.toString());
   }
 
-  /// 从约定 JSON 标记解析工具调用。
+  /// 从约定 JSON 标记解析工具调用（兼容旧格式 `{"tool":...}`）。
   static List<ToolCall> _parseToolCallsFromText(String text) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return const [];
@@ -80,6 +87,53 @@ class LocalToolAdapter implements LLMToolAdapter {
       }
     } catch (_) {/* 非约定 JSON → 空 */}
     return const [];
+  }
+
+  @override
+  Future<ReActStep> parseReActStep(
+    Stream<String> response, {
+    required SchemaNode outputSchema,
+  }) async {
+    final buffer = StringBuffer();
+    await for (final chunk in response) {
+      buffer.write(chunk);
+    }
+    return _parseReActStepFromText(buffer.toString(), outputSchema);
+  }
+
+  /// 判别式单轮解析（Phase C，LangChain AgentFinish/AgentAction 对齐）。
+  ///
+  /// 用 [SchemaParser.parse] 按判别式 union schema（`type:finish/action`）
+  /// 校验输出：
+  /// - `type:action` 且 `tool`/`arguments` 通过 [outputSchema] 校验 →
+  ///   [ReActAction]（含解析出的工具调用）；arguments 缺必填 → 校验失败 →
+  ///   [ReActInvalid]（根治"空参调用"）。
+  /// - `type:finish` → [ReActFinish]（收敛）。
+  /// - 非法 JSON / 缺 `type` / 校验失败 → [ReActInvalid]，由调用方回填引导
+  ///   重试而非当作收敛产出（根治"垃圾文本泄漏 UI"，替代 `_isGarbageConvergence`
+  ///   正则补丁）。
+  static ReActStep _parseReActStepFromText(String text, SchemaNode outputSchema) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return const ReActInvalid('空输出');
+    final parsed = SchemaParser.parse(trimmed, outputSchema);
+    if (parsed == null) return const ReActInvalid('非法 JSON 或校验失败');
+    switch (parsed['type']) {
+      case 'finish':
+        // 判别式提取 `text` 字段（而非完整 JSON），供收敛轮 yield。
+        return ReActFinish(parsed['text'] as String?);
+      case 'action':
+        final args = parsed['arguments'];
+        return ReActAction([
+          ToolCall(
+            name: parsed['tool'] as String,
+            arguments: args is Map
+                ? Map<String, dynamic>.from(args)
+                : <String, dynamic>{},
+          ),
+        ]);
+      default:
+        return const ReActInvalid('未知 type');
+    }
   }
 
   @override

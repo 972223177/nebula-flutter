@@ -131,10 +131,11 @@ class FakeLlmRuntime extends LlmRuntime {
     double temp = 0.3,
     double penalty = 1.2,
   }) async* {
+    // Phase C 判别式：输出 `{"type":"finish","text":...}` 供判别式解析收敛。
     await Future<void>.delayed(const Duration(milliseconds: 80));
-    yield '你好';
+    yield '{"type":"finish","text":"你好';
     await Future<void>.delayed(const Duration(milliseconds: 120));
-    yield '，世界';
+    yield '，世界"}';
   }
 }
 

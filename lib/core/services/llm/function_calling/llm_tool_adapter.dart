@@ -19,8 +19,41 @@ import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
 
+/// ReAct 单轮解析结果（LangChain AgentAction/AgentFinish 对齐，Phase C）。
+///
+/// - [ReActFinish]：模型声明最终回答（收敛）。最终文本用流收集的原文
+///   （assistant_service 的 `text` 变量），不在此携带。
+/// - [ReActAction]：模型声明调用工具（携带解析出的 [ToolCall]）。
+/// - [ReActInvalid]：输出无法解析/不合法（非约定 JSON / 缺 type），由调用方
+///   回填引导重试，而非当作收敛产出（根治垃圾文本泄漏 UI，替代正则补丁）。
+sealed class ReActStep {
+  const ReActStep();
+}
+
+/// 收敛：模型给出最终回答。
+class ReActFinish extends ReActStep {
+  const ReActFinish([this.text]);
+  /// 判别式 `{"type":"finish","text":"..."}` 提取的最终回答文本。
+  /// 为 null 时由调用方用流收集的原文（默认实现/云端原生）。
+  final String? text;
+}
+
+/// 工具调用：模型请求调用一个或多个工具。
+class ReActAction extends ReActStep {
+  const ReActAction(this.calls);
+  final List<ToolCall> calls;
+}
+
+/// 非法输出：无法解析为约定 JSON / 判别分支不明确。
+class ReActInvalid extends ReActStep {
+  const ReActInvalid([this.reason = '']);
+  final String reason;
+}
+
 /// 工具适配器抽象。
 abstract class LLMToolAdapter {
+  const LLMToolAdapter();
+
   /// 把服务列表转为本 provider 的工具定义格式。
   List<Map<String, dynamic>> toProviderTools(List<NebulaService> services);
 
@@ -29,6 +62,21 @@ abstract class LLMToolAdapter {
     Stream<String> response, {
     required SchemaNode outputSchema,
   });
+
+  /// 解析单轮 ReAct 输出为判别式步骤（Phase C）。
+  ///
+  /// 默认实现回退到 [parseToolCalls]：空 → [ReActFinish]（收敛），非空 →
+  /// [ReActAction]。云端原生 function calling 适配（OpenAI/Anthropic）沿用默认。
+  /// 本地（[LocalToolAdapter]）覆写为判别式解析：用 `outputSchema`（判别式
+  /// `type:finish/action` union）经 [SchemaParser] 判别 finish/action/invalid，
+  /// 使收敛轮也有 GBNF 结构约束、垃圾输出归为 [ReActInvalid] 而非泄漏。
+  Future<ReActStep> parseReActStep(
+    Stream<String> response, {
+    required SchemaNode outputSchema,
+  }) async {
+    final calls = await parseToolCalls(response, outputSchema: outputSchema);
+    return calls.isEmpty ? const ReActFinish() : ReActAction(calls);
+  }
 
   /// 把工具结果序列化为 [ToolResultMessage]（回填 ChatMessage）。
   ToolResultMessage formatToolResult(ToolCall call, ToolResult result);

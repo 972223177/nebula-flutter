@@ -19,7 +19,7 @@ import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
 
 /// Anthropic tool_use 适配器。
-class AnthropicToolAdapter implements LLMToolAdapter {
+class AnthropicToolAdapter extends LLMToolAdapter {
   const AnthropicToolAdapter();
 
   @override

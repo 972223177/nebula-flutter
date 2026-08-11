@@ -10,6 +10,7 @@ import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/tool_selector.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_model_controller.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/rag/context_window_manager.dart';
@@ -197,44 +198,6 @@ class AssistantService {
           .join(' ');
     }
     return output?.toString() ?? '';
-  }
-
-  /// 是否把 [text] 判定为「垃圾收敛文本」（UAT 02-1/02-2 BLOCKER-01/04）。
-  ///
-  /// 本地弱模型在工具结果回填后（`outputSchema=null`、无 GBNF 约束）自由输出，
-  /// 有时不生成最终回答，而是复述工具结果消息（`tool:weather result=...`）或
-  /// 输出残缺/完整工具 JSON（`query:"Nebula"`、`{"tool":...}`）。这些都会被
-  /// [LLMToolAdapter.parseToolCalls] 解析为空 tool_calls，若直接当作收敛文本
-  /// `yield` 给 UI，用户会看到垃圾内容。此函数保守识别这些工具协议特征，
-  /// 避免误伤正常文本回复：
-  /// - `tool:<id> result=...`：复述工具结果回填消息
-  /// - 含 `{"tool"` / `"tool"`：输出（残缺/完整）工具调用 JSON
-  ///
-  /// 命中时由 ReAct 回填引导让模型重新组织最终回答，而非当作收敛产出。
-  static bool _isGarbageConvergence(String text) {
-    final t = text.trim();
-    if (t.isEmpty) return true;
-    // 工具结果回填消息复述：`tool:<serviceId> result=...`
-    if (t.startsWith('tool:')) return true;
-    // 工具调用 JSON（残缺或完整，但未被 parseToolCalls 正确解析）。
-    // 仅匹配对象/键特征，避免误伤正文提到"工具"的普通回复。
-    if (t.contains('{"tool') || t.contains('"tool"')) return true;
-    // 工具参数 key 打头（如 `query: Nebula 是什么？`）：弱模型把用户输入
-    // 或工具参数 key 当回复输出（BLOCKER-02 兜底，GBNF 失效时常见）。匹配
-    // 行首/文本开头的 `key:`（英文 key + 半角冒号）——正常中文回复以中文
-    // 开头、用全角冒号，不会命中。覆盖常见 NebulaService 参数名。
-    final paramKeyLead = RegExp(
-      r'^\s*(query|q|city|search|keyword|text|prompt|input|message)\s*[:：]',
-      caseSensitive: false,
-    );
-    if (paramKeyLead.hasMatch(t)) return true;
-    // 残缺 JSON 键值对片段（如 `query:"Nebula"`、`"key": value`）：弱模型
-    // 被截断/自由输出时遗留的工具 JSON 残片。用正则匹配 `key:` 后紧跟
-    // 字符串/数组/对象的 JSON 结构特征；中文全角冒号（`：`）不匹配，
-    // 降低误伤自然语言回复。
-    final jsonKeyVal = RegExp(r'[A-Za-z_][\w]*\s*:\s*["\[{]');
-    if (jsonKeyVal.hasMatch(t)) return true;
-    return false;
   }
 
   /// ReAct 是否已装配（toolProvider 或 getter 存在）——供 AssistantChatSkill
@@ -502,55 +465,55 @@ class AssistantService {
       //    取消检查：generate 调用前再检查一次，避免首个 chunk 到达前无法取消。
       cancelToken?.throwIfCanceled();
       final callSchema = _buildToolCallSchema(selected);
-      // 关键：仅首轮（尚无工具结果回填）用 GBNF 强约束输出工具调用 JSON。
-      // 一旦任一工具结果（content 以 `tool:` 开头）已回填，后续轮次模型须能
-      // 自由输出最终文本回复收敛——若每轮都注入 `{"tool":...,"arguments":...}`
-      // 的硬 grammar（本地 LlamadartRuntime 转 GBNF 注入采样层），模型被强制
-      // 永远输出工具调用、无法产出文本，即使外部服务调用成功也会跑满
-      // [reactMaxTurns] 上限并回滚为「（已达到工具调用上限，未收敛）」。
-      final hasToolResult = messages.any((m) => m.content.startsWith('tool:'));
+      // Phase C 判别式：全程用判别式双态 schema（type:finish/action）做 GBNF
+      // 约束，收敛轮也有结构约束。旧实现 `hasToolResult ? null`（收敛轮
+      // outputSchema=null / grammar=false）导致弱模型自由输出垃圾
+      // （`tool:weather result=...`/`query:...`），现由 finish 分支约束模型输出
+      // `{"type":"finish","text":"..."}`，根治垃圾泄漏（BLOCKER-01/04）。
       final stream = runtime.generate(
         messages: messages,
-        outputSchema: hasToolResult ? null : callSchema,
+        outputSchema: callSchema,
         temp: 0.3,
         maxTokens: 256,
       );
 
-      // 3. 流式收集：逐 chunk 累积（供 parseToolCalls 判断），同时每 chunk 检查
-      //    取消（流式打字期间可 stopGeneration）。
+      // 3. 流式收集：逐 chunk 累积（供解析判断），同时每 chunk 检查取消
+      //    （流式打字期间可 stopGeneration）。
       final text = await _collectStreamCancellable(stream, cancelToken);
 
-      // 4. 解析 tool_use（单次解析，非法 JSON 直接当空 tool_calls 处理）
-      final calls = await adapter.parseToolCalls(
+      // 4. 判别式单轮解析（LangChain AgentFinish/AgentAction 对齐）：
+      //    finish → 收敛 yield；action → 执行工具；invalid → 回填引导重试
+      //    （受 [reactMaxTurns] 保护），而非当作收敛产出（根治垃圾泄漏，
+      //    替代 `_isGarbageConvergence` 正则补丁）。
+      final step = await adapter.parseReActStep(
         Stream<String>.fromIterable([text]),
-        outputSchema: callSchema ?? const SchemaObject(properties: {}),
+        outputSchema: callSchema,
       );
-      if (calls.isEmpty) {
-        // 收敛：无工具调用，流式产出最终回复文本。
-        // 但须过滤「垃圾收敛」：本地弱模型在工具结果回填后（无 GBNF 约束）
-        // 可能复述工具结果消息（`tool:weather result=...`）或输出残缺工具
-        // JSON（`query:"Nebula"`），这些被 parseToolCalls 判空后若直接 yield
-        // 会泄漏到 UI（UAT 02-1/02-2 BLOCKER-01/04）。命中时回填引导重试
-        // （受 [reactMaxTurns] 保护），而非当作最终回复。
-        // 仅当已有工具结果回填（hasToolResult）时才启用垃圾检测，避免误伤
-        // 纯文本对话（无工具调用）时模型的自然语言回复。
-        if (!hasToolResult || !_isGarbageConvergence(text)) {
-          yield text;
-          return;
-        }
+      final calls = switch (step) {
+        ReActFinish() => <ToolCall>[],
+        ReActAction(:final calls) => calls,
+        ReActInvalid() => <ToolCall>[],
+      };
+      if (step is ReActFinish) {
+        // 收敛：模型声明最终回答，流式产出。
+        // 判别式 `{"type":"finish","text":"..."}` 时用提取的 text 字段
+        // （LocalToolAdapter），回退到流收集原文（云端原生/默认实现）。
+        yield step.text ?? text;
+        return;
+      }
+      if (step is ReActInvalid) {
         messages.add(
           const ChatMessage(
             role: 'assistant',
-            content: '您输出了工具调用格式而非最终回答。'
-                '请基于已获得的工具结果，用自然语言直接对用户的问题给出'
-                '最终回答，不要输出工具调用 JSON。',
+            content: '您输出了无法解析的内容。请输出如下 JSON 之一：'
+                '{"type":"finish","text":"<最终回答>"} 或 '
+                '{"type":"action","tool":"<id>","arguments":{...}}。',
           ),
         );
       }
 
       // 5. 执行每个工具调用（Approval + callService，单 tool 失败隔离）。
-      //    注意：calls 为空（垃圾收敛）时 for 自然不迭代，本段无副作用。
-      //    垃圾收敛已回填引导，下一轮重试。
+      //    ReActFinish 已 return；ReActInvalid 已回填引导（calls 为空，for 不迭代）。
       for (final call in calls) {
         cancelToken?.throwIfCanceled();
         final sw = Stopwatch()..start();
@@ -658,34 +621,47 @@ class AssistantService {
     return buffer.toString();
   }
 
-  /// 构造工具调用 envelope schema（CR-02）：约束 Local runtime 输出
-  /// `{"tool":"<id>","arguments":{...}}`（GBNF），tool 枚举当前注入的服务 id。
-  /// 无可用服务时返回 null（不约束，直接文本回复）。
-  static SchemaNode? _buildToolCallSchema(List<NebulaService> services) {
-    // 根治：让 `arguments` 用候选服务真实的 inputSchema（而非硬编码空对象），
-    // 配合 [SchemaToGrammar] 的 required 强制，从采样层杜绝弱模型在必填参数时
-    // 仍输出 `arguments:{}`（旧实现导致 weather 缺 city → call_service 反复
-    // 失败 → ReAct 跑满 10 轮上限，见 2026-08-09 诊断）。
-    //
-    // 每个候选服务构造独立 envelope `{tool:<该服务>, arguments:<其inputSchema>}`：
-    // - 单服务：直接返回该 envelope（tool 枚举单一值，arguments 强制必填参数）。
-    // - 多服务：用 [SchemaUnion] 组合各 envelope，模型选哪个分支就走哪个分支的
-    //   参数约束（tool 经单值枚举自动固定为该服务）。
-    // - inputSchemaUnsupported 的服务（inputSchema 含 array/ref 等）无法可靠
-    //   GBNF/校验，跳过；全部跳过则返回 null（退化为非约束文本回复）。
-    //   注意：必须用「仅 input」的 inputSchemaUnsupported 而非合并的
-    //   schemaUnsupported —— outputSchema 含 array（如 web_search 的 `items`）
-    //   不影响工具调用轮的 GBNF（该轮只约束 inputSchema 的 `arguments`），
-    //   若用 schemaUnsupported 会把这类服务错误排除，导致全程 GBNF 失效、
-    //   弱模型自由输出垃圾（BLOCKER-02，2026-08-11）。
+  /// 构造判别式双态 schema（Phase C，LangChain AgentFinish/AgentAction 对齐）：
+  /// 模型每轮输出 `{"type":"finish","text":"<回答>"}` 或
+  /// `{"type":"action","tool":"<id>","arguments":{...}}`（GBNF 全程约束）。
+  ///
+  /// - [ReActFinish] 分支：`type:finish` + `text`（宽松 string，决策2）。收敛轮
+  ///   也有 GBNF 结构约束，弱模型不再 `outputSchema=null` 自由输出（根治
+  ///   `tool:weather result=...`/`query:...` 泄漏）。
+  /// - [ReActAction] 分支：`type:action` + `tool`（单值枚举）+
+  ///   `arguments`（候选服务真实 inputSchema，required 强制必填参数，根治
+  ///   `arguments:{}` 空参调用）。
+  /// - `type` 用 string（决策3），GBNF 约束 `finish`/`action` 二值。
+  ///
+  /// 无可用服务时仅返回 finish 分支（模型只能输出最终回答）。
+  /// 必须用「仅 input」的 inputSchemaUnsupported（BLOCKER-02，2026-08-11）。
+  static SchemaNode _buildToolCallSchema(List<NebulaService> services) {
+    const finishSchema = SchemaObject(
+      properties: {
+        'type': SchemaField(
+          SchemaEnum(['finish']),
+          required: true,
+        ),
+        'text': SchemaField(
+          SchemaString(),
+          required: true,
+        ),
+      },
+      required: ['type', 'text'],
+    );
+
     final usable = services
         .where((s) => !s.inputSchemaUnsupported)
         .toList(growable: false);
-    if (usable.isEmpty) return null;
+    if (usable.isEmpty) return finishSchema;
 
-    // 单个候选 envelope：`{ "tool":<单值枚举>, "arguments":<inputSchema> }`。
-    SchemaObject envelopeFor(NebulaService s) => SchemaObject(
+    // 单个候选 action envelope：`{type:action, tool:<该服务>, arguments:<inputSchema>}`。
+    SchemaObject actionEnvelopeFor(NebulaService s) => SchemaObject(
           properties: {
+            'type': const SchemaField(
+              SchemaEnum(['action']),
+              required: true,
+            ),
             'tool': SchemaField(
               SchemaEnum([s.serviceId]),
               required: true,
@@ -695,12 +671,11 @@ class AssistantService {
               required: true,
             ),
           },
-          required: ['tool', 'arguments'],
+          required: ['type', 'tool', 'arguments'],
         );
 
-    final envelopes = [for (final s in usable) envelopeFor(s)];
-    if (envelopes.length == 1) return envelopes.first;
-    return SchemaUnion(envelopes);
+    final envelopes = [for (final s in usable) actionEnvelopeFor(s)];
+    return SchemaUnion([finishSchema, ...envelopes]);
   }
 
   /// 把工具定义列表编码为注入提示文本。

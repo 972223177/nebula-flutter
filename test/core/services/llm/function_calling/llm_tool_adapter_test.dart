@@ -141,6 +141,82 @@ void main() {
     });
   });
 
+  group('parseReActStep 判别式（Phase C）', () {
+    // 构造判别式 union schema（对齐 assistant_service._buildToolCallSchema）：
+    // finish 分支 `{type, text}` + action 分支 `{type, tool, arguments}`。
+    final discriminativeSchema = const SchemaUnion([
+      SchemaObject(
+        properties: {
+          'type': SchemaField(SchemaEnum(['finish']), required: true),
+          'text': SchemaField(SchemaString(), required: true),
+        },
+        required: ['type', 'text'],
+      ),
+      SchemaObject(
+        properties: {
+          'type': SchemaField(SchemaEnum(['action']), required: true),
+          'tool': SchemaField(SchemaEnum(['web_search']), required: true),
+          'arguments': SchemaField(
+            SchemaObject(
+              properties: {
+                'query': SchemaField(SchemaString(), required: true),
+              },
+              required: ['query'],
+            ),
+            required: true,
+          ),
+        },
+        required: ['type', 'tool', 'arguments'],
+      ),
+    ]);
+
+    test('type:finish → ReActFinish(提取 text 字段)', () async {
+      const adapter = LocalToolAdapter();
+      final step = await adapter.parseReActStep(
+        Stream<String>.fromIterable(
+            ['{"type":"finish","text":"Nebula 是图数据库"}']),
+        outputSchema: discriminativeSchema,
+      );
+      expect(step, isA<ReActFinish>());
+      expect((step as ReActFinish).text, 'Nebula 是图数据库');
+    });
+
+    test('type:action → ReActAction(解析 tool/arguments)', () async {
+      const adapter = LocalToolAdapter();
+      final step = await adapter.parseReActStep(
+        Stream<String>.fromIterable([
+          '{"type":"action","tool":"web_search","arguments":{"query":"flutter"}}',
+        ]),
+        outputSchema: discriminativeSchema,
+      );
+      expect(step, isA<ReActAction>());
+      final action = step as ReActAction;
+      expect(action.calls.single.name, 'web_search');
+      expect(action.calls.single.arguments['query'], 'flutter');
+    });
+
+    test('垃圾文本（非判别式 JSON）→ ReActInvalid', () async {
+      const adapter = LocalToolAdapter();
+      final step = await adapter.parseReActStep(
+        Stream<String>.fromIterable(['query:"Nebula"']),
+        outputSchema: discriminativeSchema,
+      );
+      expect(step, isA<ReActInvalid>());
+    });
+
+    test('action 空参（缺 required query）→ ReActInvalid', () async {
+      const adapter = LocalToolAdapter();
+      final step = await adapter.parseReActStep(
+        Stream<String>.fromIterable([
+          '{"type":"action","tool":"web_search","arguments":{}}',
+        ]),
+        outputSchema: discriminativeSchema,
+      );
+      expect(step, isA<ReActInvalid>(),
+          reason: 'arguments 缺必填 query 应判 invalid，而非空参 action');
+    });
+  });
+
   group('formatToolResult（FC-04）', () {
     test('返回 ToolResultMessage 序列化为 tool:<name> result=...', () {
       const adapter = OpenAiToolAdapter();

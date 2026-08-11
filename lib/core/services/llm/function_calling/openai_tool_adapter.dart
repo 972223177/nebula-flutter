@@ -18,7 +18,7 @@ import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
 
 /// OpenAI function calling 适配器。
-class OpenAiToolAdapter implements LLMToolAdapter {
+class OpenAiToolAdapter extends LLMToolAdapter {
   const OpenAiToolAdapter();
 
   @override

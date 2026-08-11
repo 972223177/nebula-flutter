@@ -15,6 +15,7 @@ import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart'
     show AgentTracer;
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/local_tool_adapter.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
@@ -76,7 +77,8 @@ Tool _descriptor({String id = 'web_search'}) => Tool(
 ///
 /// [toolCallTurns] 为「返回工具调用的轮次」；首轮返回其中的 tool calls，后续
 /// 轮次返回空（收敛）。模拟「首轮模型输出工具调用 → 执行 → 次轮输出文本收敛」。
-class _FakeAdapter implements LLMToolAdapter {
+/// extends 以继承默认 parseReActStep（空→ReActFinish，非空→ReActAction）。
+class _FakeAdapter extends LLMToolAdapter {
   final List<ToolCall> toolCallTurns;
   int parseCount = 0;
   _FakeAdapter(this.toolCallTurns);
@@ -203,11 +205,10 @@ void main() {
     expect(repo.callServiceCount, greaterThan(0));
   });
 
-  // 2026-08-10 收敛 bug 回归：外部服务调用成功后，工具结果已回填，ReAct 必须
-  // 释放 GBNF 约束（outputSchema=null）让模型能输出文本收敛。修复前每轮都注入
-  // `{"tool":...}` 硬 grammar，模型被强制永远输出工具调用、无法产出文本回复，
-  // 即使外部服务调用成功也会跑满 reactMaxTurns 并回滚为「已达到工具调用上限」。
-  test('ReAct 工具成功后的轮次释放 GBNF 约束，允许文本收敛（回归）', () async {
+  // 2026-08-11 Phase C 判别式回归：工具调用成功后，收敛轮也用判别式 schema
+  // （type:finish）做 GBNF 约束（不再 outputSchema=null），模型输出
+  // `{"type":"finish","text":"..."}` 收敛。全程 GBNF 根治弱模型自由输出垃圾。
+  test('ReAct 判别式：工具调用后收敛轮仍带 GBNF 约束（Phase C）', () async {
     final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
@@ -215,12 +216,13 @@ void main() {
       approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
       repo: repo,
     );
-    final adapter = _FakeAdapter([
-      const ToolCall(name: 'web_search', arguments: {'query': 'AI'}),
-    ]);
     final runtime = _SchemaRecordingRuntime([
-      Stream<String>.fromIterable(['{"tool":"svc_web_search","arguments":{"query":"AI"}}']),
-      Stream<String>.fromIterable(['搜索到：AI 新闻']),
+      // 轮0：action（调用工具）
+      Stream<String>.fromIterable(
+          ['{"type":"action","tool":"web_search","arguments":{"query":"AI"}}']),
+      // 轮1：finish（收敛，判别式）
+      Stream<String>.fromIterable(
+          ['{"type":"finish","text":"搜索到：AI 新闻"}']),
     ]);
 
     final service = AssistantService(
@@ -231,7 +233,7 @@ void main() {
       sessionRepo: _sessionRepo(),
       externalRepo: repo,
       toolProvider: provider,
-      toolAdapter: adapter,
+      toolAdapter: const LocalToolAdapter(),
       serviceRegistry: registry,
       toolSelector: _AllSelector(),
       llmRuntime: runtime,
@@ -239,12 +241,12 @@ void main() {
 
     final result = await service.processMessage('搜索AI');
     expect(result, '搜索到：AI 新闻',
-        reason: '工具成功后应能文本收敛，而非回滚为上限消息');
+        reason: '工具成功后应能通过 finish 判别式文本收敛');
     expect(repo.callServiceCount, greaterThan(0), reason: '外部服务应被成功调用');
-    // 首轮注入工具调用 schema（GBNF 约束），工具结果回填后的轮次必须释放约束。
-    expect(runtime.schemas.first, isNotNull, reason: '首轮应带工具调用 schema');
-    expect(runtime.schemas.skip(1).every((s) => s == null), isTrue,
-        reason: '工具结果回填后应释放 outputSchema，允许模型输出文本收敛');
+    // Phase C：全程判别式 schema（action 轮 + finish 轮）都有 GBNF 约束。
+    expect(runtime.schemas.first, isNotNull, reason: 'action 轮应带判别式 schema');
+    expect(runtime.schemas.skip(1).every((s) => s != null), isTrue,
+        reason: '收敛轮（finish）也应带判别式 schema，而非 outputSchema=null');
   });
 
   // AI-SPEC §7 可观测性：ReAct 链路发 react.turn / react.tool_call trace 事件
@@ -501,8 +503,9 @@ void main() {
   // UAT 02-2 BLOCKER-04 回归：工具结果回填后，弱模型复述工具消息
   // （`tool:weather result=...`）被 parseToolCalls 判空，若直接当收敛文本 yield
   // 会泄漏到 UI。修复：垃圾收敛检测命中后回填引导重试，而非当作最终回复。
-  // 场景：轮0 真实工具调用并回填 → 轮1 复述工具消息（垃圾）→ 轮2 正常回答。
-  test('ReAct 垃圾收敛过滤：工具结果消息复述不当作最终回复（BLOCKER-04）', () async {
+  // 场景：轮0 action 调用工具并回填 → 轮1 复述工具消息（垃圾）→ 轮2 finish 收敛。
+  // Phase C：LocalToolAdapter 判别式解析把 `tool:weather result=...` 判 invalid。
+  test('ReAct 判别式：工具结果消息复述判 invalid 重试（BLOCKER-04）', () async {
     final repo = _FakeRepo()..tools = [_descriptor(id: 'weather')];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
@@ -510,16 +513,15 @@ void main() {
       approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
       repo: repo,
     );
-    final adapter = _FakeAdapter([
-      const ToolCall(name: 'weather', arguments: {'city': '北京'}),
-    ]);
     final runtime = _FakeRuntime([
-      // 轮0：真实工具调用（被 adapter 首轮解析）→ 执行成功并回填 tool:weather
-      Stream<String>.fromIterable(['{"tool":"weather","arguments":{"city":"北京"}}']),
-      // 轮1：模型复述工具结果消息（垃圾收敛）→ 应过滤重试
+      // 轮0：action 调用工具 → 执行成功并回填 tool:weather
+      Stream<String>.fromIterable(
+          ['{"type":"action","tool":"weather","arguments":{"city":"北京"}}']),
+      // 轮1：复述工具结果消息（非法判别式）→ ReActInvalid → 重试
       Stream<String>.fromIterable(['tool:weather result={city:"北京"}']),
-      // 轮2：正常文本回复 → 收敛
-      Stream<String>.fromIterable(['北京今日 28°C，天气晴朗。']),
+      // 轮2：finish 收敛
+      Stream<String>.fromIterable(
+          ['{"type":"finish","text":"北京今日 28°C，天气晴朗。"}']),
     ]);
 
     final service = AssistantService(
@@ -530,7 +532,7 @@ void main() {
       sessionRepo: _sessionRepo(),
       externalRepo: repo,
       toolProvider: provider,
-      toolAdapter: adapter,
+      toolAdapter: const LocalToolAdapter(),
       serviceRegistry: registry,
       toolSelector: _AllSelector(),
       llmRuntime: runtime,
@@ -538,12 +540,13 @@ void main() {
 
     final result = await service.processMessage('北京天气');
     expect(result, '北京今日 28°C，天气晴朗。',
-        reason: '工具消息复述不应直接当作最终回复，应重试后输出正常回答');
+        reason: '工具消息复述应判 invalid 重试，而非直接当最终回复');
   });
 
-  // UAT 02-1 BLOCKER-01 回归：弱模型输出残缺工具 JSON（`query:"Nebula"`）被
-  // parseToolCalls 判空，若直接当收敛文本 yield 会泄漏到 UI。修复同上。
-  test('ReAct 垃圾收敛过滤：残缺工具 JSON 不当作最终回复（BLOCKER-01）', () async {
+  // UAT 02-1 BLOCKER-01 回归：弱模型输出残缺工具 JSON（`query:"Nebula"`），
+  // LocalToolAdapter 判别式解析判定 ReActInvalid，重试后收敛。Phase C 用判别式
+  // schema（type:finish/action）替代 `_isGarbageConvergence` 正则补丁。
+  test('ReAct 判别式：残缺工具 JSON 判 invalid 重试（BLOCKER-01）', () async {
     final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
@@ -551,16 +554,15 @@ void main() {
       approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
       repo: repo,
     );
-    final adapter = _FakeAdapter([
-      const ToolCall(name: 'web_search', arguments: {'query': 'Nebula'}),
-    ]);
     final runtime = _FakeRuntime([
-      // 轮0：真实工具调用 → 执行成功并回填 tool:web_search
-      Stream<String>.fromIterable(['{"tool":"web_search","arguments":{"query":"Nebula"}}']),
-      // 轮1：残缺工具 JSON（垃圾收敛）→ 应过滤重试
+      // 轮0：action 调用工具 → 执行成功并回填 tool:web_search
+      Stream<String>.fromIterable(
+          ['{"type":"action","tool":"web_search","arguments":{"query":"Nebula"}}']),
+      // 轮1：残缺工具 JSON（非法判别式）→ ReActInvalid → 重试
       Stream<String>.fromIterable(['query:"Nebula"']),
-      // 轮2：正常文本回复 → 收敛
-      Stream<String>.fromIterable(['Nebula 是宇宙中的气体尘埃云。']),
+      // 轮2：finish 收敛
+      Stream<String>.fromIterable(
+          ['{"type":"finish","text":"Nebula 是宇宙中的气体尘埃云。"}']),
     ]);
 
     final service = AssistantService(
@@ -571,7 +573,7 @@ void main() {
       sessionRepo: _sessionRepo(),
       externalRepo: repo,
       toolProvider: provider,
-      toolAdapter: adapter,
+      toolAdapter: const LocalToolAdapter(),
       serviceRegistry: registry,
       toolSelector: _AllSelector(),
       llmRuntime: runtime,
@@ -579,12 +581,12 @@ void main() {
 
     final result = await service.processMessage('搜索Nebula');
     expect(result, 'Nebula 是宇宙中的气体尘埃云。',
-        reason: '残缺工具 JSON 不应直接当作最终回复，应重试后输出正常回答');
+        reason: '残缺工具 JSON 应判 invalid 重试，而非直接当最终回复');
   });
 
-  // UAT 02-2 BLOCKER-02 兜底：GBNF 失效时弱模型把用户输入当工具参数 key 输出
-  // （`query: Nebula 是什么？`），paramKeyLead 检测应拦截而非当收敛文本 yield。
-  test('ReAct 垃圾收敛过滤：工具参数 key 打头不当作最终回复（BLOCKER-02 兜底）',
+  // UAT 02-2 BLOCKER-02 兜底：弱模型把用户输入当工具参数 key 输出
+  // （`query: Nebula 是什么？`），LocalToolAdapter 判别式解析判 invalid 重试。
+  test('ReAct 判别式：工具参数 key 打头判 invalid 重试（BLOCKER-02 兜底）',
       () async {
     final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
@@ -593,17 +595,15 @@ void main() {
       approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
       repo: repo,
     );
-    final adapter = _FakeAdapter([
-      const ToolCall(name: 'web_search', arguments: {'query': 'Nebula'}),
-    ]);
     final runtime = _FakeRuntime([
-      // 轮0：真实工具调用 → 回填 tool:web_search
+      // 轮0：action 调用工具 → 回填 tool:web_search
       Stream<String>.fromIterable(
-          ['{"tool":"web_search","arguments":{"query":"Nebula"}}']),
-      // 轮1：模型输出工具参数 key 打头（垃圾收敛）→ 应过滤重试
+          ['{"type":"action","tool":"web_search","arguments":{"query":"Nebula"}}']),
+      // 轮1：工具参数 key 打头（非法判别式）→ ReActInvalid → 重试
       Stream<String>.fromIterable(['query: Nebula 是什么？']),
-      // 轮2：正常文本回复 → 收敛
-      Stream<String>.fromIterable(['Nebula 是宇宙中的气体尘埃云。']),
+      // 轮2：finish 收敛
+      Stream<String>.fromIterable(
+          ['{"type":"finish","text":"Nebula 是宇宙中的气体尘埃云。"}']),
     ]);
 
     final service = AssistantService(
@@ -614,7 +614,7 @@ void main() {
       sessionRepo: _sessionRepo(),
       externalRepo: repo,
       toolProvider: provider,
-      toolAdapter: adapter,
+      toolAdapter: const LocalToolAdapter(),
       serviceRegistry: registry,
       toolSelector: _AllSelector(),
       llmRuntime: runtime,
@@ -931,7 +931,7 @@ class _RecordingTracer implements AgentTracer {
 }
 
 /// 永不收敛的 adapter：每轮都返回 tool call。
-class _NonConvergingAdapter implements LLMToolAdapter {
+class _NonConvergingAdapter extends LLMToolAdapter {
   @override
   List<Map<String, dynamic>> toProviderTools(List<NebulaService> services) => const [];
 

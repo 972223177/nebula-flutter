@@ -440,7 +440,7 @@ class _ReactFakeRepo extends ExternalQueryRepository {
       CallToolResult(resultJson: '{"formatted":"搜索到：AI"}', isError: false);
 }
 
-class _ReactFakeAdapter implements LLMToolAdapter {
+class _ReactFakeAdapter extends LLMToolAdapter {
   int parseCount = 0;
   @override
   List<Map<String, dynamic>> toProviderTools(List<NebulaService> services) =>

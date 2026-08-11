@@ -120,11 +120,13 @@ class FakeLlmRuntime extends LlmRuntime {
     double penalty = 1.2,
   }) async* {
     // 分块间留延迟，给 stopGeneration 留出「生成中途取消」的窗口（与 legacy
-    // FakeModelManager 同理）。内容含「你好」以对齐既有内容断言。
+    // FakeModelManager 同理）。Phase C 判别式：输出 `{"type":"finish","text":...}`
+    // 供 LocalToolAdapter 判别式解析收敛；分块拼成完整 JSON，内容含「你好」
+    // 以对齐既有内容断言（stopGeneration 取消测试在分块中途介入）。
     await Future<void>.delayed(const Duration(milliseconds: 80));
-    yield '你好';
+    yield '{"type":"finish","text":"你好';
     await Future<void>.delayed(const Duration(milliseconds: 120));
-    yield '，世界';
+    yield '，世界"}';
   }
 }
 
