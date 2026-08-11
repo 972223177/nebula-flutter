@@ -56,6 +56,11 @@ class _AiInputBarState extends State<AiInputBar> {
     setState(() => _sending = true);
     try {
       await widget.onSend(sanitized);
+      // P7-T4 竞态修复：await 期间 widget 可能已被 dispose（页面导航离开/会话
+      // 切换/父级重建），此时 _controller 已 dispose，再 clear() 会抛
+      // "TextEditingController was used after being disposed" 崩溃。
+      // 须在 await 后先判 mounted 再访问资源（与 finally 守卫一致）。
+      if (!mounted) return;
       HapticFeedback.lightImpact();
       _controller.clear();
       setState(() => _hasText = false);
