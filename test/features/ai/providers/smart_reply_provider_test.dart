@@ -434,11 +434,12 @@ class _FakeApprovalPrefsNotifier extends ApprovalPreferencesNotifier {
 /// [activeLlmRuntimeProvider] 解析时提供确定性 runtime，避免触发真实
 /// llmRuntimeFactoryProvider / SharedPreferences 依赖。
 ///
-/// 默认 [isLocal]=true（本地推理语义，智能回复多数测试断言本地模型加载）；
-/// Phase 10 云端跳过本地加载的用例显式传 false。
+/// 默认 [isLocal]=false（云端语义：SmartReply 走 FakeSmartReplyService，不触发
+/// 本地加载，`_runGenerate` 跳过阶段1装载）；需要断言本地加载的用例
+/// （「用户自带 GGUF」）显式传 local=true。
 class _FakeRuntime extends LlmRuntime {
   final bool local;
-  const _FakeRuntime({this.local = true});
+  const _FakeRuntime({this.local = false});
   @override
   bool get isLocal => local;
   @override
@@ -600,7 +601,9 @@ void main() {
         approvalManagerProvider.overrideWithValue(
           ApprovalManager(trustAll: true),
         ),
-        activeLlmRuntimeProvider.overrideWith((ref) async => const _FakeRuntime()),
+        // 本地语义（断言触发 ensureChatLoaded 加载本地模型）。
+        activeLlmRuntimeProvider
+            .overrideWith((ref) async => const _FakeRuntime(local: true)),
       ],
     );
     final sub = c.listen(smartReplyProvider('c1'), (_, _) {});

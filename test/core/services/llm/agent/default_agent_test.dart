@@ -26,7 +26,16 @@ import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_search_result.dart';
 
 /// 捕获式 LlmRuntime：产出合法 Reply JSON。
+///
+/// 默认 [isLocal]=true（本地推理语义，测试断言 ensureChatLoaded 被触发）；
+/// Phase A 统一就绪后，云端用例显式传 false（noop）。
 class _CaptureLlmRuntime extends LlmRuntime {
+  final bool local;
+  const _CaptureLlmRuntime({this.local = true});
+
+  @override
+  bool get isLocal => local;
+
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,
@@ -149,7 +158,7 @@ void main() {
       final res = _NoopResourceManager();
       final agent = DefaultAgent(
         registry: registry,
-        runtime: _CaptureLlmRuntime(),
+        runtime: const _CaptureLlmRuntime(),
         strategy: IntentMapStrategy(),
         approval: ApprovalManager(trustAll: true),
         resources: res,
@@ -174,7 +183,7 @@ void main() {
       registry.register(ReplySkill(messages: _FakeMessagesDao()));
       final agent = DefaultAgent(
         registry: registry,
-        runtime: _CaptureLlmRuntime(),
+        runtime: const _CaptureLlmRuntime(),
         strategy: IntentMapStrategy(),
         approval: ApprovalManager(trustAll: true),
         // 故意不传 chatModel（模拟旧代码缺口）。
@@ -188,6 +197,32 @@ void main() {
       final resultEvent = events.whereType<SkillResultEvent>().single;
       expect(resultEvent.result, isA<SkillFailure>());
       expect(resultEvent.result.error, contains('聊天模型'));
+    });
+
+    test('云端推理 ensureReady noop：chatModel null 不失败（Phase A 统一就绪）', () async {
+      final registry = InMemorySkillRegistry();
+      registry.register(ReplySkill(messages: _FakeMessagesDao()));
+      final res = _NoopResourceManager();
+      final agent = DefaultAgent(
+        registry: registry,
+        runtime: const _CaptureLlmRuntime(local: false), // 云端（isLocal=false）
+        strategy: IntentMapStrategy(),
+        approval: ApprovalManager(trustAll: true),
+        resources: res,
+        // 不传 chatModel：云端 ensureReady noop，不应因未配置模型失败。
+      );
+
+      final events = await _run(
+        agent,
+        const AgentInput(intent: 'reply', params: {'conversationId': 'c1'}),
+      );
+
+      final resultEvent = events.whereType<SkillResultEvent>().single;
+      expect(resultEvent.result, isA<SkillSuccess>(),
+          reason: '云端推理不校验本地 chatModel，ensureReady noop');
+      // 云端 ensureReady 不触发本地加载。
+      expect(res.ensureChatLoadedArg, isNull,
+          reason: '云端 ensureReady noop，不应调 ensureChatLoaded');
     });
 
     test('SearchHistorySkill 经 DefaultAgent 执行 不触发 LLM（误调即抛）', () async {

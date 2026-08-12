@@ -206,6 +206,27 @@ class SkillContext {
   /// 委托注册表调用子 Skill（强类型返回，调用方自定 [T]）。
   Future<T> callSkill<T>(String name, Map<String, dynamic> input) =>
       skills.call<T>(name, input);
+
+  /// 推理前确保就绪（Phase A 统一就绪抽象，业务层无感）。
+  ///
+  /// **本地推理**（[LlmRuntime.isLocal] 为 true）：经 [LocalLlmResourceManager]
+  /// 加载当前 [chatModel]（槽位互斥 + 幂等复用 + 闲置卸载）；未配置 chat 模型抛
+  /// [StateError]，加载失败（OOM / 模型文件缺失）抛 [OomException] /
+  /// [ModelLoadException]，由调用方兜底转 [SkillFailure]。
+  ///
+  /// **云端推理**（[LlmRuntime.isLocal] 为 false，如 [CustomRuntime] /
+  /// [AnthropicRuntime]）：noop——走网络请求，不需要本地 chat 模型，不加载。
+  ///
+  /// 业务 Skill 只需 `await ctx.ensureReady()` 后直接 `ctx.llm.generate(...)`，
+  /// **无需判断 isLocal / 触碰 chatModel / LocalLlmResourceManager**——本地与云端
+  /// 差异完全收敛在本方法内（消除「切换云端仍加载本地 GGUF」的泄漏）。
+  Future<void> ensureReady() async {
+    if (!llm.isLocal) return; // 云端：noop（走网络，无需本地模型）
+    final model = chatModel;
+    if (model == null) throw StateError('未配置聊天模型');
+    // 幂等：LocalLlmResourceManager 内部保证同槽+同模型不重复 load。
+    await resources.ensureChatLoaded(model);
+  }
 }
 
 /// Skill 抽象接口。

@@ -49,6 +49,17 @@ class Executor {
       }
       ctx.tracer.trace('${c.skill.name}.approve.granted');
       yield SkillStartEvent(c.skill.name, args);
+      // Phase A 统一就绪（2026-08-12）：每个 Skill 推理前经 SkillContext.ensureReady
+      // 确保模型就绪——本地→LocalLlmResourceManager.ensureChatLoaded（幂等），云端
+      // →noop。失败（未配置模型 / 本地加载失败）转 SkillFailure，不中断 plan 后续
+      // 步骤。业务 Skill 无需再判断 isLocal / 触碰 resources / chatModel。
+      try {
+        await ctx.ensureReady();
+      } catch (e) {
+        ctx.tracer.trace('${c.skill.name}.ensureReady.failed');
+        yield SkillResultEvent(c.skill.name, SkillFailure('推理就绪失败: $e'));
+        continue;
+      }
       // 7.5a：流式 Skill 走 executeStream，逐 token 转发 TokenEvent；
       // 非流式 Skill 走原 execute 路径，行为不变。
       if (c.skill.isStreaming) {

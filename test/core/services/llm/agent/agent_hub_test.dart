@@ -21,6 +21,10 @@ import 'test_helpers.dart';
 
 /// ── Phase 3 测试辅助（文件级，避免在 group 闭包内嵌套类声明触发解析异常） ──
 class _CaptureLlmRuntime extends LlmRuntime {
+  final bool local;
+  const _CaptureLlmRuntime({this.local = true});
+  @override
+  bool get isLocal => local;
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,
@@ -289,7 +293,7 @@ void main() {
       )));
       final hub = AgentHub(
         registry: registry,
-        runtime: _CaptureLlmRuntime(),
+        runtime: const _CaptureLlmRuntime(),
         resources: res,
         approval: ApprovalManager(trustAll: true),
         chatModel: _model,
@@ -307,6 +311,30 @@ void main() {
       // 真实 resources 被透传。
       expect(res.ensureChatLoadedArg, _model);
       expect(events.whereType<DoneEvent>().single.result, isA<AgentSuccess>());
+    });
+
+    test('云端推理 ensureReady noop：不触发本地加载（Phase A 统一就绪）', () async {
+      final registry = InMemorySkillRegistry();
+      registry.register(ReplySkill(messages: _FakeMessagesDao()));
+      final res = _NoopResourceManager();
+      final hub = AgentHub(
+        registry: registry,
+        runtime: const _CaptureLlmRuntime(local: false), // 云端（isLocal=false）
+        resources: res,
+        approval: ApprovalManager(trustAll: true),
+        // 不传 chatModel：云端 ensureReady noop，不校验本地模型。
+      );
+
+      final events = await collect(
+        hub,
+        const AgentInput(intent: 'reply', params: {'conversationId': 'c1'}),
+      );
+
+      final resultEvent = events.whereType<SkillResultEvent>().single;
+      expect(resultEvent.result, isA<SkillSuccess>(),
+          reason: '云端推理 ensureReady noop，chatModel null 不失败');
+      expect(res.ensureChatLoadedArg, isNull,
+          reason: '云端 ensureReady 不应调 ensureChatLoaded');
     });
 
     test('run search_history 意图 应 SkillSuccess 且不触发 LLM', () async {
