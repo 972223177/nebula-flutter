@@ -106,9 +106,16 @@ class _FakeTokenManager implements TokenManager {
 /// Phase 10 ReAct：Fake LlmRuntime，generate 返回固定文本（快速收敛，不触发
 /// 真实 LLM 引擎推理）。extends LlmRuntime 继承默认实现（supportsPlanning 等
 /// 能力位 false），仅 override isLocal + generate。
+///
+/// 默认 [isLocal]=false（云端语义）：AI 助手走 Executor → SkillContext.ensureReady
+/// 时云端 noop（不校验 chatModel），避免测试 Fake 环境 chatModel 为 null 导致
+/// ensureReady 抛错；测试验证的是「sendMessage → AgentHub → 落库」流程而非
+/// 本地加载。需要本地语义的用例显式传 local=true。
 class FakeLlmRuntime extends LlmRuntime {
+  final bool local;
+  const FakeLlmRuntime({this.local = false});
   @override
-  bool get isLocal => true;
+  bool get isLocal => local;
   @override
   void cancel() {}
   @override
@@ -168,11 +175,11 @@ void main() {
   late AppDatabase db;
   late AssistantSessionRepo repo;
   late AIAssistantNotifier notifier;
-  late FakeModelManager fakeModelManager;
+  late SharedPreferences prefs;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
+    prefs = await SharedPreferences.getInstance();
     db = AppDatabase(NativeDatabase.memory());
     repo = AssistantSessionRepo(
       db.assistantSessionsDao,
@@ -180,21 +187,22 @@ void main() {
       db.assistantSessionMessagesDao,
       '0',
     );
+    // Phase 10 ReAct 装配：override 依赖，避免消息走 ReAct 时触发真实 gRPC/
+    // runtime。externalQueryRepositoryProvider Fake（listServices 空）、
+    // activeLlmRuntimeProvider Fake（generate 返回可配置回复，默认云端语义
+    // isLocal=false：Executor → SkillContext.ensureReady 时 noop，避免 Fake 环境
+    // chatModel 为 null 抛错）、llmToolAdapterProvider Fake（Local 适配）。
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
-        modelManagerProvider
-            .overrideWithValue(fakeModelManager = FakeModelManager()),
+        modelManagerProvider.overrideWithValue(FakeModelManager()),
         externalServiceRepositoryProvider
             .overrideWithValue(_FakeExternalService()),
-        // Phase 10 ReAct 装配：override 依赖，避免消息走 ReAct 时触发真实 gRPC/
-        // runtime。externalQueryRepositoryProvider Fake（listServices 空）、
-        // activeLlmRuntimeProvider Fake（generate 返回可配置回复）、
-        // llmToolAdapterProvider Fake（Local 适配）。
         externalQueryRepositoryProvider
             .overrideWithValue(FakeExternalQueryRepo()),
-        activeLlmRuntimeProvider.overrideWith((ref) async => FakeLlmRuntime()),
+        activeLlmRuntimeProvider
+            .overrideWith((ref) async => const FakeLlmRuntime(local: false)),
         llmToolAdapterProvider.overrideWith((ref) async => const LocalToolAdapter()),
         sharedPreferencesProvider.overrideWithValue(prefs),
         // T11：人格化聊天 LLM 调用默认需审批；测试在信任模式下验证生成流程
@@ -626,23 +634,46 @@ void main() {
     // approve 弹窗选永久信任后 sendMessage 会抛 LLamaException 'Engine not ready'
     // 污染整页。Phase 7 FakeModelManager 默认继承 _channel.isReady=false 掩盖。
     test('sendMessage 模型未就绪 -> 设 AiError(带引导) 不进生成流程', () async {
-      fakeModelManager.isReadyFlag = false;
-      await notifier.ready;
-      await notifier.sendMessage('你好');
+      late FakeModelManager localManager;
+      // 本地语义（isLocal=true）：此用例验证「本地模型未就绪」应设 AiError。
+      // 共享容器是云端（_isCloudMode=true 跳过本地检查），故局部重建本地容器。
+      final localContainer = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+          modelManagerProvider
+              .overrideWithValue(localManager = FakeModelManager()),
+          externalServiceRepositoryProvider
+              .overrideWithValue(_FakeExternalService()),
+          externalQueryRepositoryProvider
+              .overrideWithValue(FakeExternalQueryRepo()),
+          activeLlmRuntimeProvider
+              .overrideWith((ref) async => const FakeLlmRuntime(local: true)),
+          llmToolAdapterProvider.overrideWith((ref) async => const LocalToolAdapter()),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          approvalManagerProvider
+              .overrideWithValue(ApprovalManager(trustAll: true)),
+        ],
+      );
+      final localNotifier =
+          localContainer.read(aiAssistantNotifierProvider.notifier);
+      localManager.isReadyFlag = false;
 
-      expect(notifier.state, isA<AiError>(),
+      await localNotifier.ready;
+      await localNotifier.sendMessage('你好');
+
+      expect(localNotifier.state, isA<AiError>(),
           reason: '模型未就绪时 sendMessage 应设 AiError 而非上抛异常');
-      final aiError = notifier.state as AiError;
+      final aiError = localNotifier.state as AiError;
       expect(aiError.errorMessage, contains('模型设置'),
           reason: '应给用户友好引导文案（引导去设置配置/下载）');
       expect(aiError.guide, AiErrorGuide.goToModelSetup,
           reason: '未配置/未下载默认模型时应带"去设置"引导');
-      expect(notifier.state, isNot(isA<AiGenerating>()),
+      expect(localNotifier.state, isNot(isA<AiGenerating>()),
           reason: '不应触发 AgentHub 推理流程');
       expect(aiError.messages, isEmpty,
           reason: 'isReady=false 早退时不应 recordUserMessage 落库');
-
-      fakeModelManager.isReadyFlag = true; // 恢复默认
+      localContainer.dispose();
     });
   });
 }

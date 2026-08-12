@@ -118,9 +118,15 @@ class _FakeExternalService implements ExternalServiceGateway {
 }
 
 /// Phase 10 ReAct：Fake LlmRuntime（慢速分块，内容含「你好」对齐断言）。
+///
+/// 默认 [isLocal]=false（云端语义）：走 Executor → SkillContext.ensureReady 时
+/// noop（不校验 chatModel，避免 Fake 环境 chatModel null 抛错）；审批/落库
+/// 测试验证流程而非本地加载。需要本地语义的用例显式传 local=true。
 class FakeLlmRuntime extends LlmRuntime {
+  final bool local;
+  const FakeLlmRuntime({this.local = false});
   @override
-  bool get isLocal => true;
+  bool get isLocal => local;
   @override
   void cancel() {}
   @override
@@ -182,7 +188,8 @@ void main() {
         externalServiceRepositoryProvider.overrideWithValue(_FakeExternalService()),
         // Phase 10 ReAct 装配：override 依赖避免触发真实 gRPC/runtime
         externalQueryRepositoryProvider.overrideWithValue(FakeExternalQueryRepo()),
-        activeLlmRuntimeProvider.overrideWith((ref) async => FakeLlmRuntime()),
+        activeLlmRuntimeProvider
+            .overrideWith((ref) async => const FakeLlmRuntime()),
         llmToolAdapterProvider.overrideWith((ref) async => const LocalToolAdapter()),
         sharedPreferencesProvider.overrideWithValue(prefs),
         approvalManagerProvider.overrideWithValue(approvalManager),

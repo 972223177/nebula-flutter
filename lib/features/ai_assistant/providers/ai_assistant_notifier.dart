@@ -418,7 +418,9 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     //   - _ensureChatLoaded 后台预加载未完成 → _tryAutoLoadChatModel 等加载完成
     //   - 默认模型已下载但 _ensureChatLoaded 未跑 → 等 scan + 匹配 + ensureChatLoaded
     // 失败（无默认/未下载/路径错误）才设 AiError 引导去「设置 → 模型设置」。
-    if (!_modelManager.isReady) {
+    // Phase 10 优化（2026-08-11）：云端推理不依赖本地模型就绪（isReady 恒 false）。
+    final isCloud = await _isCloudMode();
+    if (!isCloud && !_modelManager.isReady) {
       _log.warning(
         'sendMessage: model not ready (isReady=false, persona=${_currentPersona!.id}), '
         '尝试自动加载默认模型...',
@@ -638,8 +640,25 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   /// 核心逻辑委托给 [_tryAutoLoadChatModel]。`unawaited` 调度后台跑，_seedAndInit
   /// 不阻塞。当前进入初始化已由 [_ensureModelReady] 同步加载（带过渡页），此方法
   /// 仅作为 sendMessage / regenerate 的兜底预加载保留。
+  ///
+  /// Phase 10 优化：云端推理跳过本地模型装载（[._tryAutoLoadChatModel] 内置守卫）。
   Future<void> _ensureChatLoaded() async {
+    if (await _isCloudMode()) return;
     await _tryAutoLoadChatModel();
+  }
+
+  /// 当前推理来源是否为云端（activeLlmRuntime 解析为非本地 runtime）。
+  ///
+  /// Phase 10 优化：云端推理（AnthropicRuntime 等）走网络，不需要本地 chat
+  /// 模型。供 [_ensureModelReady] / [sendMessage] 在云端模式跳过本地装载与
+  /// `_modelManager.isReady` 门禁。解析失败视为本地（保守，不跳过加载）。
+  Future<bool> _isCloudMode() async {
+    try {
+      final runtime = await ref.read(activeLlmRuntimeProvider.future);
+      return !runtime.isLocal;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// 进入初始化统一入口：确保模型就绪（带加载过渡页 + 按原因引导）。
@@ -650,8 +669,13 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   ///
   /// 供 [_loadSession]（进入页面同步等待模型就绪）与 sendMessage 兜底复用，
   /// 解决"进入页面模型未就绪时无加载过渡 + 失败原因不区分"的体验问题。
+  ///
+  /// Phase 10 优化（2026-08-11）：云端推理（activeLlmRuntime 为 AnthropicRuntime
+  /// 等，isLocal=false）走网络请求，**不需要**本地 chat 模型——云端模式直接返回
+  /// success，跳过本地模型装载（消除「进入 AI 助手页仍加载本地 GGUF」假象）。
   Future<ChatModelLoadResult> _ensureModelReady() async {
     if (_modelManager.isReady) return ChatModelLoadResult.success;
+    if (await _isCloudMode()) return ChatModelLoadResult.success;
     if (!_disposed) {
       state = const AiModelLoading('正在装载模型...');
     }
