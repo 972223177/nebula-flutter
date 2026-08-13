@@ -1,3 +1,4 @@
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 
@@ -65,8 +66,8 @@ class _PlaceholderCloudRuntime extends LlmRuntime {
       const LlmEndpointStatus.unavailable(LlmUnavailableReason.notImplemented);
 
   @override
-  Future<void> ensureReady() async {
-    // 占位态无加载动作，noop。
+  Future<void> ensureReady({ModelInfo? chatModel}) async {
+    // 占位态无加载动作，noop（忽略 chatModel 入参，保证覆写签名兼容）。
   }
 
   @override

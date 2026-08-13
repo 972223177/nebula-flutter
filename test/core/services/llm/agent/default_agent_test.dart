@@ -31,10 +31,21 @@ import 'package:nebula_flutter/features/chat/data/models/message_search_result.d
 /// Phase A 统一就绪后，云端用例显式传 false（noop）。
 class _CaptureLlmRuntime extends LlmRuntime {
   final bool local;
-  const _CaptureLlmRuntime({this.local = true});
+
+  /// 本地语义时 [ensureReady] 委托的资源管理器（模拟真实 LlamadartRuntime 契约，
+  /// 决策 3 后 Skill 内 ensureReady 统一经 runtime 薄委托）。
+  final LocalLlmResourceManager? resourceManager;
+  _CaptureLlmRuntime({this.local = true, this.resourceManager});
 
   @override
   bool get isLocal => local;
+
+  @override
+  Future<void> ensureReady({ModelInfo? chatModel}) async {
+    if (!local) return; // 云端 noop
+    if (chatModel == null) throw StateError('未配置聊天模型');
+    await resourceManager?.ensureChatLoaded(chatModel);
+  }
 
   @override
   Stream<String> generate({
@@ -158,7 +169,9 @@ void main() {
       final res = _NoopResourceManager();
       final agent = DefaultAgent(
         registry: registry,
-        runtime: const _CaptureLlmRuntime(),
+        // 决策 3：Fake runtime 注入 resourceManager，使 ctx.ensureReady → runtime
+        // ensureReady 委托 ensureChatLoaded（模拟真实 LlamadartRuntime 契约）。
+        runtime: _CaptureLlmRuntime(resourceManager: res),
         strategy: IntentMapStrategy(),
         approval: ApprovalManager(trustAll: true),
         resources: res,
@@ -183,7 +196,9 @@ void main() {
       registry.register(ReplySkill(messages: _FakeMessagesDao()));
       final agent = DefaultAgent(
         registry: registry,
-        runtime: const _CaptureLlmRuntime(),
+        // 决策 3：本地语义（isLocal=true）runtime ensureReady 遇 chatModel null 抛
+        // StateError → Skill 兜底转 SkillFailure（原手写 isLocal 分支已收敛）。
+        runtime: _CaptureLlmRuntime(),
         strategy: IntentMapStrategy(),
         approval: ApprovalManager(trustAll: true),
         // 故意不传 chatModel（模拟旧代码缺口）。
@@ -205,7 +220,7 @@ void main() {
       final res = _NoopResourceManager();
       final agent = DefaultAgent(
         registry: registry,
-        runtime: const _CaptureLlmRuntime(local: false), // 云端（isLocal=false）
+        runtime: _CaptureLlmRuntime(local: false), // 云端（isLocal=false）
         strategy: IntentMapStrategy(),
         approval: ApprovalManager(trustAll: true),
         resources: res,

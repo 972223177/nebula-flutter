@@ -11,6 +11,7 @@ library;
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
@@ -140,7 +141,7 @@ class AnthropicRuntime extends LlmRuntime {
   }
 
   @override
-  Future<void> ensureReady() async {
-    // 云端端点无需加载，noop。
+  Future<void> ensureReady({ModelInfo? chatModel}) async {
+    // 云端端点无需加载，noop（忽略 chatModel 入参，保证覆写签名兼容）。
   }
 }

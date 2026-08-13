@@ -22,7 +22,21 @@ class _CaptureLlmRuntime extends LlmRuntime {
   List<ChatMessage>? lastMessages;
   final List<String> chunks;
 
-  _CaptureLlmRuntime(this.chunks);
+  /// 推理来源（决策 3）：默认云端（isLocal=false）。本地语义测试（chatModel
+  /// 校验）传 true。
+  final bool local;
+  _CaptureLlmRuntime(this.chunks, {this.local = false});
+
+  @override
+  bool get isLocal => local;
+
+  @override
+  Future<void> ensureReady({ModelInfo? chatModel}) async {
+    // 决策 3：Skill 内 ensureReady 统一走 runtime 薄委托。本地语义模拟真实
+    // LlamadartRuntime 契约——chatModel null 抛 StateError（云端 noop）。
+    if (!local) return;
+    if (chatModel == null) throw StateError('未配置 chat 模型');
+  }
 
   @override
   Stream<String> generate({
@@ -156,8 +170,10 @@ void main() {
     expect(value['text'], '');
   });
 
-  test('PolishSkill chatModel 为 null 应 返回 SkillFailure', () async {
-    final runtime = _CaptureLlmRuntime(['{}']);
+  test('PolishSkill 本地推理 chatModel 为 null 应 返回 SkillFailure(NO_CHAT_MODEL)', () async {
+    // 决策 3：本地语义（isLocal=true）经 ctx.ensureReady → runtime ensureReady
+    // 抛 StateError → Skill 兜底转 SkillFailure（原手写 isLocal 分支已收敛）。
+    final runtime = _CaptureLlmRuntime(['{}'], local: true);
     final skill = PolishSkill(outputFilter: OutputFilter());
     final result = await skill.execute(
       SkillInput({'text': 'x'}),
@@ -172,5 +188,6 @@ void main() {
       ),
     );
     expect(result, isA<SkillFailure>());
+    expect(result.error, contains('chat 模型'));
   });
 }

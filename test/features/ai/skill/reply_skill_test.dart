@@ -24,13 +24,25 @@ class _CaptureLlmRuntime extends LlmRuntime {
   List<ChatMessage>? captured;
   final String output;
 
-  /// 推理来源（Phase 10 优化：云端跳过本地 chat 模型校验/加载）。
+  /// 推理来源（决策 3：云端跳过本地 chat 模型校验/加载）。
   /// 本地语义测试（chatModel 校验 / ensureChatLoaded）传 true。
   final bool local;
-  _CaptureLlmRuntime(this.output, {this.local = true});
+
+  /// 本地语义时 [ensureReady] 委托的资源管理器（模拟真实 LlamadartRuntime 契约）。
+  final LocalLlmResourceManager? resourceManager;
+  _CaptureLlmRuntime(this.output, {this.local = true, this.resourceManager});
 
   @override
   bool get isLocal => local;
+
+  @override
+  Future<void> ensureReady({ModelInfo? chatModel}) async {
+    // 决策 3：Skill 内 ensureReady 统一走 runtime 薄委托。本地语义模拟真实
+    // LlamadartRuntime 契约——chatModel null 抛 StateError，否则委托资源加载。
+    if (!local) return; // 云端 noop
+    if (chatModel == null) throw StateError('未配置聊天模型');
+    await resourceManager?.ensureChatLoaded(chatModel);
+  }
 
   @override
   Stream<String> generate({
@@ -188,7 +200,12 @@ void main() {
         ],
       );
       final res = _NoopResourceManager();
-      final rt = _CaptureLlmRuntime('{"reply":"我来帮你","tone":"casual"}');
+      // 决策 3：Fake runtime 注入 resourceManager，使 ctx.ensureReady → runtime
+      // ensureReady 委托 ensureChatLoaded（模拟真实 LlamadartRuntime 契约）。
+      final rt = _CaptureLlmRuntime(
+        '{"reply":"我来帮你","tone":"casual"}',
+        resourceManager: res,
+      );
       final skill = ReplySkill(messages: dao);
       final result = await skill.execute(
         const SkillInput({'conversationId': 'c1', 'tone': 'casual'}),
@@ -198,7 +215,7 @@ void main() {
       final value = (result as SkillSuccess).value;
       expect(value['reply'], isNotEmpty);
 
-      // 复用同一 chatModel，幂等不重复卸载。
+      // 复用同一 chatModel，幂等不重复卸载（经 runtime ensureReady 委托）。
       expect(res.ensureChatLoadedArg, _model);
 
       // prompt 含最近对话（逆序拼接）。

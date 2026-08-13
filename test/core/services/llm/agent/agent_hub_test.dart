@@ -22,9 +22,19 @@ import 'test_helpers.dart';
 /// ── Phase 3 测试辅助（文件级，避免在 group 闭包内嵌套类声明触发解析异常） ──
 class _CaptureLlmRuntime extends LlmRuntime {
   final bool local;
-  const _CaptureLlmRuntime({this.local = true});
+
+  /// 本地语义时 [ensureReady] 委托的资源管理器（模拟真实 LlamadartRuntime 契约，
+  /// 决策 3 后 Skill 内 ensureReady 统一经 runtime 薄委托）。
+  final LocalLlmResourceManager? resourceManager;
+  _CaptureLlmRuntime({this.local = true, this.resourceManager});
   @override
   bool get isLocal => local;
+  @override
+  Future<void> ensureReady({ModelInfo? chatModel}) async {
+    if (!local) return; // 云端 noop
+    if (chatModel == null) throw StateError('未配置聊天模型');
+    await resourceManager?.ensureChatLoaded(chatModel);
+  }
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,
@@ -293,7 +303,9 @@ void main() {
       )));
       final hub = AgentHub(
         registry: registry,
-        runtime: const _CaptureLlmRuntime(),
+        // 决策 3：Fake runtime 注入 resourceManager，使 ctx.ensureReady → runtime
+        // ensureReady 委托 ensureChatLoaded（模拟真实 LlamadartRuntime 契约）。
+        runtime: _CaptureLlmRuntime(resourceManager: res),
         resources: res,
         approval: ApprovalManager(trustAll: true),
         chatModel: _model,
@@ -308,7 +320,7 @@ void main() {
       expect(resultEvent.skill, 'ReplySkill');
       expect(resultEvent.result, isA<SkillSuccess>());
       expect((resultEvent.result as SkillSuccess).value['reply'], isNotEmpty);
-      // 真实 resources 被透传。
+      // 真实 resources 被透传（经 runtime ensureReady 委托）。
       expect(res.ensureChatLoadedArg, _model);
       expect(events.whereType<DoneEvent>().single.result, isA<AgentSuccess>());
     });
@@ -319,7 +331,7 @@ void main() {
       final res = _NoopResourceManager();
       final hub = AgentHub(
         registry: registry,
-        runtime: const _CaptureLlmRuntime(local: false), // 云端（isLocal=false）
+        runtime: _CaptureLlmRuntime(local: false), // 云端（isLocal=false）
         resources: res,
         approval: ApprovalManager(trustAll: true),
         // 不传 chatModel：云端 ensureReady noop，不校验本地模型。

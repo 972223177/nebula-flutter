@@ -105,6 +105,8 @@ final class _NoopLlmRuntime extends LlmRuntime {
   @override
   void cancel() {}
   @override
+  Future<void> ensureReady({ModelInfo? chatModel}) async {}
+  @override
   bool get supportsPlanning => false;
   @override
   bool get isPlanningImplemented => false;

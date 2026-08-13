@@ -8,6 +8,7 @@
 /// 本文件为纯 Dart，**不 import package:flutter**（[ChatMessage] 为轻量值对象）。
 library;
 
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
 /// 一次推理的单条对话消息（本地轻量类型，不依赖 llamadart 的
@@ -174,8 +175,17 @@ abstract class LlmRuntime {
   Future<LlmEndpointStatus> checkStatus() async =>
       const LlmEndpointStatus.available();
 
-  /// 按需确保就绪：本地→ensureChatLoaded；云端→noop。默认 noop。
-  Future<void> ensureReady() async {}
+  /// 按需确保就绪（决策 2 方案 Y：薄委托入口，业务层无感）。
+  ///
+  /// 本地端点（[LlamadartRuntime]）：委托 [LocalLlmResourceManager.ensureChatLoaded]
+  /// 加载 [chatModel]（槽位互斥 + 幂等复用 + 闲置卸载）。[chatModel] 由调用方
+  /// （[SkillContext.ensureReady]）透传——本地 runtime 为全局共享单例，**不能用
+  /// 状态性 setChatModel**（跨 Skill/会话冲突），须以入参传递。
+  /// 云端端点（[CustomRuntime]/[AnthropicRuntime]）：noop（走网络，无需本地模型）。
+  ///
+  /// 默认 noop（无显式就绪判定的 runtime / 占位）。覆写方须保证签名带
+  /// `{ModelInfo? chatModel}` 命名参数（Dart 覆写签名兼容要求）。
+  Future<void> ensureReady({ModelInfo? chatModel}) async {}
 
   /// 释放运行时持有的全部资源（对称于 [cancel]，但面向「端点切换 / Provider 销毁」）。
   ///

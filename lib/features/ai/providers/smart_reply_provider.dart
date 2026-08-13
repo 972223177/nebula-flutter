@@ -10,6 +10,8 @@ import 'package:nebula_flutter/core/services/llm/agent/agent_input.dart';
 import 'package:nebula_flutter/core/services/llm/agent/routing_strategy.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_dialog.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
+import 'package:nebula_flutter/core/services/llm/cloud_semantics.dart'
+    show isCloudRuntime;
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
@@ -272,11 +274,10 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   /// OOM 分支：加载期若 [OomException] 抛出（后续 phase 的 OOM 门控接入后触发，
   /// 此处防御性捕获），转 [ModelLoadStage.oomRetry] 阶段提示用户释放内存。
   Future<void> _runGenerate() async {
-    // Phase 10 优化（2026-08-11）：云端推理（AnthropicRuntime 等，isLocal=false）
-    // 走网络请求，不需要本地 chat 模型——跳过阶段1本地装载，消除「好几秒模型
-    // 装载」假象（用户观察云端推理却等本地 GGUF 装载）。仅本地推理需要加载。
-    final runtime = await ref.read(activeLlmRuntimeProvider.future);
-    final isCloud = !runtime.isLocal;
+    // Phase 10 优化（2026-08-11）+ 决策 3：云端推理（isLocal=false）走网络请求，
+    // 不需要本地 chat 模型——跳过阶段1本地装载，消除「好几秒模型装载」假象
+    // （用户观察云端推理却等本地 GGUF 装载）。经统一语义 isCloudRuntime 判定。
+    final isCloud = await isCloudRuntime(ref);
     if (!isCloud) {
       final resources = ref.read(localLlmResourceManagerProvider);
       // 阶段1：冷加载展示 loading 阶段（已加载经 isChatLoaded 短路，跳过）。

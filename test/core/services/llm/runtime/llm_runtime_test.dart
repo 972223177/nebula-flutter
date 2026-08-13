@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/cloud_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/inference_channel.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llamadart_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_to_grammar.dart';
 
@@ -81,6 +83,34 @@ class _PlanningDeclaredRuntime extends LlmRuntime {
 
   @override
   void cancel() {}
+}
+
+/// 记录 [ensureChatLoaded] 调用的 [LocalLlmResourceManager] Fake（决策 2 契约单测）。
+class _RecordingResourceManager implements LocalLlmResourceManager {
+  /// 最近一次 [ensureChatLoaded] 收到的 model；未调用为 null。
+  ModelInfo? ensureChatLoadedArg;
+  int ensureChatLoadedCalls = 0;
+
+  @override
+  bool get isChatLoaded => false;
+
+  @override
+  bool get isEmbeddingLoaded => false;
+
+  @override
+  Future<void> ensureChatLoaded(ModelInfo model) async {
+    ensureChatLoadedArg = model;
+    ensureChatLoadedCalls++;
+  }
+
+  @override
+  Future<void> ensureEmbeddingLoaded(ModelInfo model) async {}
+
+  @override
+  void releaseEmbedding() {}
+
+  @override
+  Future<void> dispose() async {}
 }
 
 void main() {
@@ -193,5 +223,54 @@ void main() {
     );
     expect(await stream2.toList(), ['hello', ' world']);
     expect(fake.cancelled, isFalse); // cancel 走底层订阅而非标记 fake 字段
+  });
+
+  group('决策 2 ensureReady(chatModel) 契约（LLM-RUNTIME-ensureReady）', () {
+    const model = ModelInfo(
+      id: 'm1',
+      name: 'test-model',
+      sizeBytes: 1,
+      quant: 'q4',
+      url: 'https://example/model',
+    );
+
+    test('LlamadartRuntime 注入 resourceManager 时 ensureReady 委托 ensureChatLoaded', () async {
+      final res = _RecordingResourceManager();
+      final rt = LlamadartRuntime(FakeInferenceChannel(), resourceManager: res);
+      await rt.ensureReady(chatModel: model);
+      // 本地端点：委托 LocalLlmResourceManager.ensureChatLoaded（幂等加载）。
+      expect(res.ensureChatLoadedArg, model);
+      expect(res.ensureChatLoadedCalls, 1);
+    });
+
+    test('LlamadartRuntime 未注入 resourceManager 时 ensureReady noop 不抛', () async {
+      final rt = LlamadartRuntime(FakeInferenceChannel());
+      // 测试 Fake 通道无 resourceManager，退化为 noop（与 releaseResources 一致），
+      // 避免 Fake 环境误抛 StateError。
+      await rt.ensureReady(chatModel: model);
+      expect(true, isTrue);
+    });
+
+    test('LlamadartRuntime 本地端点 chatModel 为 null 时 ensureReady 抛 StateError', () async {
+      final res = _RecordingResourceManager();
+      final rt = LlamadartRuntime(FakeInferenceChannel(), resourceManager: res);
+      await expectLater(
+        rt.ensureReady(chatModel: null),
+        throwsStateError,
+      );
+      expect(res.ensureChatLoadedCalls, 0);
+    });
+
+    test('云端 runtime ensureReady 忽略 chatModel 参数 noop（不加载本地模型）', () async {
+      final rt = createPlaceholderCloudRuntime();
+      await rt.ensureReady(chatModel: model); // 云端：忽略入参，不抛
+      expect(true, isTrue);
+    });
+
+    test('未覆写 ensureReady 的 runtime 默认 noop（chatModel 参数可选）', () async {
+      final rt = _StubRuntime();
+      await rt.ensureReady(chatModel: model); // 默认实现忽略入参
+      expect(true, isTrue);
+    });
   });
 }

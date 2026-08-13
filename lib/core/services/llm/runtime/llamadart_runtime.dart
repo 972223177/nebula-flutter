@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:llamadart/llamadart.dart';
 
+import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_to_grammar.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/inference_channel.dart';
@@ -129,8 +130,16 @@ class LlamadartRuntime extends LlmRuntime {
   }
 
   @override
-  Future<void> ensureReady() async {
-    // 本地端点加载由上层 [ModelManager] 负责，此处 noop。
+  Future<void> ensureReady({ModelInfo? chatModel}) async {
+    // 本地端点：委托 [LocalLlmResourceManager.ensureChatLoaded] 按需加载
+    // [chatModel]（槽位互斥 + 幂等复用 + 闲置卸载）。决策 2 方案 Y 将加载逻辑
+    // 收敛于此（业务层无需判断 isLocal / 触碰 resources）。
+    // 未注入 manager 时退化为 noop（测试 Fake 通道或无需加载的场景，与
+    // [releaseResources] 一致），避免 Fake 环境误抛。
+    final manager = _resourceManager;
+    if (manager == null) return;
+    if (chatModel == null) throw StateError('未配置聊天模型');
+    await manager.ensureChatLoaded(chatModel);
   }
 
   @override
