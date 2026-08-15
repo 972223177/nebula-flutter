@@ -3,6 +3,7 @@
 /// `defaultEndpoint='https://api.anthropic.com/v1'`，tool use 走 `tools` 字段。
 /// `testConnection` 发最小 hello（`x-api-key` + `anthropic-version` header）。
 /// 复制 OpenAI 模式，初版仅保证 [LlmRuntime] 契约可用。
+/// 超时用共享的 [kTestConnectionTimeout]（10s，见 openai_protocol.dart）。
 ///
 /// 统一用 dio，不引 `http` 包、不引 AgentTracer（D1 安全红线）。
 library;

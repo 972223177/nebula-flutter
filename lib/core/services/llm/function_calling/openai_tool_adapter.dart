@@ -68,6 +68,12 @@ class OpenAiToolAdapter extends LLMToolAdapter {
     // 天然支持并行多工具）。
     final native = _parseToolCallsFromJson(text);
     if (native.isNotEmpty) return ReActAction(native);
+    // 非 JSON 的普通自然语言回答 → 收敛（ReActFinish），由调用方 yield 原文。
+    // 当 runtime 未注入 response_format（supportsStructuredOutput==false，如
+    // DeepSeek 不支持 json_schema 类型）时，模型直接给出最终回答而不会输出
+    // `type:finish/action` JSON；若不识别为收敛，会被判 ReActInvalid 反复回填
+    // 引导重试直至跑满 reactMaxTurns，导致普通回答永不收敛。
+    if (!text.startsWith('{')) return const ReActFinish();
     // 回退判别式 JSON（`type:finish/action`）：云端 response_format 也可能输出
     // 判别式收敛/action（与本地一致），复用共享判别式解析。
     return LLMToolAdapter.parseReActStepDiscriminative(text, outputSchema);

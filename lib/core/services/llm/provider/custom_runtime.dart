@@ -55,7 +55,14 @@ class CustomRuntime extends LlmRuntime {
       // WR-04：OpenAI-compatible 将 penalty 映射为 presence_penalty（0~2）。
       'presence_penalty': penalty.clamp(0.0, 2.0),
     };
-    if (outputSchema != null) {
+    // 仅当 runtime 保证结构化输出（supportsStructuredOutput==true）时才注入
+    // `response_format: json_schema`。此前无条件注入绕过了 CLOUD-08 capability
+    // gate：不支持该参数（如 DeepSeek 对 json_schema 类型直接返回 HTTP 400
+    // "this response_format type is unavailable now"）的端点会在整轮请求上 400，
+    // 导致 AI 助手聊天不可用（测试连接因请求体不含 response_format 而正常通过）。
+    // 不注入时模型输出回退为普通文本 / 原生 tool_calls（经 setTools 注入），
+    // 由 [OpenAiToolAdapter.parseReActStep] 把普通文本视为收敛（ReActFinish）。
+    if (outputSchema != null && _supportsStructuredOutput) {
       body['response_format'] = {
         'type': 'json_schema',
         'json_schema': {

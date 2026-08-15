@@ -31,10 +31,16 @@ String? validateEndpointScheme(String endpoint) {
   return '出于安全考虑，自定义端点仅支持 HTTPS（本机调试可用 http://localhost）';
 }
 
-/// 测试连接的 1 秒超时阈值（≤1s 返回成功/失败）。
-const Duration kTestConnectionTimeout = Duration(seconds: 1);
+/// 测试连接的超时阈值。
+///
+/// 调大到 10s（2026-08-15）：1s 对公网 LLM API 过短——DeepSeek 等端点的首次
+/// 响应（TLS 握手 + 鉴权 + 真实模型推理）TTFB 常达 1~3s，1s 必然超时，导致
+/// 测试连接误报「连接超时」，而 AI 助手用正常超时却能正常生成（同 endpoint/
+/// model/key）。测试连接是用户手动触发，等待 10s 可接受；此值同时作用于
+/// OpenAI/Anthropic 协议的 connect/send/receive 超时与整体 `.timeout()`。
+const Duration kTestConnectionTimeout = Duration(seconds: 10);
 
-/// 用 OpenAI-compatible 协议测试连接：发最小 hello，≤1s 超时。
+/// 用 OpenAI-compatible 协议测试连接：发最小 hello，≤超时阈值返回成功/失败。
 ///
 /// [endpoint] 为 provider 根端点（如 `https://api.openai.com/v1`），
 /// [apiKey] 放 `Authorization: Bearer` 头（不拼 URL，防泄露），

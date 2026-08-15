@@ -81,14 +81,17 @@ final aiAssistantNotifierProvider =
   AIAssistantNotifier.new,
 );
 
-/// 自动加载默认 chat 模型的结果（替代原 `bool`，区分失败原因以给出引导）。
+/// 推理就绪失败原因（本地装载流程的内部信号，非 UI 状态）。
 ///
-/// [AIAssistantNotifier._tryAutoLoadChatModel] 返回此枚举，调用方据此决定：
-/// - [success] → 直接继续（进入 chat 态或发送消息）；
+/// 本地推理在真正装载 chat 模型前按原因分级；云端推理天然就绪（不入失败路径）。
+/// 仅 [AIAssistantNotifier] 内部使用——[._tryAutoLoadChatModel] 返回以区分原因，
+/// 经 [._modelErrorState] 映射为 [AiError] + [AiErrorGuide]；**不暴露给业务层**
+/// （业务层只消费 [AiChatState]，用 `state is AiError` 判定就绪成败）。
+/// - [success] → 就绪，可继续（进入 chat 态或发送消息）；
 /// - [noDefaultModel] / [notDownloaded] → 引导去「设置 → 模型设置」配置/下载；
 /// - [insufficientMemory] → 引导清理运存腾出空间；
 /// - [scanFailed] / [loadError] → 通用错误（含重试）。
-enum ChatModelLoadResult {
+enum LlmReadyResult {
   success,
   noDefaultModel,
   notDownloaded,
@@ -364,11 +367,12 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   Future<void> _loadSession() async {
     if (_disposed || _currentPersona == null) return;
 
-    // 进入即加载：先确保默认模型就绪（切 AiModelLoading 过渡 → 自动加载）。
+    // 进入即加载：先确保推理就绪（本地切 AiModelLoading 过渡 → 自动加载；
+    // 云端天然就绪）。业务层无感——不判 isCloud / 不看返回值，只消费 state：
     // 失败时 [_ensureModelReady] 已按原因设 AiError（去设置 / 清理运存），
-    // 此处直接返回，避免展示欢迎页/历史却实际无法推理（模型未就绪）。
-    final ready = await _ensureModelReady();
-    if (_disposed || ready != ChatModelLoadResult.success) return;
+    // 此处用 `state is AiError` 判定中止，避免展示欢迎页/历史却实际无法推理。
+    await _ensureModelReady();
+    if (_disposed || state is AiError) return;
 
     final history = await _repo.loadMessages(_sessionId);
 
@@ -414,31 +418,16 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     }
     if (text.isEmpty || _currentPersona == null) return;
 
-    // P0 核心：模型未就绪时，尝试自动加载默认模型（P1 修后 scan 时序），
-    // 加载完 isReady=true 则继续 sendMessage（不报错）。解决"页面进入立即发消息
-    // vs 后台预加载"的竞争：
+    // 统一就绪（决策 4）：经 [_ensureModelReady] 确保推理就绪——本地未就绪时
+    // 自动加载默认模型（切 AiModelLoading 过渡，失败按原因设 AiError 引导），
+    // 云端天然就绪（不装本地 GGUF）。业务层无感：不判 isCloud / 不看返回值，
+    // 只消费 state——失败时 [_ensureModelReady] 已设 AiError，用 `state is AiError`
+    // 判定中止。解决"页面进入立即发消息 vs 后台预加载"的竞争：
     //   - _ensureChatLoaded 后台预加载未完成 → _tryAutoLoadChatModel 等加载完成
     //   - 默认模型已下载但 _ensureChatLoaded 未跑 → 等 scan + 匹配 + ensureChatLoaded
     // 失败（无默认/未下载/路径错误）才设 AiError 引导去「设置 → 模型设置」。
-    // Phase 10 优化（2026-08-11）+ 决策 3：云端推理不依赖本地模型就绪（isReady
-    // 恒 false），经统一语义 isCloudRuntime 判定（见 cloud_semantics.dart）。
-    final isCloud = await isCloudRuntime(ref);
-    if (!isCloud && !_modelManager.isReady) {
-      _log.warning(
-        'sendMessage: model not ready (isReady=false, persona=${_currentPersona!.id}), '
-        '尝试自动加载默认模型...',
-      );
-      // 复用进入初始化的统一加载入口：切 AiModelLoading 过渡 + 失败按原因设
-      // AiError（带 AiErrorGuide 引导去设置 / 清理运存）。成功才继续发送。
-      final result = await _ensureModelReady();
-      if (result != ChatModelLoadResult.success || !_modelManager.isReady) {
-        _log.warning(
-          'sendMessage: 自动加载失败（result=$result）→ 已设 AiError 引导',
-        );
-        return;
-      }
-      _log.info('sendMessage: 自动加载成功，isReady=true，继续生成');
-    }
+    await _ensureModelReady();
+    if (_disposed || state is AiError) return;
 
     final token = ++_idToken;
 
@@ -651,30 +640,35 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     await _tryAutoLoadChatModel();
   }
 
-  /// 进入初始化统一入口：确保模型就绪（带加载过渡页 + 按原因引导）。
+  /// 进入初始化统一入口：确保推理就绪（带加载过渡页 + 按原因引导）。
   ///
-  /// 流程：先切 [AiModelLoading] 显示加载过渡 → [_tryAutoLoadChatModel] 自动加载
-  /// 默认模型 → 成功返回 [ChatModelLoadResult.success]（由调用方进 chat 态）；
-  /// 失败按原因设 [AiError]（带 [AiErrorGuide] 引导去设置 / 清理运存），返回失败结果。
+  /// **业务层无感**：本地与云端统一就绪，调用方不判 isCloud / 不看返回值，
+  /// 只消费 [AiChatState]——成功后由调用方进 chat 态；失败本方法已设 [AiError]
+  /// （带 [AiErrorGuide] 引导去设置 / 清理运存），调用方用 `state is AiError`
+  /// 判定即可中止。
   ///
-  /// 供 [_loadSession]（进入页面同步等待模型就绪）与 sendMessage 兜底复用，
-  /// 解决"进入页面模型未就绪时无加载过渡 + 失败原因不区分"的体验问题。
+  /// 流程（本地）：切 [AiModelLoading] 显示加载过渡 → [_tryAutoLoadChatModel]
+  /// 自动加载默认模型 → 成功不动 state（由调用方进 chat 态）→ 失败设 [AiError]。
+  /// 流程（云端）：天然就绪，直接返回（不装本地 GGUF，无加载过渡假象）。
   ///
-  /// Phase 10 优化（2026-08-11）：云端推理（activeLlmRuntime 为 AnthropicRuntime
-  /// 等，isLocal=false）走网络请求，**不需要**本地 chat 模型——云端模式直接返回
-  /// success，跳过本地模型装载（消除「进入 AI 助手页仍加载本地 GGUF」假象）。
-  Future<ChatModelLoadResult> _ensureModelReady() async {
-    if (_modelManager.isReady) return ChatModelLoadResult.success;
-    if (await isCloudRuntime(ref)) return ChatModelLoadResult.success;
+  /// 供 [_loadSession]（进入页面同步等待模型就绪）与 sendMessage 兜底复用。
+  ///
+  /// Phase 10 优化 + 决策 4（2026-08-14）：云端推理（activeLlmRuntime 为
+  /// AnthropicRuntime 等，isLocal=false）走网络请求，不需要本地 chat 模型——
+  /// 云端直接就绪，跳过本地模型装载（消除「进入 AI 助手页仍加载本地 GGUF」假象）。
+  /// 此处保留 isCloudRuntime 仅用于「本地才切 AiModelLoading 过渡」（云端不该
+  /// 显示本地装载过渡），属 UI 编排而非推理来源分支。
+  Future<void> _ensureModelReady() async {
+    if (_modelManager.isReady) return; // 本地已就绪
+    if (await isCloudRuntime(ref)) return; // 云端天然就绪
     if (!_disposed) {
       state = const AiModelLoading('正在装载模型...');
     }
     final result = await _tryAutoLoadChatModel();
-    if (_disposed) return result;
-    if (result != ChatModelLoadResult.success) {
+    if (_disposed) return;
+    if (result != LlmReadyResult.success) {
       state = _modelErrorState(result);
     }
-    return result;
   }
 
   /// 把模型加载失败结果映射为带引导的 [AiError]。
@@ -682,15 +676,15 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   /// 文案与 [AiErrorGuide] 按失败原因区分，供 [_ensureModelReady] 及
   /// sendMessage 兜底复用。返回的 AiError 已携带 [AiErrorGuide]，
   /// UI 据此渲染「去设置 / 清理运存」等引导按钮。
-  AiError _modelErrorState(ChatModelLoadResult result) {
+  AiError _modelErrorState(LlmReadyResult result) {
     final (message, guide) = switch (result) {
-      ChatModelLoadResult.noDefaultModel => (
+      LlmReadyResult.noDefaultModel => (
           '尚未配置默认模型。请到「设置 → 模型设置」选择并下载一个模型后重试。',
           AiErrorGuide.goToModelSetup),
-      ChatModelLoadResult.notDownloaded => (
+      LlmReadyResult.notDownloaded => (
           '默认模型尚未下载。请到「设置 → 模型设置」下载后再试。',
           AiErrorGuide.goToModelSetup),
-      ChatModelLoadResult.insufficientMemory => (
+      LlmReadyResult.insufficientMemory => (
           '设备可用运存不足，无法加载模型。请清理后台应用或关闭部分占用后再试。',
           AiErrorGuide.freeUpMemory),
       _ => (
@@ -716,10 +710,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   /// P0+P1 核心：尝试自动加载默认 chat 模型到 ModelManager。
   ///
   /// 返回 [ChatModelLoadResult] 区分失败原因，供调用方按场景引导：
-  /// - [ChatModelLoadResult.noDefaultModel]：未配置默认模型 → 引导去设置；
-  /// - [ChatModelLoadResult.notDownloaded]：已配置但未下载 → 引导去下载；
-  /// - [ChatModelLoadResult.insufficientMemory]：运存不足 → 引导清理运存；
-  /// - [ChatModelLoadResult.scanFailed] / [ChatModelLoadResult.loadError]：通用错误。
+  /// - [LlmReadyResult.noDefaultModel]：未配置默认模型 → 引导去设置；
+  /// - [LlmReadyResult.notDownloaded]：已配置但未下载 → 引导去下载；
+  /// - [LlmReadyResult.insufficientMemory]：运存不足 → 引导清理运存；
+  /// - [LlmReadyResult.scanFailed] / [LlmReadyResult.loadError]：通用错误。
   ///
   /// 调用方：
   ///   1) [_ensureChatLoaded] 后台预加载（fire-and-forget，页面进入时跑）
@@ -734,9 +728,9 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   /// 3. 在 ModelScanDone.models 匹配（必须非 embedding）
   /// 4. 构造 ModelInfo(id=scanned.id) 让 storage 解析到 models/{id}.gguf（真实本地文件）
   /// 5. 经 LocalLlmResourceManager.ensureChatLoaded 加载（槽位互斥 + 幂等复用）
-  Future<ChatModelLoadResult> _tryAutoLoadChatModel() async {
+  Future<LlmReadyResult> _tryAutoLoadChatModel() async {
     final mgr = ref.read(modelManagerProvider);
-    if (mgr.isReady) return ChatModelLoadResult.success;
+    if (mgr.isReady) return LlmReadyResult.success;
     try {
       // 1. 等 scan 完成（Idle/Scannning/Done 三态安全处理 — P1 修复时序 bug）
       // 注意：ModelScanNotifier extends Notifier（非 AsyncNotifier），无 .future getter；
@@ -767,7 +761,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         }
         if (ref.read(modelScanNotifierProvider) is! ModelScanDone) {
           _log.warning('_tryAutoLoadChatModel: scan 未达 Done');
-          return ChatModelLoadResult.scanFailed;
+          return LlmReadyResult.scanFailed;
         }
       }
       final scanState = ref.read(modelScanNotifierProvider) as ModelScanDone;
@@ -776,7 +770,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       final mpState = ref.read(modelProviderProvider);
       if (mpState is! ModelProviderReady || mpState.defaultModelId == null) {
         _log.warning('_tryAutoLoadChatModel: ModelProvider 未 Ready 或无默认');
-        return ChatModelLoadResult.noDefaultModel;
+        return LlmReadyResult.noDefaultModel;
       }
       final defaultId = mpState.defaultModelId!;
 
@@ -793,7 +787,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
           '_tryAutoLoadChatModel: 默认模型 $defaultId 未在扫描结果中找到'
           '（可能未下载；请到「设置 → 模型设置」下载）',
         );
-        return ChatModelLoadResult.notDownloaded;
+        return LlmReadyResult.notDownloaded;
       }
 
       // 4. 构造 ModelInfo（id = scanned.id，让 storage 解析到 models/{id}.gguf）
@@ -808,17 +802,17 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       _log.info('懒加载 chat 模型: id=${model.id} file=${match.fileName}');
       await ref.read(localLlmResourceManagerProvider).ensureChatLoaded(model);
       return _modelManager.isReady
-          ? ChatModelLoadResult.success
-          : ChatModelLoadResult.loadError;
+          ? LlmReadyResult.success
+          : LlmReadyResult.loadError;
     } catch (e, st) {
       // 区分运存不足（ModelManager.load 预检拒绝，抛 ModelLoadException 含"内存不足"）
       // 与其他加载错误，给不同引导。
       if (e is ModelLoadException && e.message.contains('内存不足')) {
         _log.warning('_tryAutoLoadChatModel: 运存不足: $e');
-        return ChatModelLoadResult.insufficientMemory;
+        return LlmReadyResult.insufficientMemory;
       }
       _log.warning('_tryAutoLoadChatModel failed: $e\n$st');
-      return ChatModelLoadResult.loadError;
+      return LlmReadyResult.loadError;
     }
   }
 
@@ -838,20 +832,21 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   }) async {
     if (_disposed || _currentPersona == null) return;
 
-    // 7.5+ 防御：模型未就绪时直接走 _handleError 设 AiError，避免
+    // 统一就绪（决策 4）：经 [_ensureModelReady] 确保推理就绪——本地未就绪时
+    // 自动加载（失败设 AiError），云端天然就绪。业务层无感：不判 isCloud / 不看
+    // 返回值，只消费 state——失败时 [_ensureModelReady] 已设 AiError，用
+    // `state is AiError` 判定中止。
+    // 7.5+ 防御（仅本地）：模型未就绪时直接设 AiError，避免
     // AssistantChatSkill.executeStream -> generateStream 在 channel 未加载时 hang
     // （llamadart 内部不抛异常也不 done，listen 永远 pending，导致 regenerate 后
     // state 永远卡在 AiGenerating 的 loading spinner）。sendMessage 已有同款前置检查；
-    // regenerate 走 _runInference 必须同样防御。
-    if (!_modelManager.isReady) {
-      _log.warning(
-        '_runInference: model not ready (isReady=false, persona=${_currentPersona!.id})',
-      );
-      await _handleError(
-        StateError('模型未加载，请先在「设置 → 模型设置」中下载并加载模型'),
-      );
-      return;
-    }
+    // regenerate 走 _runInference 必须同样防御。决策 3 补漏：云端推理不依赖本地
+    // 模型就绪（isReady 恒 false），跳过本地模型未加载防御（云端走网络请求）——
+    // 原过渡方案只覆盖 sendMessage/_ensureModelReady/_ensureChatLoaded，
+    // _runInference（regenerate 等公共入口）漏加守卫导致 always cloud 下发消息
+    // 误报「模型未加载」。
+    await _ensureModelReady();
+    if (_disposed || state is AiError) return;
 
     // 构造真实取消令牌（D-10：替代 noop）
     _cancelToken = _RealCancellationToken();

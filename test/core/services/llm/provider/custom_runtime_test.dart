@@ -166,7 +166,33 @@ void main() {
       expect(adapter.lastUri, contains('/chat/completions'));
     });
 
-    test('generate 带 outputSchema 应构造 response_format json_schema', () async {
+    test('generate 带 outputSchema 但 supportsStructuredOutput=false 不应注入'
+        ' response_format（CLOUD-08 gate，避免 DeepSeek 400）', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {
+            'choices': [
+              {'message': {'role': 'assistant', 'content': 'plain answer'}},
+            ],
+          },
+        ),
+      );
+      // 默认构造 supportsStructuredOutput=false（CustomEndpointProvider 默认值）。
+      final runtime = CustomRuntime(config, dio: buildTestDio(adapter));
+      await runtime
+          .generate(
+            messages: const [ChatMessage(role: 'user', content: 'x')],
+            outputSchema: const SchemaObject(properties: {}),
+          )
+          .toList();
+      expect(adapter.lastBody!.containsKey('response_format'), isFalse,
+          reason: 'supportsStructuredOutput=false 时不应注入 response_format'
+              '（DeepSeek 等端点会因 json_schema 类型返回 HTTP 400）');
+    });
+
+    test('generate 带 outputSchema 且 supportsStructuredOutput=true 应注入'
+        ' response_format json_schema', () async {
       final adapter = FakeDioAdapter(
         handler: (_) async => (
           200,
@@ -177,7 +203,11 @@ void main() {
           },
         ),
       );
-      final runtime = CustomRuntime(config, dio: buildTestDio(adapter));
+      final runtime = CustomRuntime(
+        config,
+        dio: buildTestDio(adapter),
+        supportsStructuredOutput: true,
+      );
       await runtime
           .generate(
             messages: const [ChatMessage(role: 'user', content: 'x')],
