@@ -188,30 +188,23 @@ final secureProviderStorageProvider = Provider<SecureProviderStorage>((ref) {
   return const SecureProviderStorage();
 });
 
-/// LLM 运行时工厂 Provider（RUNTIME-04，Phase 6 + §3.1 接通）。
+/// 从 [prefs] **同步**恢复 Cloud Provider 注册表（endpoint/model 元数据 +
+/// 「已删除内置」id），把 custom Provider 重新注册到 [registry]。
 ///
-/// 异步读取激活云端 Provider 的 API Key（[SecureProviderStorage]，阻塞 B 解），
-/// 注入真实 [CustomRuntime]/[AnthropicRuntime]（含 key）/ 本地
-/// Cloud Provider 注册表持久化恢复 provider（2026-08-15）。
+/// **同步契约**：本函数必须保持同步完成全部副作用（无真实 await）——
+/// [CloudProviderNotifier.build]（页面首帧，无法 await）与
+/// [restoreCloudProviderRegistryProvider]（启动期，供推理链 await）双委托它，
+/// 任何一方都不依赖「异步恢复完成」的时序（2026-08-15 竞态修复：旧实现
+/// fire-and-forget 依赖 body 无 await 的巧合，一旦恢复逻辑引入真实异步，
+/// 设置页首帧将返回空列表且永不刷新）。若未来存储层异步化，须先同步改造
+/// 消费方（build 无法 await），再引入异步。
 ///
-/// 启动期从 [SharedPreferences] 恢复已配置 Provider 的 endpoint/model 元数据
-/// 及「已删除内置 id」，调 [CloudProviderRegistry.restoreConfigs] 与
-/// restoreDeletedBuiltins 把 custom Provider 重新注册到 registry。
-///
-/// **修复**：之前恢复逻辑仅在 [CloudProviderNotifier.build]（feature 层）里，
-/// 而 feature 层 provider 不被 LLM 推理链（[llmRuntimeFactoryProvider] /
-/// [activeLlmRuntimeProvider]）watch——直接进 AI 助手页（不先经设置页）时
-/// `registry._custom` 为空，`_buildCloudRuntime` 拿不到 CustomEndpointProvider，
-/// 返回 [_PlaceholderCloudRuntime] → 报「unsupported operation」（真机实测）。
-///
-/// 抽到 core 后 [llmRuntimeFactoryProvider] `ref.watch` 它，**启动期必跑**，
-/// 不再依赖用户先经设置页。同时 [CloudProviderNotifier.build] 仍可 watch 它复用
-/// 同一逻辑（幂等）。
-final restoreCloudProviderRegistryProvider = FutureProvider<void>((ref) async {
-  _log.info('从 SharedPreferences 恢复 Cloud Provider 注册表');
-  final prefs = ref.watch(sharedPreferencesProvider);
-  final registry = ref.watch(cloudProviderRegistryProvider);
-
+/// 幂等：与 [CloudProviderRegistry.restoreConfigs] /
+/// [CloudProviderRegistry.restoreDeletedBuiltins] 一致，重复调用安全。
+void restoreCloudProviderRegistryFromPrefs(
+  SharedPreferences prefs,
+  CloudProviderRegistry registry,
+) {
   // 1. 恢复 endpoint/model 元数据 + 重建 custom Provider。
   final raw = prefs.getString(kCloudProviderConfigsKey);
   if (raw != null) {
@@ -219,12 +212,16 @@ final restoreCloudProviderRegistryProvider = FutureProvider<void>((ref) async {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       final restored = <String, ProviderConfig>{};
       for (final entry in decoded.entries) {
-        final e = (entry.value as Map).cast<String, dynamic>();
-        restored[entry.key] = ProviderConfig(
-          providerId: entry.key,
-          endpoint: (e['endpoint'] as String?) ?? '',
-          modelName: (e['modelName'] as String?) ?? '',
-        );
+        try {
+          final e = (entry.value as Map).cast<String, dynamic>();
+          restored[entry.key] = ProviderConfig(
+            providerId: entry.key,
+            endpoint: (e['endpoint'] as String?) ?? '',
+            modelName: (e['modelName'] as String?) ?? '',
+          );
+        } catch (_) {
+          // 单条损坏：跳过该条，不放弃整体恢复。
+        }
       }
       registry.restoreConfigs(restored);
     } catch (_) {
@@ -242,6 +239,30 @@ final restoreCloudProviderRegistryProvider = FutureProvider<void>((ref) async {
       // 存储损坏：静默忽略。
     }
   }
+}
+
+/// Cloud Provider 注册表持久化恢复 provider（2026-08-15）。
+///
+/// 启动期从 [SharedPreferences] 恢复已配置 Provider 的 endpoint/model 元数据
+/// 及「已删除内置 id」，把 custom Provider 重新注册到 registry（逻辑委托
+/// [restoreCloudProviderRegistryFromPrefs]，同步完成副作用）。
+///
+/// **修复**：之前恢复逻辑仅在 [CloudProviderNotifier.build]（feature 层）里，
+/// 而 feature 层 provider 不被 LLM 推理链（[llmRuntimeFactoryProvider] /
+/// [activeLlmRuntimeProvider]）watch——直接进 AI 助手页（不先经设置页）时
+/// `registry._custom` 为空，`_buildCloudRuntime` 拿不到 CustomEndpointProvider，
+/// 返回 [_PlaceholderCloudRuntime] → 报「unsupported operation」（真机实测）。
+///
+/// 抽到 core 后 [llmRuntimeFactoryProvider] `ref.watch` 它，**启动期必跑**，
+/// 不再依赖用户先经设置页。同时 [CloudProviderNotifier.build] 委托同一同步
+/// 函数（[restoreCloudProviderRegistryFromPrefs]）保证页面首帧即恢复完成
+/// （幂等，双路安全）。
+final restoreCloudProviderRegistryProvider = FutureProvider<void>((ref) async {
+  _log.info('从 SharedPreferences 恢复 Cloud Provider 注册表');
+  restoreCloudProviderRegistryFromPrefs(
+    ref.watch(sharedPreferencesProvider),
+    ref.watch(cloudProviderRegistryProvider),
+  );
 });
 
 /// Cloud Provider 配置元数据持久化 key（存 endpoint/model，不含 API Key）。

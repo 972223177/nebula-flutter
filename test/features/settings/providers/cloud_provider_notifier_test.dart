@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/app_init.dart';
@@ -218,6 +221,80 @@ void main() {
     expect(restored, isNotNull);
     expect(restored!.endpoint, 'https://api.deepseek.com');
     expect(restored.modelName, 'deepseek-chat');
+  });
+
+  test('build 应同步恢复持久化配置（不依赖恢复 provider 完成时序）', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    // 第一次：保存 custom 配置并持久化到 prefs。
+    final c1 = await _container(prefs: prefs);
+    await c1.read(cloudProviderNotifierProvider.notifier).saveProvider(
+      const ProviderConfig(
+        providerId: 'custom-restore',
+        apiKey: 'sk-r',
+        endpoint: 'https://api.example.com/v1',
+        modelName: 'm-r',
+      ),
+    );
+
+    // 第二次：新容器（registry 全新），把恢复 provider 覆写为**永不完成**——
+    // 若 build 依赖其完成时序（watch/await），将永远拿不到恢复结果；
+    // 同步恢复（restoreCloudProviderRegistryFromPrefs）则首帧即完整。
+    final never = Completer<void>();
+    final registry = CloudProviderRegistry(builtins: [FakeOpenAiProvider()]);
+    AppInit.debugSetPrefs(prefs);
+    final c2 = ProviderContainer(
+      overrides: [
+        secureProviderStorageProvider
+            .overrideWithValue(SecureProviderStorage(FakeSecureStore())),
+        cloudProviderRegistryProvider.overrideWithValue(registry),
+        restoreCloudProviderRegistryProvider.overrideWith((ref) => never.future),
+      ],
+    );
+    addTearDown(c2.dispose);
+
+    final state = c2.read(cloudProviderNotifierProvider);
+    final loaded = state as CloudProviderLoaded;
+    expect(loaded.providers.map((p) => p.id), contains('custom-restore'));
+    expect(registry.configFor('custom-restore')?.endpoint, 'https://api.example.com/v1');
+    expect(registry.configFor('custom-restore')?.modelName, 'm-r');
+  });
+
+  test('restoreCloudProviderRegistryFromPrefs 应恢复元数据与已删内置，坏条目不拖垮整体', () async {
+    SharedPreferences.setMockInitialValues({
+      'cloud_provider_configs': jsonEncode({
+        'custom-a': {'endpoint': 'https://a.example.com', 'modelName': 'm-a'},
+        'corrupt-entry': 'not-a-map',
+      }),
+      'deleted_builtin_providers': jsonEncode(['openai']),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final registry = CloudProviderRegistry(builtins: [FakeOpenAiProvider()]);
+
+    restoreCloudProviderRegistryFromPrefs(prefs, registry);
+
+    // 正常条目恢复 + custom 重新注册。
+    expect(registry.configFor('custom-a')?.endpoint, 'https://a.example.com');
+    expect(registry.configFor('custom-a')?.modelName, 'm-a');
+    expect(registry.contains('custom-a'), isTrue);
+    // 坏条目（非 Map）被跳过，不拖垮整体恢复。
+    expect(registry.configFor('corrupt-entry'), isNull);
+    // 已删除内置（openai）重启后不恢复。
+    expect(registry.contains('openai'), isFalse);
+  });
+
+  test('restoreCloudProviderRegistryFromPrefs 存储顶层损坏应静默忽略', () async {
+    SharedPreferences.setMockInitialValues({
+      'cloud_provider_configs': '{{{not-json',
+      'deleted_builtin_providers': 'not-json-list',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final registry = CloudProviderRegistry(builtins: [FakeOpenAiProvider()]);
+
+    // 不抛异常；registry 保持内置原样。
+    expect(() => restoreCloudProviderRegistryFromPrefs(prefs, registry),
+        returnsNormally);
+    expect(registry.contains('openai'), isTrue);
   });
 }
 

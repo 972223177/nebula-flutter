@@ -52,31 +52,33 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
   CloudProviderRegistry get _registry => ref.read(cloudProviderRegistryProvider);
   SecureProviderStorage get _storage => ref.read(secureProviderStorageProvider);
 
-  /// 初始即返回已加载态：从 SharedPreferences **恢复持久化的配置元数据**到
-  /// registry（解决 hot reload/重启后已配置 Provider 消失），纯内存读取不触网络。
+  /// 初始即返回已加载态：从 SharedPreferences **同步恢复**持久化的配置元数据
+  /// 到 registry（解决 hot reload/重启后已配置 Provider 消失），纯内存读取不触网络。
+  ///
+  /// 2026-08-15 加固：恢复逻辑委托 core 层同步纯函数
+  /// [restoreCloudProviderRegistryFromPrefs]（[CloudProviderRegistry.restoreConfigs] /
+  /// [restoreDeletedBuiltins] 的持久化入口，单一事实源）。build 返回前恢复已
+  /// 完成，首帧即完整列表——不依赖 [restoreCloudProviderRegistryProvider] 的异步
+  /// 完成时序（旧 watch 版本在恢复未预热时首帧为空列表，靠 FutureProvider
+  /// loading→data 触发 rebuild 补全，有一帧闪烁与多余重建）。
   @override
   CloudProviderState build() {
-    // 声明式等待注册表持久化恢复完成：`restoreCloudProviderRegistryProvider`
-    // resolve 后本 notifier 自动 rebuild，此时 `configuredProviders()` 才完整
-    // （含 custom Provider）。比手动 `_restoreConfigs()` 更安全，避免恢复未完成
-    // 时读到空列表。
-    ref.watch(restoreCloudProviderRegistryProvider);
+    restoreCloudProviderRegistryFromPrefs(
+      ref.read(sharedPreferencesProvider),
+      _registry,
+    );
     return CloudProviderLoaded(_registry.configuredProviders());
   }
 
   /// 刷新已配置 Providers 元数据（非 Key；纯内存读取，不触网络）。
-  Future<void> loadProviders() async {
-    await _restoreConfigs();
-    state = CloudProviderLoaded(_registry.configuredProviders());
-  }
-
-  /// 从 SharedPreferences 恢复已配置 Provider 的 endpoint/model 元数据。
   ///
-  /// 2026-08-15：改为复用 core 层 [restoreCloudProviderRegistryProvider] 的恢复
-  /// 逻辑（单一事实源）。Factory 已 watch 它在启动期恢复；此处再次 await 仅幂等地
-  /// 触发或同步复用其结果，保证设置页 refresh（[loadProviders]）也能恢复完整。
-  Future<void> _restoreConfigs() async {
-    await ref.read(restoreCloudProviderRegistryProvider.future);
+  /// 同步恢复（幂等，见 [build]）后刷新 state，不依赖恢复 provider 状态机。
+  Future<void> loadProviders() async {
+    restoreCloudProviderRegistryFromPrefs(
+      ref.read(sharedPreferencesProvider),
+      _registry,
+    );
+    state = CloudProviderLoaded(_registry.configuredProviders());
   }
 
   /// 持久化当前配置元数据到 SharedPreferences（不含 API Key）。
