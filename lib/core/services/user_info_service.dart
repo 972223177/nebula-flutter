@@ -7,7 +7,7 @@ import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
-import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
+import 'package:nebula_flutter/core/models/user_info_model.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 
 /// 用户信息获取的统一入口（N2）。

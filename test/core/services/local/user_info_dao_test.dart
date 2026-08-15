@@ -1,7 +1,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
-import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
+import 'package:nebula_flutter/core/models/user_info_model.dart';
 
 /// 验证 `UserInfoDao.upsertIfAbsent` 语义(Phase 6 群成员 enrich 用)。
 ///

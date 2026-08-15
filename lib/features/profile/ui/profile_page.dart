@@ -12,7 +12,7 @@ import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
 import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
 import 'package:nebula_flutter/core/widgets/shimmer_list.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
-import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
+import 'package:nebula_flutter/core/models/user_info_model.dart';
 import 'package:nebula_flutter/features/profile/providers/profile_notifier.dart';
 
 /// "我的" Tab 页面——个人中心。

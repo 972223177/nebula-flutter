@@ -7,7 +7,7 @@ import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/core/utils/device_manager.dart';
-import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
+import 'package:nebula_flutter/core/models/user_info_model.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
 
 /// 认证仓库。

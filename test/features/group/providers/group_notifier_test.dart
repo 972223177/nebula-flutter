@@ -17,7 +17,7 @@ import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository_provider.dart';
 import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
-import 'package:nebula_flutter/features/profile/data/models/user_info_model.dart';
+import 'package:nebula_flutter/core/models/user_info_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 import 'package:nebula_flutter/generated/nebula/group/group.pb.dart' as proto;
 import 'package:nebula_flutter/generated/nebula/group/group.pbenum.dart';
