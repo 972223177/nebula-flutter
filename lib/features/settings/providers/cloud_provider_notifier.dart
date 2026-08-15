@@ -56,47 +56,27 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
   /// registry（解决 hot reload/重启后已配置 Provider 消失），纯内存读取不触网络。
   @override
   CloudProviderState build() {
-    _restoreConfigs();
+    // 声明式等待注册表持久化恢复完成：`restoreCloudProviderRegistryProvider`
+    // resolve 后本 notifier 自动 rebuild，此时 `configuredProviders()` 才完整
+    // （含 custom Provider）。比手动 `_restoreConfigs()` 更安全，避免恢复未完成
+    // 时读到空列表。
+    ref.watch(restoreCloudProviderRegistryProvider);
     return CloudProviderLoaded(_registry.configuredProviders());
   }
 
   /// 刷新已配置 Providers 元数据（非 Key；纯内存读取，不触网络）。
   Future<void> loadProviders() async {
-    _restoreConfigs();
+    await _restoreConfigs();
     state = CloudProviderLoaded(_registry.configuredProviders());
   }
 
   /// 从 SharedPreferences 恢复已配置 Provider 的 endpoint/model 元数据。
-  void _restoreConfigs() {
-    final raw = ref.read(sharedPreferencesProvider).getString(kCloudProviderConfigsKey);
-    if (raw == null) return;
-    try {
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      final restored = <String, ProviderConfig>{};
-      for (final entry in decoded.entries) {
-        final e = (entry.value as Map).cast<String, dynamic>();
-        restored[entry.key] = ProviderConfig(
-          providerId: entry.key,
-          endpoint: (e['endpoint'] as String?) ?? '',
-          modelName: (e['modelName'] as String?) ?? '',
-        );
-      }
-      _registry.restoreConfigs(restored);
-    } catch (_) {
-      // 存储损坏：静默忽略，走空配置。
-    }
-
-    // 2026-08-15：恢复持久化的「已删除内置」id，使内置 Provider 删除后重启不再恢复。
-    final deletedRaw =
-        ref.read(sharedPreferencesProvider).getString(kDeletedBuiltinProvidersKey);
-    if (deletedRaw != null) {
-      try {
-        final ids = (jsonDecode(deletedRaw) as List).cast<String>().toSet();
-        _registry.restoreDeletedBuiltins(ids);
-      } catch (_) {
-        // 存储损坏：静默忽略。
-      }
-    }
+  ///
+  /// 2026-08-15：改为复用 core 层 [restoreCloudProviderRegistryProvider] 的恢复
+  /// 逻辑（单一事实源）。Factory 已 watch 它在启动期恢复；此处再次 await 仅幂等地
+  /// 触发或同步复用其结果，保证设置页 refresh（[loadProviders]）也能恢复完整。
+  Future<void> _restoreConfigs() async {
+    await ref.read(restoreCloudProviderRegistryProvider.future);
   }
 
   /// 持久化当前配置元数据到 SharedPreferences（不含 API Key）。
@@ -196,11 +176,8 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
       _storage.readApiKey(providerId);
 }
 
-/// 配置元数据持久化 key（存 endpoint/model，不含 API Key）。
-const String kCloudProviderConfigsKey = 'cloud_provider_configs';
-
-/// 「已删除内置 Provider」id 列表持久化 key（内置删除后重启不恢复）。
-const String kDeletedBuiltinProvidersKey = 'deleted_builtin_providers';
+// 配置元数据持久化 key 与「已删除内置」key（2026-08-15 上移至 core 层
+// `llm_providers.dart`，被 [restoreCloudProviderRegistryProvider] 共享）。
 
 /// Cloud Provider 配置 Notifier Provider。
 final cloudProviderNotifierProvider =

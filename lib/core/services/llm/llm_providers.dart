@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
+import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
@@ -189,6 +192,67 @@ final secureProviderStorageProvider = Provider<SecureProviderStorage>((ref) {
 ///
 /// 异步读取激活云端 Provider 的 API Key（[SecureProviderStorage]，阻塞 B 解），
 /// 注入真实 [CustomRuntime]/[AnthropicRuntime]（含 key）/ 本地
+/// Cloud Provider 注册表持久化恢复 provider（2026-08-15）。
+///
+/// 启动期从 [SharedPreferences] 恢复已配置 Provider 的 endpoint/model 元数据
+/// 及「已删除内置 id」，调 [CloudProviderRegistry.restoreConfigs] 与
+/// restoreDeletedBuiltins 把 custom Provider 重新注册到 registry。
+///
+/// **修复**：之前恢复逻辑仅在 [CloudProviderNotifier.build]（feature 层）里，
+/// 而 feature 层 provider 不被 LLM 推理链（[llmRuntimeFactoryProvider] /
+/// [activeLlmRuntimeProvider]）watch——直接进 AI 助手页（不先经设置页）时
+/// `registry._custom` 为空，`_buildCloudRuntime` 拿不到 CustomEndpointProvider，
+/// 返回 [_PlaceholderCloudRuntime] → 报「unsupported operation」（真机实测）。
+///
+/// 抽到 core 后 [llmRuntimeFactoryProvider] `ref.watch` 它，**启动期必跑**，
+/// 不再依赖用户先经设置页。同时 [CloudProviderNotifier.build] 仍可 watch 它复用
+/// 同一逻辑（幂等）。
+final restoreCloudProviderRegistryProvider = FutureProvider<void>((ref) async {
+  _log.info('从 SharedPreferences 恢复 Cloud Provider 注册表');
+  final prefs = ref.watch(sharedPreferencesProvider);
+  final registry = ref.watch(cloudProviderRegistryProvider);
+
+  // 1. 恢复 endpoint/model 元数据 + 重建 custom Provider。
+  final raw = prefs.getString(kCloudProviderConfigsKey);
+  if (raw != null) {
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final restored = <String, ProviderConfig>{};
+      for (final entry in decoded.entries) {
+        final e = (entry.value as Map).cast<String, dynamic>();
+        restored[entry.key] = ProviderConfig(
+          providerId: entry.key,
+          endpoint: (e['endpoint'] as String?) ?? '',
+          modelName: (e['modelName'] as String?) ?? '',
+        );
+      }
+      registry.restoreConfigs(restored);
+    } catch (_) {
+      // 存储损坏：静默忽略，走空配置。
+    }
+  }
+
+  // 2. 恢复「已删除内置」id，使内置删除后重启不再恢复。
+  final deletedRaw = prefs.getString(kDeletedBuiltinProvidersKey);
+  if (deletedRaw != null) {
+    try {
+      final ids = (jsonDecode(deletedRaw) as List).cast<String>().toSet();
+      registry.restoreDeletedBuiltins(ids);
+    } catch (_) {
+      // 存储损坏：静默忽略。
+    }
+  }
+});
+
+/// Cloud Provider 配置元数据持久化 key（存 endpoint/model，不含 API Key）。
+///
+/// 2026-08-15 从 `features/settings/providers/cloud_provider_notifier.dart`
+/// 上移至 core——恢复逻辑被 [restoreCloudProviderRegistryProvider] 共享。
+const String kCloudProviderConfigsKey = 'cloud_provider_configs';
+
+/// 「已删除内置 Provider」id 列表持久化 key（内置删除后重启不恢复）。
+const String kDeletedBuiltinProvidersKey = 'deleted_builtin_providers';
+
 /// [LlamadartRuntime]（注入 [LocalLlmResourceManager] 以支持切换释放），取代原
 /// [CloudRuntime] 占位（阻塞 A 解）。聚合 local vs cloud 并提供路由策略单一入口
 /// （[LlmRuntimeFactory.resolveStrategy] 为 C1 回落保证的实现点）。
@@ -197,6 +261,10 @@ final secureProviderStorageProvider = Provider<SecureProviderStorage>((ref) {
 /// loading，不阻塞主线程。
 final llmRuntimeFactoryProvider = FutureProvider<LlmRuntimeFactory>((ref) async {
   _log.info('创建 LlmRuntimeFactory (local/cloud 运行时选择入口)');
+  // 等 Cloud Provider 注册表持久化恢复完成——保证 `_buildCloudRuntime` 能从
+  // `registry._custom` 找到 custom Provider，避免直接进 AI 助手页时拿到
+  // [_PlaceholderCloudRuntime]。
+  await ref.watch(restoreCloudProviderRegistryProvider.future);
   final localManager = ref.watch(localLlmResourceManagerProvider);
   final local = LlamadartRuntime(
     ref.watch(llmEngineChannelProvider),
