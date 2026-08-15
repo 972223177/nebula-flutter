@@ -35,7 +35,7 @@ import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// T11 专项测试：Approval 拦截经 AgentHub/Executor 统一编排（7.5c 重写）。

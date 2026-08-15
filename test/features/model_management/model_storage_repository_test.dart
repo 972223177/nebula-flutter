@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 
 /// 构造测试模型（小体积）。
 ModelInfo _model(String id, int sizeBytes, {String? expectedSha256}) => ModelInfo(

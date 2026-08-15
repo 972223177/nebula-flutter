@@ -5,7 +5,7 @@ import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 
 /// embedding 槽就绪可控的 Fake ModelManager（与 DynamicContextSelector 测试同模式）。
 class FakeModelManager extends ModelManager {

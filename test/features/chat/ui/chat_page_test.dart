@@ -21,7 +21,7 @@ import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/chat/ui/chat_input_bar.dart';
 import 'package:nebula_flutter/features/chat/ui/chat_page.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
 // ── Fakes ──

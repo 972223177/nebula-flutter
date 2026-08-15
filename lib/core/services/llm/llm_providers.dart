@@ -21,8 +21,8 @@ import 'package:nebula_flutter/core/services/llm/provider/secure_provider_storag
 import 'package:nebula_flutter/core/services/llm/provider/default_model_selector.dart';
 import 'package:nebula_flutter/core/services/llm/provider/default_model_selector_notifier.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
-import 'package:nebula_flutter/features/ai/providers/model_setup_notifier.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_setup_notifier.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 
 /// 模块级日志器，记录 LLM 引擎/Manager 的 Provider 生命周期。
 final _log = const AiSmartReplyLog('LlmProviders');

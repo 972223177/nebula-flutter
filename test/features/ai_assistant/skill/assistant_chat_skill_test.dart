@@ -27,7 +27,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_ser
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
 import 'package:nebula_flutter/features/ai_assistant/skill/assistant_chat_skill.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 
 // ---- Fakes（复用 assistant_service_test.dart 模式） ----

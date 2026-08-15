@@ -8,7 +8,7 @@ import 'package:nebula_flutter/core/services/platform_capability/platform_capabi
 import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
 import 'package:nebula_flutter/features/ai/data/dynamic_context_selector.dart';
 import 'package:nebula_flutter/core/models/message_model.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 
 /// 注入可用内存的 Fake 检测器（DynamicContextSelector 不读内存，仅满足构造）。
 class FakeDetector extends PlatformCapabilityDetector {

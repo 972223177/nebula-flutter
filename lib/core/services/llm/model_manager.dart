@@ -8,7 +8,7 @@ import 'package:llamadart/llamadart.dart';
 import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/core/services/llm/model_info.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_memory_gate.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_model_controller.dart';

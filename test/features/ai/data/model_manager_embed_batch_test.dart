@@ -8,7 +8,7 @@ import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 
 /// 内存充足的 Fake 检测器，覆盖 [detectFacts] 返回可控事实，避免真实平台检测。
 class _FakeDetector extends PlatformCapabilityDetector {

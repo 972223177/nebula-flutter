@@ -10,7 +10,7 @@ import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_download_repository.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
 /// 模型下载状态（密封态，UI 用 switch 穷尽处理）。

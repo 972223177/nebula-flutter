@@ -17,10 +17,10 @@ import 'package:nebula_flutter/core/services/llm/function_calling/local_tool_ada
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/tool_selector.dart';
+import 'package:nebula_flutter/core/services/llm/approval/approval_manager_provider.dart'
+    show approvalManagerProvider;
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
     show activeLlmRuntimeProvider;
-import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart'
-    show approvalManagerProvider;
 
 /// NebulaServiceRegistry Provider（动态发现 + 5min TTL 缓存）。
 ///

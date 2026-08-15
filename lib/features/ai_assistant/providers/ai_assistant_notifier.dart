@@ -37,7 +37,7 @@ import 'package:nebula_flutter/features/model_management/data/models/model_info.
     show ModelInfo;
 import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart'
     show ModelScanDone, ModelScanScanning, ModelScanState, ScannedModel, modelScanNotifierProvider;
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart'
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart'
     show ModelLoadException;
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart'
     show ModelProviderReady, modelProviderProvider;

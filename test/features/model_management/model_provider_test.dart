@@ -17,7 +17,7 @@ import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_download_repository.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_download_notifier.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 

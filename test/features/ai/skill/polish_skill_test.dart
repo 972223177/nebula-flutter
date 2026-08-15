@@ -15,7 +15,7 @@ import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_mana
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/features/ai/data/output_filter.dart';
 import 'package:nebula_flutter/features/ai/skill/polish_skill.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 
 /// 捕获传入 [generate] 的 messages，便于断言风格指令注入；并按 [chunks] 回放 JSON。
 class _CaptureLlmRuntime extends LlmRuntime {

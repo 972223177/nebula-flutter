@@ -13,7 +13,7 @@ import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
 import 'package:nebula_flutter/core/widgets/notice_box.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
-import 'package:nebula_flutter/features/ai/providers/model_setup_notifier.dart';
+import 'package:nebula_flutter/core/services/llm/model_setup_notifier.dart';
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart';
 import 'package:nebula_flutter/features/model_management/ui/dialogs/download_confirm_dialogs.dart';

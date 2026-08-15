@@ -32,7 +32,7 @@ import 'package:nebula_flutter/features/ai_assistant/ui/ai_assistant_page.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

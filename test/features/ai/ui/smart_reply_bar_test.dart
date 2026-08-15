@@ -16,7 +16,7 @@ import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
 import 'package:nebula_flutter/features/ai/ui/smart_reply_bar.dart';
 import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
-import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 
 /// 强制返回指定 state 的假 Notifier（仅测试五态映射，不触发真实生成）。
 class FakeSmartReplyNotifier extends SmartReplyNotifier {
