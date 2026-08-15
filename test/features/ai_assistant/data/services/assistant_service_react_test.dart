@@ -26,6 +26,7 @@ import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_service.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
@@ -144,6 +145,147 @@ class _FakeRuntime implements LlmRuntime {
 }
 
 void main() {
+  // 2026-08-15 上下文回归：ReAct 路径应注入历史对话，模型才能联系上文。
+  test('ReAct 应注入历史上下文（排除当前 user，避免重复）', () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter(const []);
+    final runtime = _MessageRecordingRuntime([
+      Stream<String>.fromIterable(['你好，我记得你说过喜欢猫']),
+    ]);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final history = <AssistantSessionMessage>[
+      // 上一轮 user + assistant（应注入）。
+      const AssistantSessionMessage(
+        id: 'h1',
+        userId: 'u',
+        sessionId: 's',
+        role: AssistantMessageRole.user,
+        content: '我喜欢猫',
+        tokenCount: 5,
+        createdAt: 0,
+      ),
+      const AssistantSessionMessage(
+        id: 'h2',
+        userId: 'u',
+        sessionId: 's',
+        role: AssistantMessageRole.assistant,
+        content: '好的，你喜欢猫',
+        tokenCount: 6,
+        createdAt: 1,
+      ),
+      // 当前 user（sendMessage 已 recordUserMessage，应被排除，不重复注入）。
+      AssistantSessionMessage(
+        id: 'cur',
+        userId: 'u',
+        sessionId: 's',
+        role: AssistantMessageRole.user,
+        content: '你还记得我喜欢什么吗',
+        tokenCount: 5,
+        createdAt: now,
+      ),
+    ];
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _Memory(history: history),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    await service.processMessage('你还记得我喜欢什么吗');
+    // 记录第一轮 generate 收到的完整 messages（后续轮 ReAct 循环会追加 tool/
+    // 回填消息，故只看第 0 轮初始注入）。
+    final firstTurn = runtime.messageLogs[0];
+    final userMsgs = firstTurn.where((m) => m.role == 'user').toList();
+    final assistantMsgs = firstTurn.where((m) => m.role == 'assistant').toList();
+    // 历史 user「我喜欢猫」+ 当前 user 应各出现一次（当前 user 只注入一次）。
+    expect(userMsgs.map((m) => m.content), contains('我喜欢猫'));
+    expect(userMsgs.map((m) => m.content), contains('你还记得我喜欢什么吗'));
+    expect(
+      userMsgs.where((m) => m.content == '你还记得我喜欢什么吗').length,
+      1,
+      reason: '当前 user 不应重复注入',
+    );
+    // 历史 assistant「好的，你喜欢猫」应注入。
+    expect(assistantMsgs.map((m) => m.content), contains('好的，你喜欢猫'));
+  });
+
+  // 2026-08-15 上下文压缩回归：历史 token 超 recentBudget 时应被预算裁剪。
+  test('ReAct 历史注入应预算裁剪（长历史不撑爆窗口）', () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter(const []);
+    final runtime = _MessageRecordingRuntime([
+      Stream<String>.fromIterable(['你好']),
+    ]);
+    // 构造超预算历史：recentBudget=2400，这里给 6 条 * 500 token = 3000（应裁剪掉最旧的）。
+    final history = <AssistantSessionMessage>[
+      for (var i = 0; i < 6; i++)
+        AssistantSessionMessage(
+          id: 'h$i',
+          userId: 'u',
+          sessionId: 's',
+          role: AssistantMessageRole.user,
+          content: '第$i条历史消息',
+          tokenCount: 500,
+          createdAt: i,
+        ),
+      // 当前 user（recent 最后一条，应被排除不重复注入）。
+      const AssistantSessionMessage(
+        id: 'cur',
+        userId: 'u',
+        sessionId: 's',
+        role: AssistantMessageRole.user,
+        content: '当前问题',
+        tokenCount: 10,
+        createdAt: 100,
+      ),
+    ];
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _Memory(history: history),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    await service.processMessage('当前问题');
+    final firstTurn = runtime.messageLogs[0];
+    final injected = firstTurn
+        .where((m) => m.role != 'system')
+        .where((m) => m.content != '当前问题')
+        .toList();
+    // 预算裁剪：6 条历史 * 500 token = 3000，recentBudget=2400 下从最新往最旧
+    // 填，只保留最新约 4~5 条（2400/500），最旧的历史被裁剪掉。
+    expect(injected.any((m) => m.content == '第0条历史消息'), isFalse,
+        reason: '最旧历史应被预算裁剪（token 超 recentBudget）');
+    expect(injected.length, lessThan(6),
+        reason: '超预算历史应被裁剪，不全量注入');
+  });
+
   // 收敛场景：首次生成返回纯文本（无工具调用）
   test('ReAct 收敛：无工具调用直接返回文本（FC-05）', () async {
     final repo = _FakeRepo()..tools = [_descriptor()];
@@ -1116,6 +1258,16 @@ class _Retriever implements RagRetriever {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 class _Memory implements InSessionMemoryStore {
+  _Memory({this.history = const []});
+
+  /// ReAct processMessageStream 现在会读 [InSessionMemoryStore.recent] 注入历史。
+  /// 默认空历史（无历史 → 仅发当前 userQuery，行为与原一致）；测试可注入历史
+  /// 验证上下文注入。
+  final List<AssistantSessionMessage> history;
+
+  @override
+  List<AssistantSessionMessage> get recent => List.of(history);
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

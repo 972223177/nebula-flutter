@@ -418,7 +418,39 @@ class AssistantService {
           ' 及其 loader 均为 null）');
     }
 
+    // 注入历史上下文：让模型能联系之前的对话（否则每轮只见当前问题，忘记上文）。
+    // ReAct 路径（isReactEnabled=true 时走 processMessageStream）此前绕过
+    // [buildRequest] 的上下文组装（memoryStore.recent + 检索锚点 + 预算裁剪），
+    // 导致 always cloud / ReAct 装配后对话无法联系上下文。
+    // - 排除 system 角色（persona 提示 / 检索摘要），system 仅作固定提示，由下方
+    //   ReAct 的 tool 槽管理。
+    // - 当前 user 消息已在 sendMessage → recordUserMessage 时追加到 recent 末尾，
+    //   故排除最后一条，再以（可能经 normalizeContinuation 归一化后的）[userQuery]
+    //   作为本轮 user 消息，避免重复。
+    final recentNonSystem = memoryStore.recent
+        .where((m) => m.role != AssistantMessageRole.system)
+        .toList();
+    final historyMsgs = recentNonSystem.isNotEmpty
+        ? recentNonSystem.sublist(0, recentNonSystem.length - 1)
+        : recentNonSystem;
+    // 预算裁剪历史：ContextWindowManager 按 token 限制最近对话（recentBudget +
+    // hardCap），避免长对话撑爆模型窗口（recent 只按条数截断到 40，40 条长消息
+    // 的 token 数远超模型 contextSize，尤其 ReAct 还要叠加工具定义/回填/当前问题）。
+    // 只裁剪 recent 层，system/persona 由 ReAct 的 tool 槽另行管理。
+    final builtHistory = contextWindow.build(
+      systemPrompt: '',
+      recent: historyMsgs,
+      config: const ContextWindowConfig(recentBudget: 2400, hardCap: 4000),
+    );
+    final historyToInject = builtHistory.messages
+        .where((m) => m.role != AssistantMessageRole.system)
+        .toList();
     final messages = <ChatMessage>[
+      for (final m in historyToInject)
+        ChatMessage(
+          role: m.role == AssistantMessageRole.user ? 'user' : 'assistant',
+          content: m.content,
+        ),
       ChatMessage(role: 'user', content: userQuery),
     ];
 
