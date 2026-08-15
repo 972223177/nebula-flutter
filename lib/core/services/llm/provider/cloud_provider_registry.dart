@@ -15,6 +15,14 @@ final class CloudProviderRegistry {
   final List<CloudProvider> _builtins;
   final List<CloudProvider> _custom = [];
 
+  /// 已被用户删除的内置 Provider id（持久化恢复，重启后不再注册/展示）。
+  ///
+  /// 内置 Provider 本不可删除（启动经 [registerBuiltins] 注册），为支持「内置
+  /// 可删除」引入此集合：用户删除某内置后记录其 id，[remove] 从 `_builtins` 移除，
+  /// 重启经 [restoreDeletedBuiltins] 恢复此集合时再次从 `_builtins` 移除，实现
+  /// 持久化删除（而非仅运行期隐藏）。
+  final Set<String> _deletedBuiltinIds = {};
+
   /// custom Provider 的配置元数据（id → config），供 `testConnection` /
   /// `createRuntime` 读取 endpoint / modelName（Key 不在其中）。
   final Map<String, ProviderConfig> _configs = {};
@@ -62,10 +70,22 @@ final class CloudProviderRegistry {
   ProviderConfig? configFor(String id) => _configs[id];
 
   /// 从持久化存储恢复已配置 Provider 元数据（endpoint/model，非 Key）。
+  ///
+  /// **修复（2026-08-15）**：custom provider 持久化后重启丢失——旧实现只恢复
+  /// `_configs`，未把 custom 重新 `addCustom` 到 `_custom`（重启时 [registerBuiltins]
+  /// 只注册 builtin、`_custom` 为空），导致 [configuredProviders] 的 [get] 找不到
+  /// 而 custom 从页面消失。现补漏：为每个非 builtin 配置重新注册 custom provider
+  /// （仅补缺失，不清空运行期已添加的，避免误删在途 custom）。
   void restoreConfigs(Map<String, ProviderConfig> configs) {
     _configs
       ..clear()
       ..addAll(configs);
+    for (final entry in configs.entries) {
+      if (!isBuiltin(entry.key) &&
+          !_custom.any((p) => p.id == entry.key)) {
+        _custom.add(CustomEndpointProvider(null, entry.key));
+      }
+    }
   }
 
   /// 可持久化的配置元数据快照（endpoint/model，**不含** API Key）。
@@ -82,20 +102,43 @@ final class CloudProviderRegistry {
   /// 全部 Provider（builtins + 显式添加的 custom）。
   List<CloudProvider> list() => [..._builtins, ..._custom];
 
-  /// 移除 Provider；仅允许移除 custom，builtin 移除被拒绝并返回 false。
+  /// 移除 Provider；内置（builtin）与 custom 均可移除（2026-08-15：内置可删除）。
+  ///
+  /// - **custom**：从 `_custom` 移除，并清除配置元数据。
+  /// - **builtin**：从 `_builtins` 移除 + 记录到 [_deletedBuiltinIds]（持久化删除，
+  ///   重启经 [restoreDeletedBuiltins] 不恢复），并清除配置元数据。
   bool remove(String id) {
-    final target = _custom.where((p) => p.id == id).toList();
-    if (target.isEmpty) return false; // builtin 或不存在 → 拒绝
-    _custom.remove(target.first);
-    _configs.remove(id); // 同步清除配置元数据
+    final customTarget = _custom.where((p) => p.id == id).toList();
+    if (customTarget.isNotEmpty) {
+      _custom.remove(customTarget.first);
+      _configs.remove(id); // 同步清除配置元数据
+      return true;
+    }
+    final builtinTarget = _builtins.where((p) => p.id == id).toList();
+    if (builtinTarget.isEmpty) return false; // 不存在 → 拒绝
+    _builtins.remove(builtinTarget.first);
+    _deletedBuiltinIds.add(id); // 持久化删除标记：重启后不恢复该内置
+    _configs.remove(id);
     return true;
+  }
+
+  /// 恢复持久化的「已删除内置」id 集合（notifier 启动恢复时注入）。
+  ///
+  /// 幂等：对已删内置从 `_builtins` 移除，避免重启后 [registerBuiltins] 又注册回来。
+  void restoreDeletedBuiltins(Set<String> deletedIds) {
+    if (deletedIds.isEmpty) return;
+    _deletedBuiltinIds.addAll(deletedIds);
+    _builtins.removeWhere((p) => _deletedBuiltinIds.contains(p.id));
   }
 
   /// 是否包含指定 id 的 Provider。
   bool contains(String id) => get(id) != null;
 
-  /// 是否为内置 Provider（builtin 不可删除，仅可编辑）。
+  /// 是否为内置 Provider（builtin 支持删除，见 [remove]）。
   bool isBuiltin(String id) => _builtins.any((p) => p.id == id);
+
+  /// 已被用户删除的内置 Provider id（供 notifier 持久化到 SharedPreferences）。
+  Set<String> get deletedBuiltinIds => Set.unmodifiable(_deletedBuiltinIds);
 
   /// 默认（builtin）Provider 列表，供 UI「已配置 Providers」渲染。
   List<CloudProvider> defaultProviders() => List.unmodifiable(_builtins);

@@ -44,11 +44,18 @@ void main() {
       expect(registry.isBuiltin('custom-x'), isFalse);
     });
 
-    test('移除 builtin(anthropic) 应被拒绝返回 false', () {
+    test('移除 builtin(anthropic) 应成功且重启后不恢复（内置可删除）', () {
       final registry = CloudProviderRegistry();
       final removed = registry.remove('anthropic');
-      expect(removed, isFalse);
-      expect(registry.contains('anthropic'), isTrue);
+      expect(removed, isTrue); // 2026-08-15：内置也支持删除
+      expect(registry.contains('anthropic'), isFalse);
+      expect(registry.deletedBuiltinIds, contains('anthropic'));
+
+      // 重启（全新 registry 只注册 builtin）后 restoreDeletedBuiltins 不再恢复该内置。
+      final fresh = CloudProviderRegistry();
+      expect(fresh.contains('anthropic'), isTrue); // 初始仍含内置
+      fresh.restoreDeletedBuiltins(registry.deletedBuiltinIds);
+      expect(fresh.contains('anthropic'), isFalse); // 恢复已删标记后移除
     });
 
     test('移除不存在的 openai 应返回 false', () {
@@ -108,6 +115,33 @@ void main() {
         registry.configuredProviders().map((p) => p.id),
         contains('anthropic'),
       );
+    });
+
+    // 决策修复（2026-08-15）：custom provider 持久化后重启丢失。
+    // restoreConfigs 只恢复 _configs、未重新 addCustom 到 _custom，导致
+    // configuredProviders 的 get(id) 找不到 custom 而消失。补漏重建 custom。
+    test('restoreConfigs 后 custom provider 应重新注册并可见（重启恢复修复）', () {
+      final registry = CloudProviderRegistry();
+      // 第一次会话：addCustom + 持久化快照。
+      registry.addCustom(
+        const ProviderConfig(
+          providerId: 'deepseek',
+          endpoint: 'https://api.deepseek.com',
+          modelName: 'deepseek-chat',
+        ),
+      );
+      final snapshot = registry.persistableConfigs();
+
+      // 第二次会话：全新 registry（无内存 custom，registerBuiltins 只注册 builtin）
+      // → restoreConfigs 从持久化快照恢复，custom 应重新注册到 _custom。
+      final fresh = CloudProviderRegistry();
+      expect(fresh.configuredProviders(), isEmpty); // 初始无 custom
+      fresh.restoreConfigs(snapshot);
+      expect(
+        fresh.configuredProviders().map((p) => p.id),
+        contains('deepseek'),
+      );
+      expect(fresh.get('deepseek'), isNotNull);
     });
   });
 }

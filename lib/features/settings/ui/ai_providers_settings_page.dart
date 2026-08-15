@@ -67,10 +67,7 @@ class AIProvidersSettingsPage extends ConsumerWidget {
             for (final p in providers)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                child: ProviderCard(
-                  provider: p,
-                  isBuiltin: registry.isBuiltin(p.id),
-                ),
+                child: ProviderCard(provider: p),
               ),
           ],
         ),

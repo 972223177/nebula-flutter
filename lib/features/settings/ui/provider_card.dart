@@ -17,14 +17,14 @@ import 'package:nebula_flutter/features/settings/ui/provider_error_hint.dart';
 /// 单个 Cloud Provider 卡片（CLOUD-07 / D-11）。
 ///
 /// header（logo + name + 连接状态点）+ 详情（模型 / 端点）+ Actions
-/// （设为默认 / 管理 / 测试连接 / 删除）。删除按钮仅对 Custom（[isBuiltin]
-/// 判定）可见；「设为默认」标记该 Provider 为正式生效的云端端点
+/// （设为默认 / 管理 / 测试连接 / 删除）。删除按钮对所有 Provider 可见
+/// （2026-08-15：内置也可删除，见 [CloudProviderRegistry.remove]）；「设为默认」
+/// 标记该 Provider 为正式生效的云端端点
 /// （写入 [DefaultModelSelector.cloudProviderId]，[specificCloud] 模式实际出口）。
 class ProviderCard extends ConsumerWidget {
   final CloudProvider provider;
-  final bool isBuiltin;
 
-  const ProviderCard({super.key, required this.provider, required this.isBuiltin});
+  const ProviderCard({super.key, required this.provider});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -72,7 +72,7 @@ class ProviderCard extends ConsumerWidget {
               )
             else
               _SetDefaultButton(provider: provider, registry: registry),
-            _CardActions(provider: provider, isBuiltin: isBuiltin),
+            _CardActions(provider: provider),
           ],
         ),
       ),
@@ -154,9 +154,8 @@ class _ProviderLogo extends StatelessWidget {
 /// 卡片操作区：管理 / 测试连接 / 删除（Custom-only）。
 class _CardActions extends ConsumerWidget {
   final CloudProvider provider;
-  final bool isBuiltin;
 
-  const _CardActions({required this.provider, required this.isBuiltin});
+  const _CardActions({required this.provider});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -174,12 +173,11 @@ class _CardActions extends ConsumerWidget {
           icon: Icon(Icons.wifi_tethering, color: scheme.primary),
           onPressed: () => _testConnection(context, ref),
         ),
-        if (!isBuiltin)
-          IconButton(
-            tooltip: '删除',
-            icon: Icon(Icons.delete_outline, color: scheme.error),
-            onPressed: () => _delete(context, ref),
-          ),
+        IconButton(
+          tooltip: '删除',
+          icon: Icon(Icons.delete_outline, color: scheme.error),
+          onPressed: () => _delete(context, ref),
+        ),
       ],
     );
   }

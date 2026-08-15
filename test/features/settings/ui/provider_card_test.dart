@@ -13,39 +13,29 @@ import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/features/settings/ui/provider_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// CLOUD-07 ProviderCard 组件测试：名称/端点渲染 + 删除按钮 Custom-only 可见
-/// + 「设为默认」交互（写入生效 Provider）。
+/// CLOUD-07 ProviderCard 组件测试：名称/端点渲染 + 删除按钮对任意 Provider 可见
+/// （2026-08-15：内置也可删除）+ 「设为默认」交互（写入生效 Provider）。
 void main() {
   testWidgets('ProviderCard 应显示 Provider 名称与端点', (tester) async {
     final provider = _FakeProvider(id: 'openai', name: 'OpenAI');
     await tester.pumpWidget(
-      _wrap(ProviderCard(provider: provider, isBuiltin: true)),
+      _wrap(ProviderCard(provider: provider)),
     );
     await tester.pump();
 
     expect(find.text('OpenAI'), findsOneWidget);
   });
 
-  testWidgets('builtin Provider 不应显示删除按钮', (tester) async {
+  testWidgets('任意 Provider（含内置）都应显示删除按钮', (tester) async {
     final provider = _FakeProvider(id: 'openai', name: 'OpenAI');
     await tester.pumpWidget(
-      _wrap(ProviderCard(provider: provider, isBuiltin: true)),
-    );
-    await tester.pump();
-
-    expect(find.byTooltip('删除'), findsNothing);
-    expect(find.byTooltip('管理'), findsOneWidget);
-    expect(find.byTooltip('测试连接'), findsOneWidget);
-  });
-
-  testWidgets('custom Provider 应显示删除按钮', (tester) async {
-    final provider = _FakeProvider(id: 'custom', name: 'Custom');
-    await tester.pumpWidget(
-      _wrap(ProviderCard(provider: provider, isBuiltin: false)),
+      _wrap(ProviderCard(provider: provider)),
     );
     await tester.pump();
 
     expect(find.byTooltip('删除'), findsOneWidget);
+    expect(find.byTooltip('管理'), findsOneWidget);
+    expect(find.byTooltip('测试连接'), findsOneWidget);
   });
 
   testWidgets('点击「设为默认」应将此 Provider 写为生效云端端点', (tester) async {
@@ -69,7 +59,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(home: Scaffold(body: ProviderCard(provider: provider, isBuiltin: true))),
+        child: MaterialApp(home: Scaffold(body: ProviderCard(provider: provider))),
       ),
     );
     await tester.pump();

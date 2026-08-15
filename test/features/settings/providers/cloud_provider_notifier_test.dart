@@ -35,7 +35,7 @@ void main() {
     expect(state, isA<CloudProviderLoaded>());
   });
 
-  test('testConnection 应 ≤1s 返回 TestResult（Fake provider 固定结果）', () async {
+  test('testConnection 应返回 TestResult（Fake provider 固定结果）', () async {
     final container = await _container();
     final notifier = container.read(cloudProviderNotifierProvider.notifier);
     final result = await notifier.testConnection('openai');
@@ -45,7 +45,7 @@ void main() {
     expect(result.result.latency.inMilliseconds, greaterThanOrEqualTo(0));
   });
 
-  test('deleteProvider custom 成功删除，builtin 被拒绝', () async {
+  test('deleteProvider custom 与内置均成功删除（内置可删除）', () async {
     final store = FakeSecureStore();
     final container = await _container(store: store);
     final notifier = container.read(cloudProviderNotifierProvider.notifier);
@@ -57,10 +57,11 @@ void main() {
     expect(customDeleted, isTrue);
     expect(store.store['provider_custom-x'], isNull);
 
+    // 2026-08-15：内置 Provider（openai/anthropic）也支持删除。
     final builtinDeleted = await notifier.deleteProvider('openai');
-    expect(builtinDeleted, isFalse);
+    expect(builtinDeleted, isTrue);
     expect(container.read(cloudProviderRegistryProvider).contains('openai'),
-        isTrue);
+        isFalse);
   });
 
   test('删除当前生效的默认 Provider 应彻底清除云端目标并回落本地（断链C修复）',
@@ -192,6 +193,31 @@ void main() {
     final loaded = state as CloudProviderLoaded;
     // openai 被配置过 endpoint，configuredProviders 应包含它（恢复成功）。
     expect(loaded.providers.map((p) => p.id), contains('openai'));
+  });
+
+  test('重启恢复后 endpoint 与 modelName 应完整保留（测试连接/运行时同源）', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    // 第一次：保存 DeepSeek（custom，OpenAI-compatible）完整配置。
+    final c1 = await _container(prefs: prefs);
+    await c1.read(cloudProviderNotifierProvider.notifier).saveProvider(
+      const ProviderConfig(
+        providerId: 'custom',
+        apiKey: 'sk-deepseek',
+        endpoint: 'https://api.deepseek.com',
+        modelName: 'deepseek-chat',
+      ),
+    );
+    // 第二次：新容器模拟重启 → 从同一 prefs 恢复 config 元数据。
+    final c2 = await _container(prefs: prefs);
+    // 触发 notifier.build()（页面 watch 才会跑 _restoreConfigs）。
+    c2.read(cloudProviderNotifierProvider);
+    final restored = c2.read(cloudProviderRegistryProvider).configFor('custom');
+    // 关键断言：modelName 不能因重启而丢失（丢失则测试连接回退 gpt-3.5-turbo
+    // 导致 DeepSeek 400；运行时 generate 也会发空 model）。
+    expect(restored, isNotNull);
+    expect(restored!.endpoint, 'https://api.deepseek.com');
+    expect(restored.modelName, 'deepseek-chat');
   });
 }
 

@@ -85,6 +85,18 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
     } catch (_) {
       // 存储损坏：静默忽略，走空配置。
     }
+
+    // 2026-08-15：恢复持久化的「已删除内置」id，使内置 Provider 删除后重启不再恢复。
+    final deletedRaw =
+        ref.read(sharedPreferencesProvider).getString(kDeletedBuiltinProvidersKey);
+    if (deletedRaw != null) {
+      try {
+        final ids = (jsonDecode(deletedRaw) as List).cast<String>().toSet();
+        _registry.restoreDeletedBuiltins(ids);
+      } catch (_) {
+        // 存储损坏：静默忽略。
+      }
+    }
   }
 
   /// 持久化当前配置元数据到 SharedPreferences（不含 API Key）。
@@ -130,12 +142,13 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
     state = CloudProviderLoaded(_registry.configuredProviders());
   }
 
-  /// 删除 Provider：仅允许删 Custom（builtin 拒绝），删 Key + 元数据。
+  /// 删除 Provider：内置（builtin）与 custom 均可删除，删 Key + 元数据。
   ///
+  /// 2026-08-15：内置 Provider 也支持删除（如 anthropic）。内置删除会记录
+  /// 到 [_persistDeletedBuiltins]，重启后不再恢复（见 [CloudProviderRegistry.remove]）。
   /// 若被删的是当前生效的默认 Provider（[DefaultModelSelector.cloudProviderId]），
   /// 同步清回默认选择，避免悬挂引用导致 [activeLlmRuntimeProvider] 取到 null。
   Future<bool> deleteProvider(String id) async {
-    if (_registry.isBuiltin(id)) return false;
     await _storage.deleteApiKey(id);
     final removed = _registry.remove(id);
     if (removed) {
@@ -147,9 +160,18 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
         ref.read(defaultModelSelectorProvider.notifier).clearCloudTarget();
       }
       await _persistConfigs();
+      await _persistDeletedBuiltins();
       state = CloudProviderLoaded(_registry.configuredProviders());
     }
     return removed;
+  }
+
+  /// 持久化「已删除内置」id 列表（重启后不恢复这些内置）。
+  Future<void> _persistDeletedBuiltins() async {
+    final ids = _registry.deletedBuiltinIds.toList();
+    await ref
+        .read(sharedPreferencesProvider)
+        .setString(kDeletedBuiltinProvidersKey, jsonEncode(ids));
   }
 
   /// 测试连接：≤1s 超时，返回 [CloudProviderTestResult]。
@@ -176,6 +198,9 @@ class CloudProviderNotifier extends Notifier<CloudProviderState> {
 
 /// 配置元数据持久化 key（存 endpoint/model，不含 API Key）。
 const String kCloudProviderConfigsKey = 'cloud_provider_configs';
+
+/// 「已删除内置 Provider」id 列表持久化 key（内置删除后重启不恢复）。
+const String kDeletedBuiltinProvidersKey = 'deleted_builtin_providers';
 
 /// Cloud Provider 配置 Notifier Provider。
 final cloudProviderNotifierProvider =
