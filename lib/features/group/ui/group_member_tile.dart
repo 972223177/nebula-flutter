@@ -6,7 +6,7 @@ import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
 import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
-import 'package:nebula_flutter/features/group/data/models/group_model.dart';
+import 'package:nebula_flutter/core/models/group_member_model.dart';
 
 /// 群成员条目组件。
 class GroupMemberTile extends StatelessWidget {

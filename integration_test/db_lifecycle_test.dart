@@ -23,7 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'package:nebula_flutter/core/services/local/database.dart';
-import 'package:nebula_flutter/features/group/data/models/group_model.dart';
+import 'package:nebula_flutter/core/models/group_member_model.dart';
 import 'package:nebula_flutter/generated/nebula/group/group.pbenum.dart';
 
 void main() {

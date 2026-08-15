@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/models/group_member_model.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
 

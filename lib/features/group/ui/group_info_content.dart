@@ -4,6 +4,7 @@ import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
 import 'package:nebula_flutter/core/widgets/nebula_refreshable.dart';
 import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/models/group_member_model.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/features/group/providers/group_info_view_model.dart';
 import 'package:nebula_flutter/features/group/ui/group_member_tile.dart';
