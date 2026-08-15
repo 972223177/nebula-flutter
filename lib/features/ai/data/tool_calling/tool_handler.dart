@@ -1,4 +1,4 @@
-import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_definition.dart';
 
 /// 工具处理抽象接口。
 ///

@@ -6,7 +6,7 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
-import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_definition.dart';
 
 void main() {
   group('ToolResultMessage.toChatMessage', () {

@@ -20,7 +20,7 @@ import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_parser.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_to_grammar.dart';
-import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_definition.dart';
 
 /// Local prompt+GBNF 工具适配器。
 class LocalToolAdapter implements LLMToolAdapter {

@@ -33,7 +33,7 @@ import 'package:nebula_flutter/core/services/llm/external/external_query_reposit
 import 'package:nebula_flutter/core/services/llm/external/external_query_router.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_parser.dart';
-import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_definition.dart';
 
 /// 外部服务工具执行器。
 final class NebulaToolProvider {

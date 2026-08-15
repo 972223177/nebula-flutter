@@ -15,7 +15,7 @@ import 'dart:convert';
 import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
-import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_definition.dart';
 
 /// OpenAI function calling 适配器。
 class OpenAiToolAdapter extends LLMToolAdapter {

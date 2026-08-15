@@ -18,7 +18,7 @@ import 'package:nebula_flutter/core/services/llm/provider/anthropic_runtime.dart
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_parser.dart';
-import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_definition.dart';
 
 /// ReAct 单轮解析结果（LangChain AgentAction/AgentFinish 对齐，Phase C）。
 ///

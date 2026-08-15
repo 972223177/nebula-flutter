@@ -19,7 +19,7 @@ import 'package:nebula_flutter/core/services/llm/external/external_query_reposit
 import 'package:nebula_flutter/core/services/llm/external/external_query_router.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
-import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_definition.dart';
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
 
 /// Fake ExternalQueryRepository：override listTools / callTool。

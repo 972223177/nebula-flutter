@@ -10,7 +10,7 @@ import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/tool_selector.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
-import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_definition.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_model_controller.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/rag/context_window_manager.dart';

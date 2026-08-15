@@ -2,7 +2,7 @@ import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nebula_flutter/features/ai/data/tfidf_scorer.dart';
+import 'package:nebula_flutter/core/services/llm/rag/tfidf_scorer.dart';
 
 void main() {
   test('computeTfidfScores 长度与输入一致且非负', () {

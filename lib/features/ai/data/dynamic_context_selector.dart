@@ -7,7 +7,7 @@ import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
 import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
-import 'package:nebula_flutter/features/ai/data/tfidf_scorer.dart';
+import 'package:nebula_flutter/core/services/llm/rag/tfidf_scorer.dart';
 
 /// 动态上下文选择器（SVC-01）。
 ///

@@ -20,7 +20,7 @@ import 'package:nebula_flutter/core/services/llm/provider/anthropic_runtime.dart
 import 'package:nebula_flutter/core/services/llm/runtime/llamadart_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
-import 'package:nebula_flutter/features/ai/data/tool_calling/tool_definition.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_definition.dart';
 
 NebulaService _svc({
   required String serviceId,
