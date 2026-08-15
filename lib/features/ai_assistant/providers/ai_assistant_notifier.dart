@@ -1027,6 +1027,11 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
           ..clear()
           ..addAll(compressed);
         await _repo.saveAll(_sessionId, compressed);
+        // 2026-08-15：压缩后同步内存 Store 的最近窗口，使 ReAct 历史注入
+        // （processMessageStream 读 memoryStore.recent）读到压缩后历史（摘要 +
+        // 最近几条），否则会继续注入压缩前的原始全量历史（信息重复 + token 超
+        // 预算，撑爆上下文）。
+        _service.memoryStore.replaceRecent(compressed);
         state = AiReady(
           sessionId: _sessionId,
           messages: List.of(_messages),

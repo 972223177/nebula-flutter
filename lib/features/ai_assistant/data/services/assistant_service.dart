@@ -437,10 +437,15 @@ class AssistantService {
     // hardCap），避免长对话撑爆模型窗口（recent 只按条数截断到 40，40 条长消息
     // 的 token 数远超模型 contextSize，尤其 ReAct 还要叠加工具定义/回填/当前问题）。
     // 只裁剪 recent 层，system/persona 由 ReAct 的 tool 槽另行管理。
+    //
+    // recentBudget=1200（中记忆平衡档，约最近 5~8 轮）：2400 token 对「联系上下文」
+    // 过多，每次请求带满会显著拖慢云端 prefill（输入处理）与生成。1200 token 足够
+    // 记住最近对话脉络，且输入大幅减小 → 生成明显加快。hardCap=3000 为历史留
+    // 2400→3000 内余量，兼顾 ReAct 工具定义/回填/当前问题的空间。
     final builtHistory = contextWindow.build(
       systemPrompt: '',
       recent: historyMsgs,
-      config: const ContextWindowConfig(recentBudget: 2400, hardCap: 4000),
+      config: const ContextWindowConfig(recentBudget: 1200, hardCap: 3000),
     );
     final historyToInject = builtHistory.messages
         .where((m) => m.role != AssistantMessageRole.system)

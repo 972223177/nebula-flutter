@@ -74,6 +74,26 @@ class InSessionMemoryStore {
     await _repo.appendMessages(messages);
   }
 
+  /// 历史压缩后重建最近窗口（2026-08-15）。
+  ///
+  /// 压缩（[ContextCompressor.compressIfNeeded]）把旧消息替换为摘要 + 保留最近
+  /// 若干条，结果已由调用方经 [AssistantSessionRepo] 落盘 DB（SSOT 仍为 DB）。
+  /// 本方法只同步**易失的运行时窗口**（[recent] / [_anchor] 缓存），不落盘、
+  /// 不产生第二份数据源——压缩前的原始消息已在 DB 被覆盖，窗口必须跟随，否则
+  /// ReAct 历史注入（[AssistantService.processMessageStream] 读 [recent]）会继续
+  /// 注入已压缩的原始全量历史（信息重复 + token 超预算）。
+  void replaceRecent(List<AssistantSessionMessage> messages) {
+    _recent
+      ..clear()
+      ..addAll(messages.take(recentWindowSize));
+    // 锚点若已加载，同步替换为压缩后全量（与 DB 一致）。
+    if (_anchorLoaded) {
+      _anchor
+        ..clear()
+        ..addAll(messages);
+    }
+  }
+
   /// 钉住一条消息作为记忆锚点（持久化于 DB 的既有行，仅记录 id 于 Store）。
   void pin(String messageId) => _pinnedIds.add(messageId);
 

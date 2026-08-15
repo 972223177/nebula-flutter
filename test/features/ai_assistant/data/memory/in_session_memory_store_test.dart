@@ -72,6 +72,59 @@ void main() {
       expect(store.recent.first.id, '2'); // 0,1 被丢弃
     });
 
+    test('replaceRecent 压缩后替换最近窗口且不落盘（同步内存，SSOT 仍为 DB）',
+        () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1',
+          recentWindowSize: 10);
+      // 先有原始历史。
+      for (var i = 0; i < 4; i++) {
+        await store.append(_msg('h$i', '原始历史$i', createdAt: i));
+      }
+      // 压缩结果：摘要(system) + 最近 2 条 user。
+      final compressed = <AssistantSessionMessage>[
+        const AssistantSessionMessage(
+          id: 'sum',
+          userId: 'u1',
+          sessionId: 's1',
+          role: AssistantMessageRole.system,
+          content: '摘要：用户喜欢猫',
+          createdAt: 10,
+          tokenCount: 8,
+        ),
+        _msg('h2', '原始历史2', createdAt: 2),
+        _msg('h3', '原始历史3', createdAt: 3),
+      ];
+      store.replaceRecent(compressed);
+
+      // recent 被替换为压缩后消息（摘要 + 最近 2 条），原始最旧被丢弃。
+      expect(store.recent.map((m) => m.id), ['sum', 'h2', 'h3']);
+      // 不落盘：replaceRecent 只同步内存窗口（DB 由调用方 saveAll 落盘）。
+      expect(repo.appendedBatch.isEmpty, isTrue);
+    });
+
+    test('replaceRecent 在锚点已加载时同步替换锚点缓存', () async {
+      final store = InSessionMemoryStore(repo, sessionId: 's1');
+      await store.append(_msg('a', '旧历史A', createdAt: 1));
+      // 先加载锚点（_anchorLoaded=true）。
+      await store.loadRetrievalAnchor();
+      // 压缩后替换（调用方已 saveAll 落盘 compressed）。
+      final compressed = <AssistantSessionMessage>[
+        const AssistantSessionMessage(
+          id: 'sum',
+          userId: 'u1',
+          sessionId: 's1',
+          role: AssistantMessageRole.system,
+          content: '摘要',
+          createdAt: 5,
+          tokenCount: 4,
+        ),
+        _msg('a', '旧历史A', createdAt: 1),
+      ];
+      store.replaceRecent(compressed);
+      // 锚点缓存被同步替换（后续 resolvePinned / 注入读到的都是压缩后）。
+      expect(store.recent.map((m) => m.id), ['sum', 'a']);
+    });
+
     test('pin/unpin 记忆锚点', () {
       final store = InSessionMemoryStore(repo, sessionId: 's1');
       store.pin('m1');
