@@ -13,7 +13,7 @@ import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/theme/section_bg.dart';
 import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pbenum.dart';
-import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/core/models/friend_model.dart';
 import 'package:nebula_flutter/features/contact/providers/friend_request_view_model.dart';
 
 /// 好友申请页（纯 UI）。

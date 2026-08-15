@@ -3,7 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/tables/friends_table.dart';
 import 'package:nebula_flutter/core/utils/pinyin_first_char.dart';
-import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/core/models/friend_model.dart';
 
 part 'friends_dao.g.dart';
 

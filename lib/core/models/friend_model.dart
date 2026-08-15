@@ -1,6 +1,3 @@
-import 'package:drift/drift.dart' show Value;
-import 'package:nebula_flutter/core/services/local/database.dart';
-import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pbenum.dart';
 
 /// 好友 Domain Model。
@@ -32,39 +29,6 @@ class FriendModel {
 
   /// 显示名：displayName > username > 'Unknown'。
   String get display => displayName ?? username ?? 'Unknown';
-
-  // ── Drift ↔ Domain ──
-
-  /// Domain → Drift Companion
-  ///
-  /// 复合主键 (userId, uid) 都要填,userId 由调用方传入(Notifier 持有 userId 上下文)。
-  FriendsCompanion toCompanion({required String userId}) {
-    return FriendsCompanion(
-      userId: Value(userId),
-      uid: Value(uid),
-      username: Value(username),
-      displayName: Value(displayName),
-      avatarUrl: Value(avatarUrl),
-      remark: Value(remark),
-      status: Value(status),
-      createdAt: Value(createdAt),
-      pinyin: Value(pinyin),
-    );
-  }
-
-  /// Drift Row → Domain
-  factory FriendModel.fromDrift(Friend data) {
-    return FriendModel(
-      uid: data.uid,
-      username: data.username,
-      displayName: data.displayName,
-      avatarUrl: data.avatarUrl,
-      remark: data.remark,
-      status: data.status,
-      createdAt: data.createdAt,
-      pinyin: data.pinyin,
-    );
-  }
 
   // ── 不可变更新 ──
 
@@ -137,45 +101,6 @@ class FriendRequestModel {
   });
 
   String get displayName => fromUsername ?? 'Unknown';
-
-  // ── Drift ↔ Domain ──
-
-  /// Domain → Drift Companion
-  ///
-  /// requestId = 0 时传 Value.absent() 让 autoIncrement 接管;
-  /// createdAt = null 时用当前时间兜底（Drift NOT NULL 约束）;
-  /// [status] 以整型枚举值落库,与 SQL DDL 一致。
-  FriendRequestsCompanion toCompanion() {
-    return FriendRequestsCompanion(
-      requestId:
-          requestId == 0 ? const Value.absent() : Value(requestId),
-      fromUid: Value(fromUid),
-      toUid: Value(toUid),
-      message: Value(message),
-      status: Value(status.value),
-      fromUsername: Value(fromUsername),
-      fromAvatar: Value(fromAvatar),
-      createdAt: Value(createdAt ?? serverClock.nowMs()),
-    );
-  }
-
-  /// Drift Row → Domain
-  ///
-  /// 整型枚举值越界(历史脏数据)兜底为 [FriendRequestStatus.PENDING],
-  /// 避免 [FriendRequestStatus.valueOf] 返回 null 导致渲染崩溃。
-  factory FriendRequestModel.fromDrift(FriendRequest data) {
-    return FriendRequestModel(
-      requestId: data.requestId,
-      fromUid: data.fromUid,
-      toUid: data.toUid,
-      fromUsername: data.fromUsername,
-      fromAvatar: data.fromAvatar,
-      message: data.message,
-      status: FriendRequestStatus.valueOf(data.status) ??
-          FriendRequestStatus.PENDING,
-      createdAt: data.createdAt,
-    );
-  }
 
   // ── 不可变更新 ──
 

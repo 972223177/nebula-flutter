@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/core/models/friend_model.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pbenum.dart';
 
 void main() {

@@ -15,7 +15,7 @@ import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pb.dart';
 import 'package:nebula_flutter/generated/nebula/user/user.pb.dart';
-import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/core/models/friend_model.dart';
 import 'package:nebula_flutter/features/contact/data/repositories/friend_repository_provider.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_push_handler.dart';
 

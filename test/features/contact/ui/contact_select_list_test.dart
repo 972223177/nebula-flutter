@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/core/models/friend_model.dart';
 import 'package:nebula_flutter/features/contact/ui/contact_select_list.dart';
 
 void main() {

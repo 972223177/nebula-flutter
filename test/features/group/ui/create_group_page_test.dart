@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/core/models/friend_model.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_list_view_model.dart';
 import 'package:nebula_flutter/features/group/providers/create_group_view_model.dart';
 import 'package:nebula_flutter/features/group/ui/create_group_page.dart';

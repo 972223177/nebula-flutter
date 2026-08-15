@@ -3,7 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/tables/friend_requests_table.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
-import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/core/models/friend_model.dart';
 import 'package:nebula_flutter/generated/nebula/friend/friend.pbenum.dart';
 
 part 'friend_requests_dao.g.dart';
@@ -111,6 +111,19 @@ class FriendRequestsDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
-  FriendRequestModel _toModel(FriendRequest data) =>
-      FriendRequestModel.fromDrift(data);
+  FriendRequestModel _toModel(FriendRequest data) {
+    // 整型枚举值越界(历史脏数据)兜底为 [FriendRequestStatus.PENDING],
+    // 避免 [FriendRequestStatus.valueOf] 返回 null 导致渲染崩溃。
+    return FriendRequestModel(
+      requestId: data.requestId,
+      fromUid: data.fromUid,
+      toUid: data.toUid,
+      fromUsername: data.fromUsername,
+      fromAvatar: data.fromAvatar,
+      message: data.message,
+      status: FriendRequestStatus.valueOf(data.status) ??
+          FriendRequestStatus.PENDING,
+      createdAt: data.createdAt,
+    );
+  }
 }

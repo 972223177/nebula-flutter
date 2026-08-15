@@ -12,7 +12,7 @@ import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart' show tokenManagerProvider;
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart'
     show ConversationIdUtils;
-import 'package:nebula_flutter/features/contact/data/models/friend_model.dart';
+import 'package:nebula_flutter/core/models/friend_model.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 
 /// 好友资料页 — 从好友列表点击进入（而非直接进入会话，断层 B 闭环）。
