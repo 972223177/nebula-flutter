@@ -161,6 +161,13 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     _externalService = ref.watch(externalServiceRepositoryProvider);
     _contextBuilder = const LlmContextBuilder();
     _tracer = ref.watch(aiAssistantTracerProvider);
+    // 声明式订阅本地资源管理器：让其在 notifier 首次构建（build 帧内）就绪。
+    // 若不声明依赖，_buildAgentHub 会在 activeLlmRuntimeProvider resolve 的
+    // `ref.listen` 回调里**首次** `ref.read` 它（含 OOM 监控副作用）→ 首建 setValue
+    // 传播 → UncontrolledProviderScope 在 build 期被 markNeedsBuild → 抛
+    // 「setState during build」（实测：always cloud 必现）。ref.watch 建立真实依赖，
+    // 首建发生在 build 帧内且无 watcher 竞态，listen 回调再 read 不再首建。
+    ref.watch(localLlmResourceManagerProvider);
 
     // T11：审批桥接--经 globalNavigatorKeyProvider 弹 ApprovalDialog（仿
     // smart_reply_provider），使人格化聊天首调经 ApprovalManager 决策。
@@ -265,8 +272,12 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       registry.register(ReplySkill(messages: db.messagesDao));
       registry.register(SearchHistorySkill(messages: db.messagesDao));
       // 激活 runtime 变更（策略/默认 Provider 切换）时重建 AgentHub，确保实时生效。
+      // 依赖（localLlmResourceManagerProvider 等）已在 build() 声明式订阅，
+      // 此处回调不再触发首建（避免 build 期 setState 竞态）。
       ref.listen(activeLlmRuntimeProvider, (_, _) {
         // runtime 变更（策略/默认 Provider 切换）时重建 AgentHub（同步，非阻塞）。
+        // 保持同步以保证 _agentHub 及时生效（异步延后会令 ready 后立即发消息时
+        // _agentHub 仍为 null，报「AI 推理引擎未就绪」）。
         _agentHub = _buildAgentHub(registry);
       });
       _agentHub = _buildAgentHub(registry);
