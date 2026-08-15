@@ -20,7 +20,7 @@ import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
 import 'package:nebula_flutter/features/ai/data/dynamic_context_selector.dart';
 import 'package:nebula_flutter/features/ai/providers/ai_context_pref_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/dynamic_context_selector_provider.dart';
-import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';

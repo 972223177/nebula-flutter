@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/generated/nebula/message/message.pb.dart';
 
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
-import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/core/models/message_model.dart';
 
 /// Push 事件处理辅助类。
 ///

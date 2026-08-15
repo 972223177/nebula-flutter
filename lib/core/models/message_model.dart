@@ -1,5 +1,4 @@
-import 'package:drift/drift.dart' show TypeConverter, Value;
-import 'package:nebula_flutter/core/services/local/database.dart';
+import 'package:drift/drift.dart' show TypeConverter;
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:uuid/uuid.dart';
 
@@ -102,45 +101,6 @@ class MessageModel {
           : ChatContentType.TEXT;
     }
     return ChatContentType.TEXT;
-  }
-
-  // ── Drift ↔ Domain ──
-
-  /// Domain → Drift Companion（DAO upsert 用）
-  ///
-  /// status 字段: `Value(status)` 因为是 `intEnum<MessageStatus>` 字段,
-  /// Drift 通过 MessageStatusConverter 自动转换 enum ↔ int。
-  MessagesCompanion toCompanion() {
-    return MessagesCompanion(
-      localId: Value(localId),
-      conversationId: Value(conversationId),
-      msgId: Value(msgId),
-      senderUid: Value(senderUid),
-      content: Value(content),
-      messageType: Value(messageType.value),
-      status: Value(status),
-      clientTs: Value(clientTs),
-      serverTs: Value(serverTs),
-      receiverUid: Value(receiverUid),
-      seq: Value(seq),
-    );
-  }
-
-  /// Drift Row → Domain（status 已经是 enum,直接赋值）
-  factory MessageModel.fromDrift(Message data) {
-    return MessageModel(
-      localId: data.localId,
-      msgId: data.msgId,
-      conversationId: data.conversationId,
-      senderUid: data.senderUid,
-      content: data.content,
-      messageType: ChatContentType.valueOf(data.messageType) ?? ChatContentType.TEXT,
-      status: data.status,
-      clientTs: data.clientTs,
-      serverTs: data.serverTs,
-      receiverUid: data.receiverUid,
-      seq: data.seq,
-    );
   }
 
   // ── 不可变更新 ──

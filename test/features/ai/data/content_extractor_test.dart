@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
-import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 
 MessageModel _msg(String content, {ChatContentType type = ChatContentType.TEXT}) => MessageModel(

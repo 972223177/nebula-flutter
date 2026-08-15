@@ -1,4 +1,4 @@
-import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/core/models/message_model.dart';
 
 /// 消息内容抽取抽象接口。
 ///

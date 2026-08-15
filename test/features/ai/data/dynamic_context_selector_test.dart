@@ -7,7 +7,7 @@ import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/features/ai/data/content_extractor.dart';
 import 'package:nebula_flutter/features/ai/data/dynamic_context_selector.dart';
-import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_storage_repository.dart';
 
 /// 注入可用内存的 Fake 检测器（DynamicContextSelector 不读内存，仅满足构造）。

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
-import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 import 'package:drift/native.dart';
 

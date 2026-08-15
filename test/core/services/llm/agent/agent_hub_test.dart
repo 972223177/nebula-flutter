@@ -12,7 +12,7 @@ import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/local_llm_resource_manager.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
-import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_search_result.dart';
 import 'package:nebula_flutter/features/ai/skill/reply_skill.dart';
 import 'package:nebula_flutter/features/ai/skill/search_history_skill.dart';

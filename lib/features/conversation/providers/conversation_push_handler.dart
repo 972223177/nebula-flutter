@@ -22,7 +22,7 @@ import 'package:nebula_flutter/core/services/user_info_service.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/utils/string_utils.dart';
-import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
 import 'package:nebula_flutter/core/models/conversation_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';

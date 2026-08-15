@@ -8,7 +8,7 @@ import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/widgets/entrance.dart';
 import 'package:nebula_flutter/core/widgets/nebula_sheet.dart';
 import 'package:nebula_flutter/core/widgets/top_notification.dart';
-import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
+import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/ui/message_status_icon.dart';
 
 /// 消息气泡组件。
