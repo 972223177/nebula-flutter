@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/core/services/auth/token_manager_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_caller.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_connection_provider.dart';
 

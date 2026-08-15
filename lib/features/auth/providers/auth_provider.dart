@@ -1,45 +1,23 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/constants/auth_status.dart';
-import 'package:nebula_flutter/core/services/app_init.dart';
+import 'package:nebula_flutter/core/services/auth/auth_state.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/core/services/auth/token_manager_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/features/auth/data/repositories/auth_repository.dart';
 import 'package:nebula_flutter/features/auth/providers/token_service.dart';
 
-// ==========================================================================
-// 全局认证状态（仅关注"是否已登录"，不关心页面级错误）
-// ==========================================================================
-
-sealed class AuthState {
-  const AuthState();
-}
-
-class AuthInitial extends AuthState {
-  const AuthInitial();
-}
-
-class AuthLoading extends AuthState {
-  const AuthLoading();
-}
-
-class AuthUnauthenticated extends AuthState {
-  const AuthUnauthenticated();
-}
-
-class AuthAuthenticated extends AuthState {
-  const AuthAuthenticated();
-}
+// 2026-08-15：AuthState / tokenManagerProvider 已下沉 core，re-export 使既有
+// feature 消费方（import 本文件拿 AuthState/tokenManagerProvider）无需逐个改。
+export 'package:nebula_flutter/core/services/auth/auth_state.dart';
+export 'package:nebula_flutter/core/services/auth/token_manager_provider.dart';
 
 // ==========================================================================
 // Providers
 // ==========================================================================
-
-final tokenManagerProvider = Provider<TokenManager>((ref) {
-  return AppInit.tokenManager;
-});
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   final codec = ref.watch(grpcCodecProvider);
