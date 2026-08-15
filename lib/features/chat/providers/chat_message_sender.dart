@@ -12,7 +12,7 @@ import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/features/conversation/data/conversation_id_utils.dart';
-import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/core/models/conversation_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
 
 /// 消息发送管线辅助类。

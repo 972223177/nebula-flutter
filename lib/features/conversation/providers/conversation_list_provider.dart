@@ -7,7 +7,7 @@ import 'package:nebula_flutter/core/services/grpc/compensate_state.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/push/push_event_dispatcher.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
-import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/core/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_ops_handler.dart'
     as ops;
 import 'package:nebula_flutter/features/conversation/providers/conversation_push_handler.dart';

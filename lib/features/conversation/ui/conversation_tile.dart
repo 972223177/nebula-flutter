@@ -12,7 +12,7 @@ import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
 import 'package:nebula_flutter/core/widgets/nebula_dialog.dart';
 import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
-import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/core/models/conversation_model.dart';
 
 /// 会话条目组件。
 ///

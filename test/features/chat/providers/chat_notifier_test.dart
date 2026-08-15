@@ -15,7 +15,7 @@ import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 import 'package:nebula_flutter/features/chat/data/models/message_model.dart';
-import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/core/models/conversation_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';

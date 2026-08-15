@@ -13,7 +13,7 @@ import '../../../core/services/grpc/fakes/fake_grpc_caller.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
-import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/core/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository.dart';
 import 'package:nebula_flutter/features/conversation/data/repositories/conversation_repository_provider.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';

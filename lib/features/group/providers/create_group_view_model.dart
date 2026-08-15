@@ -4,7 +4,7 @@ import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
-import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/core/models/conversation_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
 import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
 

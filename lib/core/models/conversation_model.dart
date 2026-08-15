@@ -1,5 +1,3 @@
-import 'package:drift/drift.dart' show Value;
-import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pb.dart';
 
 /// 会话 Domain Model。
@@ -60,43 +58,6 @@ class ConversationModel {
       lastUpdatedAt: pb.lastUpdatedAt.toInt(),
       unreadCount: unreadCount ?? 0,
       lastReadMsgId: pb.lastReadMsgId.toInt(),
-    );
-  }
-
-  // ── Drift ↔ Domain ──
-
-  /// Domain → Drift Companion（DAO upsert 用）
-  ///
-  /// 所有字段显式用 `Value(...)` 包裹；nullable 字段传 `Value(null)` 表示显式 null。
-  ConversationsCompanion toCompanion() {
-    return ConversationsCompanion(
-      conversationId: Value(conversationId),
-      userId: Value(userId.toString()),
-      type: Value(type.value),
-      name: Value(name),
-      avatarUrl: Value(avatarUrl),
-      lastMessagePreview: Value(lastMessagePreview),
-      lastMessageTs: Value(lastMessageTs),
-      lastUpdatedAt: Value(lastUpdatedAt),
-      unreadCount: Value(unreadCount),
-      lastReadMsgId: Value(lastReadMsgId),
-    );
-  }
-
-  /// Drift Row → Domain
-  factory ConversationModel.fromDrift(Conversation data) {
-    return ConversationModel(
-      conversationId: data.conversationId,
-      userId: int.parse(data.userId),
-      type: ConversationType.valueOf(data.type) ?? ConversationType.PRIVATE,
-      name: data.name,
-      avatarUrl: data.avatarUrl,
-      lastMessagePreview: data.lastMessagePreview,
-      lastMessageTs: data.lastMessageTs,
-      lastMessageSenderUid: null, // conversations 表未存此字段,DAO 边界丢弃
-      lastUpdatedAt: data.lastUpdatedAt,
-      unreadCount: data.unreadCount,
-      lastReadMsgId: data.lastReadMsgId,
     );
   }
 

@@ -1,9 +1,6 @@
-import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nebula_flutter/core/services/local/database.dart';
-import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/core/models/conversation_model.dart';
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
 
 void main() {
@@ -55,55 +52,6 @@ void main() {
       final back = ConversationModel.fromJson(model.toJson());
       expect(back.type, ConversationType.GROUP);
       expect(back.toJson()['type'], ConversationType.GROUP.value);
-    });
-
-    test('toCompanion: type 存为整型枚举值', () {
-      const model = ConversationModel(
-        conversationId: 'c',
-        userId: 1,
-        type: ConversationType.GROUP,
-      );
-      expect(model.toCompanion().type.value, ConversationType.GROUP.value);
-    });
-
-    test('fromDrift: 整型 type 映射 (0→UNKNOWN哑值, 2→GROUP)', () async {
-      final db = AppDatabase.forTesting(NativeDatabase.memory());
-      addTearDown(() => db.close());
-
-      await db
-          .into(db.conversations)
-          .insert(
-            const ConversationsCompanion(
-              conversationId: Value('d'),
-              userId: Value('1'),
-              type: Value(2),
-              lastUpdatedAt: Value(0),
-            ),
-          );
-      final groupRow = await db.select(db.conversations).getSingle();
-      expect(
-        ConversationModel.fromDrift(groupRow).type,
-        ConversationType.GROUP,
-      );
-
-      await db
-          .into(db.conversations)
-          .insert(
-            const ConversationsCompanion(
-              conversationId: Value('d0'),
-              userId: Value('1'),
-              type: Value(0),
-              lastUpdatedAt: Value(0),
-            ),
-          );
-      final unknownRow = await (db.select(
-        db.conversations,
-      )..where((t) => t.conversationId.equals('d0'))).getSingle();
-      // type=0 存库后经 valueOf(0)=CONVERSATION_TYPE_UNKNOWN 如实映射,非回落。
-      expect(
-        ConversationModel.fromDrift(unknownRow).type,
-        ConversationType.CONVERSATION_TYPE_UNKNOWN,
-      );
     });
 
     test('ConversationType.valueOf: 越界返回 null 驱动回落', () {

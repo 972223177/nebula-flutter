@@ -11,7 +11,7 @@ import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import '../../../core/services/grpc/fakes/fake_grpc_caller.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
-import 'package:nebula_flutter/features/conversation/data/models/conversation_model.dart';
+import 'package:nebula_flutter/core/models/conversation_model.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/features/group/data/repositories/group_repository.dart';
