@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/core/services/auth/auth_port.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/services/grpc/app_lifecycle_notifier.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
@@ -61,7 +61,7 @@ class ConnectionGuardService {
 
     // 刷新鉴权态。鉴权失败的提示（FailedAuth）已由 ConnectionStatusPill 统一呈现，
     // 此处不弹 toast，避免与方块叠加。
-    await _ref.read(authNotifierProvider.notifier).checkAuth();
+    await _ref.read(authPortProvider).checkAuth();
   }
 
   Future<void> dispose() async {

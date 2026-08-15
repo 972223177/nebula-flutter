@@ -7,8 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/sensitive_word_notifier.dart';
+import 'package:nebula_flutter/core/services/auth/auth_port.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_event_logger.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
@@ -89,7 +89,7 @@ class AppStartup {
     // 5. 鉴权（无论 gRPC 是否已连接均尝试；
     //    无 token 直接 → AuthUnauthenticated，有 token 则 refresh 会在失败时兜底）
     Future.microtask(
-      () => _container.read(authNotifierProvider.notifier).checkAuth(),
+      () => _container.read(authPortProvider).checkAuth(),
     );
     _log.info('鉴权已调度');
 

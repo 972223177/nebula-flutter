@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/app/app_shell.dart';
+import 'package:nebula_flutter/core/services/auth/auth_port.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_port_bridge.dart';
 
 /// 必须持有引用防止 GC 回收，否则 [AppLifecycleListener.onExitRequested]
 /// 在 Linux/Windows 退出前不被调用，llama.cpp 静态析构崩溃无法预防。
@@ -11,7 +13,10 @@ AppLifecycleListener? _exitListener;
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  final c = ProviderContainer();
+  final c = ProviderContainer(overrides: [
+    // A 类解耦 Step 2：注入认证端口（core 面向接口，feature/auth 实现）。
+    authPortProvider.overrideWith((ref) => AuthPortBridge(ref)),
+  ]);
   container = c;
   lifecycleChannel.setMethodCallHandler(handleLifecycleMethodCall);
   _exitListener = AppLifecycleListener(onExitRequested: onExitRequested);

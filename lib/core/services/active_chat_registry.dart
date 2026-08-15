@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/core/services/auth/auth_port.dart';
 
 /// 当前活跃 chat 页面注册表。
 ///
@@ -24,8 +24,8 @@ import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 class ActiveChatRegistryNotifier extends Notifier<Set<String>> {
   @override
   Set<String> build() {
-    // 监听认证状态:用户切换/登出时自动重建为空,无需手动 reset。
-    ref.watch(authStatusProvider);
+    // 监听认证状态变化流:用户切换/登出时自动重建为空,无需手动 reset。
+    ref.watch(authStatusStreamPortProvider);
     return {};
   }
 

@@ -4,26 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:nebula_flutter/core/services/auth/auth_port.dart';
 import 'package:nebula_flutter/core/services/grpc/app_lifecycle_notifier.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_guard_service.dart';
 import 'fakes/fake_grpc_connection.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
-
-/// 测试用 AuthNotifier: 只关心 checkAuth 调用次数,状态固定为 AuthAuthenticated。
-///
-/// 继承 [AuthNotifier] 以满足 provider override 的类型要求;override `build()` 跳过
-/// `_tokenManager` 初始化（测试环境无 TokenManager 单例）。
-class _FakeAuthNotifier extends AuthNotifier {
-  int checkAuthCount = 0;
-  @override
-  AuthState build() => const AuthAuthenticated();
-  @override
-  Future<void> checkAuth() async {
-    checkAuthCount++;
-  }
-}
+import '../auth/fake_auth_port.dart';
 
 /// 可注入 ConnectionStateEvent + 控制 PONG 流的 Fake GrpcEngine。
 class _FakeEngine extends FakeGrpcConnection {
@@ -141,17 +128,17 @@ void main() {
 
   group('ConnectionGuardService (Phase 22-03 subscribe pattern)', () {
     late _FakeEngine fakeEngine;
-    late _FakeAuthNotifier authNotifier;
+    late FakeAuthPort authPort;
     late ProviderContainer container;
 
     setUp(() {
       fakeEngine = _FakeEngine();
-      authNotifier = _FakeAuthNotifier();
+      authPort = FakeAuthPort();
 
       container = ProviderContainer(
         overrides: [
           grpcConnectionProvider.overrideWithValue(fakeEngine),
-          authNotifierProvider.overrideWith(() => authNotifier),
+          authPortProvider.overrideWithValue(authPort),
         ],
       );
 
@@ -184,7 +171,7 @@ void main() {
         expect(fakeEngine.sendPingCount, 1);
         expect(fakeEngine.forceReconnectCount, 0);
         // checkAuth 一定会调用（确保 token 有效）
-        expect(authNotifier.checkAuthCount, 1);
+        expect(authPort.checkAuthCalls, 1);
       });
 
       testWidgets('未连接时前台恢复 → forceReconnect + checkAuth',
@@ -195,7 +182,7 @@ void main() {
 
         expect(fakeEngine.forceReconnectCount, 1);
         expect(fakeEngine.sendPingCount, 0);
-        expect(authNotifier.checkAuthCount, 1);
+        expect(authPort.checkAuthCalls, 1);
       });
     });
 

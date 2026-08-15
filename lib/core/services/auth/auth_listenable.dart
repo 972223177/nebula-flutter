@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/core/services/auth/auth_port.dart';
 
-/// 为 GoRouter 提供 [Listenable] 桥接，监听 [authNotifierProvider] 变化。
+/// 为 GoRouter 提供 [Listenable] 桥接，监听认证状态变化流。
 ///
 /// GoRouter 的 `refreshListenable` 需要 [Listenable]，
 /// 而 Riverpod Provider 本身不是 [Listenable]。
 /// 本类在 auth 状态变化时通知 GoRouter 重新评估 redirect。
+/// 2026-08-15 改经 [authStatusStreamPortProvider] 监听（依赖反转）。
 class AuthListenable extends ChangeNotifier {
   AuthListenable(this.ref) {
-    final sub = ref.listen(authNotifierProvider, (_, _) => notifyListeners(),
+    final sub = ref.listen(authStatusStreamPortProvider, (_, _) => notifyListeners(),
         fireImmediately: true);
     _removeListener = sub.close;
   }

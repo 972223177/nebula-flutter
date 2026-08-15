@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
-import 'package:nebula_flutter/features/auth/providers/token_service.dart';
+import 'package:nebula_flutter/core/services/auth/auth_port.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
@@ -10,8 +9,9 @@ import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart
 /// GrpcCodec 单例 Provider。
 ///
 /// 注入 [GrpcUnauthorizedHandler]：所有业务请求遇到 1001/110x 时由拦截器统一触发
-/// [TokenService.handleTokenInvalid]（自动刷新 → 失败才登出）并重试一次，调用方零改动。
-/// 认证编排集中在拦截器内，[GrpcCodec] 保持纯编解码职责。
+/// 认证端口 [AuthPort.handleTokenInvalid]（自动刷新 → 失败才登出）并重试一次，
+/// 调用方零改动。认证编排集中在拦截器内，[GrpcCodec] 保持纯编解码职责。
+/// 2026-08-15 改经 [authPortProvider] 消费认证（依赖反转，消除 core→feature）。
 final grpcCodecProvider = Provider<GrpcCodec>((ref) {
   final caller = ref.watch(grpcCallerProvider);
   // token 读取源已由 [grpcCallerProvider] 在构造 caller 时提前注入（早于 connect），
@@ -20,9 +20,8 @@ final grpcCodecProvider = Provider<GrpcCodec>((ref) {
     caller,
     unauthorizedHandler: GrpcUnauthorizedHandler(
       caller,
-      refresh: () =>
-          ref.read(tokenServiceProvider.notifier).handleTokenInvalid(),
-      getToken: () => ref.read(tokenManagerProvider).getToken(),
+      refresh: () => ref.read(authPortProvider).handleTokenInvalid(),
+      getToken: () => ref.read(authPortProvider).getToken(),
     ),
   );
 });

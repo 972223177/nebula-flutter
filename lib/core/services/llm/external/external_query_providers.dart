@@ -12,10 +12,9 @@ import 'package:nebula_flutter/core/services/llm/external/external_query_middlew
 import 'package:nebula_flutter/core/services/llm/external/external_query_provider.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_registry.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
+import 'package:nebula_flutter/core/services/auth/auth_port.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_router.dart';
 import 'package:nebula_flutter/core/services/llm/external/nebula_external_query_provider.dart';
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
-    show authStatusProvider, tokenManagerProvider;
 
 /// ExternalQueryRepository Provider（strict callService/listServices 入口）。
 final externalQueryRepositoryProvider = Provider<ExternalQueryRepository>(
@@ -36,13 +35,13 @@ final externalQueryProvider = Provider<ExternalQueryProvider>(
 /// 避免旧账号缓存/限流配额泄漏给新账号。identity 不从构造期一次性固化。
 final externalQueryMiddlewareProvider = Provider<ExternalQueryMiddleware>(
   (ref) {
-    // WR-07：watch 登录态，登录态变化（登出/切换账号）时重建本 Provider。
-    // 重建后下方 ref.read(tokenManagerProvider).getCurrentUserId() 读取的是新账号。
-    ref.watch(authStatusProvider);
+    // WR-07：watch 登录态变化流，登录态变化（登出/切换账号）时重建本 Provider。
+    // 重建后下方 authPortProvider.getCurrentUserId() 读取的是新账号。
+    ref.watch(authStatusStreamPortProvider);
     return ExternalQueryMiddleware(
       ref.watch(externalQueryProvider),
       identity:
-          ref.read(tokenManagerProvider).getCurrentUserId()?.toString() ?? '',
+          ref.read(authPortProvider).getCurrentUserId()?.toString() ?? '',
     );
   },
 );

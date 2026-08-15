@@ -5,18 +5,19 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
+import 'package:nebula_flutter/core/services/auth/auth_port.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/buffered_request.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_token.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_isolate_event.dart';
 import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
-    show authStatusProvider, tokenManagerProvider;
 import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository.dart';
 import 'package:nebula_flutter/features/chat/data/repositories/message_repository_provider.dart';
+import '../auth/fake_auth_port.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/contact/data/repositories/friend_repository.dart';
 import 'package:nebula_flutter/features/contact/data/repositories/friend_repository_provider.dart';
@@ -247,9 +248,20 @@ void main() {
           messageRepositoryProvider.overrideWithValue(messageRepo),
           conversationRepositoryProvider.overrideWithValue(conversationRepo),
           friendRepositoryProvider.overrideWithValue(friendRepo),
+          // 补偿步骤内部经 AuthNotifier 读 tokenManagerProvider（AppInit 未初始化），
+          // 显式注入 TokenManager。
           tokenManagerProvider.overrideWithValue(TokenManager(prefs)),
-          // 显式设为 authenticated：service 入口守卫要求此状态才执行补偿
+          // ContactNotifier 等 feature Notifier 仍读 feature 的 authStatusProvider
+          // 判断登录态，显式 authenticated（否则 AppInit 未初始化抛错，build 失败）。
           authStatusProvider.overrideWithValue(AuthStatus.authenticated),
+          // reconnect service 入口守卫经 authPortProvider 消费（依赖反转）。
+          // currentUserId 与 prefs 的 auth_user_id=42 对齐（补偿步骤用 userId 作 key）。
+          authPortProvider.overrideWithValue(
+            FakeAuthPort(
+              status: AuthStatus.authenticated,
+              currentUserId: 42,
+            ),
+          ),
         ],
       );
       // 手动构造 Service（不走 reconnectCompensationServiceProvider，

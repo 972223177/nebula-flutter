@@ -3,8 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/constants/auth_status.dart';
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
-    show authStatusProvider, tokenManagerProvider;
+import 'package:nebula_flutter/core/services/auth/auth_port.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/services/server_clock.dart';
 import 'package:nebula_flutter/core/services/grpc/compensation/compensation_step.dart';
@@ -77,14 +76,14 @@ class ReconnectCompensationService {
     if (_compensating?.isCompleted ?? false) return;
 
     // 鉴权守卫：非 authenticated 跳过（如登出后 hardReset 不应触发补偿）
-    final authStatus = _container.read(authStatusProvider);
+    final authStatus = _container.read(authPortProvider).authStatus;
     if (authStatus != AuthStatus.authenticated) {
       _log.info('跳过断连补偿（鉴权状态=$authStatus，非 authenticated）');
       return;
     }
 
     final userId =
-        _container.read(tokenManagerProvider).getCurrentUserId()?.toString();
+        _container.read(authPortProvider).getCurrentUserId()?.toString();
 
     _log.info(
       '开始执行断连补偿 ${_steps.length} 步 '

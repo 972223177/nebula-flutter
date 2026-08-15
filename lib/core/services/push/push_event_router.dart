@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
+import 'package:nebula_flutter/core/services/auth/auth_port.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
 import 'package:nebula_flutter/core/services/presence/presence_store.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
@@ -69,7 +69,7 @@ class PushEventRouter {
     _subscriptions.add(
       _dispatcher.onLogout.listen((_) {
         _log.info('收到服务端 LOGOUT,执行登出（sendLogoutRpc=false）');
-        _ref.read(authNotifierProvider.notifier).onTokenInvalid();
+        _ref.read(authPortProvider).onTokenInvalid();
       }),
     );
 
