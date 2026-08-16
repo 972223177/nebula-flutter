@@ -31,10 +31,20 @@ import 'package:nebula_flutter/core/services/llm/tools_version_hash_store.dart';
 /// **工具列表缓存改造（2026-08-16）**：从 [toolsVersionHashStoreProvider] 读取
 /// 登录下发的工具清单版本哈希注入 registry——hash 匹配则推理前直接用缓存、
 /// 不再调用 `external/tools/list`；hash 变化（服务端发版后重登）则主动刷新。
-/// 监听 store 变化实时同步 hash 到 registry（登录/重连后立即生效）。
+///
+/// **工具列表持久化**：app 启动时从 [ToolsVersionHashStore] 恢复上次拉取的
+/// [ListToolsResult]（[NebulaServiceRegistry.restoreFromToolsResult]），使「首次
+/// 拉取」仅在首次安装 / 清缓存时发生，重启后首次推理也命中缓存；registry
+/// 刷新成功后经 [NebulaServiceRegistry.onToolsRefreshed] 写回 store 持久化。
 final nebulaServiceRegistryProvider = Provider<NebulaServiceRegistry>((ref) {
   final registry = NebulaServiceRegistry(ref.watch(externalQueryRepositoryProvider));
+  final store = ref.watch(toolsVersionHashStoreProvider.notifier);
+  // 启动时恢复持久化的工具列表缓存。
+  final restored = store.restoreToolsResult();
+  if (restored != null) registry.restoreFromToolsResult(restored);
   registry.setServerVersionHash(ref.watch(toolsVersionHashStoreProvider));
+  // 刷新成功后写回持久化（供重启恢复）。
+  registry.onToolsRefreshed = store.saveToolsResult;
   // 登录/重连后 hash 变化 → 同步给 registry（hash 变化时 registry 内部主动
   // 刷新一次缓存；相同则保持缓存，推理前零 tools/list 调用）。
   ref.listen<String?>(toolsVersionHashStoreProvider, (prev, next) {

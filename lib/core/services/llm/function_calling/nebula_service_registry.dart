@@ -34,6 +34,8 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service.dart';
+import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart'
+    show ListToolsResult;
 
 /// 外部服务注册表。
 final class NebulaServiceRegistry {
@@ -57,7 +59,27 @@ final class NebulaServiceRegistry {
   /// null 表示未设置（未登录），此时缓存有效性退化为 [ttl] 判定。
   String? _serverVersionHash;
 
+  /// 刷新成功后持久化回调（组合根注入，写回 [ToolsVersionHashStore]）。
+  ///
+  /// 把 [ListToolsResult] 持久化，使 app 重启后可从磁盘恢复缓存、「首次拉取」
+  /// 仅在首次安装 / 清缓存时发生。refresh 成功后触发。
+  void Function(ListToolsResult result)? onToolsRefreshed;
+
   NebulaServiceRegistry(this._repo, {this.ttl = defaultTtl});
+
+  /// 从持久化的 [ListToolsResult] 恢复缓存（app 重启后调用）。
+  ///
+  /// 恢复 `_services` / `_versionHash` / `_fetchedAt`，使 [getServices] 在
+  /// 已缓存且 hash 匹配时直接命中、不再拉取。tools 为空时忽略（保持无缓存态，
+  /// 由首次拉取填充）。
+  void restoreFromToolsResult(ListToolsResult result) {
+    if (result.tools.isEmpty) return;
+    _services = result.tools
+        .map((t) => NebulaService.fromTool(t, _repo))
+        .toList();
+    _versionHash = result.versionHash;
+    _fetchedAt = DateTime.now();
+  }
 
   /// 注入登录/注册下发的工具清单版本哈希。
   ///
@@ -86,7 +108,7 @@ final class NebulaServiceRegistry {
   /// 强制拉取服务列表并刷新缓存。
   ///
   /// strict：`_repo.listTools()` 抛 [AppException] 时上抛（不 try-catch）。
-  /// 返回刷新后的服务列表。
+  /// 返回刷新后的服务列表。刷新成功后触发 [onToolsRefreshed]（组合根持久化）。
   Future<List<NebulaService>> refresh() async {
     final resp = await _repo.listTools();
     final services = resp.tools
@@ -95,6 +117,7 @@ final class NebulaServiceRegistry {
     _services = services;
     _versionHash = resp.versionHash;
     _fetchedAt = DateTime.now();
+    onToolsRefreshed?.call(resp);
     return services;
   }
 

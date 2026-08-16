@@ -192,5 +192,71 @@ void main() {
       expect(services, hasLength(1));
       expect(() => services.add(services.first), throwsUnsupportedError);
     });
+
+    test('从持久化恢复缓存 -> 首次推理不再调用 listTools（重启后零拉取）', () async {
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
+      // 模拟上次会话持久化的 ListToolsResult
+      final restored = ListToolsResult(
+        tools: [_svc('web_search')],
+        cacheTtlSeconds: Int64(300),
+        versionHash: 'v1',
+      );
+
+      final registry = NebulaServiceRegistry(repo)
+        ..restoreFromToolsResult(restored)
+        ..setServerVersionHash('v1');
+
+      // 恢复后 serverHash 与缓存 hash 匹配 -> 首次 getServices 直接命中缓存
+      final services = await registry.getServices();
+
+      expect(repo.listToolsCallCount, 0, reason: '重启后首次推理不应调用 tools/list');
+      expect(services, hasLength(1));
+    });
+
+    test('恢复的 hash 与服务端不符 -> 主动刷新', () async {
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
+      final restored = ListToolsResult(
+        tools: [_svc('web_search')],
+        cacheTtlSeconds: Int64(300),
+        versionHash: 'old-v1',
+      );
+      final registry = NebulaServiceRegistry(repo)
+        ..restoreFromToolsResult(restored);
+
+      // 服务端发版，登录下发新 hash
+      repo.versionHash = 'v2';
+      await registry.setServerVersionHash('v2');
+
+      expect(repo.listToolsCallCount, 1, reason: '恢复 hash 与 server 不符应刷新一次');
+    });
+
+    test('refresh 成功后触发 onToolsRefreshed 持久化回调', () async {
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
+      final registry = NebulaServiceRegistry(repo);
+      ListToolsResult? persisted;
+      registry.onToolsRefreshed = (result) => persisted = result;
+
+      await registry.refresh();
+
+      expect(persisted, isNotNull);
+      expect(persisted!.tools, hasLength(1));
+      expect(persisted!.versionHash, 'v1');
+    });
+
+    test('恢复的 tools 为空 -> 忽略，保持无缓存态（首拉填充）', () async {
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
+      final empty = ListToolsResult(
+        tools: const [],
+        cacheTtlSeconds: Int64(300),
+        versionHash: 'v1',
+      );
+      final registry = NebulaServiceRegistry(repo)
+        ..restoreFromToolsResult(empty);
+
+      expect(registry.hasCached, isFalse);
+      final services = await registry.getServices();
+      expect(services, hasLength(1));
+      expect(repo.listToolsCallCount, 1, reason: '空缓存应首次拉取');
+    });
   });
 }
