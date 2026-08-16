@@ -8,6 +8,8 @@ import 'package:nebula_flutter/features/group/data/compensation/group_member_ste
 import 'package:nebula_flutter/core/services/grpc/compensation/compensation_step.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/external_tools_compensation_step.dart'
+    show ExternalToolsRefreshStep;
 
 /// 断连补偿装配层（app_init 组合根）。
 ///
@@ -25,13 +27,15 @@ import 'package:nebula_flutter/core/services/grpc/reconnect_compensation_service
 /// | 2 活跃会话消息 | - | `ctx['convListResp']` |
 /// | 3 好友 | - | - |
 /// | 4 群成员 | - | `ctx['convListResp']` |
-/// | 5 收尾通知 | - | `ctx.errors` + `ctx.startedAt` |
+/// | 5 外部服务工具列表 | - | - |
+/// | 6 收尾通知 | - | `ctx.errors` + `ctx.startedAt` |
 final compensationStepsProvider = Provider<List<CompensationStep>>((ref) {
   return const [
     ConversationListStep(),
     ActiveChatMessageStep(),
     FriendStep(),
     GroupMemberStep(),
+    ExternalToolsRefreshStep(),
     CompensationCompleteStep(),
   ];
 });
