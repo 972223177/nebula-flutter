@@ -21,14 +21,27 @@ import 'package:nebula_flutter/core/services/llm/approval/approval_manager_provi
     show approvalManagerProvider;
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
     show activeLlmRuntimeProvider;
+import 'package:nebula_flutter/core/services/llm/tools_version_hash_store.dart';
 
-/// NebulaServiceRegistry Provider（动态发现 + 5min TTL 缓存）。
+/// NebulaServiceRegistry Provider（动态发现 + 登录 hash 驱动缓存）。
 ///
-/// 依赖 [externalQueryRepositoryProvider]（strict listServices）。服务列表无用户
+/// 依赖 [externalQueryRepositoryProvider]（strict listTools）。服务列表无用户
 /// 维度，无需 identity 隔离；注册表为进程内单例（每次 refresh 更新缓存）。
-final nebulaServiceRegistryProvider = Provider<NebulaServiceRegistry>(
-  (ref) => NebulaServiceRegistry(ref.watch(externalQueryRepositoryProvider)),
-);
+///
+/// **工具列表缓存改造（2026-08-16）**：从 [toolsVersionHashStoreProvider] 读取
+/// 登录下发的工具清单版本哈希注入 registry——hash 匹配则推理前直接用缓存、
+/// 不再调用 `external/tools/list`；hash 变化（服务端发版后重登）则主动刷新。
+/// 监听 store 变化实时同步 hash 到 registry（登录/重连后立即生效）。
+final nebulaServiceRegistryProvider = Provider<NebulaServiceRegistry>((ref) {
+  final registry = NebulaServiceRegistry(ref.watch(externalQueryRepositoryProvider));
+  registry.setServerVersionHash(ref.watch(toolsVersionHashStoreProvider));
+  // 登录/重连后 hash 变化 → 同步给 registry（hash 变化时 registry 内部主动
+  // 刷新一次缓存；相同则保持缓存，推理前零 tools/list 调用）。
+  ref.listen<String?>(toolsVersionHashStoreProvider, (prev, next) {
+    if (prev != next) registry.setServerVersionHash(next);
+  });
+  return registry;
+});
 
 /// ToolSelector Provider（默认 [KeywordToolSelector]）。
 ///

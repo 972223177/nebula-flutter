@@ -1,6 +1,7 @@
-// NebulaServiceRegistry 单测（Phase 10，FC-02）。
+// NebulaServiceRegistry 单测（Phase 10，FC-02 + 工具列表缓存改造）。
 //
-// 覆盖：refresh 拉取、TTL 缓存、versionHash 失效、getService/list、strict 透传。
+// 覆盖：refresh 拉取、登录 hash 驱动缓存（匹配→不再拉取 / 变化→主动刷新）、
+// 未设置 hash 时 TTL 兜底、刷新失败降级旧缓存、getService/list、strict 透传。
 //
 // 命令铁律：本项目统一用 `flutter test`（禁止 `dart test`）。
 library;
@@ -73,19 +74,68 @@ void main() {
       expect(services.first.id, 'svc_web_search');
     });
 
-    test('TTL 内返回缓存，不重复 listServices（FC-02）', () async {
+    test('setServerVersionHash 匹配 -> 推理不再调用 listTools（缓存改造核心）', () async {
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
+      final registry = NebulaServiceRegistry(repo);
+
+      // 首启拉取一次（无缓存）
+      await registry.getServices();
+      expect(repo.listToolsCallCount, 1, reason: '首启应拉取一次');
+
+      // 登录下发 hash 与缓存 hash 一致 -> 后续 getServices 不再调 listTools
+      registry.setServerVersionHash('v1');
+      await registry.getServices();
+      await registry.getServices();
+      await registry.getServices();
+
+      expect(repo.listToolsCallCount, 1,
+          reason: 'hash 匹配时推理前不应再调用 tools/list');
+    });
+
+    test('setServerVersionHash 变化 -> 主动刷新一次（服务端发版后重登）', () async {
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
+      final registry = NebulaServiceRegistry(repo);
+
+      await registry.getServices();
+      registry.setServerVersionHash('v1');
+      expect(repo.listToolsCallCount, 1);
+
+      // 服务端发版：工具清单 + hash 变化
+      repo.tools = [_svc('web_search'), _svc('weather')];
+      repo.versionHash = 'v2';
+      // 重新登录下发新 hash -> registry 主动刷新
+      await registry.setServerVersionHash('v2');
+
+      expect(repo.listToolsCallCount, 2, reason: 'hash 变化应主动刷新');
+      final services = await registry.getServices();
+      expect(services, hasLength(2), reason: '刷新后应看到新服务');
+    });
+
+    test('setServerVersionHash 相同 -> 不刷新（保持缓存）', () async {
+      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
+      final registry = NebulaServiceRegistry(repo);
+
+      await registry.getServices();
+      await registry.setServerVersionHash('v1'); // 主动刷新（已缓存+第一次设 hash）
+      final callCountAfterFirst = repo.listToolsCallCount;
+      await registry.setServerVersionHash('v1'); // 相同 hash -> 不刷新
+
+      expect(repo.listToolsCallCount, callCountAfterFirst, reason: '相同 hash 不应刷新');
+    });
+
+    test('未设置 server hash -> 退化为 TTL 缓存（向后兼容）', () async {
       final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
       final registry = NebulaServiceRegistry(repo);
 
       await registry.getServices(); // 首次拉取
-      await registry.getServices(); // TTL 内 → 命中缓存
+      await registry.getServices(); // TTL 内 -> 命中缓存
 
       expect(repo.listToolsCallCount, 1, reason: 'TTL 内不应重复拉取');
     });
 
-    test('超过 TTL 触发重拉（FC-02）', () async {
+    test('未设置 server hash 且 TTL 过期 -> 重拉', () async {
       final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
-      // TTL = 0 → 每次都过期
+      // TTL = 0 -> 每次都过期
       final registry = NebulaServiceRegistry(repo, ttl: Duration.zero);
 
       await registry.getServices();
@@ -94,30 +144,32 @@ void main() {
       expect(repo.listToolsCallCount, 2, reason: 'TTL 过期应重拉');
     });
 
-    test('versionHash 变化强制刷新（FC-02）', () async {
+    test('刷新失败但有旧缓存 -> 降级返回旧缓存（故障兜底）', () async {
       final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
       final registry = NebulaServiceRegistry(repo);
 
       await registry.getServices();
-      // 后端新增服务，versionHash 变化
-      repo.tools = [_svc('web_search'), _svc('weather')];
-      repo.versionHash = 'v2';
+      registry.setServerVersionHash('v1');
 
-      await registry.getServicesWithVersionCheck();
+      // 服务端发版，但 listTools 此时失败
+      repo.versionHash = 'v2';
+      repo.throwError = const NetworkException('服务不可用', code: 1601);
+
       final services = await registry.getServices();
 
-      expect(services, hasLength(2), reason: 'versionHash 变化应刷新缓存看到新服务');
+      expect(services, hasLength(1),
+          reason: '刷新失败但有旧缓存应继续用旧缓存，不阻塞推理');
     });
 
-    test('versionHash 未变且 TTL 内返回旧缓存（FC-02）', () async {
-      final repo = _FakeExternalQueryRepository()..tools = [_svc('web_search')];
+    test('无缓存且 listTools 抛 AppException -> strict 上抛', () async {
+      final repo = _FakeExternalQueryRepository()
+        ..throwError = const NetworkException('服务不可用', code: 1601);
       final registry = NebulaServiceRegistry(repo);
 
-      await registry.getServices();
-      await registry.getServicesWithVersionCheck();
-
-      expect(repo.listToolsCallCount, 2,
-          reason: 'version check 需一次 listServices 比对 hash，但服务不变不刷新');
+      await expectLater(
+        registry.getServices(),
+        throwsA(isA<AppException>()),
+      );
     });
 
     test('getService 按 svc_ 前缀命中，未找到返回 null（FC-02）', () async {
@@ -139,17 +191,6 @@ void main() {
       final services = await registry.list();
       expect(services, hasLength(1));
       expect(() => services.add(services.first), throwsUnsupportedError);
-    });
-
-    test('strict：listServices 抛 AppException 时上抛（FC-02）', () async {
-      final repo = _FakeExternalQueryRepository()
-        ..throwError = const NetworkException('服务不可用', code: 1601);
-      final registry = NebulaServiceRegistry(repo);
-
-      await expectLater(
-        registry.getServices(),
-        throwsA(isA<AppException>()),
-      );
     });
   });
 }

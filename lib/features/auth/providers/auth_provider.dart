@@ -6,6 +6,7 @@ import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/services/llm/tools_version_hash_store.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/features/auth/data/repositories/auth_repository.dart';
 import 'package:nebula_flutter/features/auth/providers/token_service.dart';
@@ -29,6 +30,10 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
     tokenManager: tokenManager,
     deviceManager: deviceManager,
     userInfoDao: userInfoDao,
+    // 登录/注册/token 重连成功后，把服务端下发的工具清单版本哈希写入 store，
+    // 供 NebulaServiceRegistry 驱动工具列表缓存刷新（推理前不再每次调 tools/list）。
+    onToolsVersionHash: (hash) =>
+        ref.read(toolsVersionHashStoreProvider.notifier).update(hash),
   );
 });
 

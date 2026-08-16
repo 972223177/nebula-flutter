@@ -151,6 +151,7 @@ class LoginResp extends $pb.GeneratedMessage {
     $fixnum.Int64? serverLastMsgId,
     $0.DeviceType? deviceType,
     $core.String? deviceId,
+    $core.String? toolsVersionHash,
   }) {
     final result = create();
     if (userId != null) result.userId = userId;
@@ -161,6 +162,7 @@ class LoginResp extends $pb.GeneratedMessage {
     if (serverLastMsgId != null) result.serverLastMsgId = serverLastMsgId;
     if (deviceType != null) result.deviceType = deviceType;
     if (deviceId != null) result.deviceId = deviceId;
+    if (toolsVersionHash != null) result.toolsVersionHash = toolsVersionHash;
     return result;
   }
 
@@ -191,6 +193,7 @@ class LoginResp extends $pb.GeneratedMessage {
     ..aE<$0.DeviceType>(7, _omitFieldNames ? '' : 'deviceType',
         enumValues: $0.DeviceType.values)
     ..aOS(8, _omitFieldNames ? '' : 'deviceId')
+    ..aOS(9, _omitFieldNames ? '' : 'toolsVersionHash')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -276,6 +279,15 @@ class LoginResp extends $pb.GeneratedMessage {
   $core.bool hasDeviceId() => $_has(7);
   @$pb.TagNumber(8)
   void clearDeviceId() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.String get toolsVersionHash => $_getSZ(8);
+  @$pb.TagNumber(9)
+  set toolsVersionHash($core.String value) => $_setString(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasToolsVersionHash() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearToolsVersionHash() => $_clearField(9);
 }
 
 /// ---- user/register ----
@@ -402,10 +414,12 @@ class RegisterResp extends $pb.GeneratedMessage {
   factory RegisterResp({
     $fixnum.Int64? uid,
     $core.String? token,
+    $core.String? toolsVersionHash,
   }) {
     final result = create();
     if (uid != null) result.uid = uid;
     if (token != null) result.token = token;
+    if (toolsVersionHash != null) result.toolsVersionHash = toolsVersionHash;
     return result;
   }
 
@@ -425,6 +439,7 @@ class RegisterResp extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..aInt64(1, _omitFieldNames ? '' : 'uid')
     ..aOS(2, _omitFieldNames ? '' : 'token')
+    ..aOS(3, _omitFieldNames ? '' : 'toolsVersionHash')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -463,6 +478,15 @@ class RegisterResp extends $pb.GeneratedMessage {
   $core.bool hasToken() => $_has(1);
   @$pb.TagNumber(2)
   void clearToken() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get toolsVersionHash => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set toolsVersionHash($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasToolsVersionHash() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearToolsVersionHash() => $_clearField(3);
 }
 
 /// ---- user/search ----

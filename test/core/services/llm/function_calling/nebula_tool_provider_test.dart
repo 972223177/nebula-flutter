@@ -99,6 +99,19 @@ Tool _descriptor({
   requiresUserConsent: false,
 );
 
+/// 构造任意 id 的服务 Tool（缓存改造测试用）。
+Tool _svc(String id) => Tool(
+  name: id,
+  title: '服务-$id',
+  description: '描述',
+  category: 'search',
+  inputSchema: '{"type":"object"}',
+  outputSchema: '{"type":"object"}',
+  riskLevel: RiskLevel.LOW,
+  version: '1.0.0',
+  requiresUserConsent: false,
+);
+
 void main() {
   group('NebulaToolProvider.executeToolCall', () {
     test('三层编排：查服务->Approval Approved->callService->返回 ToolResult（FC-03）', () async {
@@ -160,6 +173,31 @@ void main() {
         provider.executeToolCall(const ToolCall(name: 'nonexistent', arguments: {})),
         throwsA(isA<UnknownServiceException>()),
       );
+    });
+
+    test('缓存未命中 -> 主动刷新一次后命中新工具（缓存改造）', () async {
+      final repo = _FakeRepo()
+        ..tools = [_descriptor()]
+        ..resultJson = '{"formatted":"结果"}';
+      final registry = NebulaServiceRegistry(repo);
+      final provider = NebulaToolProvider(
+        registry: registry,
+        approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+        repo: repo,
+      );
+
+      // 首次：缓存不含 weather（只有 web_search）
+      await registry.getServices();
+      // 服务端发版新增 weather（缓存过期）
+      repo.tools = [_descriptor(), _svc('weather')];
+
+      final result = await provider.executeToolCall(
+        const ToolCall(name: 'weather', arguments: {}),
+      );
+
+      // 未命中 -> 刷新重查 -> 命中并执行 callTool
+      expect(result.name, 'weather');
+      expect(repo.callToolCount, 1, reason: '刷新后应命中新工具并调用');
     });
 
     test('callService 抛 AppException -> strict 透传（AC7）', () async {

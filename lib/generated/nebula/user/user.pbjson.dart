@@ -118,6 +118,13 @@ const LoginResp$json = {
       '10': 'deviceType'
     },
     {'1': 'device_id', '3': 8, '4': 1, '5': 9, '10': 'deviceId'},
+    {
+      '1': 'tools_version_hash',
+      '3': 9,
+      '4': 1,
+      '5': 9,
+      '10': 'toolsVersionHash'
+    },
   ],
   '3': [LoginResp_LastReadInfoEntry$json],
 };
@@ -140,8 +147,9 @@ final $typed_data.Uint8List loginRespDescriptor = $convert.base64Decode(
     'FzdFJlYWRJbmZvRW50cnlSDGxhc3RSZWFkSW5mbxIrChJzZXJ2ZXJfbGFzdF9tc2dfaWQYBiAB'
     'KANSD3NlcnZlckxhc3RNc2dJZBJDCgtkZXZpY2VfdHlwZRgHIAEoDjIiLmNvbS5uZWJ1bGEuY2'
     'hhdC5jb21tb24uRGV2aWNlVHlwZVIKZGV2aWNlVHlwZRIbCglkZXZpY2VfaWQYCCABKAlSCGRl'
-    'dmljZUlkGj8KEUxhc3RSZWFkSW5mb0VudHJ5EhAKA2tleRgBIAEoCVIDa2V5EhQKBXZhbHVlGA'
-    'IgASgDUgV2YWx1ZToCOAE=');
+    'dmljZUlkEiwKEnRvb2xzX3ZlcnNpb25faGFzaBgJIAEoCVIQdG9vbHNWZXJzaW9uSGFzaBo/Ch'
+    'FMYXN0UmVhZEluZm9FbnRyeRIQCgNrZXkYASABKAlSA2tleRIUCgV2YWx1ZRgCIAEoA1IFdmFs'
+    'dWU6AjgB');
 
 @$core.Deprecated('Use registerReqDescriptor instead')
 const RegisterReq$json = {
@@ -180,12 +188,20 @@ const RegisterResp$json = {
   '2': [
     {'1': 'uid', '3': 1, '4': 1, '5': 3, '10': 'uid'},
     {'1': 'token', '3': 2, '4': 1, '5': 9, '10': 'token'},
+    {
+      '1': 'tools_version_hash',
+      '3': 3,
+      '4': 1,
+      '5': 9,
+      '10': 'toolsVersionHash'
+    },
   ],
 };
 
 /// Descriptor for `RegisterResp`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List registerRespDescriptor = $convert.base64Decode(
-    'CgxSZWdpc3RlclJlc3ASEAoDdWlkGAEgASgDUgN1aWQSFAoFdG9rZW4YAiABKAlSBXRva2Vu');
+    'CgxSZWdpc3RlclJlc3ASEAoDdWlkGAEgASgDUgN1aWQSFAoFdG9rZW4YAiABKAlSBXRva2VuEi'
+    'wKEnRvb2xzX3ZlcnNpb25faGFzaBgDIAEoCVIQdG9vbHNWZXJzaW9uSGFzaA==');
 
 @$core.Deprecated('Use searchUserReqDescriptor instead')
 const SearchUserReq$json = {

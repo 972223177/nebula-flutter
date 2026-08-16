@@ -75,7 +75,14 @@ final class NebulaToolProvider {
   /// [call] 的 [ToolCall.name] 为 svc id（如 `web_search`）。
   Future<ToolResult> executeToolCall(ToolCall call) async {
     // 1. 查服务（按 svc_<name> 命名空间铁律）
-    final service = await _registry.getService('svc_${call.name}');
+    var service = await _registry.getService('svc_${call.name}');
+    if (service == null) {
+      // 缓存未命中 → 可能是工具列表缓存过期（服务端发版新增/改名工具）：
+      // 主动刷新一次缓存并重查，仍不存在才抛 NOT_FOUND（工具调用失败再提示）。
+      // 仅重拉一次，避免无限重试风暴（strict：无缓存时 refresh 上抛 AppException）。
+      await _registry.refresh();
+      service = await _registry.getService('svc_${call.name}');
+    }
     if (service == null) {
       throw UnknownServiceException('svc_${call.name}');
     }

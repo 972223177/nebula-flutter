@@ -20,12 +20,21 @@ class AuthRepository {
     required this._tokenManager,
     required this._deviceManager,
     required this._userInfoDao,
+    this.onToolsVersionHash,
   });
 
   final GrpcCodec _codec;
   final TokenManager _tokenManager;
   final DeviceManager _deviceManager;
   final UserInfoDao _userInfoDao;
+
+  /// 登录/注册/token 重连成功后，服务端下发的外部服务工具清单版本哈希
+  /// （`tools_version_hash`）回调。
+  ///
+  /// 组合根注入真实回调写入 [ToolsVersionHashStore]，供 [NebulaServiceRegistry]
+  /// 驱动工具列表缓存刷新（推理前不再每次调用 tools/list）。可选：未注入时
+  /// 登录流程不记录 hash（缓存退化为 TTL 判定，不影响既有调用方 / 测试 Fake）。
+  final void Function(String? toolsVersionHash)? onToolsVersionHash;
 
   /// 密码登录
   Future<String> login(
@@ -65,6 +74,10 @@ class AuthRepository {
       throw const ServerException('登录失败：服务端未返回有效 token', code: -1);
     }
     await _tokenManager.saveToken(token);
+    // 记录服务端下发的工具清单版本哈希（供工具列表缓存刷新）。
+    onToolsVersionHash?.call(
+      response.hasToolsVersionHash() ? response.toolsVersionHash : null,
+    );
     final userId = response.userId.toInt();
     if (userId > 0) {
       await _tokenManager.saveUserId(userId);
@@ -115,6 +128,10 @@ class AuthRepository {
     if (newToken.isNotEmpty) {
       await _tokenManager.saveToken(newToken);
     }
+    // token 重连同样下发最新工具清单版本哈希（服务端发版后重连即刷新）。
+    onToolsVersionHash?.call(
+      response.hasToolsVersionHash() ? response.toolsVersionHash : null,
+    );
     final userId = response.userId.toInt();
     if (userId > 0) {
       await _tokenManager.saveUserId(userId);
@@ -150,6 +167,10 @@ class AuthRepository {
       throw const ServerException('注册失败：服务端未返回有效 token', code: -1);
     }
     await _tokenManager.saveToken(token);
+    // 注册即登录，同样记录工具清单版本哈希。
+    onToolsVersionHash?.call(
+      response.hasToolsVersionHash() ? response.toolsVersionHash : null,
+    );
     final uid = response.uid.toInt();
     if (uid > 0) {
       await _tokenManager.saveUserId(uid);

@@ -6,6 +6,7 @@ import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/widgets/top_notification.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
+import 'package:nebula_flutter/core/services/llm/tools_version_hash_store.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart';
 
 /// 统一 Token 操作入口。
@@ -167,6 +168,8 @@ class TokenService extends Notifier<void> {
     await ref.read(tokenManagerProvider).clearToken();
     // 同时清本地用户资料缓存，避免同 uid 重登读到旧昵称/头像。
     await ref.read(userInfoDaoProvider).clear();
+    // 清工具清单版本哈希：登出后缓存应失效，下次登录以新 hash 为准重新刷新。
+    ref.read(toolsVersionHashStoreProvider.notifier).clear();
     // 清 token 后连接层实时拉取得到 null，无需主动 push 空串。
     ref.read(authNotifierProvider.notifier).authFailed();
     // 主动断开旧 session 的流并立即重连（跳过 60s 宽限期），
