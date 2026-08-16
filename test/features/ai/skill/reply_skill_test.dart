@@ -17,7 +17,7 @@ import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
 import 'package:nebula_flutter/features/ai/skill/reply_skill.dart';
 import 'package:nebula_flutter/core/models/message_model.dart';
-import 'package:nebula_flutter/features/chat/data/models/message_search_result.dart';
+import 'package:nebula_flutter/core/models/message_search_result.dart';
 
 /// 捕获式 LlmRuntime：记录入参 messages 并产出预设 JSON。
 class _CaptureLlmRuntime extends LlmRuntime {

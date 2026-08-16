@@ -3,7 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/tables/messages_table.dart';
 import 'package:nebula_flutter/core/models/message_model.dart';
-import 'package:nebula_flutter/features/chat/data/models/message_search_result.dart';
+import 'package:nebula_flutter/core/models/message_search_result.dart';
 import 'package:nebula_flutter/generated/nebula/message_type.pbenum.dart';
 
 part 'messages_dao.g.dart';
