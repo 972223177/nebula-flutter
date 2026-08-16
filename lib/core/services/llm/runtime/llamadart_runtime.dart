@@ -138,7 +138,13 @@ class LlamadartRuntime extends LlmRuntime {
     // [releaseResources] 一致），避免 Fake 环境误抛。
     final manager = _resourceManager;
     if (manager == null) return;
-    if (chatModel == null) throw StateError('未配置聊天模型');
+    if (chatModel == null) {
+      // 幂等兜底：调用方未携带 chatModel 但 chat 槽引擎已就绪（如模型经其他
+      // 入口装载、notifier 提前 return 复用现状）-> 信任现状，短路返回。
+      // 否则仍抛 StateError（真实未配置且未就绪，前置防御应拦截）。
+      if (manager.isChatLoaded) return;
+      throw StateError('未配置聊天模型');
+    }
     await manager.ensureChatLoaded(chatModel);
   }
 

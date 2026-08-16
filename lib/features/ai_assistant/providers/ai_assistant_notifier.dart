@@ -112,8 +112,17 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   late ModelManager _modelManager;
   late LlmContextBuilder _contextBuilder;
   late ExternalServiceGateway _externalService;
-  late AgentTracer _tracer;
+  late   AgentTracer _tracer;
   AgentHub? _agentHub;
+
+  /// 组合根注册后的 SkillRegistry（提升存储）：装载 chat 模型后
+  /// [_rebuildAgentHub] 需复用同一 registry 重建 hub。
+  SkillRegistry? _skillRegistry;
+
+  /// 最近成功装载的 chat 模型：注入 [AgentHub] -> SkillContext.ensureReady，
+  /// 供 local runtime（LlamadartRuntime）按需装载/幂等复用。
+  /// null 时 local runtime 依赖「chat 槽已就绪」幂等短路（B 兜底）。
+  ModelInfo? _chatModel;
 
   static final _log = const AiSmartReplyLog('AIAssistantNotifier');
 
@@ -271,6 +280,8 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       ));
       registry.register(ReplySkill(messages: db.messagesDao));
       registry.register(SearchHistorySkill(messages: db.messagesDao));
+      // 提升存储：装载 chat 模型后 [_rebuildAgentHub] 需复用同一 registry。
+      _skillRegistry = registry;
       // 激活 runtime 变更（策略/默认 Provider 切换）时重建 AgentHub，确保实时生效。
       // 依赖（localLlmResourceManagerProvider 等）已在 build() 声明式订阅，
       // 此处回调不再触发首建（避免 build 期 setState 竞态）。
@@ -278,9 +289,9 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         // runtime 变更（策略/默认 Provider 切换）时重建 AgentHub（同步，非阻塞）。
         // 保持同步以保证 _agentHub 及时生效（异步延后会令 ready 后立即发消息时
         // _agentHub 仍为 null，报「AI 推理引擎未就绪」）。
-        _agentHub = _buildAgentHub(registry);
+        _rebuildAgentHub();
       });
-      _agentHub = _buildAgentHub(registry);
+      _rebuildAgentHub();
 
       // 当前人格：SP 持久化（key 切换为 persona id），默认取内置 default
       final prefs = ref.read(sharedPreferencesProvider);
@@ -363,8 +374,23 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       runtime: runtime,
       resources: ref.read(localLlmResourceManagerProvider),
       approval: ref.read(approvalManagerProvider),
+      // 修复「local 模式发消息不推理」：chatModel 注入 SkillContext.ensureReady
+      // （local runtime 无 chatModel 会抛 StateError -> Executor 静默跳过 Skill）。
+      // 云端 runtime 的 ensureReady 为 noop，忽略该参数。
+      chatModel: _chatModel,
       tracer: _tracer,
     );
+  }
+
+  /// 重建 [AgentHub]（[_skillRegistry] 就绪前提下）。
+  ///
+  /// 两个触发点：①激活 runtime 变更（[_seedAndInit] 的 ref.listen）；
+  /// ②chat 模型装载成功（[_tryAutoLoadChatModel] 记录 [_chatModel] 后），
+  /// 保证懒装载晚于 hub 首建时 chatModel 也能注入。
+  void _rebuildAgentHub() {
+    final registry = _skillRegistry;
+    if (registry == null) return; // registry 未就绪（理论不可达：先赋值再重建）
+    _agentHub = _buildAgentHub(registry);
   }
 
   /// 初始化完成信号：[_seedAndInit] 完成后 resolved，供测试/调用方 await，
@@ -812,9 +838,14 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       );
       _log.info('懒加载 chat 模型: id=${model.id} file=${match.fileName}');
       await ref.read(localLlmResourceManagerProvider).ensureChatLoaded(model);
-      return _modelManager.isReady
-          ? LlmReadyResult.success
-          : LlmReadyResult.loadError;
+      if (_modelManager.isReady) {
+        // 修复「local 模式发消息不推理」：记录 chatModel 并重建 AgentHub，
+        // 使 SkillContext.ensureReady 拿到非空 chatModel（懒装载晚于 hub 首建）。
+        _chatModel = model;
+        _rebuildAgentHub();
+        return LlmReadyResult.success;
+      }
+      return LlmReadyResult.loadError;
     } catch (e, st) {
       // 区分运存不足（ModelManager.load 预检拒绝，抛 ModelLoadException 含"内存不足"）
       // 与其他加载错误，给不同引导。
