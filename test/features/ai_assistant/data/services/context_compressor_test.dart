@@ -1,57 +1,98 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
-import 'package:llamadart/llamadart.dart';
-import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
+import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/context_compressor.dart';
 
-/// ContextCompressor 纯函数测试。
-///
-/// 不调用真实 LLM：用空 stream 的 Fake ModelManager 替代，
-/// 这样可验证 compressor 的"短路"逻辑（短列表不压缩、硬裁剪 fallback 等）。
-class _FakeModelManager implements ModelManager {
-  @override
-  Stream<String> generateStream(
-    List<LlamaChatMessage> history, {
-    int maxTokens = 256,
-    double temp = 0.4,
-    double penalty = 1.1,
-    bool enableThinking = false,
-    String? grammar,
-  }) {
-    // 测试场景都不走 _softCompress（短列表 / 强制走硬裁剪路径）
-    return const Stream<String>.empty();
-  }
+/// 空 stream 的 Fake LlmRuntime：用于验证 compressor 的"短路"逻辑
+/// （短列表不压缩、硬裁剪 fallback 等，不真正走 _softCompress）。
+class _EmptyRuntime extends LlmRuntime {
+  const _EmptyRuntime();
 
   @override
-  dynamic noSuchMethod(Invocation invocation) => null;
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) =>
+      const Stream<String>.empty();
+
+  @override
+  void cancel() {}
 }
 
-/// 返回非空摘要流的 Fake ModelManager，用于真正走到 _softCompress 路径。
+/// 返回非空摘要流的 Fake LlmRuntime，用于真正走到 _softCompress 路径。
 ///
-/// [summaryText] 即 LLM 生成的摘要文本（connect 多段后拼接）。
-class _SummaryFakeModelManager implements ModelManager {
-  _SummaryFakeModelManager([this.summaryText = '这是对话的摘要']);
+/// [summaryText] 即 LLM 生成的摘要文本（增量块拼接）；
+/// [isLocal] 标记端点类型（cloud=false 验证云端摘要同样生效）。
+class _SummaryRuntime extends LlmRuntime {
+  _SummaryRuntime([this.summaryText = '这是对话的摘要', this.isLocal = false]);
 
   final String summaryText;
 
   @override
-  Stream<String> generateStream(
-    List<LlamaChatMessage> history, {
+  final bool isLocal;
+
+  /// 收到的摘要 prompt（验证注入主链路同源的 runtime）。
+  String? lastPrompt;
+
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
     int maxTokens = 256,
-    double temp = 0.4,
-    double penalty = 1.1,
-    bool enableThinking = false,
-    String? grammar,
+    double temp = 0.3,
+    double penalty = 1.2,
   }) {
-    // 返回非空流 → _summarize 得到真实摘要 → 走到 _softCompress 生成 system 摘要消息。
+    lastPrompt = messages.last.content;
     return Stream<String>.value(summaryText);
   }
 
   @override
-  dynamic noSuchMethod(Invocation invocation) => null;
+  void cancel() {}
 }
 
-ContextCompressor newCompressor() => ContextCompressor(_FakeModelManager());
+/// generate 抛异常的 Fake（验证摘要失败降级硬裁剪）。
+class _ThrowingRuntime extends LlmRuntime {
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) async* {
+    throw StateError('runtime 异常');
+  }
+
+  @override
+  void cancel() {}
+}
+
+/// 永不完成的慢流 Fake（验证摘要超时降级硬裁剪）。
+class _HangingRuntime extends LlmRuntime {
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) {
+    final controller = StreamController<String>();
+    // 永不 add / close -> 调用方超时兜底。
+    return controller.stream;
+  }
+
+  @override
+  void cancel() {}
+}
+
+ContextCompressor newCompressor() => ContextCompressor(() => const _EmptyRuntime());
 
 AssistantSessionMessage mkMsg(String content, {int idx = 0}) {
   return AssistantSessionMessage(
@@ -169,7 +210,8 @@ void main() {
     }
 
     test(r'软压缩应产出 id=system_summary_$personaId 的 system 摘要', () async {
-      final compressor = ContextCompressor(_SummaryFakeModelManager());
+      final runtime = _SummaryRuntime();
+      final compressor = ContextCompressor(() => runtime);
       final messages = longMessages(12); // > keepPairs*2(8) 才会真正压缩
 
       final result = await compressor.compressIfNeeded(
@@ -192,8 +234,8 @@ void main() {
     });
 
     test('不同 personaId 产出不同摘要 id（不跨人格碰撞）', () async {
-      final a = ContextCompressor(_SummaryFakeModelManager('摘要A'));
-      final b = ContextCompressor(_SummaryFakeModelManager('摘要B'));
+      final a = ContextCompressor(() => _SummaryRuntime('摘要A'));
+      final b = ContextCompressor(() => _SummaryRuntime('摘要B'));
 
       final msgsA = longMessages(12);
       final msgsB = longMessages(12);
@@ -227,7 +269,7 @@ void main() {
     });
 
     test('personaId 为空时回退到 system_summary（无定域后缀）', () async {
-      final compressor = ContextCompressor(_SummaryFakeModelManager());
+      final compressor = ContextCompressor(() => _SummaryRuntime());
       final messages = longMessages(12);
 
       final result = await compressor.compressIfNeeded(
@@ -240,6 +282,81 @@ void main() {
       final summary = result.firstWhere((m) => m.role == AssistantMessageRole.system);
       expect(summary.id, 'system_summary',
           reason: 'personaId 为空应回退到未定域 id');
+    });
+  });
+
+  group('ContextCompressor 跟随激活 runtime（P2：cloud 不再必失败）', () {
+    const bigContent = '这是一段足够长的对话内容用来把整体token估算推过软压缩阈值'
+        '从而真正走到调用LLM生成摘要的软压缩分支而不是硬裁剪fallback路径上验证摘要';
+    const summaryMaxTokens = 1300;
+    List<AssistantSessionMessage> longMessages(int count) =>
+        List.generate(count, (i) => mkMsg(bigContent, idx: i));
+
+    test('cloud runtime（isLocal=false）软压缩应真实生效（摘要走云端）', () async {
+      // 修复前：硬绑 ModelManager 本地引擎，cloud 模式下本地未加载必抛
+      // LlamaContextException -> 每次都降级硬裁剪，软压缩永远失效。
+      final runtime = _SummaryRuntime('云端摘要', false);
+      final compressor = ContextCompressor(() => runtime);
+
+      final result = await compressor.compressIfNeeded(
+        messages: longMessages(12),
+        maxTokens: summaryMaxTokens,
+        systemPromptTokens: 0,
+      );
+
+      expect(runtime.isLocal, isFalse);
+      expect(runtime.lastPrompt, isNotNull,
+          reason: '摘要 prompt 应送达激活的 cloud runtime');
+      expect(
+        result.where((m) => m.role == AssistantMessageRole.system).single.content,
+        '云端摘要',
+        reason: 'cloud 模式软压缩应产出云端摘要而非硬裁剪',
+      );
+      expect(result, hasLength(9), reason: 'system 摘要 + 最近 8 条');
+    });
+
+    test('runtime 未就绪（getter 返回 null）应跳过压缩保留原列表', () async {
+      final compressor = ContextCompressor(() => null);
+
+      final messages = longMessages(12);
+      final result = await compressor.compressIfNeeded(
+        messages: messages,
+        maxTokens: summaryMaxTokens,
+        systemPromptTokens: 0,
+      );
+
+      expect(result, same(messages),
+          reason: 'runtime 未就绪是暂时态，应跳过本轮压缩而非硬裁剪丢上下文');
+    });
+
+    test('runtime.generate 抛异常时应降级硬裁剪（语义保持）', () async {
+      final compressor = ContextCompressor(() => _ThrowingRuntime());
+
+      final messages = longMessages(12);
+      final result = await compressor.compressIfNeeded(
+        messages: messages,
+        maxTokens: summaryMaxTokens,
+        systemPromptTokens: 0,
+      );
+
+      expect(result, hasLength(6), reason: '摘要失败降级硬裁剪只留最近 3 对');
+      expect(result.first.id, 'm6');
+    });
+
+    test('摘要超时应降级硬裁剪（防慢端点卡死串行队列）', () async {
+      final compressor = ContextCompressor(
+        () => _HangingRuntime(),
+        summarizeTimeout: const Duration(milliseconds: 50),
+      );
+
+      final messages = longMessages(12);
+      final result = await compressor.compressIfNeeded(
+        messages: messages,
+        maxTokens: summaryMaxTokens,
+        systemPromptTokens: 0,
+      );
+
+      expect(result, hasLength(6), reason: '摘要超时降级硬裁剪只留最近 3 对');
     });
   });
 }

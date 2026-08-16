@@ -230,7 +230,11 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       _memoryStore = InSessionMemoryStore(_repo, sessionId: _sessionId);
       _ragRetriever = RagRetriever(_modelManager);
       _contextWindow = ContextWindowManager();
-      _compressor = ContextCompressor(_modelManager);
+      // P2 修复：摘要跟随激活 runtime（cloud 云端 / local 本地），同步读
+      // `.value`，未就绪返回 null 由 compressor 跳过本轮压缩。
+      _compressor = ContextCompressor(
+        () => ref.read(activeLlmRuntimeProvider).value,
+      );
       // Phase 10 ReAct 依赖（wire 进 AssistantService.processMessage）：
       // 经组合根装配 NebulaToolProvider / LLMToolAdapter / NebulaServiceRegistry /
       // ToolSelector / 激活 LlmRuntime。

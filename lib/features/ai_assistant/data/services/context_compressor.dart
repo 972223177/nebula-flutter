@@ -1,6 +1,4 @@
-import 'package:llamadart/llamadart.dart';
-
-import 'package:nebula_flutter/core/services/llm/model_manager.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 
 /// 上下文自动压缩器（纯函数风格：输入 messages，输出压缩后的新列表）。
@@ -16,10 +14,29 @@ import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_sessi
 /// 与其他写操作串行化，避免 race。
 ///
 /// 模型基于 T7 [AssistantSessionMessage]。
+///
+/// ## 摘要 runtime（跟随激活端点）
+///
+/// 摘要经 [LlmRuntime] 懒 getter 注入：cloud 模式用云端摘要、local 模式用本地
+/// 引擎，与主推理链路同源（修复「cloud 下软压缩永远失败降级硬裁剪」的旧债：
+/// 此前硬绑 [ModelManager] 本地引擎，cloud 模式下本地未加载必抛异常）。
 class ContextCompressor {
-  final ModelManager _manager;
+  /// 摘要单次生成上限（防云端慢端点卡死 `_runSerialized` 串行队列）。
+  static const _defaultSummarizeTimeout = Duration(seconds: 60);
 
-  ContextCompressor(this._manager);
+  final LlmRuntime? Function() _runtimeGetter;
+
+  /// 摘要单次生成上限（测试可注入缩短；防慢端点卡死串行队列）。
+  final Duration summarizeTimeout;
+
+  /// [runtimeGetter] 应同步返回当前激活 runtime（如
+  /// `() => ref.read(activeLlmRuntimeProvider).value`）；未就绪时返回 null，
+  /// 本次压缩跳过（不降级硬裁剪）。
+  ContextCompressor(
+    this._runtimeGetter, {
+    this.summarizeTimeout = _defaultSummarizeTimeout,
+  });
+
 
   /// 检查是否需要压缩，若需要则返回压缩后的新列表。
   ///
@@ -30,10 +47,12 @@ class ContextCompressor {
   ///   旧人格视角的 system 摘要跨人格残留 / DB 主键互相覆盖）
   ///
   /// 返回：
-  /// - 不需压缩 → 原列表（同一引用）
-  /// - 硬裁剪 → 后 6 条（keepPairs=3 = 3 对 user/assistant）
-  /// - 软压缩 → [system 摘要, ...后 8 条]
-  /// - LLM 摘要失败 → 降级为硬裁剪
+  /// - 不需压缩 -> 原列表（同一引用）
+  /// - runtime 未就绪 -> 原列表（暂时跳过，下次触发再压缩；注入侧另有
+  ///   budget 裁剪兜底，不丢上下文）
+  /// - 硬裁剪 -> 后 6 条（keepPairs=3 = 3 对 user/assistant）
+  /// - 软压缩 -> [system 摘要, ...后 8 条]
+  /// - LLM 摘要失败/超时 -> 降级为硬裁剪
   Future<List<AssistantSessionMessage>> compressIfNeeded({
     required List<AssistantSessionMessage> messages,
     required int maxTokens,
@@ -48,16 +67,22 @@ class ContextCompressor {
       return _hardTruncate(messages);
     }
 
+    // runtime 未就绪是暂时态（如 provider 首帧 AsyncLoading / 切换中）：
+    // 跳过本轮压缩，保留完整上下文等待下次触发，而非降级硬裁剪丢数据。
+    final runtime = _runtimeGetter();
+    if (runtime == null) return messages;
+
     try {
-      return await _softCompress(messages, personaId: personaId);
+      return await _softCompress(runtime, messages, personaId: personaId);
     } on Object {
-      // 软压缩失败时降级到硬裁剪
+      // 软压缩失败（含摘要超时）时降级到硬裁剪
       return _hardTruncate(messages);
     }
   }
 
   /// 软压缩：调用 LLM 摘要旧消息，保留最近 4 轮。
   Future<List<AssistantSessionMessage>> _softCompress(
+    LlmRuntime runtime,
     List<AssistantSessionMessage> messages, {
     String? personaId,
   }) async {
@@ -68,7 +93,7 @@ class ContextCompressor {
     final oldMessages = messages.sublist(0, keepFrom);
     final recentMessages = messages.sublist(keepFrom);
 
-    final summary = await _summarize(oldMessages);
+    final summary = await _summarize(runtime, oldMessages);
     // IN-04：摘要 id 按人格定域，切人格后旧人格摘要不会用同一主键覆盖新人格摘要，
     // 也避免把上一人格视角的总结带入新人格上下文。
     final summaryId = personaId == null || personaId.isEmpty
@@ -102,23 +127,26 @@ class ContextCompressor {
     return messages.sublist(messages.length - keepPairs * 2);
   }
 
-  /// 调用 LLM 生成摘要。
-  Future<String> _summarize(List<AssistantSessionMessage> oldMessages) async {
+  /// 调用当前激活 [LlmRuntime] 生成摘要（cloud 云端 / local 本地引擎同源）。
+  ///
+  /// 带 [summarizeTimeout] 保护：压缩在调用方 `_runSerialized` 串行队列内
+  /// 执行，慢端点（云端无超时配置时）不得卡死后续 sendMessage。
+  Future<String> _summarize(
+      LlmRuntime runtime, List<AssistantSessionMessage> oldMessages) async {
     final lines = oldMessages
         .where((m) => m.role != AssistantMessageRole.system)
         .map((m) => '${m.role.name}: ${m.content}')
         .join('\n');
     final prompt =
         '请用简短的一段中文（不超过200字）总结以下对话：\n\n$lines\n\n总结：';
-    final result = await _manager
-        .generateStream(
-          [
-            LlamaChatMessage.fromText(role: LlamaChatRole.user, text: prompt),
-          ],
+    final result = await runtime
+        .generate(
+          messages: [ChatMessage(role: 'user', content: prompt)],
           maxTokens: 128,
           temp: 0.3,
         )
-        .toList();
+        .toList()
+        .timeout(summarizeTimeout);
     return result.join();
   }
 
