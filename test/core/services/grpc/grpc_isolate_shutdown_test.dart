@@ -41,4 +41,48 @@ void main() {
       expect(ran, isTrue);
     });
   });
+
+  group('cleanupStep', () {
+    final log = const NebulaLogger('test');
+
+    test('单步异常不中断、不向外抛出', () async {
+      // 模拟 subscription.cancel() 抛异常，cleanupStep 应吞掉、正常返回。
+      await cleanupStep(
+        '测试步骤',
+        () => Future.error(StateError('boom')),
+        log,
+      );
+      // 无异常抛出即断言通过。
+    });
+
+    test('正常完成时原样执行', () async {
+      var ran = false;
+      await cleanupStep(
+        '测试步骤',
+        () async {
+          ran = true;
+        },
+        log,
+      );
+      expect(ran, isTrue);
+    });
+
+    test('链式调用：前一步异常不影响后续步骤执行', () async {
+      // 验证 L2 设计意图：cleanup 内多个 await，单个抛异常不中断后续。
+      var secondRan = false;
+      await cleanupStep(
+        '第一步',
+        () => Future.error(StateError('first boom')),
+        log,
+      );
+      await cleanupStep(
+        '第二步',
+        () async {
+          secondRan = true;
+        },
+        log,
+      );
+      expect(secondRan, isTrue);
+    });
+  });
 }

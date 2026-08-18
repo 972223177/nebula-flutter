@@ -14,8 +14,45 @@ import 'package:nebula_flutter/core/services/grpc/grpc_transport_config.dart';
 import 'package:nebula_flutter/core/services/grpc/http2_error_codes.dart';
 
 /// gRPC Isolate 入口函数。
+///
+/// 用 [runZonedGuarded] 包裹 isolate 主体：所有未捕获的 async 异常经 zone
+/// 兜底后 log + emit [ConnectionStateEvent]（type=error）回主 isolate，触发
+/// 上层感知与重连，避免 isolate 因 `Isolate.spawn` 默认的
+/// `errorsAreFatal: true` 直接死亡、连接状态机永久卡死。
+///
+/// 设计约束：
+/// - isolate 设计上跟应用同寿（仅 [GrpcConnection.dispose] 主动 kill）；
+///   zone 兜底是最后一道防线，不应成为常态路径。
+/// - onError 内 emit 走 [SendPort.send] 直接调用，**不**经过
+///   [GrpcIsolate._emit]（避免依赖 isolate 实例字段 / [_disposed] 状态，
+///   简化生命周期--onError 触发时 isolate 实例的内部状态可能不一致）。
+/// - 主 isolate ReceivePort 可能已关闭（dispose 路径），send 失败时静默吞掉，
+///   避免 zone 兜底链路再抛异常导致 isolate 仍被 kill。
 void grpcIsolateMain(SendPort mainSendPort) {
-  GrpcIsolate._(mainSendPort)._start();
+  final log = const NebulaLogger('GrpcIsolate');
+  runZonedGuarded(
+    () {
+      GrpcIsolate._(mainSendPort)._start();
+    },
+    (error, stackTrace) {
+      log.fatal(
+        'Isolate 未捕获异常（zone 兜底，isolate 仍存活，已通知主 isolate）',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      try {
+        mainSendPort.send(
+          ConnectionStateEvent(
+            type: ConnectionStateType.error,
+            message: 'Isolate 未捕获异常: $error',
+          ),
+        );
+      } catch (_) {
+        // 主 isolate ReceivePort 已关闭（App 退出 / dispose），
+        // 无法通知；log 已记录，zone 兜底成功避免 isolate 死亡。
+      }
+    },
+  );
 }
 
 /// 有界执行：封装 `await fn()` 并施加超时，超时 / 异常均吞掉、正常返回，
@@ -38,6 +75,31 @@ Future<void> guardedAwait(
     log.warning('操作超时（$dur），强制继续');
   } catch (e) {
     log.warning('操作异常（忽略，继续）: $e');
+  }
+}
+
+/// 资源清理的单个步骤：[action] 抛异常时不中断后续清理步骤，仅 log 后继续。
+///
+/// 与 [guardedAwait] 的关键区别：本方法**无超时**，专用于"异常不传播"语义；
+/// [guardedAwait] 同时治"挂起"（含 timeout）。两者职责不同，不强行合并。
+///
+/// 使用场景：[GrpcIsolate._cleanupConnection] 内 3 个 await
+/// （subscription.cancel / controller.close）若单个抛异常，原代码会让
+/// `_cleanupConnection` 提前中断 -> 后续资源（call / channel）不释放 ->
+/// 资源泄漏 + `_handshakeState` 卡在 probing -> 重连死锁。包 [cleanupStep]
+/// 后单个步骤失败不影响后续清理完整性。
+Future<void> cleanupStep(
+  String label,
+  Future<void> Function() action,
+  NebulaLogger log,
+) async {
+  try {
+    await action();
+  } catch (e, st) {
+    // 与 guardedAwait 一致：异常 swallow 走 warning（不带 error/stackTrace
+    // 命名参数，NebulaLogger.warning 仅接收 message）。完整堆栈已在 message 中
+    // 包含 $e，st 由调用方 debug 时手动追踪。
+    log.warning('$label 异常（忽略，继续）: $e\n$st');
   }
 }
 
@@ -515,11 +577,29 @@ class GrpcIsolate {
     _handshakeTimeoutTimer?.cancel();
     _handshakeTimeoutTimer = null;
 
-    await _channelConnectionSub?.cancel();
+    await cleanupStep(
+      '取消 channelConnectionSub',
+      () async {
+        await _channelConnectionSub?.cancel();
+      },
+      _log,
+    );
     _channelConnectionSub = null;
-    await _responseSubscription?.cancel();
+    await cleanupStep(
+      '关闭 responseSubscription',
+      () async {
+        await _responseSubscription?.cancel();
+      },
+      _log,
+    );
     _responseSubscription = null;
-    await _requestController?.close();
+    await cleanupStep(
+      '关闭 requestController',
+      () async {
+        await _requestController?.close();
+      },
+      _log,
+    );
     _requestController = null;
     try {
       _call?.cancel();
