@@ -9,10 +9,12 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
+import 'package:nebula_flutter/core/services/llm/provider/sse_event_parser.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
@@ -26,7 +28,22 @@ class AnthropicRuntime extends LlmRuntime {
   /// 状态性：ReAct 循环串行调用，非重入安全。
   List<Map<String, dynamic>> _tools = const [];
 
-  AnthropicRuntime(this._config, {Dio? dio}) : _dio = dio ?? Dio();
+  /// 云端默认超时（P1）：connect 15s / receive 120s。
+  ///
+  /// Dio 语义下 receiveTimeout 是**相邻数据块之间**的最大间隔：非流式等价
+  /// 整包时长上限，SSE 流式下退化为「卡死检测」（每 chunk 间隔上限）。
+  static const _connectTimeout = Duration(seconds: 15);
+  static const _receiveTimeout = Duration(seconds: 120);
+
+  AnthropicRuntime(this._config, {Dio? dio})
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: _connectTimeout,
+              receiveTimeout: _receiveTimeout,
+            ),
+          );
 
   @override
   Stream<String> generate({
@@ -63,11 +80,15 @@ class AnthropicRuntime extends LlmRuntime {
         },
       ];
     }
+    // P1 SSE 流式：TTFB 提前 + 心跳保活；端点忽略 stream 回整包时由
+    // content-type 兜底降级（见下）。
+    body['stream'] = true;
 
-    final response = await _dio.post<Map<String, dynamic>>(
+    final response = await _dio.post<ResponseBody>(
       endpoint,
       data: body,
       options: Options(
+        responseType: ResponseType.stream,
         headers: {
           'x-api-key': _config.apiKey,
           'anthropic-version': '2023-06-01',
@@ -77,29 +98,150 @@ class AnthropicRuntime extends LlmRuntime {
       cancelToken: _cancelToken,
     );
 
-    final data = response.data;
-    if (data == null) return;
-    final content = data['content'] as List<dynamic>? ?? const [];
-    // Phase 10 原生 fc：先收集所有 tool_use 块，若有则**一次 yield 完整
-    // `{content:[...]}` JSON**（匹配 AnthropicToolAdapter._parseToolCallsFromJson
-    // 期望的 `decoded['content']` 结构，支持并行多 tool_use）；否则照常逐个
-    // yield text 块。
-    final toolUseBlocks = <Map<String, dynamic>>[
-      for (final block in content)
-        if (block is Map<String, dynamic> && block['type'] == 'tool_use')
-          block,
-    ];
-    if (toolUseBlocks.isNotEmpty) {
-      yield jsonEncode({'content': toolUseBlocks});
-      return;
-    }
-    for (final block in content) {
-      if (block is Map<String, dynamic> && block['type'] == 'text') {
-        final text = block['text'];
-        if (text is String && text.isNotEmpty) {
-          yield text;
+    final rawBody = response.data;
+    if (rawBody == null) return;
+    final contentType = response.headers.value(Headers.contentTypeHeader) ?? '';
+    if (!contentType.contains('text/event-stream')) {
+      // 兼容兜底：端点忽略 stream 参数回整包 JSON，按原有整包语义解析
+      // （行为与 SSE 前版本完全一致）。
+      final data = await _decodeWholeJson(rawBody);
+      if (data == null) return;
+      final content = data['content'] as List<dynamic>? ?? const [];
+      // Phase 10 原生 fc：先收集所有 tool_use 块，若有则**一次 yield 完整
+      // `{content:[...]}` JSON**（匹配 AnthropicToolAdapter._parseToolCallsFromJson
+      // 期望的 `decoded['content']` 结构，支持并行多 tool_use）；否则照常逐个
+      // yield text 块。
+      final toolUseBlocks = <Map<String, dynamic>>[
+        for (final block in content)
+          if (block is Map<String, dynamic> && block['type'] == 'tool_use')
+            block,
+      ];
+      if (toolUseBlocks.isNotEmpty) {
+        yield jsonEncode({'content': toolUseBlocks});
+        return;
+      }
+      for (final block in content) {
+        if (block is Map<String, dynamic> && block['type'] == 'text') {
+          final text = block['text'];
+          if (text is String && text.isNotEmpty) {
+            yield text;
+          }
         }
       }
+      return;
+    }
+    yield* _consumeAnthropicSse(
+      rawBody.stream,
+      // 结构化意图（tools/schema 非空）时缓冲 text 到流结束再定输出顺序，
+      // 保持「tool_use 优先、text 丢弃」的整包语义；纯文本轮真流式。
+      bufferText: _tools.isNotEmpty || outputSchema != null,
+    );
+  }
+
+  /// 读完整 [ResponseBody] 并解析为 JSON 对象（非 SSE 兜底路径）。
+  static Future<Map<String, dynamic>?> _decodeWholeJson(
+    ResponseBody body,
+  ) async {
+    try {
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in body.stream) {
+        bytes.add(chunk);
+      }
+      final decoded = jsonDecode(utf8.decode(bytes.takeBytes()));
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 消费 Anthropic SSE 流（事件经 `type` 字段判别）。
+  ///
+  /// - 文本：`content_block_delta` 的 `text_delta`。`bufferText=true` 时累积
+  ///   到流结束一次性 yield（无 tool_use 时）；`false` 时逐块即时 yield。
+  /// - 工具：`content_block_start`（`type=tool_use`，含 id/name）开块，
+  ///   `input_json_delta.partial_json` 增量拼接 arguments，`content_block_stop`
+  ///   落块（input= jsonDecode(拼接串)，损坏兜底 `{}`）；流结束若存在
+  ///   tool_use 块则**一次 yield `{'content':[...]}`**（对齐整包版 adapter
+  ///   契约），且任何 tool_use 出现后 text 全部丢弃（整包语义）。
+  /// - `message_stop` 终止；单事件 JSON 损坏跳过不中断整流。
+  Stream<String> _consumeAnthropicSse(
+    Stream<Uint8List> byteStream, {
+    required bool bufferText,
+  }) async* {
+    final toolBlocks = <Map<String, dynamic>>[];
+    Map<String, dynamic>? currentToolUse;
+    var sawToolUse = false;
+    final textBuffer = StringBuffer();
+    void finalizeCurrentTool() {
+      final tool = currentToolUse;
+      if (tool == null) return;
+      final rawJson = tool.remove('_inputJson') as String? ?? '';
+      dynamic input = const {};
+      try {
+        if (rawJson.isNotEmpty) input = jsonDecode(rawJson);
+      } on FormatException {
+        // arguments 增量拼接损坏（弱模型输出截断）兜底空对象。
+      }
+      tool['input'] = input;
+      toolBlocks.add(tool);
+      currentToolUse = null;
+    }
+
+    await for (final payload in sseDataLines(byteStream)) {
+      final Map<String, dynamic> event;
+      try {
+        final decoded = jsonDecode(payload);
+        if (decoded is! Map<String, dynamic>) continue;
+        event = decoded;
+      } on FormatException {
+        continue; // 单事件损坏跳过，不中断整流
+      }
+      switch (event['type'] as String? ?? '') {
+        case 'content_block_start':
+          final block = event['content_block'];
+          if (block is Map<String, dynamic> && block['type'] == 'tool_use') {
+            sawToolUse = true;
+            currentToolUse = <String, dynamic>{
+              'type': 'tool_use',
+              'id': block['id'],
+              'name': block['name'],
+              '_inputJson': '',
+            };
+          }
+        case 'content_block_delta':
+          final delta = event['delta'];
+          if (delta is! Map<String, dynamic>) break;
+          final deltaType = delta['type'] as String? ?? '';
+          if (deltaType == 'text_delta') {
+            final text = delta['text'];
+            if (text is String && text.isNotEmpty && !sawToolUse) {
+              if (bufferText) {
+                textBuffer.write(text);
+              } else {
+                yield text;
+              }
+            }
+          } else if (deltaType == 'input_json_delta') {
+            final partial = delta['partial_json'];
+            if (partial is String && currentToolUse != null) {
+              currentToolUse!['_inputJson'] =
+                  (currentToolUse!['_inputJson'] as String? ?? '') + partial;
+            }
+          }
+        case 'content_block_stop':
+          finalizeCurrentTool();
+        case 'message_stop':
+          // 服务端显式终止：停止消费（保持已聚合状态进 finalize）。
+          break;
+      }
+    }
+    finalizeCurrentTool(); // 异常流未 stop 的悬挂块兜底。
+    if (toolBlocks.isNotEmpty) {
+      yield jsonEncode({'content': toolBlocks});
+      return;
+    }
+    if (bufferText && textBuffer.isNotEmpty) {
+      yield textBuffer.toString();
     }
   }
 
@@ -133,9 +275,7 @@ class AnthropicRuntime extends LlmRuntime {
     // 云端端点：Anthropic 为内置 Provider，endpoint 默认 https，不做 scheme 强校验
     // （与 AnthropicProvider 行为一致）；仅探测 apiKey 是否已配置。
     if (_config.apiKey.trim().isEmpty) {
-      return const LlmEndpointStatus.unavailable(
-        LlmUnavailableReason.noApiKey,
-      );
+      return const LlmEndpointStatus.unavailable(LlmUnavailableReason.noApiKey);
     }
     return const LlmEndpointStatus.available();
   }

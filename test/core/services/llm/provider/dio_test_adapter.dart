@@ -61,6 +61,62 @@ class FakeDioAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// SSE 版内存假适配器：按 [events] 拼接为 `text/event-stream` 字节流响应，
+/// 用于验证 [CustomRuntime] / [AnthropicRuntime] 的流式解析路径。
+///
+/// [events] 为 SSE `data:` 载荷行序列（框架自动补 `data: ` 与 `\n\n`）；
+/// [chunkSizes] 非空时按该尺寸切片字节流，模拟真实 TCP chunk 边界
+/// （配合解析器跨 chunk 安全验证）。
+class SseDioAdapter implements HttpClientAdapter {
+  final List<String> events;
+  final List<int>? chunkSizes;
+
+  Map<String, dynamic>? lastBody;
+  String? lastUri;
+  String? lastMethod;
+
+  SseDioAdapter(this.events, {this.chunkSizes});
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    lastUri = options.uri.toString();
+    lastMethod = options.method;
+    if (options.data is Map<String, dynamic>) {
+      lastBody = options.data as Map<String, dynamic>;
+    }
+    final raw = events.map((e) => 'data: $e\n\n').join();
+    final bytes = Uint8List.fromList(utf8.encode(raw));
+    final body = chunkSizes == null
+        ? bytes
+        : () {
+            final builder = BytesBuilder(copy: false);
+            var i = 0;
+            for (final size in chunkSizes!) {
+              if (i >= bytes.length) break;
+              final end = (i + size).clamp(0, bytes.length);
+              builder.add(bytes.sublist(i, end));
+              i = end;
+            }
+            if (i < bytes.length) builder.add(bytes.sublist(i));
+            return builder.takeBytes();
+          }();
+    return ResponseBody.fromBytes(
+      body,
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['text/event-stream'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 /// 便捷：构造可注入 runtime/provider 的 `Dio`。
 Dio buildTestDio(HttpClientAdapter adapter) {
   final dio = Dio()

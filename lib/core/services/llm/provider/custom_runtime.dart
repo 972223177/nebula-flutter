@@ -8,12 +8,14 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/provider/cloud_provider.dart';
 import 'package:nebula_flutter/core/services/llm/provider/openai_protocol.dart'
     show extractOpenAiMessage, validateEndpointScheme;
+import 'package:nebula_flutter/core/services/llm/provider/sse_event_parser.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
@@ -28,13 +30,25 @@ class CustomRuntime extends LlmRuntime {
   /// 状态性：ReAct 循环串行调用，非重入安全。
   List<Map<String, dynamic>> _tools = const [];
 
-  CustomRuntime(
-    this._config, {
-    Dio? dio,
-    bool supportsStructuredOutput = false,
-  })  : _dio = dio ?? Dio(),
-        // ignore: prefer_initializing_formals —— 私有字段无法用命名 `this._x` 初化。
-        _supportsStructuredOutput = supportsStructuredOutput;
+  /// 云端默认超时（P1）：connect 15s / receive 120s。
+  ///
+  /// Dio 语义下 receiveTimeout 是**相邻数据块之间**的最大间隔：非流式等价
+  /// 整包时长上限，SSE 流式下退化为「卡死检测」（每 chunk 间隔上限），
+  /// 消除慢端点/挂死连接的无限等待。
+  static const _connectTimeout = Duration(seconds: 15);
+  static const _receiveTimeout = Duration(seconds: 120);
+
+  CustomRuntime(this._config, {Dio? dio, bool supportsStructuredOutput = false})
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: _connectTimeout,
+              receiveTimeout: _receiveTimeout,
+            ),
+          ),
+      // ignore: prefer_initializing_formals —— 私有字段无法用命名 `this._x` 初化。
+      _supportsStructuredOutput = supportsStructuredOutput;
 
   @override
   Stream<String> generate({
@@ -76,11 +90,15 @@ class CustomRuntime extends LlmRuntime {
     if (_tools.isNotEmpty) {
       body['tools'] = _tools;
     }
+    // P1 SSE 流式：优先流式（TTFB 提前 + 心跳保活防代理空闲超时掐断）；
+    // 端点忽略 stream 参数回整包时由 content-type 兜底降级（见下）。
+    body['stream'] = true;
 
-    final response = await _dio.post<Map<String, dynamic>>(
+    final response = await _dio.post<ResponseBody>(
       endpoint,
       data: body,
       options: Options(
+        responseType: ResponseType.stream,
         headers: {
           'Authorization': 'Bearer ${_config.apiKey}',
           'Content-Type': 'application/json',
@@ -89,20 +107,136 @@ class CustomRuntime extends LlmRuntime {
       cancelToken: _cancelToken,
     );
 
-    // Phase 10 原生 fc（10-B）：模型注入 tools 后可能返回 `message.tool_calls`
-    // （原生并行工具调用）。优先 yield tool_calls（文本承载结构化，供 adapter
-    // 反解析 `tool_calls[]`）；无 tool_calls 时回落 content 文本（收敛/普通回复）。
-    final message = extractOpenAiMessage(response.data);
-    if (message != null) {
-      final toolCalls = message['tool_calls'];
-      if (toolCalls is List && toolCalls.isNotEmpty) {
-        yield jsonEncode({'tool_calls': toolCalls});
-        return;
+    final rawBody = response.data;
+    if (rawBody == null) return;
+    final contentType = response.headers.value(Headers.contentTypeHeader) ?? '';
+    if (!contentType.contains('text/event-stream')) {
+      // 兼容兜底：端点忽略 stream 参数回整包 JSON（自建弱端点常见），
+      // 按原有整包语义解析（行为与 SSE 前版本完全一致）。
+      final decoded = await _decodeWholeJson(rawBody);
+      if (decoded == null) return;
+      // Phase 10 原生 fc（10-B）：模型注入 tools 后可能返回
+      // `message.tool_calls`（原生并行工具调用）。优先 yield tool_calls
+      // （文本承载结构化，供 adapter 反解析 `tool_calls[]`）；无 tool_calls
+      // 时回落 content 文本（收敛/普通回复）。
+      final message = extractOpenAiMessage(decoded);
+      if (message != null) {
+        final toolCalls = message['tool_calls'];
+        if (toolCalls is List && toolCalls.isNotEmpty) {
+          yield jsonEncode({'tool_calls': toolCalls});
+          return;
+        }
+        final text = message['content'];
+        if (text is String && text.isNotEmpty) {
+          yield text;
+        }
       }
-      final text = message['content'];
-      if (text is String && text.isNotEmpty) {
-        yield text;
+      return;
+    }
+    yield* _consumeOpenAiSse(
+      rawBody.stream,
+      // 结构化意图（tools/schema 非空）时缓冲 text 到流结束再定输出顺序，
+      // 保持「tool_calls 优先、text 丢弃」的整包语义（流式 text 先流出、
+      // tool_calls 后到时无法撤回，会拼脏文本破坏 adapter 解析）；
+      // 纯文本轮真流式逐块 yield（B' 打字机前置）。
+      bufferText: _tools.isNotEmpty || outputSchema != null,
+    );
+  }
+
+  /// 读完整 [ResponseBody] 并解析为 JSON 对象（非 SSE 兜底路径）。
+  static Future<Map<String, dynamic>?> _decodeWholeJson(
+    ResponseBody body,
+  ) async {
+    try {
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in body.stream) {
+        bytes.add(chunk);
       }
+      final decoded = jsonDecode(utf8.decode(bytes.takeBytes()));
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 消费 OpenAI SSE 流：`choices[0].delta` 增量。
+  ///
+  /// - 文本：`delta.content` 分片。`bufferText=true` 时累积到流结束一次性
+  ///   yield（无 tool 时）；`false` 时逐块即时 yield（真流式）。
+  /// - 工具：`delta.tool_calls[]` 按 `index` 聚合（`function.arguments` 为
+  ///   增量 JSON 字符串片段须拼接），流结束按 index 序一次性
+  ///   `yield {'tool_calls': [...]}`（对齐整包版 adapter 契约）；
+  ///   出现任何 tool 分片后 text 全部丢弃（整包语义：tool_calls 优先）。
+  /// - `data: [DONE]` 终止；单事件 JSON 损坏跳过不中断整流。
+  Stream<String> _consumeOpenAiSse(
+    Stream<Uint8List> byteStream, {
+    required bool bufferText,
+  }) async* {
+    final toolCalls = <int, Map<String, dynamic>>{};
+    var sawToolCall = false;
+    final textBuffer = StringBuffer();
+    await for (final payload in sseDataLines(byteStream)) {
+      if (payload == '[DONE]') break;
+      final Map<String, dynamic> event;
+      try {
+        final decoded = jsonDecode(payload);
+        if (decoded is! Map<String, dynamic>) continue;
+        event = decoded;
+      } on FormatException {
+        continue; // 单事件损坏跳过，不中断整流
+      }
+      final choices = event['choices'];
+      if (choices is! List || choices.isEmpty) continue;
+      final choice = choices.first;
+      if (choice is! Map<String, dynamic>) continue;
+      final delta = choice['delta'];
+      if (delta is! Map<String, dynamic>) continue;
+      final content = delta['content'];
+      if (content is String && content.isNotEmpty) {
+        if (sawToolCall) continue; // tool 优先语义：后续 text 丢弃
+        if (bufferText) {
+          textBuffer.write(content);
+        } else {
+          yield content;
+        }
+      }
+      final tc = delta['tool_calls'];
+      if (tc is List && tc.isNotEmpty) {
+        sawToolCall = true;
+        for (final raw in tc) {
+          if (raw is! Map<String, dynamic>) continue;
+          final index = raw['index'] is int ? raw['index']! as int : 0;
+          final slot = toolCalls.putIfAbsent(
+            index,
+            () => <String, dynamic>{
+              'type': 'function',
+              'function': <String, dynamic>{'name': '', 'arguments': ''},
+            },
+          );
+          final id = raw['id'];
+          if (id is String && id.isNotEmpty) slot['id'] = id;
+          final function = raw['function'];
+          if (function is Map<String, dynamic>) {
+            final fn = slot['function'] as Map<String, dynamic>;
+            final name = function['name'];
+            if (name is String && name.isNotEmpty) fn['name'] = name;
+            final args = function['arguments'];
+            if (args is String) {
+              fn['arguments'] = (fn['arguments'] as String) + args;
+            }
+          }
+        }
+      }
+    }
+    if (toolCalls.isNotEmpty) {
+      final ordered = toolCalls.keys.toList()..sort();
+      yield jsonEncode({
+        'tool_calls': [for (final i in ordered) toolCalls[i]],
+      });
+      return;
+    }
+    if (bufferText && textBuffer.isNotEmpty) {
+      yield textBuffer.toString();
     }
   }
 
@@ -137,9 +271,7 @@ class CustomRuntime extends LlmRuntime {
   Future<LlmEndpointStatus> checkStatus() async {
     // 云端端点：key/endpoint 维度，纯探测不发起网络请求。
     if (_config.apiKey.trim().isEmpty) {
-      return const LlmEndpointStatus.unavailable(
-        LlmUnavailableReason.noApiKey,
-      );
+      return const LlmEndpointStatus.unavailable(LlmUnavailableReason.noApiKey);
     }
     final endpoint = _config.endpoint.trim();
     if (endpoint.isEmpty || validateEndpointScheme(endpoint) != null) {
