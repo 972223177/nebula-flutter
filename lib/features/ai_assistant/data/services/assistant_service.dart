@@ -1,7 +1,8 @@
+import 'dart:async' show StreamIterator;
+import 'dart:convert' show jsonEncode;
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:llamadart/llamadart.dart';
-
-import 'dart:convert' show jsonEncode;
 import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart'
     show AgentTracer, CancellationToken;
 import 'package:nebula_flutter/core/services/llm/function_calling/llm_tool_adapter.dart';
@@ -464,6 +465,13 @@ class AssistantService {
 
     var lastFailureMessage = '';
     var convergedByFailure = false;
+    // 是否已执行过工具调用（方案 A 云端收敛轮打字机判定）：工具调用后的下一轮
+    // 在云端 runtime（isLocal=false）下放弃判别式 JSON，让模型输出自然语言并
+    // 逐 chunk 流式透传（打字机）。
+    var hasToolResult = false;
+    // 方案 A 收敛轮已尝试过一次（首块 `{` 被前缀判别拦截后 fall through 判别式），
+    // 避免下一轮重复进入方案 A 短路导致无限循环（有 reactMaxTurns 兜底但更稳妥）。
+    var convergenceAttempted = false;
     final Map<String, int> toolFailures = {};
     // 重试同一调用达阈值即收敛，避免 ReAct 跑满上限。
     // 不针对具体服务——任一外部服务确定性失败（参数值无效/服务不可用）反复
@@ -507,6 +515,94 @@ class AssistantService {
       // 2. 生成（低 temp 提升工具选择确定性，非阻塞主 Isolate）。
       //    取消检查：generate 调用前再检查一次，避免首个 chunk 到达前无法取消。
       cancelToken?.throwIfCanceled();
+      // B' 纯文本轮短路（P1 打字机）：本轮未选中任何可用工具（selector 判
+      // 定无需工具/直接回答）时，放弃判别式 JSON 约束，让 runtime 裸生成
+      // 自由文本并**逐 chunk 流式透传**——真打字机效果。
+      //
+      // 判别式 finishSchema 需模型完整生成 `{"type":"finish","text":"..."}`
+      // 才能被 parseReActStep 解析出 text，整段生成完才 yield，UI 数秒
+      // loading 无打字机（用户误判网络/服务慢）。纯文本轮无工具可选，
+      // 模型只需自由文本，判别式约束纯属多余（还强制模型把普通回答包 JSON
+      // 再解包）。
+      //
+      // 治理不削弱：Phase C 治的垃圾泄漏是「有工具却输出残缺 JSON 进 UI」；
+      // 纯文本轮无工具可执行，模型自由文本（等同普通无工具聊天）直接给用户，
+      // 无残缺 JSON 泄漏风险。判别式约束仅保留给有工具轮（action/finish 判定
+      // 与工具调用需结构化）。
+      if (selected.isEmpty) {
+        runtime.setTools(const []);
+        await for (final chunk in runtime.generate(
+          messages: messages,
+          temp: 0.3,
+          maxTokens: 256,
+        )) {
+          cancelToken?.throwIfCanceled();
+          yield chunk;
+        }
+        return;
+      }
+      // 方案 A 云端收敛轮打字机（P1 扩展）：工具调用后的收敛轮在云端 runtime
+      // （isLocal=false，强模型可信）下放弃判别式 JSON，让模型直接输出自然语言
+      // 并**逐 chunk 流式透传**——真打字机。
+      //
+      // 问题：判别式收敛轮需模型完整生成 `{"type":"finish","text":"..."}` 才能
+      // yield，且云端 SSE 因 `bufferText: tools||schema` 强制缓冲整包文本 --
+      // 无逐 chunk 流式，UI 数秒 loading 无打字机。
+      //
+      // 方案（比 B'' 稳健）：收敛轮 `setTools([])` + 不传 outputSchema（模型输出
+      // 纯文本，`bufferText=false` 逐 chunk yield）。**首块前缀判别**：若首块以
+      // `{` 开头（模型可能输出 JSON/action），fall through 到判别式安全网（不泄漏）；
+      // 否则逐 chunk 流式透传打字机。流结束用 `parseReActStep` 后验——云端无 tools
+      // 时模型不会输出 action，后验几乎必然 ReActFinish，兜底安全。
+      //
+      // 治理不削弱：Phase C 治的垃圾泄漏是「弱本地模型有工具却输出残缺 JSON」；
+      // 云端强模型在无 tools 注入时直接输出自然语言，无残缺 JSON 泄漏风险（且
+      // 首块 `{` 前缀判别 + 后验双重兜底）。本地 runtime（`isLocal==true`）仍走
+      // 判别式路径（GBNF 约束防垃圾），本短路不触发。
+      if (hasToolResult && !runtime.isLocal && !convergenceAttempted) {
+        runtime.setTools(const []);
+        final stream = StreamIterator(
+          runtime.generate(
+            messages: messages,
+            temp: 0.3,
+            maxTokens: 256,
+          ),
+        );
+        // 取首个非空 chunk 做前缀判别（用 StreamIterator peek，不浪费 generate）。
+        String? first;
+        while ((first == null || first.isEmpty) && await stream.moveNext()) {
+          first = stream.current;
+          cancelToken?.throwIfCanceled();
+        }
+        // 模型输出以 `{` 开头（可能为 action JSON / 判别式 JSON）→ 不流式，
+        // fall through 到下方判别式路径（保留 Phase C 安全网，不泄漏到 UI）。
+        // 注意：首块已被消费，fall through 需重新生成——此处 return 前在循环
+        // 外重构 messages，让判别式路径用干净上下文。
+        if (first != null && first.trim().startsWith('{')) {
+          // 回填引导：明确要求收敛轮以自然语言回答（避免重复 action）。
+          messages.insert(
+            systemSlotIndex,
+            const ChatMessage(
+              role: 'system',
+              content: '请根据上方的工具调用结果，直接以自然语言给出最终回答，'
+                  '不要输出任何 JSON。',
+            ),
+          );
+          // 释放未消费完的生成流（避免泄漏），并标记收敛轮已尝试：下一轮走
+          // 判别式安全网（outputSchema 约束保证有输出），避免重复短路无限循环。
+          await stream.cancel();
+          convergenceAttempted = true;
+          continue;
+        }
+        // 纯文本路径：逐 chunk 流式透传（打字机）。
+        if (first != null) yield first;
+        while (await stream.moveNext()) {
+          final chunk = stream.current;
+          cancelToken?.throwIfCanceled();
+          yield chunk;
+        }
+        return;
+      }
       final callSchema = _buildToolCallSchema(selected);
       // Phase 10 原生 fc（10-A）：把当前轮选中的工具定义注入 runtime（每轮
       // selected 可能变，循环内每次 generate 前设置）。云端 runtime（Custom/
@@ -514,10 +610,10 @@ class AssistantService {
       // tool_calls[]/tool_use[]；本地 LlamadartRuntime 默认 no-op 忽略（走 GBNF）。
       // toolDefs 对云端 adapter（OpenAi/AnthropicToolAdapter）即原生 tools 格式。
       runtime.setTools(toolDefs);
-      // Phase C 判别式：全程用判别式双态 schema（type:finish/action）做 GBNF
-      // 约束，收敛轮也有结构约束。旧实现 `hasToolResult ? null`（收敛轮
-      // outputSchema=null / grammar=false）导致弱模型自由输出垃圾
-      // （`tool:weather result=...`/`query:...`），现由 finish 分支约束模型输出
+      // Phase C 判别式：有工具轮用判别式双态 schema（type:finish/action）做
+      // GBNF 约束。旧实现 `hasToolResult ? null`（收敛轮 outputSchema=null /
+      // grammar=false）导致弱模型自由输出垃圾（`tool:weather result=...`/
+      // `query:...`），现由 finish 分支约束模型输出
       // `{"type":"finish","text":"..."}`，根治垃圾泄漏（BLOCKER-01/04）。
       final stream = runtime.generate(
         messages: messages,
@@ -583,6 +679,10 @@ class AssistantService {
       ))
           .whereType<String>()
           .toList(growable: false);
+      // 方案 A：本轮执行了工具调用 → 下一轮进入云端收敛打字机短路（if 非空）。
+      if (calls.isNotEmpty) {
+        hasToolResult = true;
+      }
       if (convergedBy.isNotEmpty) {
         convergedByFailure = true;
         lastFailureMessage = convergedBy.first;

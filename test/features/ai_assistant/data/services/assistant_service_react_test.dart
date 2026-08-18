@@ -113,6 +113,13 @@ class _AllSelector implements ToolSelector {
       {int topK = 5}) => services;
 }
 
+/// Fake ToolSelector：始终返回空（纯文本轮，不注入工具）。
+class _EmptySelector implements ToolSelector {
+  @override
+  List<NebulaService> select(List<NebulaService> services, String userIntent,
+      {int topK = 5}) => const [];
+}
+
 /// Fake LlmRuntime：按生成序列返回可控 Stream。
 class _FakeRuntime implements LlmRuntime {
   final List<Stream<String>> responses;
@@ -806,6 +813,279 @@ void main() {
         reason: '纯文本对话不应被垃圾收敛检测误伤');
   });
 
+  // P1 B' 打字机回归：selector 未选中任何工具（纯文本轮）时，放弃判别式
+  // schema，runtime.generate 逐 chunk 流式透传（非攒整段）。修复前收敛轮
+  // 强制判别式 `{"type":"finish","text":"..."}`，需模型完整生成 JSON 才能
+  // 解析出 text，整段生成完才 yield，UI 数秒 loading 无打字机。
+  test('ReAct 纯文本轮：无工具可选时逐 chunk 流式透传（打字机，B\'）', () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval:
+          ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter(const []);
+    // 多 chunk 流（模拟 SSE 增量）：验证逐 chunk yield（打字机）而非整段一次。
+    final runtime = _FakeRuntime([
+      Stream<String>.fromIterable(['你', '好', '，', '今天天气不错']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _EmptySelector(), // 无工具可选 -> 纯文本轮短路
+      llmRuntime: runtime,
+    );
+
+    final chunks = <String>[];
+    await for (final chunk
+        in service.processMessageStream('今天天气怎么样')) {
+      chunks.add(chunk);
+    }
+    expect(chunks, ['你', '好', '，', '今天天气不错'],
+        reason: '纯文本轮应逐 chunk 流式透传（打字机），而非攒整段一次 yield');
+  });
+
+  // B' 与判别式共存的守卫：有工具轮仍走判别式 schema（GBNF 约束不被破坏）。
+  test('ReAct 纯文本轮：有工具可选时仍走判别式（不受打字机短路影响）', () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval:
+          ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter(const []);
+    final runtime = _FakeRuntime([
+      // 有工具轮：模型输出判别式 finish 收敛（仍带 outputSchema 约束）
+      Stream<String>.fromIterable(['{"type":"finish","text":"直接回答"}']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(), // 有工具可选 -> 仍走判别式
+      llmRuntime: runtime,
+    );
+
+    final result = await service.processMessage('搜索天气');
+    // _FakeAdapter 用默认 parseReActStep（text 为 null），判别式 finish 收敛
+    // 时 `yield step.text ?? text` 回退流收集原文。关键断言：走判别式一轮
+    // 收敛（generateCount=1），未被纯文本短路拆成多轮。
+    expect(result, contains('直接回答'),
+        reason: '有工具轮收敛应产出 finish 判别式文本');
+    expect(runtime.generateCount, 1,
+        reason: '有工具轮不应被纯文本短路，仍应走判别式一轮收敛');
+  });
+
+  // 方案 A 云端收敛轮打字机：云端 runtime（isLocal=false）在工具调用后的收敛轮
+  // 放弃判别式 JSON，模型输出自然语言并逐 chunk 流式透传 -- 真打字机。
+  //
+  // 问题：判别式收敛轮需模型完整生成 `{"type":"finish","text":"..."}` 才能
+  // yield，且云端 SSE 因 `bufferText: tools||schema` 强制缓冲整包文本 --
+  // 无逐 chunk 流式，UI 数秒 loading 无打字机。
+  //
+  // 方案 A：收敛轮 `setTools([])` + 不传 outputSchema（模型输出纯文本，
+  // `bufferText=false` 逐 chunk yield）。首块前缀判别：非 `{` 开头则逐 chunk
+  // 流式透传打字机；`{` 开头则走判别式安全网（不泄漏）。
+  test('ReAct 云端收敛轮：工具调用后逐 chunk 流式透传（打字机，方案 A）', () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval:
+          ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: {'query': 'AI'}),
+    ]);
+    // 云端 runtime（isLocal=false）：轮0 工具调用 JSON，轮1 多 chunk 自由文本。
+    final runtime = _CloudSchemaRuntime([
+      Stream<String>.fromIterable(
+          ['{"type":"action","tool":"web_search","arguments":{"query":"AI"}}']),
+      Stream<String>.fromIterable(['深', '圳', '天', '气', '29度']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    final chunks = <String>[];
+    await for (final chunk in service.processMessageStream('搜索天气')) {
+      chunks.add(chunk);
+    }
+    // 关键断言：收敛轮逐 chunk 透传（打字机），而非判别式整段一次 yield。
+    // 轮0 的 action JSON 被 _collectStreamCancellable 收集（不 yield 给 UI），
+    // 轮1 的自由文本逐 chunk yield（方案 A 短路）。
+    expect(chunks, ['深', '圳', '天', '气', '29度'],
+        reason: '云端收敛轮应逐 chunk 流式透传（打字机），而非整段一次 yield');
+    expect(runtime.generateCount, 2, reason: '应生成 2 轮（action + 收敛）');
+  });
+
+  // 方案 A 守卫：云端收敛轮 outputSchema=null + tools 清空（短路验证）。
+  test('ReAct 云端收敛轮：收敛轮 outputSchema=null + tools 清空（方案 A 短路验证）',
+      () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval:
+          ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: {'query': 'AI'}),
+    ]);
+    final runtime = _CloudSchemaRuntime([
+      Stream<String>.fromIterable(
+          ['{"type":"action","tool":"web_search","arguments":{"query":"AI"}}']),
+      Stream<String>.fromIterable(['搜索到：AI 新闻']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    await service.processMessage('搜索AI');
+
+    // 轮0（action）：有 outputSchema（判别式 GBNF 约束）
+    expect(runtime.schemas[0], isNotNull,
+        reason: 'action 轮应带判别式 schema');
+    // 轮1（收敛）：方案 A 短路 -- outputSchema=null（不注入 response_format）
+    expect(runtime.schemas[1], isNull,
+        reason: '云端收敛轮应 outputSchema=null（方案 A 短路，不注入判别式 JSON）');
+    // 收敛轮 setTools([]) 清空工具（bufferText=false -> SSE 逐 chunk 流式）
+    expect(runtime.toolSets.last, isEmpty,
+        reason: '云端收敛轮应清空 tools（bufferText=false，实现打字机）');
+  });
+
+  // 方案 A 守卫：本地 runtime 收敛轮仍走判别式（Phase C 不被方案 A 破坏）。
+  test('ReAct 本地收敛轮：hasToolResult 时仍走判别式（Phase C 不被方案 A 破坏）',
+      () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval:
+          ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final runtime = _SchemaRecordingRuntime([
+      Stream<String>.fromIterable(
+          ['{"type":"action","tool":"web_search","arguments":{"query":"AI"}}']),
+      Stream<String>.fromIterable(
+          ['{"type":"finish","text":"搜索到：AI 新闻"}']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: const LocalToolAdapter(),
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    await service.processMessage('搜索AI');
+
+    // 本地 runtime（isLocal=true）：方案 A 不触发，收敛轮仍走判别式（Phase C）。
+    expect(runtime.schemas[0], isNotNull, reason: 'action 轮应带判别式 schema');
+    expect(runtime.schemas[1], isNotNull,
+        reason: '本地收敛轮仍应带判别式 schema（Phase C GBNF 防垃圾，方案 A 不触发）');
+  });
+
+  // 方案 A 安全网：云端收敛轮首块以 `{` 开头（模型异常输出 JSON）→ 不流式透传，
+  // 走判别式安全网，避免 action JSON 泄漏到 UI（打字机短路被前缀判别拦截）。
+  test('ReAct 云端收敛轮：首块以 { 开头走判别式安全网（方案 A 前缀判别）', () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval:
+          ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: {'query': 'AI'}),
+    ]);
+    // 轮0：action 调用工具；轮1：收敛轮首块是 `{`（模型异常输出 JSON 倾向），
+    // 应被前缀判别拦截 → 追加自然语言引导 continue → 轮2 正常纯文本收敛。
+    final runtime = _CloudSchemaRuntime([
+      Stream<String>.fromIterable(
+          ['{"type":"action","tool":"web_search","arguments":{"query":"AI"}}']),
+      Stream<String>.fromIterable([
+        '{', // 首块 `{`：前缀判别应拦截（不流式透传）
+        '该回复 JSON 开头，应转判别式安全网重试',
+      ]),
+      Stream<String>.fromIterable(['搜索到：AI 新闻']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    final result = await service.processMessage('搜索AI');
+
+    // 首块 `{` 被拦截（不 yield JSON 头），走判别式安全网后重新纯文本收敛。
+    expect(result, contains('AI 新闻'),
+        reason: '首块 { 的 JSON 倾向应走判别式安全网重试，最终纯文本收敛');
+    expect(runtime.generateCount, 3,
+        reason: '应生成 3 轮（action + JSON 倾向拦截重试 + 纯文本收敛）');
+  });
+
   // UAT 02-1/02-2 BLOCKER-02 回归：web_search 的 outputSchema 含 array（items）
   // 会被 schemaUnsupported 标记，但 GBNF 约束工具调用轮只用 inputSchema
   // （arguments 字段）。修复前 _buildToolCallSchema 用合并的 schemaUnsupported
@@ -1120,6 +1400,41 @@ class _SchemaRecordingRuntime implements LlmRuntime {
   @override
   void setTools(List<Map<String, dynamic>> tools) {
     // 本地弱模型 no-op：忽略 tools 走 GBNF（Phase 10 原生 fc 仅云端生效）。
+  }
+
+  @override
+  Stream<String> generate({
+    required List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens = 256,
+    double temp = 0.3,
+    double penalty = 1.2,
+  }) {
+    schemas.add(outputSchema);
+    final idx = generateCount < responses.length ? generateCount : responses.length - 1;
+    generateCount++;
+    return responses[idx];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Fake LlmRuntime：云端模式（isLocal=false），记录 outputSchema 与 setTools 调用，
+/// 用于验证方案 A 云端收敛轮打字机：收敛轮不传 schema、tools 被清空、逐 chunk 透传。
+class _CloudSchemaRuntime implements LlmRuntime {
+  final List<Stream<String>> responses;
+  final List<SchemaNode?> schemas = [];
+  final List<List<Map<String, dynamic>>> toolSets = [];
+  int generateCount = 0;
+  _CloudSchemaRuntime(this.responses);
+
+  @override
+  bool get isLocal => false;
+
+  @override
+  void setTools(List<Map<String, dynamic>> tools) {
+    toolSets.add(List<Map<String, dynamic>>.from(tools));
   }
 
   @override
