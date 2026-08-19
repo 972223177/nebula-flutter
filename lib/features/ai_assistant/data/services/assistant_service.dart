@@ -16,6 +16,7 @@ import 'package:nebula_flutter/core/services/llm/runtime/llm_model_controller.da
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/rag/context_window_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
+import 'package:nebula_flutter/core/services/llm/schema/grounding_checker.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
@@ -89,6 +90,7 @@ class AssistantService {
     // react.turn / react.tool_call / react.max_turns 事件（§7 指标）。
     AgentTracer? tracer,
   })  :         _tracer = tracer ?? const AgentTracer.noop(),
+        _grounding = const GroundingChecker(),
         contextWindow = contextWindowManager ??
             ContextWindowManager(ContextWindowConfig(hardCap: hardCapTokens));
 
@@ -149,6 +151,9 @@ class AssistantService {
   /// ReAct 链路 tracer（AI-SPEC §7，可观测性；默认 noop 不阻断测试）。
   final AgentTracer _tracer;
 
+  /// Synthesizer 忠实度校验器（收敛轮 grounding 校验用；纯函数、可单测）。
+  final GroundingChecker _grounding;
+
   /// ReAct 循环最大轮数（Guardrail「ReAct 10 轮」）。
   static const int reactMaxTurns = 10;
 
@@ -173,6 +178,19 @@ class AssistantService {
       '说明缺失，不要编造参数。若用户请求包含多个独立问题，请逐步处理：每轮'
       '先调用一个工具解决一个子问题，收集结果后再决定下一步，全部完成后用'
       'finish 综合回答，不要在一个工具调用里合并多个问题。';
+
+  /// Synthesizer 收敛引导（local 判别式 + cloud 打字机共用，仅作 system 文本注入）。
+  ///
+  /// 收敛轮基于工具结果生成最终回答时的**内容忠实度**引导，补内容正确性盲区：
+  /// 逐项转述每个工具结果、不遗漏关键信息、只陈述工具实际返回的事实、
+  /// 缺失信息如实说明。区别于 [_reactToolGuidance]（约束工具使用/补参），
+  /// 本引导约束**最终回答对工具结果的转述质量**。
+  static const String _synthesizeGuidance =
+      '请基于上方所有工具调用结果，给出最终回答：\n'
+      '1. 逐项转述每个工具的返回结果，不要遗漏关键信息；\n'
+      '2. 只陈述工具结果中实际提供的事实，不得编造工具未返回的数据；\n'
+      '3. 某工具未返回所需信息时，如实说明"该信息不可用"，不要自行补全；\n'
+      '4. 结合已提供的对话历史组织语言，保持回答连贯完整。';
 
   /// 补参引导语义词（方案 B：ReAct 事后回填引导的通用检测，不特判服务）。
   ///
@@ -476,6 +494,9 @@ class AssistantService {
     // 重试同一调用达阈值即收敛，避免 ReAct 跑满上限。
     // 不针对具体服务——任一外部服务确定性失败（参数值无效/服务不可用）反复
     // 通用收敛状态：同一调用（tool+参数签名）连续失败计数，跨轮累加。
+    // Synthesizer：本轮已执行工具的结构化结果累积（供收敛轮忠实度校验用，
+    // 与 messages 里 tool:xxx 文本回填互补——这里保留原始结构化输出）。
+    final List<ToolResult> collectedResults = [];
 
     var turn = 0;
     while (turn < reactMaxTurns) {
@@ -561,6 +582,10 @@ class AssistantService {
       // 判别式路径（GBNF 约束防垃圾），本短路不触发。
       if (hasToolResult && !runtime.isLocal && !convergenceAttempted) {
         runtime.setTools(const []);
+        // Synthesizer：云端打字机收敛轮注入忠实度引导（仅 system 文本，不新增
+        // schema 约束，避免破坏打字机）。收敛产出因已逐 chunk 透传无法实时拦截，
+        // 故只做 prompt 引导 + 收敛后 `react.answer` 审计打点（不实时降级）。
+        _injectSynthesizeGuidance(messages, collectedResults);
         final stream = StreamIterator(
           runtime.generate(
             messages: messages,
@@ -601,6 +626,16 @@ class AssistantService {
           cancelToken?.throwIfCanceled();
           yield chunk;
         }
+        // Synthesizer：云端打字机收敛已逐 chunk 透传、无法后置实时校验，仅打
+        // `react.answer` 审计事件（标记是否有工具结果可校验），供人工审计闭环。
+        tracer.trace(
+          'react.answer',
+          data: <String, dynamic>{
+            'tools': collectedResults.map((r) => r.name).toList(),
+            'groundingAudit': collectedResults.isNotEmpty,
+            'isLocal': false,
+          },
+        );
         return;
       }
       final callSchema = _buildToolCallSchema(selected);
@@ -643,7 +678,13 @@ class AssistantService {
         // 收敛：模型声明最终回答，流式产出。
         // 判别式 `{"type":"finish","text":"..."}` 时用提取的 text 字段
         // （LocalToolAdapter），回退到流收集原文（云端原生/默认实现）。
-        yield step.text ?? text;
+        final answer = step.text ?? text;
+        // Synthesizer：local 判别式收敛整段生成完才 yield，可做**实时**忠实度
+        // 校验——不通过（明显未基于工具结果，编造/漏转述）降级为提示文本，
+        // 不把可能胡编的答案直接抛给用户。云端打字机路径（下方短路）因逐
+        // chunk 已透传，仅做 prompt 引导 + 审计打点，不实时拦截。
+        final downgraded = _synthesizeConverged(answer, collectedResults);
+        yield downgraded;
         return;
       }
       if (step is ReActInvalid) {
@@ -672,6 +713,7 @@ class AssistantService {
               adapter: adapter,
               messages: messages,
               toolFailures: toolFailures,
+              collectedResults: collectedResults,
               cancelToken: cancelToken,
               tracer: tracer,
             ),
@@ -803,6 +845,8 @@ class AssistantService {
     required LLMToolAdapter adapter,
     required List<ChatMessage> messages,
     required Map<String, int> toolFailures,
+    // Synthesizer：成功执行的工具结果累积（供收敛轮忠实度校验用）。
+    required List<ToolResult> collectedResults,
     CancellationToken? cancelToken,
     AgentTracer? tracer,
   }) async {
@@ -810,6 +854,8 @@ class AssistantService {
     final sw = Stopwatch()..start();
     try {
       final result = await provider.executeToolCall(call);
+      // Synthesizer：累积成功工具结果（供收敛轮忠实度校验）。
+      collectedResults.add(result);
       // 方案 B：通用补参引导。工具结果若命中"提示补参"语义词（如 weather 缺
       // city 返回"未指定城市"），回填通用引导而非原样结果，让模型转向其它工具
       // （如 geo_ip）或询问用户补充参数，避免弱模型反复用空参重试同一调用。
@@ -896,6 +942,54 @@ class AssistantService {
       buf.write(chunk);
     }
     return buf.toString();
+  }
+
+  /// Synthesizer 收敛产出（local 判别式收敛用，可实时拦截）。
+  ///
+  /// 对模型最终 [answer] 做忠实度校验：
+  /// - **通过**（`_grounding.isGrounded`）→ 打 `react.answer` 审计事件，返回原答案；
+  /// - **不通过**（明显未基于工具结果 / 编造 / 漏转述）→ 打 `react.answer` 事件
+  ///   （`groundingPass=false`），返回**降级提示文本**，不把可能胡编的答案抛给用户。
+  ///
+  /// [results] 为本轮已执行工具的结构化结果；空列表时 [GroundingChecker] 短路
+  /// 视为忠实（纯文本轮不误拦）。
+  String _synthesizeConverged(String answer, List<ToolResult> results) {
+    final pass = _grounding.isGrounded(answer, results);
+    _tracer.trace(
+      'react.answer',
+      data: <String, dynamic>{
+        'text': answer,
+        'tools': results.map((r) => r.name).toList(),
+        'groundingPass': pass,
+        'isLocal': true,
+      },
+    );
+    if (pass) return answer;
+    return '（提示：回答未完整基于工具调用结果，可能遗漏或编造了信息，'
+        '请结合上方工具返回核实。）';
+  }
+
+  /// Synthesizer 收敛引导注入（cloud 打字机收敛轮用）。
+  ///
+  /// [collectedResults] 非空（本轮执行过工具）时，把 [_synthesizeGuidance]
+  /// 注入到 [systemSlotIndex]（0）处作为 system 消息，引导模型逐项转述工具
+  /// 结果、不编造。仅作 system 文本注入，**不新增 schema 约束**（不破坏打字机）。
+  /// 已在引导内容中则跳过（避免多轮重复堆积）。
+  static void _injectSynthesizeGuidance(
+    List<ChatMessage> messages,
+    List<ToolResult> collectedResults, {
+    int systemSlotIndex = 0,
+  }) {
+    if (collectedResults.isEmpty) return;
+    if (messages.isNotEmpty &&
+        messages[systemSlotIndex].role == 'system' &&
+        messages[systemSlotIndex].content.contains(_synthesizeGuidance)) {
+      return;
+    }
+    messages.insert(
+      systemSlotIndex,
+      const ChatMessage(role: 'system', content: _synthesizeGuidance),
+    );
   }
 
   /// 写入用户消息并刷新易失记忆。

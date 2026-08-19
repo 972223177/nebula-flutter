@@ -325,7 +325,10 @@ void main() {
 
   // 工具调用场景：首轮返回工具调用 JSON → 执行 → 次轮收敛
   test('ReAct 工具调用 + 收敛（FC-05）', () async {
-    final repo = _FakeRepo()..tools = [_descriptor()];
+    final repo = _FakeRepo()
+      ..tools = [_descriptor()]
+      // Synthesizer：工具结果与收敛文本呼应（grounding 通过，避免误拦机制测试）。
+      ..resultJson = '{"formatted":"搜索到：AI 新闻"}';
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -363,7 +366,10 @@ void main() {
   // （type:finish）做 GBNF 约束（不再 outputSchema=null），模型输出
   // `{"type":"finish","text":"..."}` 收敛。全程 GBNF 根治弱模型自由输出垃圾。
   test('ReAct 判别式：工具调用后收敛轮仍带 GBNF 约束（Phase C）', () async {
-    final repo = _FakeRepo()..tools = [_descriptor()];
+    // Synthesizer：工具结果与收敛文本呼应（grounding 通过，避免误拦机制测试）。
+    final repo = _FakeRepo()
+      ..tools = [_descriptor()]
+      ..resultJson = '{"formatted":"搜索到：AI 新闻"}';
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -619,8 +625,10 @@ void main() {
 
   // AC8 零发版：registry 动态发现新服务
   test('ReAct AC8 零发版：registry 动态发现新服务并调用（AC8）', () async {
+    // Synthesizer：工具结果与收敛文本呼应（grounding 通过）。
     final repo = _FakeRepo()
-      ..tools = [_descriptor(), _descriptor(id: 'weather')];
+      ..tools = [_descriptor(), _descriptor(id: 'weather')]
+      ..resultJson = '{"formatted":"天气：晴"}';
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -660,7 +668,10 @@ void main() {
   // 场景：轮0 action 调用工具并回填 → 轮1 复述工具消息（垃圾）→ 轮2 finish 收敛。
   // Phase C：LocalToolAdapter 判别式解析把 `tool:weather result=...` 判 invalid。
   test('ReAct 判别式：工具结果消息复述判 invalid 重试（BLOCKER-04）', () async {
-    final repo = _FakeRepo()..tools = [_descriptor(id: 'weather')];
+    // Synthesizer：工具结果与收敛文本呼应（grounding 通过）。
+    final repo = _FakeRepo()
+      ..tools = [_descriptor(id: 'weather')]
+      ..resultJson = '{"formatted":"北京今日 28°C，天气晴朗。"}';
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -701,7 +712,10 @@ void main() {
   // LocalToolAdapter 判别式解析判定 ReActInvalid，重试后收敛。Phase C 用判别式
   // schema（type:finish/action）替代 `_isGarbageConvergence` 正则补丁。
   test('ReAct 判别式：残缺工具 JSON 判 invalid 重试（BLOCKER-01）', () async {
-    final repo = _FakeRepo()..tools = [_descriptor()];
+    // Synthesizer：工具结果与收敛文本呼应（grounding 通过）。
+    final repo = _FakeRepo()
+      ..tools = [_descriptor()]
+      ..resultJson = '{"formatted":"Nebula 是宇宙中的气体尘埃云。"}';
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -742,7 +756,10 @@ void main() {
   // （`query: Nebula 是什么？`），LocalToolAdapter 判别式解析判 invalid 重试。
   test('ReAct 判别式：工具参数 key 打头判 invalid 重试（BLOCKER-02 兜底）',
       () async {
-    final repo = _FakeRepo()..tools = [_descriptor()];
+    // Synthesizer：工具结果与收敛文本呼应（grounding 通过）。
+    final repo = _FakeRepo()
+      ..tools = [_descriptor()]
+      ..resultJson = '{"formatted":"Nebula 是宇宙中的气体尘埃云。"}';
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -1040,7 +1057,10 @@ void main() {
   // 方案 A 安全网：云端收敛轮首块以 `{` 开头（模型异常输出 JSON）→ 不流式透传，
   // 走判别式安全网，避免 action JSON 泄漏到 UI（打字机短路被前缀判别拦截）。
   test('ReAct 云端收敛轮：首块以 { 开头走判别式安全网（方案 A 前缀判别）', () async {
-    final repo = _FakeRepo()..tools = [_descriptor()];
+    // Synthesizer：最终走判别式收敛，工具结果与收敛文本呼应（grounding 通过）。
+    final repo = _FakeRepo()
+      ..tools = [_descriptor()]
+      ..resultJson = '{"formatted":"搜索到：AI 新闻"}';
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -1110,7 +1130,10 @@ void main() {
       version: '1.0.0',
       requiresUserConsent: false,
     );
-    final repo = _FakeRepo()..tools = [searchWithArrayOutput];
+    // Synthesizer：工具结果与收敛文本呼应（grounding 通过）。
+    final repo = _FakeRepo()
+      ..tools = [searchWithArrayOutput]
+      ..resultJson = '{"formatted":"Nebula 是宇宙中的气体尘埃云。"}';
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -1249,8 +1272,10 @@ void main() {
   // Future.wait 并发执行（工具间无依赖时并行加速），单 call 失败隔离不中断
   // 其它工具。验证多个工具都被执行（callServiceCount 累加）。
   test('ReAct 方案B：一轮多工具调用被并发执行（多个都触发）', () async {
+    // Synthesizer：工具结果与收敛文本呼应（grounding 通过）。
     final repo = _FakeRepo()
-      ..tools = [_descriptor(), _descriptor(id: 'weather')];
+      ..tools = [_descriptor(), _descriptor(id: 'weather')]
+      ..resultJson = '{"formatted":"AI 新闻 北京天气"}';
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
       registry: registry,
@@ -1383,6 +1408,86 @@ void main() {
         reason: '引导应提示考虑其它工具（如 geo_ip）');
     expect(assistantText, contains('不要编造'),
         reason: '引导应要求不编造参数');
+  });
+
+  // Synthesizer：local 判别式收敛，收敛文本忠实转述工具结果 → grounding 通过，
+  // 正常 yield 原答案（不误拦）。工具结果经 _FakeRepo.resultJson 提供。
+  test('Synthesizer：收敛忠实转述工具结果时正常产出', () async {
+    final repo = _FakeRepo()
+      ..tools = [_descriptor(id: 'weather')]
+      ..resultJson = '{"formatted":"北京 28°C 晴"}';
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final runtime = _FakeRuntime([
+      // 轮0：action 调用天气工具 → 执行成功，累积工具结果 + 回填。
+      Stream<String>.fromIterable(
+          ['{"type":"action","tool":"weather","arguments":{"city":"北京"}}']),
+      // 轮1：finish 收敛，文本忠实转述工具结果。
+      Stream<String>.fromIterable(
+          ['{"type":"finish","text":"北京今天 28 度，天气晴朗。"}']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: const LocalToolAdapter(),
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    final result = await service.processMessage('北京天气');
+    expect(result, '北京今天 28 度，天气晴朗。',
+        reason: '忠实转述工具结果时 grounding 通过，应正常 yield 原答案');
+  });
+
+  // Synthesizer：local 判别式收敛，收敛文本完全脱离工具结果（编造/漏转述）→
+  // grounding 不通过，降级为提示文本，不把可能胡编的答案抛给用户。
+  test('Synthesizer：收敛完全脱离工具结果时降级提示', () async {
+    final repo = _FakeRepo()
+      ..tools = [_descriptor(id: 'weather')]
+      ..resultJson = '{"formatted":"北京 28°C 晴"}';
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final runtime = _FakeRuntime([
+      // 轮0：action 调用天气工具 → 执行成功，累积工具结果 + 回填。
+      Stream<String>.fromIterable(
+          ['{"type":"action","tool":"weather","arguments":{"city":"北京"}}']),
+      // 轮1：finish 收敛，但文本完全脱离工具结果（模型自由发挥/编造）。
+      Stream<String>.fromIterable(
+          ['{"type":"finish","text":"我不太确定，请明天再问。"}']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: const LocalToolAdapter(),
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    final result = await service.processMessage('北京天气');
+    expect(result, contains('未完整基于工具'),
+        reason: '收敛脱离工具结果时 grounding 不通过，应降级为提示文本而非原答案');
   });
 }
 
