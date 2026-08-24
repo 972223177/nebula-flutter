@@ -212,5 +212,62 @@ void main() {
       final token = await authRepository.login('testuser', 'password123');
       expect(token, equals('captured-token'));
     });
+
+    test('login 回调 onSkillsVersionHash 解析服务端下发的 skills_version_hash',
+        () async {
+      String? captured;
+      authRepository = AuthRepository(
+        codec: fakeCodec,
+        tokenManager: fakeTokenManager,
+        deviceManager: fakeDeviceManager,
+        userInfoDao: userInfoDao,
+        onSkillsVersionHash: (hash) => captured = hash,
+      );
+      fakeCodec.mockResponse(
+        'user/login',
+        LoginResp(token: 'login-token', skillsVersionHash: 'skills-hash-abc'),
+      );
+
+      await authRepository.login('testuser', 'password123');
+
+      expect(captured, equals('skills-hash-abc'));
+    });
+
+    test('tokenReconnect 回调 onSkillsVersionHash 解析服务端下发的 hash',
+        () async {
+      String? captured;
+      authRepository = AuthRepository(
+        codec: fakeCodec,
+        tokenManager: fakeTokenManager,
+        deviceManager: fakeDeviceManager,
+        userInfoDao: userInfoDao,
+        onSkillsVersionHash: (hash) => captured = hash,
+      );
+      fakeCodec.mockResponse(
+        'user/login',
+        LoginResp(token: 'new-token', skillsVersionHash: 'skills-hash-reconnect'),
+      );
+
+      await authRepository.tokenReconnect('old-token');
+
+      expect(captured, equals('skills-hash-reconnect'));
+    });
+
+    test('login 未下发 skills_version_hash 时回调 null', () async {
+      String? captured = 'sentinel';
+      authRepository = AuthRepository(
+        codec: fakeCodec,
+        tokenManager: fakeTokenManager,
+        deviceManager: fakeDeviceManager,
+        userInfoDao: userInfoDao,
+        onSkillsVersionHash: (hash) => captured = hash,
+      );
+      // 不设置 skillsVersionHash 字段
+      fakeCodec.mockResponse('user/login', LoginResp(token: 'login-token'));
+
+      await authRepository.login('testuser', 'password123');
+
+      expect(captured, isNull);
+    });
   });
 }

@@ -21,6 +21,7 @@ class AuthRepository {
     required this._deviceManager,
     required this._userInfoDao,
     this.onToolsVersionHash,
+    this.onSkillsVersionHash,
   });
 
   final GrpcCodec _codec;
@@ -35,6 +36,14 @@ class AuthRepository {
   /// 驱动工具列表缓存刷新（推理前不再每次调用 tools/list）。可选：未注入时
   /// 登录流程不记录 hash（缓存退化为 TTL 判定，不影响既有调用方 / 测试 Fake）。
   final void Function(String? toolsVersionHash)? onToolsVersionHash;
+
+  /// 登录/注册/token 重连成功后，服务端下发的 Skill Manifest 清单版本哈希
+  /// （`skills_version_hash`）回调。
+  ///
+  /// 组合根注入真实回调写入 [SkillManifestVersionHashStore]，供
+  /// [ManifestSkillRegistry] 驱动 skill 缓存刷新（与 tools_version_hash 同模式）。
+  /// 可选：未注入时登录流程不记录 hash（不影响既有调用方 / 测试 Fake）。
+  final void Function(String? skillsVersionHash)? onSkillsVersionHash;
 
   /// 密码登录
   Future<String> login(
@@ -77,6 +86,10 @@ class AuthRepository {
     // 记录服务端下发的工具清单版本哈希（供工具列表缓存刷新）。
     onToolsVersionHash?.call(
       response.hasToolsVersionHash() ? response.toolsVersionHash : null,
+    );
+    // 记录服务端下发的 Skill Manifest 版本哈希（供 skill 缓存刷新）。
+    onSkillsVersionHash?.call(
+      response.hasSkillsVersionHash() ? response.skillsVersionHash : null,
     );
     final userId = response.userId.toInt();
     if (userId > 0) {
@@ -132,6 +145,10 @@ class AuthRepository {
     onToolsVersionHash?.call(
       response.hasToolsVersionHash() ? response.toolsVersionHash : null,
     );
+    // token 重连同样下发最新 Skill Manifest 版本哈希（服务端发版后重连即刷新）。
+    onSkillsVersionHash?.call(
+      response.hasSkillsVersionHash() ? response.skillsVersionHash : null,
+    );
     final userId = response.userId.toInt();
     if (userId > 0) {
       await _tokenManager.saveUserId(userId);
@@ -170,6 +187,10 @@ class AuthRepository {
     // 注册即登录，同样记录工具清单版本哈希。
     onToolsVersionHash?.call(
       response.hasToolsVersionHash() ? response.toolsVersionHash : null,
+    );
+    // 注册即登录，同样记录 Skill Manifest 版本哈希。
+    onSkillsVersionHash?.call(
+      response.hasSkillsVersionHash() ? response.skillsVersionHash : null,
     );
     final uid = response.uid.toInt();
     if (uid > 0) {
