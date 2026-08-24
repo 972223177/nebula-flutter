@@ -4,6 +4,8 @@ import 'package:nebula_flutter/features/chat/data/compensation/active_chat_messa
 import 'package:nebula_flutter/features/contact/data/compensation/friend_step.dart';
 import 'package:nebula_flutter/features/conversation/data/compensation/compensation_complete_step.dart';
 import 'package:nebula_flutter/features/conversation/data/compensation/conversation_list_step.dart';
+import 'package:nebula_flutter/features/ai/providers/manifest_skills_refresh_step.dart'
+    show ManifestSkillsRefreshStep;
 import 'package:nebula_flutter/features/group/data/compensation/group_member_step.dart';
 import 'package:nebula_flutter/core/services/grpc/compensation/compensation_step.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
@@ -28,7 +30,8 @@ import 'package:nebula_flutter/core/services/llm/function_calling/external_tools
 /// | 3 好友 | - | - |
 /// | 4 群成员 | - | `ctx['convListResp']` |
 /// | 5 外部服务工具列表 | - | - |
-/// | 6 收尾通知 | - | `ctx.errors` + `ctx.startedAt` |
+/// | 6 Skill Manifest 清单 | - | - |
+/// | 7 收尾通知 | - | `ctx.errors` + `ctx.startedAt` |
 final compensationStepsProvider = Provider<List<CompensationStep>>((ref) {
   return const [
     ConversationListStep(),
@@ -36,6 +39,7 @@ final compensationStepsProvider = Provider<List<CompensationStep>>((ref) {
     FriendStep(),
     GroupMemberStep(),
     ExternalToolsRefreshStep(),
+    ManifestSkillsRefreshStep(),
     CompensationCompleteStep(),
   ];
 });
