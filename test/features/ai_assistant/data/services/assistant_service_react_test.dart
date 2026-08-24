@@ -1106,6 +1106,59 @@ void main() {
         reason: '应生成 3 轮（action + JSON 倾向拦截重试 + 纯文本收敛）');
   });
 
+  // 方案 A 零输出守卫（2026-08-24 修复）：云端收敛轮模型输出空流
+  // （`Stream.empty()` / 全空白）时，修复前 line 598 的 while 会耗尽整个流、
+  // `first` 保持 null → 纯文本路径零 yield → `processMessageStream` 返回空 →
+  // UI 气泡空。修复后 `first == null` 与 `{` 开头一样 fall through 判别式
+  // 安全网重生成（outputSchema 约束保证有输出），不再静默空气泡。
+  test('ReAct 云端收敛轮：模型零输出走判别式重生成（不静默空气泡）', () async {
+    // Synthesizer：最终走判别式收敛，工具结果与收敛文本呼应（grounding 通过）。
+    final repo = _FakeRepo()
+      ..tools = [_descriptor()]
+      ..resultJson = '{"formatted":"搜索到：Nebula 是气体尘埃云"}';
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval:
+          ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter([
+      const ToolCall(name: 'web_search', arguments: {'query': 'Nebula'}),
+    ]);
+    // 轮0：action 调用工具；轮1：收敛轮空流（模型零输出 → 触发 fall through）；
+    // 轮2：判别式重生成后正常纯文本收敛。
+    final runtime = _CloudSchemaRuntime([
+      Stream<String>.fromIterable(
+          ['{"type":"action","tool":"web_search","arguments":{"query":"Nebula"}}']),
+      const Stream<String>.empty(), // 模型零输出
+      Stream<String>.fromIterable(['Nebula 是宇宙中的气体尘埃云。']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      modelManager: _modelManager(),
+      sessionRepo: _sessionRepo(),
+      externalRepo: repo,
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    final result = await service.processMessage('搜索Nebula');
+
+    // 零输出轮被 fall through 到判别式重生成，最终收敛产出非空（而非空气泡）。
+    expect(result, contains('Nebula'),
+        reason: '模型零输出不应静默 return 空，应走判别式重生成产出有效文本');
+    expect(result, isNotEmpty, reason: '结果不能为空字符串（空气泡）');
+    expect(runtime.generateCount, 3,
+        reason: '应生成 3 轮（action + 零输出 fall through + 判别式收敛）');
+  });
+
   // UAT 02-1/02-2 BLOCKER-02 回归：web_search 的 outputSchema 含 array（items）
   // 会被 schemaUnsupported 标记，但 GBNF 约束工具调用轮只用 inputSchema
   // （arguments 字段）。修复前 _buildToolCallSchema 用合并的 schemaUnsupported

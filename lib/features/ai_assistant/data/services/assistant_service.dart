@@ -552,6 +552,8 @@ class AssistantService {
       // 与工具调用需结构化）。
       if (selected.isEmpty) {
         runtime.setTools(const []);
+        // ignore: avoid_print
+        print('[ReAct] turn=$turn 纯文本轮短路（无工具）');
         await for (final chunk in runtime.generate(
           messages: messages,
           temp: 0.3,
@@ -603,7 +605,9 @@ class AssistantService {
         // fall through 到下方判别式路径（保留 Phase C 安全网，不泄漏到 UI）。
         // 注意：首块已被消费，fall through 需重新生成——此处 return 前在循环
         // 外重构 messages，让判别式路径用干净上下文。
-        if (first != null && first.trim().startsWith('{')) {
+        // 另：`first == null`（模型零输出，流耗尽）同样 fall through 到判别式
+        // 重生成（outputSchema 约束保证有输出），避免静默 return 空气泡。
+        if (first == null || first.trim().startsWith('{')) {
           // 回填引导：明确要求收敛轮以自然语言回答（避免重复 action）。
           messages.insert(
             systemSlotIndex,
@@ -619,13 +623,16 @@ class AssistantService {
           convergenceAttempted = true;
           continue;
         }
-        // 纯文本路径：逐 chunk 流式透传（打字机）。
-        if (first != null) yield first;
+        // 纯文本路径：逐 chunk 流式透传（打字机）。此处 first 必非 null
+        //（null 分支已在上方 continue 走判别式重生成）。
+        yield first;
         while (await stream.moveNext()) {
           final chunk = stream.current;
           cancelToken?.throwIfCanceled();
           yield chunk;
         }
+        // ignore: avoid_print
+        print('[ReAct] 云端收敛轮打字机 done，first.length=${first.length}');
         // Synthesizer：云端打字机收敛已逐 chunk 透传、无法后置实时校验，仅打
         // `react.answer` 审计事件（标记是否有工具结果可校验），供人工审计闭环。
         tracer.trace(
