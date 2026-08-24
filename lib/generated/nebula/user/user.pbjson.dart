@@ -125,6 +125,13 @@ const LoginResp$json = {
       '5': 9,
       '10': 'toolsVersionHash'
     },
+    {
+      '1': 'skills_version_hash',
+      '3': 10,
+      '4': 1,
+      '5': 9,
+      '10': 'skillsVersionHash'
+    },
   ],
   '3': [LoginResp_LastReadInfoEntry$json],
 };
@@ -147,9 +154,9 @@ final $typed_data.Uint8List loginRespDescriptor = $convert.base64Decode(
     'FzdFJlYWRJbmZvRW50cnlSDGxhc3RSZWFkSW5mbxIrChJzZXJ2ZXJfbGFzdF9tc2dfaWQYBiAB'
     'KANSD3NlcnZlckxhc3RNc2dJZBJDCgtkZXZpY2VfdHlwZRgHIAEoDjIiLmNvbS5uZWJ1bGEuY2'
     'hhdC5jb21tb24uRGV2aWNlVHlwZVIKZGV2aWNlVHlwZRIbCglkZXZpY2VfaWQYCCABKAlSCGRl'
-    'dmljZUlkEiwKEnRvb2xzX3ZlcnNpb25faGFzaBgJIAEoCVIQdG9vbHNWZXJzaW9uSGFzaBo/Ch'
-    'FMYXN0UmVhZEluZm9FbnRyeRIQCgNrZXkYASABKAlSA2tleRIUCgV2YWx1ZRgCIAEoA1IFdmFs'
-    'dWU6AjgB');
+    'dmljZUlkEiwKEnRvb2xzX3ZlcnNpb25faGFzaBgJIAEoCVIQdG9vbHNWZXJzaW9uSGFzaBIuCh'
+    'Nza2lsbHNfdmVyc2lvbl9oYXNoGAogASgJUhFza2lsbHNWZXJzaW9uSGFzaBo/ChFMYXN0UmVh'
+    'ZEluZm9FbnRyeRIQCgNrZXkYASABKAlSA2tleRIUCgV2YWx1ZRgCIAEoA1IFdmFsdWU6AjgB');
 
 @$core.Deprecated('Use registerReqDescriptor instead')
 const RegisterReq$json = {
@@ -195,13 +202,21 @@ const RegisterResp$json = {
       '5': 9,
       '10': 'toolsVersionHash'
     },
+    {
+      '1': 'skills_version_hash',
+      '3': 4,
+      '4': 1,
+      '5': 9,
+      '10': 'skillsVersionHash'
+    },
   ],
 };
 
 /// Descriptor for `RegisterResp`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List registerRespDescriptor = $convert.base64Decode(
     'CgxSZWdpc3RlclJlc3ASEAoDdWlkGAEgASgDUgN1aWQSFAoFdG9rZW4YAiABKAlSBXRva2VuEi'
-    'wKEnRvb2xzX3ZlcnNpb25faGFzaBgDIAEoCVIQdG9vbHNWZXJzaW9uSGFzaA==');
+    'wKEnRvb2xzX3ZlcnNpb25faGFzaBgDIAEoCVIQdG9vbHNWZXJzaW9uSGFzaBIuChNza2lsbHNf'
+    'dmVyc2lvbl9oYXNoGAQgASgJUhFza2lsbHNWZXJzaW9uSGFzaA==');
 
 @$core.Deprecated('Use searchUserReqDescriptor instead')
 const SearchUserReq$json = {

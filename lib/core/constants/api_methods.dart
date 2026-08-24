@@ -44,6 +44,13 @@ class ApiMethods {
   /// 外部工具通用调用（LLM Agent 工具执行入口），按 name 路由执行。
   static const String externalCallTool = 'external/tools/call';
 
+  // ── skill manifest（Skill 编排逻辑动态化下发，2026-08-19） ──
+  /// Skill Manifest 清单拉取（external/skills/list），返回 SkillManifestEntry 列表 + skills_version_hash。
+  /// 客户端比对缓存 hash，一致跳过、不一致覆盖；免鉴权。
+  static const String externalSkillsList = 'external/skills/list';
+  /// Skill Manifest 单个拉取（external/skills/get），按 id(+version) 拉单个，免鉴权。
+  static const String externalSkillsGet = 'external/skills/get';
+
   // ── privacy ──
   static const String userSetPrivacy = 'user/setPrivacy';
   static const String userGetPrivacy = 'user/getPrivacy';

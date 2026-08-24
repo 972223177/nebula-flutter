@@ -15,6 +15,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_ser
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
+import 'package:nebula_flutter/generated/nebula/external/skill_manifest.pb.dart';
 import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 
 /// embedding 槽可控的 Fake ModelManager（复用 retriever_test 模式）。
@@ -129,6 +130,10 @@ class FakeExternalServiceRepository implements ExternalServiceGateway {
     };
     return CallToolResult(resultJson: json ?? '{}', isError: false);
   }
+
+  @override
+  Future<ListSkillManifestsResult> listSkills({List<String>? ids}) async =>
+      ListSkillManifestsResult(manifests: [], skillsVersionHash: 'test');
 }
 
 AssistantSessionMessage _msg(String id, String role, String content,

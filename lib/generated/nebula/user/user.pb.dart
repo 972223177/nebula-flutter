@@ -152,6 +152,7 @@ class LoginResp extends $pb.GeneratedMessage {
     $0.DeviceType? deviceType,
     $core.String? deviceId,
     $core.String? toolsVersionHash,
+    $core.String? skillsVersionHash,
   }) {
     final result = create();
     if (userId != null) result.userId = userId;
@@ -163,6 +164,7 @@ class LoginResp extends $pb.GeneratedMessage {
     if (deviceType != null) result.deviceType = deviceType;
     if (deviceId != null) result.deviceId = deviceId;
     if (toolsVersionHash != null) result.toolsVersionHash = toolsVersionHash;
+    if (skillsVersionHash != null) result.skillsVersionHash = skillsVersionHash;
     return result;
   }
 
@@ -194,6 +196,7 @@ class LoginResp extends $pb.GeneratedMessage {
         enumValues: $0.DeviceType.values)
     ..aOS(8, _omitFieldNames ? '' : 'deviceId')
     ..aOS(9, _omitFieldNames ? '' : 'toolsVersionHash')
+    ..aOS(10, _omitFieldNames ? '' : 'skillsVersionHash')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -288,6 +291,16 @@ class LoginResp extends $pb.GeneratedMessage {
   $core.bool hasToolsVersionHash() => $_has(8);
   @$pb.TagNumber(9)
   void clearToolsVersionHash() => $_clearField(9);
+
+  /// 会话内工具列表不会变化（静态装配），客户端重连/重新登录时刷新即可，无需每次推理拉取 tools/list
+  @$pb.TagNumber(10)
+  $core.String get skillsVersionHash => $_getSZ(9);
+  @$pb.TagNumber(10)
+  set skillsVersionHash($core.String value) => $_setString(9, value);
+  @$pb.TagNumber(10)
+  $core.bool hasSkillsVersionHash() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearSkillsVersionHash() => $_clearField(10);
 }
 
 /// ---- user/register ----
@@ -415,11 +428,13 @@ class RegisterResp extends $pb.GeneratedMessage {
     $fixnum.Int64? uid,
     $core.String? token,
     $core.String? toolsVersionHash,
+    $core.String? skillsVersionHash,
   }) {
     final result = create();
     if (uid != null) result.uid = uid;
     if (token != null) result.token = token;
     if (toolsVersionHash != null) result.toolsVersionHash = toolsVersionHash;
+    if (skillsVersionHash != null) result.skillsVersionHash = skillsVersionHash;
     return result;
   }
 
@@ -440,6 +455,7 @@ class RegisterResp extends $pb.GeneratedMessage {
     ..aInt64(1, _omitFieldNames ? '' : 'uid')
     ..aOS(2, _omitFieldNames ? '' : 'token')
     ..aOS(3, _omitFieldNames ? '' : 'toolsVersionHash')
+    ..aOS(4, _omitFieldNames ? '' : 'skillsVersionHash')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -487,6 +503,15 @@ class RegisterResp extends $pb.GeneratedMessage {
   $core.bool hasToolsVersionHash() => $_has(2);
   @$pb.TagNumber(3)
   void clearToolsVersionHash() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get skillsVersionHash => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set skillsVersionHash($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasSkillsVersionHash() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearSkillsVersionHash() => $_clearField(4);
 }
 
 /// ---- user/search ----

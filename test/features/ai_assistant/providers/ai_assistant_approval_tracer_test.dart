@@ -34,6 +34,7 @@ import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_noti
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
+import 'package:nebula_flutter/generated/nebula/external/skill_manifest.pb.dart';
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
 import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -115,6 +116,10 @@ class _FakeExternalService implements ExternalServiceGateway {
   @override
   Future<CallToolResult> callTool(String name, String arguments) async =>
       CallToolResult(resultJson: '{}', isError: false);
+
+  @override
+  Future<ListSkillManifestsResult> listSkills({List<String>? ids}) async =>
+      ListSkillManifestsResult(manifests: [], skillsVersionHash: 'test');
 }
 
 /// Phase 10 ReAct：Fake LlmRuntime（慢速分块，内容含「你好」对齐断言）。

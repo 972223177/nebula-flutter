@@ -29,6 +29,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_b
 import 'package:nebula_flutter/features/ai_assistant/skill/assistant_chat_skill.dart';
 import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
+import 'package:nebula_flutter/generated/nebula/external/skill_manifest.pb.dart';
 
 // ---- Fakes（复用 assistant_service_test.dart 模式） ----
 
@@ -101,6 +102,10 @@ class _FakeExternalServiceRepository implements ExternalServiceGateway {
   @override
   Future<CallToolResult> callTool(String name, String arguments) async =>
       CallToolResult(resultJson: '{}', isError: false);
+
+  @override
+  Future<ListSkillManifestsResult> listSkills({List<String>? ids}) async =>
+      ListSkillManifestsResult(manifests: [], skillsVersionHash: 'test');
 }
 
 class _FakeRagRetriever extends RagRetriever {

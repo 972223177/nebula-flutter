@@ -10,6 +10,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart'
     show ExternalServiceGateway, externalServiceRepositoryProvider;
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
+import 'package:nebula_flutter/generated/nebula/external/skill_manifest.pb.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
@@ -49,6 +50,10 @@ class _FakeExternalService implements ExternalServiceGateway {
   @override
   Future<CallToolResult> callTool(String name, String arguments) async =>
       CallToolResult(resultJson: '{}', isError: false);
+
+  @override
+  Future<ListSkillManifestsResult> listSkills({List<String>? ids}) async =>
+      ListSkillManifestsResult(manifests: [], skillsVersionHash: 'test');
 }
 
 void main() {

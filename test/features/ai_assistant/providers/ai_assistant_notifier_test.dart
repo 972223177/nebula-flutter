@@ -20,6 +20,7 @@ import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
+import 'package:nebula_flutter/generated/nebula/external/skill_manifest.pb.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
@@ -167,6 +168,10 @@ class _FakeExternalService implements ExternalServiceGateway {
   @override
   Future<CallToolResult> callTool(String name, String arguments) async =>
       CallToolResult(resultJson: '{}', isError: false);
+
+  @override
+  Future<ListSkillManifestsResult> listSkills({List<String>? ids}) async =>
+      ListSkillManifestsResult(manifests: [], skillsVersionHash: 'test');
 }
 
 void main() {

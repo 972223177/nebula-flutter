@@ -4,6 +4,7 @@ import 'package:nebula_flutter/core/error/app_exceptions.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
+import 'package:nebula_flutter/generated/nebula/external/skill_manifest.pb.dart';
 
 /// 外部服务（MCP 对齐：工具发现与通用调用）Repository。
 ///
@@ -40,6 +41,9 @@ abstract class ExternalServiceGateway {
 
   /// 通用工具调用（MCP tools/call），按 [name] 路由执行并返回结构化结果。
   Future<CallToolResult> callTool(String name, String arguments);
+
+  /// Skill Manifest 清单拉取（external/skills/list），返回条目列表 + skills_version_hash。
+  Future<ListSkillManifestsResult> listSkills({List<String>? ids});
 }
 
 /// 外部查询 Repository（MCP 对齐：listTools / callTool）。
@@ -99,6 +103,24 @@ class ExternalQueryRepository implements ExternalServiceGateway {
       method: ApiMethods.externalCallTool,
       request: req,
       fromBuffer: CallToolResult.fromBuffer,
+    );
+  }
+
+  /// Skill Manifest 清单拉取（external/skills/list）。
+  ///
+  /// [ids] 按 id 过滤（空 = 全部）。返回 [ListSkillManifestsResult]，含条目列表
+  /// 与 [skills_version_hash]（客户端据此判断缓存是否需刷新）。
+  ///
+  /// 失败抛 [AppException]，由调用方（[ManifestSkillRegistry]）处理。
+  @override
+  Future<ListSkillManifestsResult> listSkills({List<String>? ids}) {
+    final req = ListSkillManifestsRequest(
+      ids: ids ?? const [],
+    );
+    return _codec.sendRequest<ListSkillManifestsRequest, ListSkillManifestsResult>(
+      method: ApiMethods.externalSkillsList,
+      request: req,
+      fromBuffer: ListSkillManifestsResult.fromBuffer,
     );
   }
 }
