@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nebula_flutter/features/ai/providers/sensitive_word_notifier.dart';
+import 'package:nebula_flutter/features/ai/providers/manifest_skill_providers.dart'
+    show manifestSkillRegistryProvider;
 import 'package:nebula_flutter/core/services/auth/auth_port.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_event_logger.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
@@ -85,6 +87,11 @@ class AppStartup {
     //    读取即触发 Notifier.build（注册订阅 + 触发初始拉取），词库为空时 OutputFilter
     //    退化为不过滤，保证过滤服务始终可用。
     _container.read(sensitiveWordNotifierProvider);
+
+    // 5.1 Skill Manifest 动态 skill 拉取（Skill 动态化）：读取即触发 provider 构造，
+    //    首次 refresh 拉 external/skills/list → 验签 → 注册 polish 等 ManifestSkill
+    //    进 skillRegistry（Agent/Executor 零改动调用）。失败静默（有代码版兜底）。
+    _container.read(manifestSkillRegistryProvider);
 
     // 5. 鉴权（无论 gRPC 是否已连接均尝试；
     //    无 token 直接 → AuthUnauthenticated，有 token 则 refresh 会在失败时兜底）

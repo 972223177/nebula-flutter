@@ -19,6 +19,7 @@
 /// 组合根（可依赖 feature）或 feature 层承担挂载。
 library;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/services/llm/external/external_query_providers.dart'
@@ -66,7 +67,23 @@ final manifestSkillRegistryProvider = Provider<ManifestSkillRegistry>((ref) {
 
   // 首次挂载时确保至少尝试拉取一次（hash 为空 / 无缓存时填充），使动态 skill
   // 尽快注册进 skillRegistry；失败静默（有内置兜底 PolishSkill，不阻塞）。
-  registry.refresh().catchError((_) => <ManifestSkill>[]);
+  () async {
+    try {
+      final skills = await registry.refresh();
+      if (kDebugMode) {
+        // ignore: avoid_print
+        print(
+          '[SkillManifest] 启动拉取成功，已注册 ${skills.length} 个动态 skill: '
+          '${skills.map((s) => s.name).join(", ")}',
+        );
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        // ignore: avoid_print
+        print('[SkillManifest] 启动拉取失败（静默，走代码版兜底）: $e');
+      }
+    }
+  }();
 
   ref.onDispose(() {});
   return registry;
