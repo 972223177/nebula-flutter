@@ -293,6 +293,10 @@ class FakeSkillRegistry extends SkillRegistry {
     _skills[skill.name] = skill;
   }
   @override
+  void unregister(String name) {
+    _skills.remove(name);
+  }
+  @override
   List<Skill> list() => _skills.values.toList();
   @override
   Future<T> call<T>(String name, Map<String, dynamic> input) =>
@@ -412,6 +416,10 @@ class _OomSkillRegistry extends SkillRegistry {
   @override
   void register(Skill skill) {
     _extras[skill.name] = skill;
+  }
+  @override
+  void unregister(String name) {
+    _extras.remove(name);
   }
   @override
   List<Skill> list() => [_skill, ..._extras.values];

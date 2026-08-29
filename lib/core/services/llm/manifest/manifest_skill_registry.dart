@@ -22,6 +22,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/services/llm/core/skill.dart' show Skill;
 import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/core/services/llm/manifest/manifest_react_loop_port.dart';
@@ -51,6 +52,18 @@ final class ManifestSkillRegistry {
   /// 已解析并注册的 Skill（按 manifest id 索引）。
   final Map<String, ManifestSkill> _skills = {};
 
+  /// 已注册进 [_registry] 的动态 skill 名集合（用于刷新时注销「旧有、新无」
+  /// 的条目）。[SkillRegistry] 无「全量替换」语义，须逐个 unregister 保持同步。
+  final Set<String> _registeredNames = {};
+
+  /// 动态 skill 覆盖代码版 skill 前，被覆盖的原 skill 备份（按名索引）。
+  ///
+  /// M1「同名覆盖」设计：动态 polish manifest 会覆盖代码版 PolishSkill。当后端
+  /// 后续下线该动态 skill 时，不能简单 unregister（那会把代码版也一并删除、
+  /// 丢失兜底能力），而应**恢复备份的代码版**。null 表示该名此前无代码版
+  /// （纯动态 skill），下线时直接 unregister。
+  final Map<String, Skill?> _shadowed = {};
+
   String? _versionHash;
   DateTime? _fetchedAt;
 
@@ -76,9 +89,15 @@ final class ManifestSkillRegistry {
   Future<void> restoreFromResult(ListSkillManifestsResult result) async {
     if (result.manifests.isEmpty) return;
     final loaded = await _processEntries(result.manifests);
-    if (loaded.isEmpty) return; // 全部验签失败 → 保持无缓存态。
+    if (loaded.isEmpty) {
+      // 全部验签失败 → 保持无缓存态，并清空先前注册（防御重复调用场景）。
+      _skills.clear();
+      _reconcileRegistry(const {});
+      return;
+    }
     _skills.clear();
     _skills.addAll(loaded);
+    _reconcileRegistry(loaded.keys.toSet());
     _versionHash = result.skillsVersionHash;
     _fetchedAt = DateTime.now();
   }
@@ -105,6 +124,8 @@ final class ManifestSkillRegistry {
     // 覆盖规则：无条件用最新清单（含版本回退），仅 hash 一致时上层跳过拉取。
     _skills.clear();
     _skills.addAll(loaded);
+    // 注销「旧有、新无」的动态 skill，保持注册表与最新清单同步（MAJOR-01）。
+    _reconcileRegistry(loaded.keys.toSet());
     _versionHash = resp.skillsVersionHash;
     _fetchedAt = DateTime.now();
     onManifestsRefreshed?.call(resp);
@@ -183,8 +204,38 @@ final class ManifestSkillRegistry {
       externalGateway: _gateway,
       reactLoop: _reactLoop,
     );
+    // 覆盖前备份被覆盖的代码版 skill（M1 同名覆盖设计）：若后续后端下线该
+    // 动态 skill，须恢复代码版而非直接删除（否则丢失内置兜底能力）。
+    // 仅首次覆盖时备份——重复 refresh 同名 skill 时保留最初的代码版备份，
+    // 避免备份被上一次的动态实例覆盖（下线恢复时应回到代码版而非旧动态版）。
+    if (!_shadowed.containsKey(skill.name)) {
+      _shadowed[skill.name] = _registry.get(skill.name);
+    }
     _registry.register(skill);
     return skill;
+  }
+
+  /// 注销「旧有、新无」的动态 skill，保持 [_registry] 与最新清单同步。
+  ///
+  /// [keep] 为本轮成功构建的 skill 名集合；凡先前注册过、本轮不再出现者：
+  /// - 若注册时覆盖过代码版 skill（[_shadowed] 有备份）→ 恢复代码版；
+  /// - 否则（纯动态 skill）→ unregister。
+  /// 避免后端下线/禁用/验签失败的 skill 残留在注册表内、仍可被 Agent 查到并
+  /// 执行（MAJOR-01 修复），同时不误删内置兜底 skill。
+  void _reconcileRegistry(Set<String> keep) {
+    final stale = _registeredNames.difference(keep);
+    for (final name in stale) {
+      final shadowed = _shadowed[name];
+      if (shadowed != null) {
+        _registry.register(shadowed); // 恢复被覆盖的代码版 skill。
+      } else {
+        _registry.unregister(name);
+      }
+      _shadowed.remove(name);
+    }
+    _registeredNames
+      ..clear()
+      ..addAll(keep);
   }
 
   bool _needsRefresh() {

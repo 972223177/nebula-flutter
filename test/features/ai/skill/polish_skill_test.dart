@@ -99,6 +99,8 @@ class _FakeSkillRegistry extends SkillRegistry {
   @override
   void register(Skill skill) {}
   @override
+  void unregister(String name) {}
+  @override
   List<Skill> list() => const [];
   @override
   Future<T> call<T>(String name, Map<String, dynamic> input) =>

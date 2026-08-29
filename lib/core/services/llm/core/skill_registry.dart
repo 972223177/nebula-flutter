@@ -18,6 +18,12 @@ abstract class SkillRegistry {
   /// 注册一个 Skill（同名覆盖，后者优先）。
   void register(Skill skill);
 
+  /// 注销指定名字的 Skill（不存在则 no-op）。
+  ///
+  /// 供动态注册源（如 [ManifestSkillRegistry]）在下线/禁用某 skill 时移除旧
+  /// 条目，避免「注册表保留已下线 skill，Agent 仍可查到并执行」的漂移。
+  void unregister(String name);
+
   /// 按名查找 Skill（未注册返回 null）。
   Skill? get(String name);
 
@@ -44,6 +50,11 @@ class InMemorySkillRegistry implements SkillRegistry {
   @override
   void register(Skill skill) {
     _skills[skill.name] = skill;
+  }
+
+  @override
+  void unregister(String name) {
+    _skills.remove(name);
   }
 
   @override
