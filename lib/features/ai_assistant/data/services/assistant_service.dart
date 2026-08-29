@@ -163,19 +163,12 @@ class AssistantService {
   /// 重试同一调用而跑满 [reactMaxTurns]。临时性失败（网络抖动）给 1 次重试机会。
   static const int reactMaxToolFailures = 2;
 
-  /// 本地弱模型单轮生成 token 上限（0.5B 端侧模型，256 已足够且保响应速度）。
-  static const int _reactLocalMaxTokens = 256;
-
-  /// 云端模型单轮生成 token 上限（DeepSeek R1 系等推理模型：思考链
-  /// `reasoning_content` 常消耗数百 token，256 连思考都不够，正文更被截断成空）。
-  static const int _reactCloudMaxTokens = 1024;
-
-  /// 按 runtime 区分单轮生成 token 上限：本地弱模型 256，云端推理模型 1024。
+  /// ReAct 单轮生成 token 上限：按 runtime 分层（本地 256 / 云端 1024）。
   ///
   /// 2026-08-29 修复：纯文本轮/收敛轮/判别式轮此前一律 `maxTokens: 256`，
   /// DeepSeek 推理模型思考链吃光预算 → `content` 空串 → UI 空气泡。
-  static int _reactMaxTokens(LlmRuntime runtime) =>
-      runtime.isLocal ? _reactLocalMaxTokens : _reactCloudMaxTokens;
+  /// 收敛到 [llmMaxTokens]（core 公共 helper）避免魔法数分散。
+  static int _reactMaxTokens(LlmRuntime runtime) => llmMaxTokens(runtime);
 
   /// 通用工具使用引导（方案 A + 方案 B 多问题分解：prompt 事前引导，不特判任何服务）。
   ///

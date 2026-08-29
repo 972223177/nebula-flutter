@@ -110,10 +110,13 @@ class PolishSkill extends Skill {
 
     final messages = _buildPolishMessages(_styleInstruction(style), text);
     // LlmRuntime.generate 返回分块流，需拼接为完整响应再交给 SchemaParser。
+    // 2026-08-29 修复：本地弱模型 128 足够；云端推理模型（DeepSeek R1 系）思考链
+    // `reasoning_content` 就吃掉数百 token，128 会导致 content 为空 → parse 失败
+    // 「输出格式无法识别」。按 runtime 区分（本地 128 / 云端 1024）。
     final stream = ctx.llm.generate(
       messages: messages,
       outputSchema: outputSchema,
-      maxTokens: 128,
+      maxTokens: llmMaxTokens(ctx.llm, local: 128),
     );
     final buffer = StringBuffer();
     await for (final chunk in stream) {

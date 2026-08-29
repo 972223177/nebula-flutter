@@ -29,6 +29,17 @@ class ChatMessage {
   String toString() => 'ChatMessage($role: $content)';
 }
 
+/// 按 runtime 区分单轮生成 token 上限（本地/云端分层）。
+///
+/// 云端推理模型（DeepSeek R1 系等）把思考链输出在 `reasoning_content`，思考
+/// 过程常消耗数百 token；若 maxTokens 过小，`content` 会被截断为空 → 下游
+/// 解析失败（空气泡 / 输出格式无法识别）。本地弱模型预算小、响应快，保持原值。
+///
+/// [local] 为本地上限（默认 256）；云端统一 1024。各调用方（ReAct / Skill /
+/// SmartReply）按自身语义传入 [local] 基准，云端值全局统一。
+int llmMaxTokens(LlmRuntime runtime, {int local = 256}) =>
+    runtime.isLocal ? local : 1024;
+
 /// 推理端点可用性（本地/云端统一语义）。
 ///
 /// 取代各调用方自行 catch [OomException] / 读 [ModelManager.isReady] /

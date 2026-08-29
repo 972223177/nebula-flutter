@@ -26,7 +26,8 @@ import 'package:nebula_flutter/core/services/llm/external/external_query_reposit
 import 'package:nebula_flutter/core/services/llm/manifest/manifest_react_loop_port.dart';
 import 'package:nebula_flutter/core/services/llm/manifest/output_filter_port.dart';
 import 'package:nebula_flutter/core/services/llm/manifest/skill_manifest.dart';
-import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart' show ChatMessage;
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart'
+    show ChatMessage, llmMaxTokens;
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_parser.dart';
 
@@ -118,7 +119,9 @@ final class ManifestSkill implements Skill {
     final buffer = StringBuffer();
     await for (final chunk in ctx.llm.generate(
       messages: [ChatMessage(role: 'user', content: prompt)],
-      maxTokens: manifest.maxTokens ?? 256,
+      // manifest 显式配置则尊重；未配置时按 runtime 分层（本地 256 / 云端
+      // 1024）——云端推理模型思考链吃 token，256 会被截断（2026-08-29 修复）。
+      maxTokens: manifest.maxTokens ?? llmMaxTokens(ctx.llm),
       temp: manifest.temp ?? 0.7,
     )) {
       ctx.cancel.throwIfCanceled();
@@ -152,7 +155,10 @@ final class ManifestSkill implements Skill {
     await for (final chunk in ctx.llm.generate(
       messages: [ChatMessage(role: 'user', content: prompt)],
       outputSchema: manifest.outputSchema,
-      maxTokens: manifest.maxTokens ?? 128,
+      // manifest 显式配置则尊重；未配置时按 runtime 分层（本地 128 / 云端
+      // 1024）——云端推理模型思考链吃 token，128 致 content 空 → 输出格式
+      // 无法识别（2026-08-29 修复）。
+      maxTokens: manifest.maxTokens ?? llmMaxTokens(ctx.llm, local: 128),
       temp: manifest.temp ?? 0.3,
     )) {
       ctx.cancel.throwIfCanceled();

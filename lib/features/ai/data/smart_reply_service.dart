@@ -167,9 +167,11 @@ class SmartReplyService {
   ) {
     // 上下文回复：语义层由 [SmartReplyPrompts.replySystem] 约束（角色/任务/约束/
     // 格式/few-shot），精选上下文（top-N，已做角色映射）全量纳入。
+    // 2026-08-29 修复：云端推理模型（DeepSeek R1 系）思考链吃 token，256 会被
+    // 截断致候选为空，按 runtime 分层放大（本地弱模型 256 保持原行为）。
     return _Spec(
       messages: SmartReplyPrompts.buildReplyMessages(history, currentInput),
-      maxTokens: 256,
+      maxTokens: llmMaxTokens(_runtime),
       temp: 0.6,
       penalty: 1.5,
     );
