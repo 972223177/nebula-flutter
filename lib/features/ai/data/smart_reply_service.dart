@@ -179,15 +179,20 @@ class SmartReplyService {
 
   /// 按模式做结构化解析（prompt 已约束格式，这里提取文本）。
   List<String> _parse(ReplyMode mode, String raw) {
-    // 回复：按行切分，过滤以 "- " 开头的行并去前缀。
-    return raw
-        .split('\n')
-        .map((l) => l.trim())
+    final lines = raw.split('\n').map((l) => l.trim()).toList();
+    // 优先 `- ` 前缀行（模型遵循 prompt 格式的常规路径）。
+    final prefixed = lines
         .where((l) => l.startsWith('- '))
         .map((l) => l.substring(2).trim())
         .where((l) => l.isNotEmpty)
-        .take(3)
-        .toList(growable: false);
+        .toList();
+    if (prefixed.isNotEmpty) {
+      return prefixed.take(3).toList(growable: false);
+    }
+    // 兜底：弱模型不遵循 `- ` 前缀（本地 0.5B 常见）时，按行切分的非空行
+    // 直接作候选。垃圾行由 [_validate] 的空串/符号汤过滤 + 全拒保留最高分兜底。
+    // 2026-08-29 修复：此前只认 `- ` 前缀，minicpm5 输出自由文本 → 候选恒为 0。
+    return lines.where((l) => l.isNotEmpty).take(3).toList(growable: false);
   }
 
   /// 字母/数字（含汉字）匹配（弱模型退化检测用）。
