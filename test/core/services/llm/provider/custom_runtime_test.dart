@@ -227,6 +227,40 @@ void main() {
       expect(true, isTrue); // cancel 幂等且不抛错
     });
 
+    // BLOCKER-01 回归：cancel 只取消「当前在途」请求，不永久污染后续推理。
+    // 旧实现用 `final CancelToken _cancelToken` 单例字段，cancel 后永久 cancelled，
+    // 下一次 generate 在真实 Dio 会立即抛 DioException——一次取消打挂后续所有云端推理。
+    test('cancel 后再 generate 仍能正常产出（不永久污染取消令牌）', () async {
+      final adapter = FakeDioAdapter(
+        handler: (_) async => (
+          200,
+          {
+            'choices': [
+              {'message': {'role': 'assistant', 'content': 'after cancel'}},
+            ],
+          },
+        ),
+      );
+      final runtime = CustomRuntime(config, dio: buildTestDio(adapter));
+      // 无在途请求时 cancel 是 no-op（_activeCancelToken == null），不抛错。
+      runtime.cancel();
+      // cancel 后再次 generate 应正常产出文本，而非抛 cancelled。
+      final chunks = await runtime
+          .generate(messages: const [ChatMessage(role: 'user', content: 'hi')])
+          .toList();
+      expect(chunks.join(), 'after cancel');
+    });
+
+    test('cancel 无在途请求时为 no-op 不抛错', () async {
+      final runtime = CustomRuntime(
+        config,
+        dio: buildTestDio(FakeDioAdapter(handler: (_) async => null)),
+      );
+      expect(() => runtime.cancel(), returnsNormally);
+      // 连续多次 cancel 仍幂等。
+      expect(() => runtime.cancel(), returnsNormally);
+    });
+
     // Phase 10 原生 fc（10-A）：setTools 注入工具后，generate 请求体应含 tools。
     test('setTools 后 generate 应写 tools 进请求体（原生 fc）', () async {
       final adapter = FakeDioAdapter(

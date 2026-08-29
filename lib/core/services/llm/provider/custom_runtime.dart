@@ -23,7 +23,15 @@ import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 class CustomRuntime extends LlmRuntime {
   final ProviderConfig _config;
   final Dio _dio;
-  final CancelToken _cancelToken = CancelToken();
+
+  /// 当前在途请求的取消令牌（每次 [generate] 新建，非单例）。
+  ///
+  /// 取消语义对齐 [LlmRuntime.cancel] 契约「取消当前进行中的生成」：仅取消
+  /// 正在执行的这一次请求，不污染后续 [generate]。Dio 对已 cancel 的
+  /// [CancelToken] 在下一次请求会立即抛 [DioException]，故绝不能用单例字段
+  /// 永久取消——否则一次取消会打挂后续所有云端推理（智能回复 + AI 助手）。
+  CancelToken? _activeCancelToken;
+
   final bool _supportsStructuredOutput;
 
   /// 当前轮原生工具定义（Phase 10 原生 fc，经 [setTools] 注入）。
@@ -94,6 +102,10 @@ class CustomRuntime extends LlmRuntime {
     // 端点忽略 stream 参数回整包时由 content-type 兜底降级（见下）。
     body['stream'] = true;
 
+    // 每次请求新建取消令牌：cancel() 只取消「本次在途」请求，不污染后续推理。
+    final cancelToken = CancelToken();
+    _activeCancelToken = cancelToken;
+
     final response = await _dio.post<ResponseBody>(
       endpoint,
       data: body,
@@ -104,7 +116,7 @@ class CustomRuntime extends LlmRuntime {
           'Content-Type': 'application/json',
         },
       ),
-      cancelToken: _cancelToken,
+      cancelToken: cancelToken,
     );
 
     final rawBody = response.data;
@@ -242,8 +254,11 @@ class CustomRuntime extends LlmRuntime {
 
   @override
   void cancel() {
-    if (!_cancelToken.isCancelled) {
-      _cancelToken.cancel('CustomRuntime cancelled');
+    // 仅取消「当前在途」请求的令牌（若存在且未取消）。不持单例永久取消——
+    // 见 [_activeCancelToken] 注释，避免一次取消打挂后续所有云端推理。
+    final active = _activeCancelToken;
+    if (active != null && !active.isCancelled) {
+      active.cancel('CustomRuntime cancelled');
     }
   }
 
@@ -291,8 +306,9 @@ class CustomRuntime extends LlmRuntime {
   Future<void> releaseResources() async {
     // 云端端点完全释放：先取消在途请求（与 [cancel] 一致），再关闭 [Dio]
     // 连接池释放 HTTP keep-alive 套接字与待处理请求，避免切换后资源泄漏。
-    // 云端 runtime 由 [CloudProvider.createRuntime] 每次新建，关闭后该实例
-    // 不再被复用，故可安全 force 关闭。
+    // 注意：云端 runtime 实例由 [llmRuntimeFactoryProvider]（keepAlive 单例）
+    // 持有并复用，端点切换时旧实例经 [activeLlmRuntimeProvider] 的 ref.listen
+    // 调用本方法彻底释放——关闭后该实例不再被复用，故可安全 force 关闭。
     cancel();
     try {
       _dio.close(force: true);

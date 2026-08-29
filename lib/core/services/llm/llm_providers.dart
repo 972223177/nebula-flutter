@@ -340,11 +340,14 @@ final activeLlmRuntimeProvider = FutureProvider<LlmRuntime>((ref) async {
   final selector = ref.watch(defaultModelSelectorProvider);
   final factory = await ref.watch(llmRuntimeFactoryProvider.future);
 
-  // 监听偏好变更：切换端点时对上一个本地运行时释放资源（治理接入点）。
+  // 监听偏好变更：切换端点时对上一个运行时释放资源（治理接入点）。
+  // 本地与云端均需释放：本地释放原生引擎权重/显存，云端关闭 Dio 连接池
+  // （keep-alive 套接字）。此前 `isLocal` 守卫导致云→云切换（换 provider）时
+  // 旧云端 runtime 的 Dio 连接池永不 close，资源泄漏（MINOR-01 修复）。
   ref.listen<DefaultModelSelector>(defaultModelSelectorProvider, (prev, next) {
     if (prev == null || prev == next) return;
     final previous = ref.read(_previousRuntimeProvider);
-    if (previous != null && previous.isLocal) {
+    if (previous != null) {
       // 异步释放不阻塞 provider 重建；释放失败仅记录（异常安全）。
       previous.releaseResources();
     }

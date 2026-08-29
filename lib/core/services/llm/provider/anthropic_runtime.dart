@@ -22,7 +22,14 @@ import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 class AnthropicRuntime extends LlmRuntime {
   final ProviderConfig _config;
   final Dio _dio;
-  final CancelToken _cancelToken = CancelToken();
+
+  /// 当前在途请求的取消令牌（每次 [generate] 新建，非单例）。
+  ///
+  /// 取消语义对齐 [LlmRuntime.cancel] 契约「取消当前进行中的生成」：仅取消
+  /// 正在执行的这一次请求，不污染后续 [generate]。Dio 对已 cancel 的
+  /// [CancelToken] 在下一次请求会立即抛 [DioException]，故绝不能用单例字段
+  /// 永久取消——否则一次取消会打挂后续所有云端推理（智能回复 + AI 助手）。
+  CancelToken? _activeCancelToken;
 
   /// 当前轮原生工具定义（Phase 10 原生 fc，经 [setTools] 注入）。
   /// 状态性：ReAct 循环串行调用，非重入安全。
@@ -84,6 +91,10 @@ class AnthropicRuntime extends LlmRuntime {
     // content-type 兜底降级（见下）。
     body['stream'] = true;
 
+    // 每次请求新建取消令牌：cancel() 只取消「本次在途」请求，不污染后续推理。
+    final cancelToken = CancelToken();
+    _activeCancelToken = cancelToken;
+
     final response = await _dio.post<ResponseBody>(
       endpoint,
       data: body,
@@ -95,7 +106,7 @@ class AnthropicRuntime extends LlmRuntime {
           'Content-Type': 'application/json',
         },
       ),
-      cancelToken: _cancelToken,
+      cancelToken: cancelToken,
     );
 
     final rawBody = response.data;
@@ -247,8 +258,11 @@ class AnthropicRuntime extends LlmRuntime {
 
   @override
   void cancel() {
-    if (!_cancelToken.isCancelled) {
-      _cancelToken.cancel('AnthropicRuntime cancelled');
+    // 仅取消「当前在途」请求的令牌（若存在且未取消）。不持单例永久取消——
+    // 见 [_activeCancelToken] 注释，避免一次取消打挂后续所有云端推理。
+    final active = _activeCancelToken;
+    if (active != null && !active.isCancelled) {
+      active.cancel('AnthropicRuntime cancelled');
     }
   }
 
@@ -283,5 +297,20 @@ class AnthropicRuntime extends LlmRuntime {
   @override
   Future<void> ensureReady({ModelInfo? chatModel}) async {
     // 云端端点无需加载，noop（忽略 chatModel 入参，保证覆写签名兼容）。
+  }
+
+  @override
+  Future<void> releaseResources() async {
+    // 与 [CustomRuntime.releaseResources] 对齐：取消在途请求 + 关闭 [Dio]
+    // 连接池释放 HTTP keep-alive 套接字。端点切换（云→云换 provider）时由
+    // [activeLlmRuntimeProvider] 的 ref.listen 调用，避免连接池泄漏。
+    cancel();
+    try {
+      _dio.close(force: true);
+    } catch (e, st) {
+      // 关闭失败不阻断端点切换，仅记录。
+      // ignore: avoid_print
+      print('[AnthropicRuntime] releaseResources 关闭 Dio 失败：$e\n$st');
+    }
   }
 }

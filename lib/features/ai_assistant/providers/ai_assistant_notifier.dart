@@ -515,6 +515,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     // 避免"已停止"却被落库一份 assistant 或把状态切回 AiGenerating。
     _idToken++;
     _cancelToken?.cancel();
+    // 取消底层 runtime：本地中断原生引擎流，云端中断 in-flight Dio HTTP/SSE
+    // 请求（修复 BLOCKER：此前只 throwIfCanceled 中断 Dart yield 循环，云端
+    // Dio 请求不真正取消，资源延迟释放至 receiveTimeout）。
+    ref.read(activeLlmRuntimeProvider).value?.cancel();
     await _currentSubscription?.cancel();
     _currentSubscription = null;
     _cancelToken = null;

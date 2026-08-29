@@ -155,5 +155,36 @@ void main() {
       expect(tool['input'], const {},
           reason: '损坏 partial_json 兜底为空对象，不抛错');
     });
+
+    // BLOCKER-01 回归：cancel 只取消「当前在途」请求，不永久污染后续推理。
+    test('cancel 后再 generate 仍能正常产出（不永久污染取消令牌）', () async {
+      final adapter = SseDioAdapter([
+        '{"type":"content_block_delta","delta":{"type":"text_delta","text":"after cancel"}}',
+        '{"type":"message_stop"}',
+      ]);
+      final runtime = AnthropicRuntime(config, dio: buildTestDio(adapter));
+      // 无在途请求时 cancel 是 no-op，不抛错。
+      runtime.cancel();
+      final chunks = await runtime
+          .generate(messages: const [ChatMessage(role: 'user', content: 'hi')])
+          .toList();
+      expect(chunks, ['after cancel']);
+    });
+
+    test('releaseResources 应关闭 Dio 连接池（云→云切换释放）', () async {
+      final adapter = SseDioAdapter([
+        '{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}',
+        '{"type":"message_stop"}',
+      ]);
+      final runtime = AnthropicRuntime(config, dio: buildTestDio(adapter));
+      await runtime.releaseResources();
+      // 已关闭的 Dio 再次发起请求会抛异常（连接池销毁）。
+      expect(
+        () => runtime
+            .generate(messages: const [ChatMessage(role: 'user', content: 'x')])
+            .toList(),
+        throwsA(isA<Exception>()),
+      );
+    });
   });
 }
