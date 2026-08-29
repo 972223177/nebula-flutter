@@ -71,7 +71,7 @@ class SmartReplyPanel extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 单行紧凑条内容（模式切换 + 横向候选 / loading / error / 就绪提示）。
+          // 单行紧凑条内容（模式切换 + 纵向堆叠候选 / loading / error / 就绪提示）。
           // `_Body` 在所有 state（包括 Idle）下均渲染模式切换，保证核心功能
           // 「建议/润色」始终可见；Idle 时内容区显示"输入内容以获取 AI 建议/润色"。
           SmartReplyContent(

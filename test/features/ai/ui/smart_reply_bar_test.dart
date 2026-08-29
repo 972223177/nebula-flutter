@@ -412,6 +412,34 @@ void main() {
     expect(find.text('润色'), findsOneWidget);
   });
 
+  testWidgets('Ready → 候选纵向堆叠（方案 A）：多条不在同一行，长文本不单行截断',
+      (tester) async {
+    const longText = '这是一条比较长的智能回复建议文本，完整内容应当可见而不被截断';
+    await tester.pumpWidget(
+      _build(const SmartReplyReady(
+        [
+          SmartReplyCandidate(text: longText, index: 0),
+          SmartReplyCandidate(text: '第二条建议', index: 1),
+        ],
+        ReplyMode.contextReply,
+      )),
+    );
+    // 两条候选都在。
+    expect(find.text(longText), findsOneWidget);
+    expect(find.text('第二条建议'), findsOneWidget);
+    // 纵向堆叠验证：两条候选的 y 坐标不同（不在同一行）。
+    final yLong = tester.getTopLeft(find.text(longText)).dy;
+    final ySecond = tester.getTopLeft(find.text('第二条建议')).dy;
+    expect(ySecond, greaterThan(yLong),
+        reason: '候选应纵向堆叠（第二条在第一条下方），而非同一行横向排列');
+    // 长文本未被单行省略号截断（Text 组件存在且非省略号）。
+    final longTextWidget = tester.widget<Text>(find.text(longText));
+    expect(longTextWidget.maxLines, 2,
+        reason: '纵向堆叠卡片允许 1~2 行完整显示长建议');
+    expect(longTextWidget.overflow, TextOverflow.ellipsis,
+        reason: '2 行后仍省略兜底');
+  });
+
   testWidgets('五态切换：Ready 候选 3 条 → Idle 内容区仍可见（模式切换 + 内联提示）',
       (tester) async {
     final notifier = _MutableSmartReplyNotifier(

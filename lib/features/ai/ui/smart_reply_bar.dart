@@ -198,11 +198,12 @@ class _CompactModeSwitch extends ConsumerWidget {
       };
 }
 
-/// 候选单行横向滚动 chip 列表（点击填入输入框，b5 冻结重算）。
+/// 候选纵向堆叠卡片列表（点击填入输入框，b5 冻结重算）。
 ///
-/// 微信风格：一行建议 chip 左右滑动查看更多，简洁不占高。
-/// 面板收起（焦点回输入框）由外层 ChatPage 通过 onCandidateApplied 通知处理，
-/// 本组件只负责 applyCandidate 写入输入框（不再 maybePop — 已无 BottomSheet）。
+/// 2026-08-29 方案 A：由「单行横向滚动 chip」改为「纵向堆叠卡片」——长建议
+/// 不再被单行省略号截断，每条候选独立卡片、文本 1~2 行完整显示；候选多时
+/// 整块纵向滚动。面板收起（焦点回输入框）由外层 ChatPage 通过
+/// [onCandidateApplied] 通知处理。
 class _CandidateList extends ConsumerWidget {
   final List<SmartReplyCandidate> candidates;
   final String conversationId;
@@ -218,8 +219,8 @@ class _CandidateList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(smartReplyProvider(conversationId).notifier);
     return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final c in candidates) ...[
             _CandidateChip(
@@ -271,11 +272,16 @@ class _CandidateChip extends StatelessWidget {
               horizontal: AppSpacing.md,
               vertical: AppSpacing.xs,
             ),
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.bodyMedium?.copyWith(color: scheme.onSurface),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                text,
+                // 方案 A：纵向堆叠卡片允许 1~2 行完整显示长建议
+                // （不再单行省略截断；极长文本 2 行后仍省略兜底）。
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.bodyMedium?.copyWith(color: scheme.onSurface),
+              ),
             ),
           ),
         ),
