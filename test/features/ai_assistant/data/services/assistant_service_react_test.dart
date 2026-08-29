@@ -965,6 +965,10 @@ void main() {
     expect(chunks, ['深', '圳', '天', '气', '29度'],
         reason: '云端收敛轮应逐 chunk 流式透传（打字机），而非整段一次 yield');
     expect(runtime.generateCount, 2, reason: '应生成 2 轮（action + 收敛）');
+    // 2026-08-29 修复：云端推理模型（DeepSeek R1 系）思考链吃 token，256 不够。
+    // 云端轮应传 1024（_reactMaxTokens 按 isLocal 区分），而非硬编码 256。
+    expect(runtime.maxTokensLog, everyElement(1024),
+        reason: '云端 runtime 每轮 maxTokens 应为 1024（推理模型思考链余量）');
   });
 
   // 方案 A 守卫：云端收敛轮 outputSchema=null + tools 清空（短路验证）。
@@ -1584,6 +1588,7 @@ class _CloudSchemaRuntime implements LlmRuntime {
   final List<Stream<String>> responses;
   final List<SchemaNode?> schemas = [];
   final List<List<Map<String, dynamic>>> toolSets = [];
+  final List<int> maxTokensLog = [];
   int generateCount = 0;
   _CloudSchemaRuntime(this.responses);
 
@@ -1604,6 +1609,7 @@ class _CloudSchemaRuntime implements LlmRuntime {
     double penalty = 1.2,
   }) {
     schemas.add(outputSchema);
+    maxTokensLog.add(maxTokens);
     final idx = generateCount < responses.length ? generateCount : responses.length - 1;
     generateCount++;
     return responses[idx];

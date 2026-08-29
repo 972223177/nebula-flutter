@@ -151,5 +151,62 @@ void main() {
           .toList();
       expect(chunks, isEmpty);
     });
+
+    // BLOCKER 回归（2026-08-29）：DeepSeek 推理模型（R1 系）把思考链输出在
+    // `reasoning_content`，`content` 全程 null——此前只读 content 整轮丢弃，
+    // UI 空气泡。修复后：content 非空进气泡；reasoning 默认不进气泡（不展示），
+    // 仅经 [onReasoningChunk] 出口暴露（后续拓展点）。
+    test('DeepSeek 推理模型：content 非空进气泡，reasoning 默认不进气泡', () async {
+      final adapter = SseDioAdapter([
+        '{"choices":[{"delta":{"role":"assistant","content":null,"reasoning_content":"我们"}}]}',
+        '{"choices":[{"delta":{"content":null,"reasoning_content":"需要"}}]}',
+        '{"choices":[{"delta":{"content":"正式回答"}}]}',
+        '[DONE]',
+      ]);
+      final runtime = CustomRuntime(config, dio: buildTestDio(adapter));
+      final chunks = await runtime
+          .generate(messages: const [ChatMessage(role: 'user', content: '讲冷笑话')])
+          .toList();
+      expect(chunks.join(), '正式回答',
+          reason: 'content 非空才进气泡；reasoning_content 默认丢弃不进气泡');
+    });
+
+    test('DeepSeek 推理模型：注入 onReasoningChunk 后 reasoning 走出口', () async {
+      final adapter = SseDioAdapter([
+        '{"choices":[{"delta":{"role":"assistant","content":null,"reasoning_content":"思考中"}}]}',
+        '{"choices":[{"delta":{"content":null,"reasoning_content":"继续思考"}}]}',
+        '{"choices":[{"delta":{"content":"最终回答"}}]}',
+        '[DONE]',
+      ]);
+      final reasoningBuf = StringBuffer();
+      final runtime = CustomRuntime(
+        config,
+        dio: buildTestDio(adapter),
+        onReasoningChunk: reasoningBuf.write,
+      );
+      final chunks = await runtime
+          .generate(messages: const [ChatMessage(role: 'user', content: '讲冷笑话')])
+          .toList();
+      expect(chunks.join(), '最终回答',
+          reason: 'content 仍进气泡，reasoning 不进气泡');
+      expect(reasoningBuf.toString(), '思考中继续思考',
+          reason: 'reasoning_content 应经 onReasoningChunk 出口逐 chunk 暴露');
+    });
+
+    test('DeepSeek 推理模型：整轮仅 reasoning 时气泡为空（思考链不展示，降级可接受）',
+        () async {
+      final adapter = SseDioAdapter([
+        '{"choices":[{"delta":{"role":"assistant","content":null,"reasoning_content":"思考中"}}]}',
+        '{"choices":[{"delta":{"content":null,"reasoning_content":"继续思考"}}]}',
+        '[DONE]',
+      ]);
+      final runtime = CustomRuntime(config, dio: buildTestDio(adapter));
+      final chunks = await runtime
+          .generate(messages: const [ChatMessage(role: 'user', content: '讲冷笑话')])
+          .toList();
+      expect(chunks, isEmpty,
+          reason: '未注入出口时整轮仅 reasoning 的气泡为空（思考链不展示，'
+              '由 maxTokens 放大保证正常模型必有正文）');
+    });
   });
 }

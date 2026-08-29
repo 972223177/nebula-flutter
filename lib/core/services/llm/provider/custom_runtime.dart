@@ -34,6 +34,14 @@ class CustomRuntime extends LlmRuntime {
 
   final bool _supportsStructuredOutput;
 
+  /// 思考链输出出口（后续拓展点）。
+  ///
+  /// DeepSeek 推理模型（R1 系）把思考过程输出在 SSE `delta.reasoning_content`。
+  /// **默认不进气泡**（思考链不展示给用户）；注入本回调后可按需消费
+  /// （思考指示器 / 审计日志 / 折叠区等）。回调在每次收到 reasoning chunk 时
+  /// 同步触发，与 content 的 yield 互斥（同一 delta 只走其一）。
+  final void Function(String chunk)? onReasoningChunk;
+
   /// 当前轮原生工具定义（Phase 10 原生 fc，经 [setTools] 注入）。
   /// 状态性：ReAct 循环串行调用，非重入安全。
   List<Map<String, dynamic>> _tools = const [];
@@ -46,8 +54,12 @@ class CustomRuntime extends LlmRuntime {
   static const _connectTimeout = Duration(seconds: 15);
   static const _receiveTimeout = Duration(seconds: 120);
 
-  CustomRuntime(this._config, {Dio? dio, bool supportsStructuredOutput = false})
-    : _dio =
+  CustomRuntime(
+    this._config, {
+    Dio? dio,
+    bool supportsStructuredOutput = false,
+    this.onReasoningChunk,
+  }) : _dio =
           dio ??
           Dio(
             BaseOptions(
@@ -203,7 +215,17 @@ class CustomRuntime extends LlmRuntime {
       if (choice is! Map<String, dynamic>) continue;
       final delta = choice['delta'];
       if (delta is! Map<String, dynamic>) continue;
+      // DeepSeek 推理模型（R1 系 / deepseek-v4-flash 等）把思考链输出在
+      // `reasoning_content`，`content` 全程为 null、仅流结束前可能补空串。
+      // 处理约定：
+      // - `content` 非空 → 正常进文本流（气泡正文，逐 chunk 透传打字机）；
+      // - `content` 空但有 `reasoning_content` → **不进气泡**，走可选出口
+      //   [onReasoningChunk]（思考链默认不展示，供思考指示器/审计等后续扩展）；
+      // - 未注入出口时 reasoning 被丢弃（避免思考链污染正文）。
+      // 注意：若整轮 content 恒空（模型思考异常截断），正文为空属可接受的
+      // 降级（maxTokens 已按 runtime 放大，正常推理模型必有正文）。
       final content = delta['content'];
+      final reasoning = delta['reasoning_content'];
       if (content is String && content.isNotEmpty) {
         if (sawToolCall) continue; // tool 优先语义：后续 text 丢弃
         if (bufferText) {
@@ -211,6 +233,8 @@ class CustomRuntime extends LlmRuntime {
         } else {
           yield content;
         }
+      } else if (reasoning is String && reasoning.isNotEmpty) {
+        onReasoningChunk?.call(reasoning);
       }
       final tc = delta['tool_calls'];
       if (tc is List && tc.isNotEmpty) {
