@@ -62,6 +62,11 @@ class AnthropicToolAdapter extends LLMToolAdapter {
     // 支持并行多 tool_use）。
     final native = _parseToolCallsFromJson(text);
     if (native.isNotEmpty) return ReActAction(native);
+    // 非 JSON 的普通自然语言回答 → 收敛（ReActFinish），由调用方 yield 原文。
+    // 与 OpenAiToolAdapter 对齐：有工具轮但模型既未输出 tool_use、也未输出 `{`
+    // 开头的判别式 JSON（如端点降级/拒绝工具后直接回答自然语言）时，若漏此
+    // 分支会被判 ReActInvalid 反复回填引导重试直至跑满 reactMaxTurns。
+    if (!text.startsWith('{')) return const ReActFinish();
     // 回退判别式 JSON（`type:finish/action`），复用共享判别式解析。
     return LLMToolAdapter.parseReActStepDiscriminative(text, outputSchema);
   }
