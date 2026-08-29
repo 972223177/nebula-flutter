@@ -84,24 +84,39 @@ class ApprovalDialog extends StatelessWidget {
           ),
         ],
       ),
+      // 2026-08-29 修复：AlertDialog.actions 默认 ButtonBar 在窄屏（mobile）自动
+      // 纵向堆叠，与 desktop 横向不一致。改 OverflowBar：横向优先（与 desktop
+      // 一致），仅当空间不足才换行（不溢出），三按钮在窄屏下也保持可读。
       actions: [
-        TextButton(
-          onPressed: () => onResult(const ApprovalRejected()),
-          child: const Text('拒绝'),
-        ),
-        FilledButton(
-          onPressed: () => onResult(const ApprovalApproved()),
-          style: isDark && auroraColors != null
-              ? FilledButton.styleFrom(backgroundColor: auroraColors.aurora)
-              : null,
-          child: const Text('允许一次'),
-        ),
-        FilledButton(
-          onPressed: () => onResult(const ApprovalApproved(trustForever: true)),
-          style: isDark && auroraColors != null
-              ? FilledButton.styleFrom(backgroundColor: auroraColors.warning)
-              : null,
-          child: const Text('永久信任'),
+        // 2026-08-29 修复：AlertDialog.actions 默认 ButtonBar 在窄屏（mobile）
+        // 自动纵向堆叠成三行，与 desktop 横向不一致。改 FittedBox + Row：
+        // **始终横向一行**，窄屏等比缩放（scaleDown 不裁剪、不换行、不溢出）。
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: () => onResult(const ApprovalRejected()),
+                child: const Text('拒绝'),
+              ),
+              FilledButton(
+                onPressed: () => onResult(const ApprovalApproved()),
+                style: isDark && auroraColors != null
+                    ? FilledButton.styleFrom(backgroundColor: auroraColors.aurora)
+                    : null,
+                child: const Text('允许一次'),
+              ),
+              FilledButton(
+                onPressed: () => onResult(const ApprovalApproved(trustForever: true)),
+                style: isDark && auroraColors != null
+                    ? FilledButton.styleFrom(backgroundColor: auroraColors.warning)
+                    : null,
+                child: const Text('永久信任'),
+              ),
+            ],
+          ),
         ),
       ],
     );

@@ -412,6 +412,27 @@ void main() {
     expect(find.text('润色'), findsOneWidget);
   });
 
+  testWidgets('Ready(inputPolish) 窄屏 → 润色风格 chip 不溢出（Wrap 换行）',
+      (tester) async {
+    // 模拟 mobile 窄屏（360px）。
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      _build(const SmartReplyReady(
+        [SmartReplyCandidate(text: '您好', index: 0)],
+        ReplyMode.inputPolish,
+        PolishStyle.formal,
+      )),
+    );
+    // 三个润色风格 chip 都渲染（不因溢出被吞）。
+    expect(find.widgetWithText(ChoiceChip, '更正式'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '更简洁'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '更友好'), findsOneWidget);
+    // 无溢出错误（若溢出 Flutter 测试会抛 RenderFlex overflowed 异常）。
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Ready → 候选纵向堆叠（方案 A）：多条不在同一行，长文本不单行截断',
       (tester) async {
     const longText = '这是一条比较长的智能回复建议文本，完整内容应当可见而不被截断';

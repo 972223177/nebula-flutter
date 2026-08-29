@@ -86,18 +86,26 @@ class _Body extends StatelessWidget {
       _ => _ReadyHintInline(),
     };
 
-    // 单行紧凑条：左侧模式切换（固定宽，避免无界约束），
-    // 右侧 Expanded 内容（横向滚动候选 / loading / error / 就绪提示），
-    // 尾部推理耗时（elapsed 为 null 时 `_ElapsedChip` 返回 shrink 不占位）。
+    // 紧凑条：顶部模式切换（+ 润色风格，窄屏 Wrap 换行），下方内容区
+    // （候选 / loading / error / 就绪提示）。2026-08-29 修复：原模式切换与
+    // 内容区同处一行，润色模式下 3 个风格 chip 横向挤在左侧与 Expanded 争宽，
+    // mobile 窄屏溢出。拆为上下两块后不再受内容区宽度挤压。
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          mode,
+          Row(
+            children: [
+              // Expanded 给 mode 有界宽：_CompactModeSwitch 内部润色 Wrap 的
+              // Expanded 需要有限宽度（否则 unbounded 断言——外层 shrink-wrap）。
+              Expanded(child: mode),
+              AppSpacing.gapSm,
+              _ElapsedChip(elapsed: state.elapsed),
+            ],
+          ),
           AppSpacing.gapSm,
-          Expanded(child: content),
-          _ElapsedChip(elapsed: state.elapsed),
+          content,
         ],
       ),
     );
@@ -149,8 +157,10 @@ class _CompactModeSwitch extends ConsumerWidget {
     final contextReplyEnabled =
         canUseContextReply(disableChatContext: disableCtx, hasHistory: hasHistory);
 
+    // 2026-08-29 修复：润色风格 chip 用 Wrap 支持窄屏换行（mobile 不再溢出）；
+    // 模式切换仍固定宽（NebulaSegmented 需有界宽）。
     return Row(
-      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         SizedBox(
           width: _width,
@@ -175,17 +185,22 @@ class _CompactModeSwitch extends ConsumerWidget {
         ),
         if (state.mode == ReplyMode.inputPolish) ...[
           AppSpacing.gapSm,
-          for (final style in PolishStyle.values)
-            Padding(
-              padding: const EdgeInsets.only(right: AppSpacing.xs),
-              child: ChoiceChip(
-                label: Text(_polishLabel(style)),
-                selected: state.polishStyle == style,
-                onSelected: (_) => notifier.setPolishStyle(style),
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
+          Expanded(
+            child: Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              children: [
+                for (final style in PolishStyle.values)
+                  ChoiceChip(
+                    label: Text(_polishLabel(style)),
+                    selected: state.polishStyle == style,
+                    onSelected: (_) => notifier.setPolishStyle(style),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+              ],
             ),
+          ),
         ],
       ],
     );

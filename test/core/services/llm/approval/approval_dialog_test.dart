@@ -105,6 +105,36 @@ void main() {
       expect(d, isA<ApprovalApproved>());
       expect((d as ApprovalApproved).trustForever, isTrue);
     });
+
+    // 2026-08-29 修复：AlertDialog.actions 默认 ButtonBar 窄屏纵向堆叠。
+    // 改用 FittedBox + Row 强制横向一行（scaleDown 等比缩放）。验证窄屏下
+    // 三按钮仍在同一行（y 相同，不纵向堆叠）。
+    testWidgets('窄屏（mobile）下三按钮横向排布（FittedBox 强制一行）',
+        (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: Scaffold(
+            body: ApprovalDialog(
+              call: SkillCall(_LlmSkill(), const {}),
+              onResult: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // 三按钮 y 坐标相同 = 同一行（横向）；若纵向堆叠则 y 递增。
+      // 注：AlertDialog 内部会把 actions 再包一层 OverflowBar，故 find 到 2 个，
+      // 这里直接用按钮几何断言（核心诉求：横向排布）。
+      final yReject = tester.getTopLeft(find.text('拒绝')).dy;
+      final yOnce = tester.getTopLeft(find.text('允许一次')).dy;
+      final yForever = tester.getTopLeft(find.text('永久信任')).dy;
+      expect(yReject, yOnce);
+      expect(yOnce, yForever);
+    });
   });
 
   group('ApprovalDialog 风险/预览', () {
