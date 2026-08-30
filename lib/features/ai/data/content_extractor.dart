@@ -14,19 +14,3 @@ class TextOnlyContentExtractor implements ContentExtractor {
   @override
   String extractText(MessageModel m) => m.content;
 }
-
-/// 图片消息占位抽取（v1 不解析多模态，返回固定占位文案）。
-///
-/// 预留 `LlamaImageContent` 构造点：后续阶段接入真实图像理解时替换返回值。
-class ImageContentExtractor implements ContentExtractor {
-  @override
-  String extractText(MessageModel m) => '[图片: 多模态功能即将推出]';
-}
-
-/// 语音消息占位抽取（v1 不解析多模态，返回固定占位文案）。
-///
-/// 预留音频理解构造点：后续阶段接入真实音频理解时替换返回值。
-class AudioContentExtractor implements ContentExtractor {
-  @override
-  String extractText(MessageModel m) => '[语音: 多模态功能即将推出]';
-}

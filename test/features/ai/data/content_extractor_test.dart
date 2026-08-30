@@ -18,19 +18,5 @@ void main() {
     test('TextOnlyContentExtractor 直接取 content', () {
       expect(TextOnlyContentExtractor().extractText(_msg('你好')), '你好');
     });
-
-    test('ImageContentExtractor 返回占位文案', () {
-      expect(
-        ImageContentExtractor().extractText(_msg('x', type: ChatContentType.TEXT)),
-        '[图片: 多模态功能即将推出]',
-      );
-    });
-
-    test('AudioContentExtractor 返回占位文案', () {
-      expect(
-        AudioContentExtractor().extractText(_msg('x', type: ChatContentType.TEXT)),
-        '[语音: 多模态功能即将推出]',
-      );
-    });
   });
 }
