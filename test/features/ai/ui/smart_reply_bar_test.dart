@@ -433,6 +433,28 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Ready 窄屏 → 候选区占满内容区全宽（不被模式切换/耗时行挤压）',
+      (tester) async {
+    // mobile 窄屏。
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      _build(const SmartReplyReady(
+        [SmartReplyCandidate(text: '这是一条较长的候选建议文本用于验证宽度', index: 0)],
+        ReplyMode.contextReply,
+      )),
+    );
+    // 候选文本宽度应接近容器宽（tab 与耗时在独立上方行，不挤占候选行）。
+    final candidateText = find.text('这是一条较长的候选建议文本用于验证宽度');
+    final textWidth = tester.getSize(candidateText).width;
+    final container = find.byType(SmartReplyContent);
+    final containerWidth = tester.getSize(container).width;
+    // 候选文本至少占容器 70% 宽度（旧版被 tab+耗时挤压时通常 <40%）。
+    expect(textWidth, greaterThan(containerWidth * 0.7),
+        reason: '候选区应占满内容区全宽，不被顶部模式切换/耗时行挤压');
+  });
+
   testWidgets('Ready → 候选纵向堆叠（方案 A）：多条不在同一行，长文本不单行截断',
       (tester) async {
     const longText = '这是一条比较长的智能回复建议文本，完整内容应当可见而不被截断';

@@ -134,6 +134,12 @@ void main() {
       final yForever = tester.getTopLeft(find.text('永久信任')).dy;
       expect(yReject, yOnce);
       expect(yOnce, yForever);
+      // 按钮不贴在一起：相邻按钮 x 间距 > 0（Row spacing=8）。
+      final xReject = tester.getTopLeft(find.text('拒绝')).dx;
+      final xOnce = tester.getTopLeft(find.text('允许一次')).dx;
+      final xForever = tester.getTopLeft(find.text('永久信任')).dx;
+      expect(xOnce - xReject, greaterThan(0));
+      expect(xForever - xOnce, greaterThan(0));
     });
   });
 
