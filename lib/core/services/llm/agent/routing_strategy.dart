@@ -34,15 +34,14 @@ abstract class RoutingStrategy {
 /// 默认意图→Skill 名映射（初版可扩展）。
 ///
 /// 值均为已注册 Skill 名字符串（非实例；Phase 1a 无 `newInstance()` 工厂）。
-/// `translate` 在 v1.4 范围外，仅保留键结构便于未来扩展（R4）。
-/// `web_search`/`weather` 已移除：由 Phase 10 ReAct 的 ToolSelector 动态选择
-/// NebulaService（svc_* 命名空间），不再经 IntentMap 路由。
+/// `echo`/`translate` 指向的 Skill 类已不存在（echo 仅测试用、translate 在
+/// v1.4 范围外），映射已删（DEAD 清理）；`web_search`/`weather` 已移除：由
+/// Phase 10 ReAct 的 ToolSelector 动态选择 NebulaService（svc_* 命名空间），
+/// 不再经 IntentMap 路由。
 const Map<String, String> _defaultIntentMap = {
   'polish': 'PolishSkill',
-  'echo': 'EchoSkill',
   'reply': 'ReplySkill',
   'search_history': 'SearchHistorySkill',
-  'translate': 'TranslateSkill',
   'assistant_chat': 'assistant_chat',
 };
 
