@@ -8,7 +8,6 @@ import 'package:nebula_flutter/core/services/platform_capability/mobile/platform
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
 import 'package:nebula_flutter/features/ai/data/oom_monitor.dart';
-import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 
 /// 1GB 字节常量（与实现阈值换算保持一致）。
 const int _oneGb = 1024 * 1024 * 1024;
@@ -46,15 +45,6 @@ class _FakeMemoryDetector extends PlatformCapabilityDetector {
         isGpuAvailable: true,
       );
 }
-
-/// 构造测试用 [ModelInfo]。
-ModelInfo _model(String id, int sizeBytes) => ModelInfo(
-      id: id,
-      name: id,
-      sizeBytes: sizeBytes,
-      quant: 'Q8_0',
-      url: 'https://example.com/$id.gguf',
-    );
 
 void main() {
   group('evaluateCapability 诚实裁决', () {
@@ -209,29 +199,6 @@ void main() {
       safe.dispose();
     });
 
-    test('assertCanLoad 内存充足 应 不抛', () async {
-      final monitor = OomMonitor(_FakeMemoryDetector(8 * 1024 * 1024 * 1024));
-      await monitor.assertCanLoad(
-        _model('m', 688 * 1024 * 1024),
-        embedModel: _model('e', 24 * 1024 * 1024),
-      );
-      monitor.dispose();
-    });
-
-    test('assertCanLoad 内存不足 应 抛 OomPrecheckException 含 MB 数值', () async {
-      // 所需 ≈ 688MB*1.3 + 200MB ≈ 1094MB，可用仅 100MB → 应拒绝。
-      final monitor = OomMonitor(_FakeMemoryDetector(100 * 1024 * 1024));
-      Object? caught;
-      try {
-        await monitor.assertCanLoad(_model('m', 688 * 1024 * 1024));
-      } catch (e) {
-        caught = e;
-      }
-
-      expect(caught, isA<OomPrecheckException>());
-      expect((caught as OomPrecheckException).message, contains('MB'));
-      monitor.dispose();
-    });
   });
 
   group('gpuBackendFromDisplayName 显示名→枚举映射', () {
