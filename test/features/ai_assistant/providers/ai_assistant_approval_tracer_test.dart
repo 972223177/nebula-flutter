@@ -11,8 +11,12 @@ import 'package:nebula_flutter/core/services/llm/external/external_query_provide
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart'
     show ExternalQueryRepository;
 import 'package:nebula_flutter/core/services/llm/function_calling/function_calling_providers.dart'
-    show llmToolAdapterProvider;
+    show llmToolAdapterProvider, nebulaToolProviderProvider, nebulaServiceRegistryProvider, toolSelectorProvider;
 import 'package:nebula_flutter/core/services/llm/function_calling/local_tool_adapter.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_selector.dart'
+    show KeywordToolSelector;
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
     show modelManagerProvider, activeLlmRuntimeProvider;
@@ -196,6 +200,20 @@ void main() {
         activeLlmRuntimeProvider
             .overrideWith((ref) async => const FakeLlmRuntime()),
         llmToolAdapterProvider.overrideWith((ref) async => const LocalToolAdapter()),
+        // ReAct 依赖安全 override：避免 AssistantChatSkill → processMessage 读
+        // error 态 provider（externalQueryMiddlewareProvider → authStatusStream
+        // PortProvider 未 override）抛 ProviderException。
+        nebulaServiceRegistryProvider.overrideWithValue(
+          NebulaServiceRegistry(FakeExternalQueryRepo()),
+        ),
+        toolSelectorProvider.overrideWithValue(const KeywordToolSelector()),
+        nebulaToolProviderProvider.overrideWithValue(
+          NebulaToolProvider(
+            registry: NebulaServiceRegistry(FakeExternalQueryRepo()),
+            approval: ApprovalManager(trustAll: true),
+            repo: FakeExternalQueryRepo(),
+          ),
+        ),
         sharedPreferencesProvider.overrideWithValue(prefs),
         approvalManagerProvider.overrideWithValue(approvalManager),
       ],

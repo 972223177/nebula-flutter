@@ -13,8 +13,12 @@ import 'package:nebula_flutter/core/services/llm/external/external_query_provide
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart'
     show ExternalQueryRepository;
 import 'package:nebula_flutter/core/services/llm/function_calling/function_calling_providers.dart'
-    show llmToolAdapterProvider;
+    show llmToolAdapterProvider, nebulaToolProviderProvider, nebulaServiceRegistryProvider, toolSelectorProvider;
 import 'package:nebula_flutter/core/services/llm/function_calling/local_tool_adapter.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/nebula_service_registry.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_provider.dart';
+import 'package:nebula_flutter/core/services/llm/function_calling/tool_selector.dart'
+    show KeywordToolSelector;
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
@@ -209,6 +213,23 @@ void main() {
         activeLlmRuntimeProvider
             .overrideWith((ref) async => const FakeLlmRuntime(local: false)),
         llmToolAdapterProvider.overrideWith((ref) async => const LocalToolAdapter()),
+        // ReAct 依赖安全 override：默认 nebulaToolProviderProvider 依赖
+        // externalQueryMiddlewareProvider/Router（→ authStatusStreamPortProvider
+        // 等未 override → error 态），AssistantChatSkill → processMessage 一进
+        // ReAct 就 ref.read 它 → ProviderException → ErrorEvent → 测试卡
+        // waitReady2。改为直接构造安全实例（middleware/router 默认 null 走
+        // repo 直连），registry 用空列表 fake repo。
+        nebulaServiceRegistryProvider.overrideWithValue(
+          NebulaServiceRegistry(FakeExternalQueryRepo()),
+        ),
+        toolSelectorProvider.overrideWithValue(const KeywordToolSelector()),
+        nebulaToolProviderProvider.overrideWithValue(
+          NebulaToolProvider(
+            registry: NebulaServiceRegistry(FakeExternalQueryRepo()),
+            approval: ApprovalManager(trustAll: true),
+            repo: FakeExternalQueryRepo(),
+          ),
+        ),
         sharedPreferencesProvider.overrideWithValue(prefs),
         // T11：人格化聊天 LLM 调用默认需审批；测试在信任模式下验证生成流程
         // （承认新设计——生产代码审批拦截生效，单测且不弹窗）。

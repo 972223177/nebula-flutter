@@ -923,13 +923,29 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     final full = StringBuffer();
 
     // A 方案根治：runtime 未就绪时 _agentHub 可能为 null（_buildAgentHub 非阻塞
-    // 降级），此时不走 agent，直接报 AiError 提示推理引擎未就绪，避免 `!` 崩。
-    final agentHub = _agentHub;
+    // 降级）。此时**有限等待 runtime 就绪**（带超时，避免重演永久挂起）后重建
+    // hub 再推理；超时仍无 runtime 才报 AiError。不能立即报错——async
+    // activeLlmRuntimeProvider（测试 override / 生产真实解析）首次 resolve 需要
+    // 时间，_seedAndInit 早期 _rebuildAgentHub 时 .value 尚为 null，用户/测试
+    // 紧接着 sendMessage 会误报「推理引擎未就绪」（0809e9f 引入的回归）。
+    var agentHub = _agentHub;
     if (agentHub == null) {
-      await _handleError(
-        StateError('AI 推理引擎未就绪，请稍后重试'),
-      );
-      return;
+      try {
+        await ref
+            .read(activeLlmRuntimeProvider.future)
+            .timeout(const Duration(seconds: 10));
+      } catch (_) {
+        // 超时/解析失败 → runtime 不可用，报错（有限等待已尽力，不无限阻塞）。
+      }
+      if (_disposed) return;
+      _rebuildAgentHub();
+      agentHub = _agentHub;
+      if (agentHub == null) {
+        await _handleError(
+          StateError('AI 推理引擎未就绪，请稍后重试'),
+        );
+        return;
+      }
     }
 
     _currentSubscription = agentHub.run(input, cancel: _cancelToken).listen(
