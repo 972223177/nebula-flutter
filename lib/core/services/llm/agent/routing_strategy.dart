@@ -39,7 +39,8 @@ abstract class RoutingStrategy {
 /// Phase 10 ReAct 的 ToolSelector 动态选择 NebulaService（svc_* 命名空间），
 /// 不再经 IntentMap 路由。
 const Map<String, String> _defaultIntentMap = {
-  'polish': 'PolishSkill',
+  // 值为已注册 Skill 的 name（非类名）：PolishSkill.name 为小写 'polish'。
+  'polish': 'polish',
   'reply': 'ReplySkill',
   'search_history': 'SearchHistorySkill',
   'assistant_chat': 'assistant_chat',

@@ -10,7 +10,7 @@ void main() {
   group('IntentMapStrategy', () {
     test('route 已知意图 应 返回含对应 Skill 的候选且优先级 1.0', () async {
       final registry = InMemorySkillRegistry();
-      final polish = FakeSkill('PolishSkill');
+      final polish = FakeSkill('polish');
       registry.register(polish);
       final strategy = IntentMapStrategy();
       final ctx = fakeContext(llm: const FakeWeakRuntime(), skills: registry);
@@ -21,7 +21,7 @@ void main() {
       );
 
       expect(plan, hasLength(1));
-      expect(plan.first.skill.name, 'PolishSkill');
+      expect(plan.first.skill.name, 'polish');
       expect(plan.first.priority, 1.0);
       expect(plan.first.args, {'text': 'hi'});
     });
@@ -117,7 +117,7 @@ void main() {
   group('AdaptiveRoutingStrategy', () {
     test('route 弱模型 runtime 应 回落 IntentMap', () async {
       final registry = InMemorySkillRegistry();
-      final polish = FakeSkill('PolishSkill');
+      final polish = FakeSkill('polish');
       registry.register(polish);
       final weak = const FakeWeakRuntime();
       final intentMap = IntentMapStrategy();
@@ -131,7 +131,7 @@ void main() {
         ctx,
       );
       expect(plan, hasLength(1));
-      expect(plan.first.skill.name, 'PolishSkill');
+      expect(plan.first.skill.name, 'polish');
     });
 
     test('route 强模型 runtime 应 走 LlmPlanner', () async {

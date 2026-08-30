@@ -42,7 +42,7 @@ void main() {
 
     test('强模型+已规划+不支持结构化 → 已知意图仍走 IntentMap 执行 Skill', () async {
       final registry = InMemorySkillRegistry();
-      final polish = FakeSkill('PolishSkill');
+      final polish = FakeSkill('polish');
       registry.register(polish);
       final hub = AgentHub(
         registry: registry,

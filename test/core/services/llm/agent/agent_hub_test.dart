@@ -129,7 +129,7 @@ void main() {
   group('AgentHub 策略选择', () {
     test('run 弱模型 runtime 应 走 IntentMap 并产出完整事件流', () async {
       final registry = InMemorySkillRegistry();
-      final polish = FakeSkill('PolishSkill');
+      final polish = FakeSkill('polish');
       registry.register(polish);
       final hub = AgentHub(
         registry: registry,
@@ -147,8 +147,8 @@ void main() {
 
       expect(events.first, isA<ThinkingEvent>());
       final start = events.whereType<SkillStartEvent>().single;
-      expect(start.skill, 'PolishSkill');
-      expect(events.whereType<SkillResultEvent>().single.skill, 'PolishSkill');
+      expect(start.skill, 'polish');
+      expect(events.whereType<SkillResultEvent>().single.skill, 'polish');
       final done = events.whereType<DoneEvent>().single;
       expect(done.result, isA<AgentSuccess>());
       // polish Skill 实际被执行一次。
@@ -205,7 +205,7 @@ void main() {
 
     test('C1 Fake(占位态) 已知意图 应 走 IntentMap 执行对应 Skill', () async {
       final registry = InMemorySkillRegistry();
-      final polish = FakeSkill('PolishSkill');
+      final polish = FakeSkill('polish');
       registry.register(polish);
       final hub = AgentHub(
         registry: registry,
@@ -220,7 +220,7 @@ void main() {
       )) {
         events.add(e);
       }
-      expect(events.whereType<SkillResultEvent>().single.skill, 'PolishSkill');
+      expect(events.whereType<SkillResultEvent>().single.skill, 'polish');
       expect(polish.executeCount, 1);
     });
   });
@@ -228,7 +228,7 @@ void main() {
   group('AgentHub 取消', () {
     test('run 已取消令牌 应 在首个 Skill 前抛 StateError 且流以错误结束', () async {
       final registry = InMemorySkillRegistry();
-      final polish = FakeSkill('PolishSkill');
+      final polish = FakeSkill('polish');
       registry.register(polish);
       final hub = AgentHub(
         registry: registry,
