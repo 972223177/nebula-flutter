@@ -205,6 +205,27 @@ void main() {
           expect(engine.sendPingCount, 0);
         });
       });
+
+      test('构造时已 connected（首次 connected 事件已丢失）→ 心跳立即启动', () {
+        fakeAsync((async) {
+          // 复现启动时序 bug：GrpcConnection.connect()（await connected 完成）
+          // 先于 HealthMonitor 创建，首次 connected 事件在订阅建立前已发出并
+          // 丢失 → 事件路径不会触发 start。engine 已置 connected（事件无人收），
+          // 构造后应靠连接快照补启动心跳。
+          engine.markConnected();
+          monitor = ConnectionHealthMonitor(engine);
+          async.flushMicrotasks();
+
+          // 60s = max interval 边界（jitter 30~60s 必然 ≤ 60s）
+          async.elapse(const Duration(seconds: 60));
+          async.flushMicrotasks();
+          expect(
+            engine.sendPingCount,
+            greaterThanOrEqualTo(1),
+            reason: '构造时已 connected 应补启动心跳，60s 内 PING 应已发出',
+          );
+        });
+      });
     },
   );
 }

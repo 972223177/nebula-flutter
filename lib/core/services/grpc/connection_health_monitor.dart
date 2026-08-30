@@ -85,6 +85,16 @@ class ConnectionHealthMonitor {
         _connection.markHeartbeatFailure(failure);
       },
     );
+    // 兜底补启动心跳：启动时序上 `GrpcConnection.connect()`（await connected
+    // 完成）先于本类创建，首次 connected 事件在本类订阅 `onConnectionEvent`
+    // 之前已发出并丢失 → 事件路径不会触发 `_heartbeatService.start()`，
+    // 连接建立后无业务心跳，仅剩 HTTP/2 传输层 keepalive；服务端
+    // `keepAliveTimeout`(10s) 可能误判客户端无响应而主动断开 TCP（曾导致
+    // 90s 周期重连）。此处按当前连接快照补一次 start，与事件路径幂等
+    // （`HeartbeatService.start` 先 cancel 再调度）。
+    if (_connection.isConnected) {
+      _heartbeatService.start();
+    }
     _log.info('ConnectionHealthMonitor 已创建（心跳委托给 HeartbeatService）');
   }
 
