@@ -20,17 +20,22 @@ bool isCloudRuntimeOf(LlmRuntime runtime) => !runtime.isLocal;
 
 /// 当前激活推理来源是否为云端（解析 [activeLlmRuntimeProvider] 后判定）。
 ///
-/// 委托 [isCloudRuntimeOf]。**解析失败视为本地**（保守：不跳过加载，避免误以为
-/// 云端而缺失本地模型就绪），与决策 2/3 前的行为一致。
+/// 委托 [isCloudRuntimeOf]。**解析失败/未就绪视为本地**（保守：不跳过加载，避免
+/// 误以为云端而缺失本地模型就绪），与决策 2/3 前的行为一致。
+///
+/// **防挂起（关键）**：读 [activeLlmRuntimeProvider] 的**当前同步值** `.value`，
+/// 不 `await .future`——该 future 依赖 `llmRuntimeFactoryProvider`（经
+/// `restoreCloudProviderRegistryProvider` / `readApiKey` 等异步链），任一环
+/// 永不 resolve（异常态 / 平台通道无响应）时 `await` 会**永久挂起**（`catch`
+/// 只捕获异常、捕获不了挂起），导致 Notifier 初始化链（如
+/// [_ensureModelReady] 设 `AiModelLoading` 之前）卡死 `AiRestoring`（"正在
+/// 恢复对话..."），UI 无重试入口，只能重启应用。未就绪时 `.value == null` →
+/// 视为本地（保守）。
 ///
 /// 供 Notifier 层在「进入页面 / sendMessage / 推理前」判断是否需要本地模型装载：
 /// 云端返回 true 时跳过 `ModelManager.isReady` 门禁与 `ensureChatLoaded`。
 Future<bool> isCloudRuntime(Ref ref) async {
-  try {
-    final runtime = await ref.read(activeLlmRuntimeProvider.future);
-    return isCloudRuntimeOf(runtime);
-  } catch (_) {
-    // 解析失败视为本地（保守不跳过加载，见类注释）。
-    return false;
-  }
+  final runtime = ref.read(activeLlmRuntimeProvider).value;
+  if (runtime == null) return false; // 未就绪/异常态 → 本地（保守不跳过装载）
+  return isCloudRuntimeOf(runtime);
 }

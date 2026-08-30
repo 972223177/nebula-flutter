@@ -784,14 +784,13 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       final currentScan = ref.read(modelScanNotifierProvider);
       if (currentScan is! ModelScanDone) {
         if (currentScan is ModelScanScanning) {
-          // 已有 scan 在跑，等它完成（避免并发 scan 重置 state）
-          // Notifier 内 ref.listen 永久监听，用 Completer 一次性 await 后 listener 仍注册但 noop
+          // 已有 scan 在跑，等它完成（避免并发 scan 重置 state）。
+          // **超时兜底（根治「重试卡 AiRestoring」）**：ref.listen 默认
+          // fireImmediately=false，存在竞态——listener 注册前 scan 已完成
+          // （状态已变 Done）时，listener 收不到 Done，Completer 永不 complete，
+          // await 永久挂起，_seedAndInit 链卡死 AiRestoring。加 5s 超时降级
+          // 为 scanFailed（由上层转 AiError 暴露重试入口），杜绝无界等待。
           final c = Completer<void>();
-          // WR-03 核验结论：Notifier 的 `ref` 类型为 `Ref`，Riverpod 3.3.2 中
-          // `Ref` 只有 `listen`（含 fireImmediately），**无 `listenManual`**
-          // （`listenManual` 仅存在于 widget 的 `BaseWidgetRef`）。本处
-          // `ref.listen(..., fireImmediately: false)` 是 Notifier Ref 在 build 外
-          // 监听的正确用法，不会抛 UnsupportedError（WR-03 为对 widget-Ref 规则的误套）。
           ref.listen<ModelScanState>(
             modelScanNotifierProvider,
             (_, next) {
@@ -799,7 +798,12 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
             },
             fireImmediately: false,
           );
-          await c.future;
+          await c.future.timeout(
+            const Duration(seconds: 5),
+            onTimeout: () {
+              _log.warning('_tryAutoLoadChatModel: 等待 scan 完成超时（5s），降级 scanFailed');
+            },
+          );
         } else {
           // ModelScanIdle（或被并发重置的中间态）→ 触发 scan
           await scanNotifier.scan();
