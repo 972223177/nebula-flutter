@@ -1,6 +1,9 @@
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart'
     show ChatMessage;
 
+export 'package:nebula_flutter/core/services/llm/schema/tool_result.dart'
+    show ToolResult;
+
 /// 工具定义（不可变值对象）。
 ///
 /// 对齐 llamadart `LlamaToolCallContent` / `LlamaToolResultContent` 的
@@ -31,17 +34,6 @@ class ToolCall {
   final Map<String, dynamic> arguments;
 
   const ToolCall({required this.name, required this.arguments});
-}
-
-/// 工具执行结果（回传模型的内容）。
-class ToolResult {
-  /// 结果对应的工具名。
-  final String name;
-
-  /// 工具输出（字符串或结构化数据，v1 不约束具体类型）。
-  final dynamic output;
-
-  const ToolResult({required this.name, required this.output});
 }
 
 /// 工具结果消息（序列化回填 [ChatMessage] 的值对象，A5）。

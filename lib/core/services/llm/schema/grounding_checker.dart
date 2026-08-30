@@ -19,7 +19,7 @@
 /// 测试文件独立使用（与 schema 层其余文件一致）。
 library;
 
-import 'package:nebula_flutter/core/services/llm/function_calling/tool_definition.dart';
+import 'package:nebula_flutter/core/services/llm/schema/tool_result.dart';
 
 /// Synthesizer 忠实度校验器。
 class GroundingChecker {
