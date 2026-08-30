@@ -101,10 +101,20 @@ class ReconnectStrategy {
     _isOnline = !results.contains(ConnectivityResult.none);
 
     if (!wasOnline && _isOnline) {
-      _log.info('网络已恢复：offline -> online，触发 onNetworkRecovered 回调');
+      _log.info(
+        '网络已恢复：offline -> online，触发 onNetworkRecovered 回调 '
+        '(results=$results)',
+      );
       onNetworkRecovered?.call();
     } else if (wasOnline && !_isOnline) {
-      _log.info('网络已断开：online -> offline，退避将 ×5');
+      _log.info('网络已断开：online -> offline，退避将 ×5 (results=$results)');
+    } else {
+      // 异常翻转（结果变了但 online 判定未变）也记录，便于排查 connectivity_plus
+      // 在桌面端误报 offline/online 翻转导致的无效重连。
+      _log.debug(
+        '网络状态判定未变但收到变化事件: results=$results, '
+        'wasOnline=$wasOnline, online=$_isOnline',
+      );
     }
   }
 

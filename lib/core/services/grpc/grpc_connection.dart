@@ -69,6 +69,10 @@ class GrpcConnection {
   /// 连接生命周期 phase（合并自原 ConnectionLifecycle 子组件）。
   LifecyclePhase _phase = LifecyclePhase.initial;
 
+  /// 最近一次断连原因快照（`error` / `disconnected` / `fatal` 事件的
+  /// `type + message`），供重连审计日志串联因果。仅诊断用途，不参与状态机判定。
+  String? _lastDisconnectReason;
+
   final ConnectionTarget _target = ConnectionTarget();
   final ConnectionEventBus _bus = ConnectionEventBus();
   late final IsolateLifecycle _isolate = IsolateLifecycle(log: _log.info);
@@ -84,6 +88,7 @@ class GrpcConnection {
       isolateSendPort: _isolate.sendPort,
       host: _target.host,
       port: _target.port,
+      disconnectReason: _lastDisconnectReason,
     ),
   );
 
@@ -329,6 +334,7 @@ class GrpcConnection {
         final isRecovery = _markConnected();
         _strategy.onConnected();
         if (isRecovery) {
+          _log.info('重连成功（recovery），触发离线补偿');
           _bus.emitReconnectSuccess(
             ReconnectSuccessEvent(reconnectedAt: serverClock.now()),
           );
@@ -336,6 +342,7 @@ class GrpcConnection {
 
       case ConnectionStateType.disconnected:
       case ConnectionStateType.error:
+        _lastDisconnectReason = '${event.type.name}: ${event.message ?? ''}';
         _log.warning(
           '连接断开/出错: ${event.type.name}, '
           'message=${event.message}, ${_strategy.detail}',
@@ -349,6 +356,7 @@ class GrpcConnection {
         }
 
       case ConnectionStateType.fatal:
+        _lastDisconnectReason = '${event.type.name}: ${event.message ?? ''}';
         _log.error('收到 FATAL 事件: ${event.message}');
         _markDisconnected();
     }

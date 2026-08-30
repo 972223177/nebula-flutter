@@ -484,7 +484,6 @@ class GrpcIsolate {
   /// | failed | 忽略（已经不可用，再次错误无意义） | - |
   void _onError(Object error) {
     if (_disposed) return;
-    _log.error('流错误: ${error.runtimeType}: $error');
     // P0-G1: 异常语义化包装。按异常类型分流（见 Http2ErrorCode.toFriendlyMessage）：
     // - GrpcError → "gRPC 服务错误（<codeName>）..."
     // - StreamTransportException（RST_STREAM）→ "数据流被服务端重置（HTTP/2 RST_STREAM ...）"
@@ -498,6 +497,10 @@ class GrpcIsolate {
     final isGoAway = error is http2.TransportConnectionException;
     // F3: 提取 gRPC 状态码用于诊断（friendly 消息不含原始 code）
     final grpcStatusCode = error is GrpcError ? error.code : null;
+    _log.error(
+      '流错误: ${error.runtimeType}: $error '
+      '| friendly=$friendly | grpcCode=$grpcStatusCode | isGoAway=$isGoAway',
+    );
     switch (_handshakeState) {
       case _HandshakeState.probing:
         _handshakeState = _HandshakeState.failed;

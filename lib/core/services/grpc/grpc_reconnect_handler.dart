@@ -15,11 +15,18 @@ class ConnectionSnapshot {
   final SendPort? isolateSendPort;
   final String? host;
   final int port;
+
+  /// 最近一次断连原因快照（`error` / `disconnected` / `fatal` 事件的
+  /// `type + message`），供重连审计日志串联"断连 → 重连"因果，定位频繁重连根因。
+  ///
+  /// 仅诊断用途，不参与重连决策；由 [GrpcConnection] 在收到断连事件时更新。
+  final String? disconnectReason;
   const ConnectionSnapshot({
     this.isolate,
     this.isolateSendPort,
     this.host,
     required this.port,
+    this.disconnectReason,
   });
 }
 
@@ -44,6 +51,9 @@ class GrpcReconnectHandler {
   Timer? _reconnectTimer;
   Timer? _budgetRecoveryTimer;
 
+  /// 重连审计计数：本次进程生命周期内已发起的重连次数（诊断日志用）。
+  int _reconnectCount = 0;
+
   GrpcReconnectHandler({
     required this._log,
     required this._strategy,
@@ -59,7 +69,7 @@ class GrpcReconnectHandler {
   void forceReconnect() {
     cancelReconnect();
     _strategy.reset();
-    _reconnect();
+    _reconnect('forceReconnect');
   }
 
   /// 按退避策略调度下一次重连。
@@ -77,7 +87,7 @@ class GrpcReconnectHandler {
     _reconnectTimer = Timer(Duration(seconds: delay), () {
       _reconnectTimer = null;
       _strategy.onAttempt();
-      _reconnect();
+      _reconnect('schedule(backoff)');
     });
   }
 
@@ -96,7 +106,7 @@ class GrpcReconnectHandler {
       return;
     }
     _strategy.onAttempt();
-    _reconnect();
+    _reconnect('userPoke(业务请求)');
   }
 
   /// 取消重连并重置策略（供 dispose 路径调用）。
@@ -115,7 +125,7 @@ class GrpcReconnectHandler {
         _log.info('退避预算已恢复（窗口重置），自动调度重连');
         _stopBudgetRecoveryPolling();
         _strategy.reset();
-        _reconnect();
+        _reconnect('budgetRecovery');
       }
     });
   }
@@ -130,15 +140,26 @@ class GrpcReconnectHandler {
   void _onNetworkRecovered() {
     _log.info('网络已恢复，取消退避定时器，立即重连');
     cancelReconnect();
-    _reconnect();
+    _reconnect('networkRecovered');
   }
 
-  void _reconnect() {
+  void _reconnect(String source) {
     final snap = _getSnapshot();
     if (snap.isolate == null || snap.isolateSendPort == null) {
-      _log.warning('_reconnect: isolate 已销毁，跳过');
+      _log.warning('_reconnect: isolate 已销毁，跳过（入口=$source）');
       return;
     }
+    // 重连审计日志：统一出口串联"断连原因 → 本次重连"，供频繁重连诊断。
+    // 断连原因来自 [ConnectionSnapshot.disconnectReason]（GrpcConnection 在
+    // 收到 error/disconnected/fatal 事件时更新）；strategy 状态见
+    // [ReconnectStrategy.detail]（retry/consecutive/hourly/inGrace/online）。
+    _reconnectCount++;
+    _log.info(
+      '[重连审计] #$_reconnectCount 入口=$source '
+      'host=${snap.host}:${snap.port} '
+      '断连原因=${snap.disconnectReason ?? '无(主动重连)'} '
+      'strategy=${_strategy.detail}',
+    );
     // 建连 metadata 由 metadataFactory 同步生成（默认空 map）。服务端声明鉴权
     // 粒度是 per-request 而非 per-connection（建连 metadata 不做、也无计划做
     // token 校验），故默认实现不携带 token；token 仅由各业务请求经
