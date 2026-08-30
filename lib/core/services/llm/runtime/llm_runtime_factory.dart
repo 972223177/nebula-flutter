@@ -3,8 +3,6 @@ import 'package:nebula_flutter/core/services/llm/runtime/inference_channel.dart'
 import 'package:nebula_flutter/core/services/llm/runtime/llamadart_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 
-import 'package:nebula_flutter/core/services/llm/agent/routing_strategy.dart';
-
 import 'package:llamadart/llamadart.dart';
 
 /// 无操作推理通道（工厂默认占位用）。
@@ -40,7 +38,9 @@ enum RuntimePreference {
 /// LLM 运行时工厂（RUNTIME-04）：local vs cloud 注册与选择的单一入口。
 ///
 /// 持有已注册的 runtime 实例，提供 [select]/[resolve] 按偏好返回当前应使用的
-/// runtime，并集中决策路由策略（[resolveStrategy]）——即 C1 回落保证的**单一实现点**。
+/// runtime。路由策略决策（C1 回落）由上层 AgentHub 按 [LlmRuntime
+/// .isPlanningImplemented] 集中判定（见 agent_hub_structured_output_gate），
+/// 本工厂不再承担路由选择职责。
 ///
 /// 构造注入 local/cloud 实例（依赖注入），便于单测以 Fake 替换、无需 Riverpod
 /// 容器即可直接构造。默认 local=[LlamadartRuntime]、cloud=[_PlaceholderCloudRuntime] 占位。
@@ -69,15 +69,4 @@ class LlmRuntimeFactory {
         RuntimePreference.local => local,
         RuntimePreference.cloud => cloud,
       };
-
-  /// C1 回落决策点（单一实现点）：路由依据 [LlmRuntime.isPlanningImplemented]
-  /// （而非 [supportsPlanning] 占位意图）。
-  ///
-  /// - 规划已真实实现 → [AdaptiveRoutingStrategy]（先 IntentMap 快路径，未命中再 LLM 规划）；
-  /// - 规划未实现（弱模型 / 占位 [_PlaceholderCloudRuntime]）→ [IntentMapStrategy]（强模型 + 占位
-  ///   supportsPlanning=true 也不误路由到规划路径）。
-  RoutingStrategy resolveStrategy(LlmRuntime runtime) =>
-      runtime.isPlanningImplemented
-          ? AdaptiveRoutingStrategy(IntentMapStrategy(), LlmPlannerStrategy())
-          : IntentMapStrategy();
 }

@@ -275,8 +275,8 @@ const String kCloudProviderConfigsKey = 'cloud_provider_configs';
 const String kDeletedBuiltinProvidersKey = 'deleted_builtin_providers';
 
 /// [LlamadartRuntime]（注入 [LocalLlmResourceManager] 以支持切换释放），取代原
-/// [CloudRuntime] 占位（阻塞 A 解）。聚合 local vs cloud 并提供路由策略单一入口
-/// （[LlmRuntimeFactory.resolveStrategy] 为 C1 回落保证的实现点）。
+/// [CloudRuntime] 占位（阻塞 A 解）。聚合 local vs cloud 供 [activeLlmRuntimeProvider]
+/// 按 [DefaultModelSelector] 解析最终 runtime。
 ///
 /// 改为 [FutureProvider] 以承载异步 key 读取；消费方用 `AsyncValue.when` 处理
 /// loading，不阻塞主线程。
@@ -327,8 +327,8 @@ Future<LlmRuntime> _buildCloudRuntime(
 /// 当前激活的 LLM 运行时（§3.1 接通 + 切换治理接入点，**阻塞 C / 切换释放解**）。
 ///
 /// 按 [DefaultModelSelector]（localOnly / specificCloud / adaptive）解析出最终
-/// runtime：adaptive 下云端规划未实现则回落本地（沿用 [LlmRuntimeFactory
-/// .resolveStrategy] 的 C1 护栏）。**端点切换时释放上一个本地运行时**——
+/// runtime：adaptive 下云端规划未实现则回落本地（C1 护栏，路由判定见 AgentHub
+/// structured output gate）。**端点切换时释放上一个本地运行时**——
 /// [ref.listen] 监听偏好变更，若「上一个」是本地运行时（[LlmRuntime.isLocal]），
 /// 对其调 [LlmRuntime.releaseResources]（引用计数释放原生引擎权重与显存/内存），
 /// 避免切到云端后本地模型仍驻留内存（用户治理诉求）。云端运行时切换时
