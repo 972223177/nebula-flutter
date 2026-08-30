@@ -86,10 +86,11 @@ class _Body extends StatelessWidget {
       _ => _ReadyHintInline(),
     };
 
-    // 紧凑条：顶部模式切换（+ 润色风格，窄屏 Wrap 换行），下方内容区
-    // （候选 / loading / error / 就绪提示）。2026-08-29 修复：原模式切换与
-    // 内容区同处一行，润色模式下 3 个风格 chip 横向挤在左侧与 Expanded 争宽，
-    // mobile 窄屏溢出。拆为上下两块后不再受内容区宽度挤压。
+    // 优化版 C 方案（2026-08-30）：三行结构——
+    // 行1：模式切换（全宽可用）+ 推理耗时（右对齐）；
+    // 行2：润色风格 chip（独立行，Wrap 窄屏换行，Ready 态切风格立即重润色）；
+    // 行3：内容区（候选 / loading / error / 就绪提示，占满全宽）。
+    // 彻底解决「润色 tab 文案被耗时/风格 chip 挤压」与「窄屏风格 chip 溢出」。
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Column(
@@ -97,13 +98,15 @@ class _Body extends StatelessWidget {
         children: [
           Row(
             children: [
-              // Expanded 给 mode 有界宽：_CompactModeSwitch 内部润色 Wrap 的
-              // Expanded 需要有限宽度（否则 unbounded 断言——外层 shrink-wrap）。
-              Expanded(child: mode),
-              AppSpacing.gapSm,
+              mode,
+              const Spacer(),
               _ElapsedChip(elapsed: state.elapsed),
             ],
           ),
+          if (state.mode == ReplyMode.inputPolish) ...[
+            AppSpacing.gapSm,
+            _PolishStyleRow(state: state, conversationId: conversationId),
+          ],
           AppSpacing.gapSm,
           content,
         ],
@@ -157,51 +160,59 @@ class _CompactModeSwitch extends ConsumerWidget {
     final contextReplyEnabled =
         canUseContextReply(disableChatContext: disableCtx, hasHistory: hasHistory);
 
-    // 2026-08-29 修复：润色风格 chip 用 Wrap 支持窄屏换行（mobile 不再溢出）；
-    // 模式切换仍固定宽（NebulaSegmented 需有界宽）。
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        SizedBox(
-          width: _width,
-          height: 32,
-          child: NebulaSegmented<ReplyMode>(
-            height: 32,
-            tabs: [
-              (
-                value: ReplyMode.contextReply,
-                label: '建议',
-                enabled: contextReplyEnabled,
-              ),
-              (
-                value: ReplyMode.inputPolish,
-                label: '润色',
-                enabled: true,
-              ),
-            ],
-            selected: state.mode,
-            onChanged: (m) => notifier.setMode(m),
+    // 优化版 C 方案：模式切换独占行1（固定宽，NebulaSegmented 需有界宽），
+    // 不再与润色风格 chip 同排——风格 chip 已拆为独立 [_PolishStyleRow]（行2）。
+    return SizedBox(
+      width: _width,
+      height: 32,
+      child: NebulaSegmented<ReplyMode>(
+        height: 32,
+        tabs: [
+          (
+            value: ReplyMode.contextReply,
+            label: '建议',
+            enabled: contextReplyEnabled,
           ),
-        ),
-        if (state.mode == ReplyMode.inputPolish) ...[
-          AppSpacing.gapSm,
-          Expanded(
-            child: Wrap(
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xs,
-              children: [
-                for (final style in PolishStyle.values)
-                  ChoiceChip(
-                    label: Text(_polishLabel(style)),
-                    selected: state.polishStyle == style,
-                    onSelected: (_) => notifier.setPolishStyle(style),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-              ],
-            ),
+          (
+            value: ReplyMode.inputPolish,
+            label: '润色',
+            enabled: true,
           ),
         ],
+        selected: state.mode,
+        onChanged: (m) => notifier.setMode(m),
+      ),
+    );
+  }
+}
+
+/// 润色风格选择行（优化版 C 方案行2）：三个风格 ChoiceChip 独立一行，
+/// `Wrap` 支持窄屏换行。Ready 态切风格经 [SmartReplyNotifier.setPolishStyle]
+/// 立即触发重新润色（见 provider 逻辑）。
+class _PolishStyleRow extends ConsumerWidget {
+  final SmartReplyState state;
+  final String conversationId;
+
+  const _PolishStyleRow({
+    required this.state,
+    required this.conversationId,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(smartReplyProvider(conversationId).notifier);
+    return Wrap(
+      spacing: AppSpacing.xs,
+      runSpacing: AppSpacing.xs,
+      children: [
+        for (final style in PolishStyle.values)
+          ChoiceChip(
+            label: Text(_polishLabel(style)),
+            selected: state.polishStyle == style,
+            onSelected: (_) => notifier.setPolishStyle(style),
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
       ],
     );
   }

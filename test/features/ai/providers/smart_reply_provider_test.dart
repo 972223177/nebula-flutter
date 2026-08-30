@@ -1022,4 +1022,47 @@ void main() {
     sub.close();
     c.dispose();
   });
+
+  /// 优化版 C 方案（2026-08-30）：Ready 态切润色风格 → 立即重新润色
+  /// （不再静默 prefetch）。验证：generate 调用次数 +1 且 state 推进到 Loading。
+  test('Ready 态切润色风格 → 立即重新润色（generate 再次触发）', () async {
+    final svc = FakeSmartReplyService();
+    final input = TextEditingController(text: '你好');
+    addTearDown(input.dispose);
+    final c = ProviderContainer(overrides: [
+      smartReplyServiceProvider.overrideWith((ref) async => svc),
+      modelProviderProvider.overrideWith(() => FakeModelProvider()),
+      modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
+      localLlmResourceManagerProvider
+          .overrideWithValue(FakeLocalLlmResourceManager()),
+      skillRegistryProvider.overrideWithValue(FakeSkillRegistry()),
+      chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+      dynamicContextSelectorProvider
+          .overrideWith((ref) => FakeDynamicContextSelector(ref)),
+      aiContextPrefProvider.overrideWith(() => FakeEnabledCtxNotifier()),
+      approvalPreferencesProvider
+          .overrideWith(() => _FakeApprovalPrefsNotifier()),
+      chatInputControllerProvider('c1').overrideWithValue(input),
+      activeLlmRuntimeProvider.overrideWith((ref) async => const _FakeRuntime()),
+    ]);
+    final sub = c.listen(smartReplyProvider('c1'), (_, _) {});
+    final notifier = c.read(smartReplyProvider('c1').notifier);
+
+    notifier.openPanel();
+    notifier.setMode(ReplyMode.inputPolish);
+    await Future.delayed(const Duration(milliseconds: 700)); // 首次润色完成
+    expect(sub.read(), isA<SmartReplyReady>(),
+        reason: '前置：首次润色应完成进入 Ready');
+
+    notifier.setPolishStyle(PolishStyle.formal); // Ready 态切风格
+    // 应立即重润色（同步切 Loading）而非停留 Ready 静默（旧 prefetch 不切 Loading）。
+    expect(sub.read(), isA<SmartReplyModelLoading>(),
+        reason: 'Ready 态切风格应立即重润色（Loading），而非停留 Ready 静默');
+    await Future.delayed(const Duration(milliseconds: 700));
+    expect(sub.read(), isA<SmartReplyReady>(),
+        reason: '重润色完成后回到 Ready');
+
+    sub.close();
+    c.dispose();
+  });
 }

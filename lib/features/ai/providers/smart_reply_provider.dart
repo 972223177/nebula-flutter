@@ -85,6 +85,11 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
   // ignore: unused_field
   SmartReplyResult? _currentResult;
 
+  /// 上次成功的润色候选（优化版 C 方案）：Ready 态切风格触发重润色时缓存，
+  /// 重润色失败回退展示，避免切风格失败丢结果（
+  /// [SmartReplyState.elapsed] 保留新耗时语义由 _generate 重置）。
+  List<SmartReplyCandidate>? _lastPolishResult;
+
   /// 底层推理服务引用（[build] 中捕获，供 [cancel] / `onDispose` 使用）。
   ///
   /// 缓存而非在 `onDispose`/`cancel` 内 `ref.read`，是因为 Riverpod 3.x 禁止在
@@ -441,6 +446,16 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     if (!ref.mounted || !_panelOpen) return;
     if (result is SkillFailure) {
       _log.info('Skill 失败: ${result.error}');
+      // 优化版 C 方案：润色重推理失败且存在上次成功结果 → 回退展示（不丢结果），
+      // 风格 chip 保持新选择，用户可再点一次重试或切回。
+      final last = _lastPolishResult;
+      if (_mode == ReplyMode.inputPolish &&
+          last != null &&
+          last.isNotEmpty) {
+        _log.warning('重润色失败，回退上次成功结果: ${result.error}');
+        state = SmartReplyReady(last, _mode, _polishStyle, _genElapsed());
+        return;
+      }
       state = SmartReplyError(result.error, _mode, _polishStyle, _genElapsed());
       return;
     }
@@ -453,6 +468,7 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         '润色结果: action=$action ${action == 'skip' ? 'reason=$reason' : 'text=$text'}',
       );
       if (action == 'skip') {
+        _lastPolishResult = const [];
         state = SmartReplyReady(
           const [],
           _mode,
@@ -461,8 +477,10 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
           reason,
         );
       } else {
+        final candidates = [SmartReplyCandidate(text: text ?? '', index: 0)];
+        _lastPolishResult = candidates;
         state = SmartReplyReady(
-          [SmartReplyCandidate(text: text ?? '', index: 0)],
+          candidates,
           _mode,
           _polishStyle,
           _genElapsed(),
@@ -774,8 +792,10 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
 
   /// 切换润色风格（面板打开时即时重 emit；关闭时不生成）。
   ///
-  /// 重新下发会先经 [_generate] 重置 [_genStart] 重算耗时，此处先丢弃旧耗时避免
-  /// 风格切换瞬间残留与上一次不一致的耗时。
+  /// 优化版 C 方案（2026-08-30）：Ready 态切风格**立即重新润色**（不再静默
+  /// prefetch）——润色风格是 prompt 参数，必须重推理才能生效，直接重跑给用户
+  /// 明确反馈（切 Loading「AI 推理中...」→ 新风格结果 + 新耗时）。重润色失败
+  /// 时回退到上次成功结果（见 [_lastPolishResult]），不丢旧结果。
   void setPolishStyle(PolishStyle? s) {
     if (!ref.mounted) return;
     _polishStyle = s;
@@ -784,6 +804,14 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     if (_mode == ReplyMode.inputPolish && _panelOpen) {
       final fresh = ref.read(chatInputControllerProvider(conversationId)).text;
       if (fresh.trim().isNotEmpty) _lastInput = fresh;
+    }
+    // Ready 态切风格 → 立即重润色（记录上次成功结果供失败兜底）。
+    if (_mode == ReplyMode.inputPolish &&
+        _panelOpen &&
+        state is SmartReplyReady) {
+      _lastPolishResult = (state as SmartReplyReady).candidates;
+      _generate();
+      return;
     }
     state = switch (state) {
       SmartReplyIdle() => SmartReplyIdle(_mode, s),
