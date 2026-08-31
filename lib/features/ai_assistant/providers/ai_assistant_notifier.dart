@@ -248,7 +248,6 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       );
       _modelLoader = AssistantModelLoader(
         ref: ref,
-        modelManager: _modelManager,
         onChatModelLoaded: (model) {
           // 修复「local 模式发消息不推理」：记录 chatModel 并重建 AgentHub，
           // 使 SkillContext.ensureReady 拿到非空 chatModel（懒装载晚于 hub 首建）。

@@ -6,7 +6,6 @@ import 'package:nebula_flutter/core/services/llm/cloud_semantics.dart'
     show isCloudRuntime;
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
     show localLlmResourceManagerProvider, modelManagerProvider;
-import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart'
     show ModelLoadException;
 import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
@@ -45,15 +44,14 @@ enum LlmReadyResult {
 ///
 /// 职责：默认 chat 模型的**自动装载决策与执行**——等目录扫描完成 → 匹配默认
 /// 模型 → 经 [LocalLlmResourceManager.ensureChatLoaded] 装载。**不持有任何会话
-/// 状态**（消息列表/人格/state），仅依赖注入的 [Ref] 读 provider + [ModelManager]，
-/// 成功装载后经 [onChatModelLoaded] 回调通知宿主（记录 chatModel + 重建 AgentHub）。
+/// 状态**（消息列表/人格/state），仅依赖注入的 [Ref] 读 provider，成功装载后
+/// 经 [onChatModelLoaded] 回调通知宿主（记录 chatModel + 重建 AgentHub）。
 ///
 /// 拆出收益：AIAssistantNotifier 从 1166 行减负；本类为纯装载逻辑，可独立单测。
 class AssistantModelLoader {
   static final _log = const AiSmartReplyLog('AssistantModelLoader');
 
   final Ref ref;
-  final ModelManager modelManager;
 
   /// 装载成功后回调（宿主记录 `_chatModel` + 重建 [AgentHub]，使
   /// SkillContext.ensureReady 拿到非空 chatModel）。
@@ -61,7 +59,6 @@ class AssistantModelLoader {
 
   AssistantModelLoader({
     required this.ref,
-    required this.modelManager,
     required this.onChatModelLoaded,
   });
 
