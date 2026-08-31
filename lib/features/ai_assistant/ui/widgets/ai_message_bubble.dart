@@ -10,7 +10,7 @@ import 'package:nebula_flutter/features/ai_assistant/ui/widgets/latex_protect.da
 
 /// AI 消息气泡（左对齐，Markdown 渲染）。纯展示组件，不含动画逻辑；
 /// 生成态光标由 [GeneratingMarkdownBody] 独立持有。
-class AiMessageBubble extends StatelessWidget {
+class AiMessageBubble extends StatefulWidget {
   final String content;
   final bool isGenerating;
   final bool showActions;
@@ -25,6 +25,19 @@ class AiMessageBubble extends StatelessWidget {
     this.roleIcon = '🤖',
     this.onRegenerate,
   });
+
+  @override
+  State<AiMessageBubble> createState() => _AiMessageBubbleState();
+}
+
+class _AiMessageBubbleState extends State<AiMessageBubble> {
+  /// 非生成态 MarkdownBody 缓存（PERF-03）：
+  /// content + theme 未变时复用同一实例——Flutter element reconciliation
+  /// 对 identical widget 实例跳过子树重建，避免历史消息在 state 切换
+  /// （AiGenerating↔AiReady）时被反复全量 Markdown 解析。
+  MarkdownBody? _cachedBody;
+  String? _cachedContent;
+  ThemeData? _cachedTheme;
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +61,7 @@ class AiMessageBubble extends StatelessWidget {
               glowOpacity: 0.4,
               glowBlur: 16,
               glowSpread: 0,
-              initials: roleIcon,
+              initials: widget.roleIcon,
               textStyle: const TextStyle(fontSize: 14),
             ),
           ),
@@ -93,7 +106,7 @@ class AiMessageBubble extends StatelessWidget {
                       ),
                     ),
                   _messageContent(theme, scheme, isDark, auroraColors),
-                  if (showActions) ...[
+                  if (widget.showActions) ...[
                     AppSpacing.gapXs,
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
@@ -106,19 +119,20 @@ class AiMessageBubble extends StatelessWidget {
                               ? (auroraColors?.onDeep ?? scheme.onSurfaceVariant)
                               : scheme.onSurfaceVariant,
                           onTap: () {
-                            Clipboard.setData(ClipboardData(text: content));
+                            Clipboard.setData(
+                                ClipboardData(text: widget.content));
                             HapticFeedback.lightImpact();
                           },
                         ),
                         AppSpacing.gapXs,
-                        if (onRegenerate != null)
+                        if (widget.onRegenerate != null)
                           _ActionButton(
                             icon: Icons.refresh,
                             label: '重新生成',
                             color: isDark
                                 ? (auroraColors?.onDeep ?? scheme.onSurfaceVariant)
                                 : scheme.onSurfaceVariant,
-                            onTap: onRegenerate!,
+                            onTap: widget.onRegenerate!,
                           ),
                       ],
                     ),
@@ -134,6 +148,10 @@ class AiMessageBubble extends StatelessWidget {
 
   /// 消息正文：生成态用 [GeneratingMarkdownBody]（自带光标动画），
   /// 否则用纯 [MarkdownBody]。styleSheet 在此集中构建，两分支共用。
+  ///
+  /// PERF-03：非生成态复用缓存的 [MarkdownBody] 实例（content + theme 未变时），
+  /// 跳过整棵 Markdown 子树的 rebuild/re-parse——历史消息不再随 state 切换
+  /// （生成开始/结束）反复全量解析。
   Widget _messageContent(
     ThemeData theme,
     ColorScheme scheme,
@@ -163,18 +181,26 @@ class AiMessageBubble extends StatelessWidget {
     );
 
     // 方案 B：渲染前保护 LaTeX 反斜杠，避免 `\frac` 被 markdown 转义吃成乱码。
-    final safeContent = protectLatex(content);
-    if (isGenerating) {
+    final safeContent = protectLatex(widget.content);
+    if (widget.isGenerating) {
       return GeneratingMarkdownBody(
         content: safeContent,
         styleSheet: styleSheet,
       );
     }
-    return MarkdownBody(
-      selectable: true,
-      data: safeContent,
-      styleSheet: styleSheet,
-    );
+    // 缓存命中条件：同 content + 同 theme（theme 含 dark/aurora 派生，变化即失效）。
+    if (_cachedBody == null ||
+        _cachedContent != safeContent ||
+        _cachedTheme != theme) {
+      _cachedBody = MarkdownBody(
+        selectable: true,
+        data: safeContent,
+        styleSheet: styleSheet,
+      );
+      _cachedContent = safeContent;
+      _cachedTheme = theme;
+    }
+    return _cachedBody!;
   }
 }
 

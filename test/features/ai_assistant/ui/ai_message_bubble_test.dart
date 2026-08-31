@@ -30,6 +30,44 @@ void main() {
     expect(find.byType(GeneratingMarkdownBody), findsNothing);
   });
 
+  testWidgets('PERF-03 content 未变时 MarkdownBody 实例复用（不 re-parse）',
+      (tester) async {
+    await tester.pumpWidget(
+      _wrap(const AiMessageBubble(content: '稳定的历史消息', isGenerating: false)),
+    );
+    await tester.pumpAndSettle();
+
+    final first = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+
+    // 父级 rebuild（同 content、同 theme）——如生成态切换触发整页 rebuild。
+    await tester.pumpWidget(
+      _wrap(const AiMessageBubble(content: '稳定的历史消息', isGenerating: false)),
+    );
+    await tester.pumpAndSettle();
+
+    final second = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+    expect(identical(first, second), isTrue,
+        reason: 'content 未变应复用同一 MarkdownBody 实例，跳过全量重解析');
+  });
+
+  testWidgets('PERF-03 content 变化时 MarkdownBody 实例重建', (tester) async {
+    await tester.pumpWidget(
+      _wrap(const AiMessageBubble(content: '旧内容', isGenerating: false)),
+    );
+    await tester.pumpAndSettle();
+
+    final first = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+
+    await tester.pumpWidget(
+      _wrap(const AiMessageBubble(content: '新内容', isGenerating: false)),
+    );
+    await tester.pumpAndSettle();
+
+    final second = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+    expect(identical(first, second), isFalse,
+        reason: 'content 变化应重建 MarkdownBody（重新解析新文本）');
+  });
+
   testWidgets('生成态 应 挂载 GeneratingMarkdownBody 并渲染思考中指示器',
       (tester) async {
     await tester.pumpWidget(
