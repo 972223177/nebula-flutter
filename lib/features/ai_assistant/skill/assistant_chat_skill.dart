@@ -136,9 +136,12 @@ final class AssistantChatSkill implements Skill {
       // 每 chunk/每轮检查 ctx.cancel（stopGeneration 语义）。工具调用轮无 token。
       // 传入 ctx.tracer 使 ReAct 的 react.turn/tool_call/max_turns 埋点经
       // SkillContext.tracer（与 Executor 同源），而非 AssistantService 私有 tracer。
+      // 传入 persona：把人格 systemPrompt 桥接进 ReAct 消息（槽 0），
+      // 使内置人格说话方式在工具管线中同样生效。
       final buffer = StringBuffer();
       await for (final chunk in service.processMessageStream(
         query,
+        persona: persona,
         cancelToken: ctx.cancel,
         reactTracer: ctx.tracer,
       )) {

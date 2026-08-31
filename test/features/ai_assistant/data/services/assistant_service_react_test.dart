@@ -26,6 +26,7 @@ import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/tool_definition.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/character_role.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_service.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
 import 'package:nebula_flutter/generated/nebula/external/external_service.pb.dart';
@@ -222,6 +223,53 @@ void main() {
     );
     // 历史 assistant「好的，你喜欢猫」应注入。
     expect(assistantMsgs.map((m) => m.content), contains('好的，你喜欢猫'));
+  });
+
+  // 人格桥接（2026-08-31）：ReAct 装配后 persona.systemPrompt 必须注入 system 槽 0，
+  // 使内置人格说话方式在工具管线中生效（此前 ReAct 路径 systemPrompt:''，人格丢失）。
+  test('ReAct 应注入 persona systemPrompt（人格桥接，槽 0）', () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval: ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter(const []);
+    final runtime = _MessageRecordingRuntime([
+      Stream<String>.fromIterable(['你好']),
+    ]);
+    const persona = AssistantPersona(
+      id: 'builtin_default',
+      userId: '0',
+      name: '默认',
+      description: '友好、乐于助人的聊天伙伴',
+      systemPrompt: '你是一个友好、乐于助人的聊天伙伴。',
+      avatarEmoji: '🤖',
+      isBuiltin: true,
+      createdAt: 0,
+      maxTokens: 2048,
+    );
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _AllSelector(),
+      llmRuntime: runtime,
+    );
+
+    await service.processMessage('你好', persona: persona);
+    final firstTurn = runtime.messageLogs[0];
+    final systemMsgs = firstTurn.where((m) => m.role == 'system').toList();
+    // 槽 0 = persona systemPrompt（人设 + 边界），工具定义在 persona 之后。
+    expect(systemMsgs, isNotEmpty, reason: 'ReAct 应注入 persona system 消息');
+    expect(systemMsgs.first.content, contains('友好、乐于助人的聊天伙伴'),
+        reason: 'persona.systemPrompt 应桥接进 ReAct system 槽 0');
+    expect(systemMsgs.first.content, contains('【人设】'),
+        reason: '应经 buildSystemPrompt 组装（人设 + 边界）');
   });
 
   // 2026-08-15 上下文压缩回归：历史 token 超 recentBudget 时应被预算裁剪。
@@ -1637,6 +1685,11 @@ class _ParamHintFailingRepo extends ExternalQueryRepository {
 
 // ---- 最小依赖 Fake（processMessage 不触碰这些依赖，仅需构造注入） ----
 class _CtxBuilder implements LlmContextBuilder {
+  /// 真实实现 systemPrompt 组装，供 persona 桥接测试断言注入内容。
+  @override
+  String buildSystemPrompt(CharacterRole character) =>
+      '【人设】${character.systemPrompt}\n\n【边界】能力声明';
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

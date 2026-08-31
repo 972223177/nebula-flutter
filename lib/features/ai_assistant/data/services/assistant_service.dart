@@ -363,6 +363,7 @@ class AssistantService {
   /// [llmRuntime] 任一为 null 时抛 [StateError]（ReAct 未装配）。
   Stream<String> processMessageStream(
     String userQuery, {
+    AssistantPersona? persona,
     CancellationToken? cancelToken,
     AgentTracer? reactTracer,
   }) async* {
@@ -419,6 +420,14 @@ class AssistantService {
         .where((m) => m.role != AssistantMessageRole.system)
         .toList();
     final messages = <ChatMessage>[
+      // PERF/人格桥接：persona 系统提示固定为槽 0（每轮只注入一次，不随工具
+      // 更新），使内置人格（默认友好/高冷/毒舌…）的说话方式在 ReAct 装配后
+      // 仍然生效——此前 ReAct 路径 systemPrompt: ''，人格完全丢失。
+      if (persona != null)
+        ChatMessage(
+          role: 'system',
+          content: contextBuilder.buildSystemPrompt(_toCharacterRole(persona)),
+        ),
       for (final m in historyToInject)
         ChatMessage(
           role: m.role == AssistantMessageRole.user ? 'user' : 'assistant',
@@ -428,7 +437,8 @@ class AssistantService {
     ];
 
     // system 消息只注入一次，后续轮更新（移除旧的后插入新的），避免重复。
-    const systemSlotIndex = 0;
+    // 槽 0 已被 persona 占用时（persona != null），工具定义从槽 1 起。
+    final systemSlotIndex = persona != null ? 1 : 0;
 
     var lastFailureMessage = '';
     var convergedByFailure = false;
@@ -709,12 +719,14 @@ class AssistantService {
   /// 为完整文本。工具调用轮无 token，仅收敛文本被聚合。
   Future<String> processMessage(
     String userQuery, {
+    AssistantPersona? persona,
     CancellationToken? cancelToken,
     AgentTracer? reactTracer,
   }) async {
     final buffer = StringBuffer();
     await for (final chunk in processMessageStream(
       userQuery,
+      persona: persona,
       cancelToken: cancelToken,
       reactTracer: reactTracer,
     )) {
