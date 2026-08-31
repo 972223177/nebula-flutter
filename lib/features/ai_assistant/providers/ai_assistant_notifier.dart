@@ -35,12 +35,6 @@ import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart'
     show ModelInfo;
-import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart'
-    show ModelScanDone, ModelScanScanning, ModelScanState, ScannedModel, modelScanNotifierProvider;
-import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart'
-    show ModelLoadException;
-import 'package:nebula_flutter/features/model_management/providers/model_provider.dart'
-    show ModelProviderReady, modelProviderProvider;
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
@@ -48,6 +42,8 @@ import 'package:nebula_flutter/core/services/llm/external/external_query_reposit
     show ExternalServiceGateway, externalServiceRepositoryProvider;
 import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_service.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/assistant_model_loader.dart'
+    show AssistantModelLoader, LlmReadyResult;
 import 'package:nebula_flutter/features/ai_assistant/skill/assistant_chat_skill.dart';
 import 'package:nebula_flutter/features/ai/skill/reply_skill.dart';
 import 'package:nebula_flutter/features/ai/skill/search_history_skill.dart';
@@ -81,25 +77,6 @@ final aiAssistantNotifierProvider =
   AIAssistantNotifier.new,
 );
 
-/// 推理就绪失败原因（本地装载流程的内部信号，非 UI 状态）。
-///
-/// 本地推理在真正装载 chat 模型前按原因分级；云端推理天然就绪（不入失败路径）。
-/// 仅 [AIAssistantNotifier] 内部使用——[._tryAutoLoadChatModel] 返回以区分原因，
-/// 经 [._modelErrorState] 映射为 [AiError] + [AiErrorGuide]；**不暴露给业务层**
-/// （业务层只消费 [AiChatState]，用 `state is AiError` 判定就绪成败）。
-/// - [success] → 就绪，可继续（进入 chat 态或发送消息）；
-/// - [noDefaultModel] / [notDownloaded] → 引导去「设置 → 模型设置」配置/下载；
-/// - [insufficientMemory] → 引导清理运存腾出空间；
-/// - [scanFailed] / [loadError] → 通用错误（含重试）。
-enum LlmReadyResult {
-  success,
-  noDefaultModel,
-  notDownloaded,
-  insufficientMemory,
-  scanFailed,
-  loadError,
-}
-
 /// 部分流式文本 Provider（H2 review 修复）定义在 [aiAssistantPartialTextProvider]。
 class AIAssistantNotifier extends Notifier<AiChatState> {
   // 依赖（scopedBuild 内构造）
@@ -123,6 +100,9 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   /// 供 local runtime（LlamadartRuntime）按需装载/幂等复用。
   /// null 时 local runtime 依赖「chat 槽已就绪」幂等短路（B 兜底）。
   ModelInfo? _chatModel;
+
+  /// 本地 chat 模型装载器（拆出自本 Notifier，纯装载逻辑，架构优化）。
+  late AssistantModelLoader _modelLoader;
 
   static final _log = const AiSmartReplyLog('AIAssistantNotifier');
 
@@ -265,6 +245,16 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         reactSelectorGetter: () => ref.read(toolSelectorProvider),
         reactRuntimeLoader: () => ref.read(activeLlmRuntimeProvider.future),
         reactAdapterLoader: () => ref.read(llmToolAdapterProvider.future),
+      );
+      _modelLoader = AssistantModelLoader(
+        ref: ref,
+        modelManager: _modelManager,
+        onChatModelLoaded: (model) {
+          // 修复「local 模式发消息不推理」：记录 chatModel 并重建 AgentHub，
+          // 使 SkillContext.ensureReady 拿到非空 chatModel（懒装载晚于 hub 首建）。
+          _chatModel = model;
+          _rebuildAgentHub();
+        },
       );
 
       // 7.5c：构造 AgentHub（唯一编排入口，D-01）
@@ -676,16 +666,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
 
   /// 页面进入后异步懒加载默认 chat 模型（fire-and-forget，页面进入不阻塞）。
   ///
-  /// 核心逻辑委托给 [_tryAutoLoadChatModel]。`unawaited` 调度后台跑，_seedAndInit
-  /// 不阻塞。当前进入初始化已由 [_ensureModelReady] 同步加载（带过渡页），此方法
-  /// 仅作为 sendMessage / regenerate 的兜底预加载保留。
-  ///
-  /// Phase 10 优化 + 决策 3：云端推理跳过本地模型装载（[._tryAutoLoadChatModel]
-  /// 内置守卫），经统一语义 [isCloudRuntime] 判定（见 cloud_semantics.dart）。
-  Future<void> _ensureChatLoaded() async {
-    if (await isCloudRuntime(ref)) return;
-    await _tryAutoLoadChatModel();
-  }
+  /// 委托 [_modelLoader.ensureChatLoaded]（云端跳过装载守卫内置）。`unawaited`
+  /// 调度后台跑，_seedAndInit 不阻塞。当前进入初始化已由 [_ensureModelReady]
+  /// 同步加载（带过渡页），此方法仅作为 sendMessage / regenerate 的兜底预加载保留。
+  Future<void> _ensureChatLoaded() => _modelLoader.ensureChatLoaded();
 
   /// 进入初始化统一入口：确保推理就绪（带加载过渡页 + 按原因引导）。
   ///
@@ -711,7 +695,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     if (!_disposed) {
       state = const AiModelLoading('正在装载模型...');
     }
-    final result = await _tryAutoLoadChatModel();
+    final result = await _modelLoader.tryAutoLoadChatModel();
     if (_disposed) return;
     if (result != LlmReadyResult.success) {
       state = _modelErrorState(result);
@@ -752,124 +736,6 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
           ),
       guide: guide,
     );
-  }
-
-  /// P0+P1 核心：尝试自动加载默认 chat 模型到 ModelManager。
-  ///
-  /// 返回 [ChatModelLoadResult] 区分失败原因，供调用方按场景引导：
-  /// - [LlmReadyResult.noDefaultModel]：未配置默认模型 → 引导去设置；
-  /// - [LlmReadyResult.notDownloaded]：已配置但未下载 → 引导去下载；
-  /// - [LlmReadyResult.insufficientMemory]：运存不足 → 引导清理运存；
-  /// - [LlmReadyResult.scanFailed] / [LlmReadyResult.loadError]：通用错误。
-  ///
-  /// 调用方：
-  ///   1) [_ensureChatLoaded] 后台预加载（fire-and-forget，页面进入时跑）
-  ///   2) [_ensureModelReady] 进入初始化同步加载（过渡 + 按原因引导）
-  ///   3) sendMessage 早退分支（await，失败才设 AiError）
-  ///
-  /// 流程（P1 修 scan 时序 bug — 之前 is ModelScanIdle 触发后不重检，下次 check 时
-  /// 还在 ModelScanScanning 导致静默 fail）：
-  /// 1. 等 modelScanNotifier 完成：Idle 触发 scan；Scannning await notifier.future；
-  ///    Done 直接用。重检保证 await 完后才进行下一步
-  /// 2. 取 ModelProviderReady.defaultModelId（用户已设的默认）
-  /// 3. 在 ModelScanDone.models 匹配（必须非 embedding）
-  /// 4. 构造 ModelInfo(id=scanned.id) 让 storage 解析到 models/{id}.gguf（真实本地文件）
-  /// 5. 经 LocalLlmResourceManager.ensureChatLoaded 加载（槽位互斥 + 幂等复用）
-  Future<LlmReadyResult> _tryAutoLoadChatModel() async {
-    final mgr = ref.read(modelManagerProvider);
-    if (mgr.isReady) return LlmReadyResult.success;
-    try {
-      // 1. 等 scan 完成（Idle/Scannning/Done 三态安全处理 — P1 修复时序 bug）
-      // 注意：ModelScanNotifier extends Notifier（非 AsyncNotifier），无 .future getter；
-      // 用 ref.listenManual + Completer 等 state 变 ModelScanDone
-      final scanNotifier = ref.read(modelScanNotifierProvider.notifier);
-      final currentScan = ref.read(modelScanNotifierProvider);
-      if (currentScan is! ModelScanDone) {
-        if (currentScan is ModelScanScanning) {
-          // 已有 scan 在跑，等它完成（避免并发 scan 重置 state）。
-          // **超时兜底（根治「重试卡 AiRestoring」）**：ref.listen 默认
-          // fireImmediately=false，存在竞态——listener 注册前 scan 已完成
-          // （状态已变 Done）时，listener 收不到 Done，Completer 永不 complete，
-          // await 永久挂起，_seedAndInit 链卡死 AiRestoring。加 5s 超时降级
-          // 为 scanFailed（由上层转 AiError 暴露重试入口），杜绝无界等待。
-          final c = Completer<void>();
-          ref.listen<ModelScanState>(
-            modelScanNotifierProvider,
-            (_, next) {
-              if (next is ModelScanDone && !c.isCompleted) c.complete();
-            },
-            fireImmediately: false,
-          );
-          await c.future.timeout(
-            const Duration(seconds: 5),
-            onTimeout: () {
-              _log.warning('_tryAutoLoadChatModel: 等待 scan 完成超时（5s），降级 scanFailed');
-            },
-          );
-        } else {
-          // ModelScanIdle（或被并发重置的中间态）→ 触发 scan
-          await scanNotifier.scan();
-        }
-        if (ref.read(modelScanNotifierProvider) is! ModelScanDone) {
-          _log.warning('_tryAutoLoadChatModel: scan 未达 Done');
-          return LlmReadyResult.scanFailed;
-        }
-      }
-      final scanState = ref.read(modelScanNotifierProvider) as ModelScanDone;
-
-      // 2. 取默认模型 id
-      final mpState = ref.read(modelProviderProvider);
-      if (mpState is! ModelProviderReady || mpState.defaultModelId == null) {
-        _log.warning('_tryAutoLoadChatModel: ModelProvider 未 Ready 或无默认');
-        return LlmReadyResult.noDefaultModel;
-      }
-      final defaultId = mpState.defaultModelId!;
-
-      // 3. 匹配 ScannedModel（必须非 embedding）
-      ScannedModel? match;
-      for (final s in scanState.models) {
-        if (s.id == defaultId && !s.isEmbedding) {
-          match = s;
-          break;
-        }
-      }
-      if (match == null) {
-        _log.warning(
-          '_tryAutoLoadChatModel: 默认模型 $defaultId 未在扫描结果中找到'
-          '（可能未下载；请到「设置 → 模型设置」下载）',
-        );
-        return LlmReadyResult.notDownloaded;
-      }
-
-      // 4. 构造 ModelInfo（id = scanned.id，让 storage 解析到 models/{id}.gguf）
-      final model = ModelInfo(
-        id: match.id,
-        name: match.fileName.replaceAll('.gguf', ''),
-        sizeBytes: match.sizeBytes,
-        quant: match.quant ?? 'unknown',
-        url: '',
-        isEmbedding: false,
-      );
-      _log.info('懒加载 chat 模型: id=${model.id} file=${match.fileName}');
-      await ref.read(localLlmResourceManagerProvider).ensureChatLoaded(model);
-      if (_modelManager.isReady) {
-        // 修复「local 模式发消息不推理」：记录 chatModel 并重建 AgentHub，
-        // 使 SkillContext.ensureReady 拿到非空 chatModel（懒装载晚于 hub 首建）。
-        _chatModel = model;
-        _rebuildAgentHub();
-        return LlmReadyResult.success;
-      }
-      return LlmReadyResult.loadError;
-    } catch (e, st) {
-      // 区分运存不足（ModelManager.load 预检拒绝，抛 ModelLoadException 含"内存不足"）
-      // 与其他加载错误，给不同引导。
-      if (e is ModelLoadException && e.message.contains('内存不足')) {
-        _log.warning('_tryAutoLoadChatModel: 运存不足: $e');
-        return LlmReadyResult.insufficientMemory;
-      }
-      _log.warning('_tryAutoLoadChatModel failed: $e\n$st');
-      return LlmReadyResult.loadError;
-    }
   }
 
   // --- 内部推理流程（7.5c：经 AgentHub 编排） ---
