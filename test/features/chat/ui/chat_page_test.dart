@@ -17,10 +17,12 @@ import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
 import 'package:nebula_flutter/features/ai/ui/smart_reply_panel.dart';
 import 'package:nebula_flutter/core/widgets/nebula_chat_banner.dart';
+import 'package:nebula_flutter/core/widgets/entrance.dart';
 import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
 import 'package:nebula_flutter/features/chat/ui/chat_input_bar.dart';
 import 'package:nebula_flutter/features/chat/ui/chat_page.dart';
+import 'package:nebula_flutter/features/chat/ui/message_bubble.dart';
 import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
@@ -417,4 +419,44 @@ void main() {
         reason: '滚动到顶部应触发 ChatNotifier.loadMore');
     await tester.pumpAndSettle();
   });
+
+  testWidgets('PERF-08 消息入场：首次渲染每条消息都包 Entrance 动画',
+      (tester) async {
+    final notifier = FakeChatNotifierPaging(
+      _kConvId,
+      ChatLoaded(
+        conversationId: _kConvId,
+        displayTitle: '测试会话',
+        messages: _fakeMessages(3),
+        currentUserId: 1,
+      ),
+    );
+    final (container, widget) = _build(
+      const SmartReplyUnavailable(null),
+      chatNotifierFactory: () => notifier,
+    );
+    await tester.pumpWidget(widget);
+    // 首帧滚底 postFrame + 入场动画，分帧冲刷。
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    // 每条消息首次入场都应包 Entrance（PERF-08 核心防护：只有新消息播放动画）。
+    final entranceCount = tester
+        .widgetList<Entrance>(find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Entrance),
+        ))
+        .length;
+    // 消息 0/1/2 均在（reverse 列表顶部可见 3 条短消息）。
+    final bubbleCount = tester
+        .widgetList<MessageBubble>(find.byType(MessageBubble))
+        .length;
+    expect(bubbleCount, 3, reason: '3 条消息都应渲染');
+    expect(entranceCount, bubbleCount,
+        reason: '首次入场每条消息都应包 Entrance（含滑入动画）');
+    await tester.pumpAndSettle();
+  });
 }
+
+

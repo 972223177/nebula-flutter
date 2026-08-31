@@ -3,15 +3,18 @@ import 'package:flutter/services.dart';
 
 import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
-import 'package:nebula_flutter/core/theme/app_motion.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
-import 'package:nebula_flutter/core/widgets/entrance.dart';
 import 'package:nebula_flutter/core/widgets/nebula_sheet.dart';
 import 'package:nebula_flutter/core/widgets/top_notification.dart';
 import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/ui/message_status_icon.dart';
 
 /// 消息气泡组件。
+///
+/// PERF-08：滚动重建重放动画防护——[Entrance] 在 item 滚出 cacheExtent 再
+/// 滚回时会重新 initState 播放入场动画（快速滚动聊天记录连续触发动画是 jank
+/// 源）。由调用方（[ChatPage]）用「已入场集合」决定是否包 [Entrance]：仅新增
+/// 消息首次入场播放，滚动重建直接渲染本组件。
 class MessageBubble extends StatelessWidget {
   final MessageModel message;
   final bool isMine;
@@ -48,13 +51,9 @@ class MessageBubble extends StatelessWidget {
     // 改用容器相对值后：① 键盘弹起/旋转不再触发 MediaQuery 依赖重建；
     // ② 分屏/窄容器下自适应（性能审查 U3）。
     // 入场微交互（plan）：自己发出 scale 0.8→1 + fadeIn；收到消息
-    // slideY(0,1)→0 + fadeIn。基于 Entrance 的 Ticker，依赖调用方
-    // ValueKey(message.localId) 仅新消息播放一次。
-    return Entrance(
-      scaleBegin: isMine ? 0.8 : 1,
-      slideBegin: isMine ? null : const Offset(0, 1),
-      duration: isMine ? AppMotion.medium : const Duration(milliseconds: 300),
-      child: LayoutBuilder(
+    // slideY(0,1)→0 + fadeIn。Entrance 由调用方（ChatPage）按「已入场集合」
+    // 决定是否包裹（PERF-08：滚动重建不重放动画）。
+    return LayoutBuilder(
         builder: (_, constraints) {
         final maxBubbleWidth = constraints.maxWidth * 0.75;
         return Padding(
@@ -144,7 +143,6 @@ class MessageBubble extends StatelessWidget {
           ),
         );
         },
-      ),
     );
   }
 

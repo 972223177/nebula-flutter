@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/theme/app_motion.dart';
 import 'package:nebula_flutter/core/widgets/empty_state.dart';
+import 'package:nebula_flutter/core/widgets/entrance.dart';
 import 'package:nebula_flutter/core/widgets/nebula_dialog.dart';
 import 'package:nebula_flutter/core/widgets/nebula_app_bar.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
@@ -40,6 +42,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
   final ScrollController _scrollController = ScrollController();
   String? _previousError;
   bool _hasInitialScrolled = false;
+
+  /// 已播放入场动画的消息 localId（PERF-08）：ListView 滚动时 item 滚出
+  /// cacheExtent 销毁、滚回重建，[Entrance] 会重新播放 300ms 动画——快速
+  /// 滚动聊天记录时连续触发动画是 jank 源。仅**新增**消息首次入场播放，
+  /// 滚动重建（id 已在集合内）直接渲染无动画。
+  final Set<String> _enteredMessageIds = {};
 
   /// 缓存 SmartReply notifier 引用，供 dispose 安全调用。
   ///
@@ -348,16 +356,30 @@ class _ChatPageState extends ConsumerState<ChatPage>
                       );
                     }
                     final msg = chat.messages[index];
-                    return MessageBubble(
+                    final isMine = msg.senderUid == currentUserId;
+                    final bubble = MessageBubble(
                       key: ValueKey(msg.localId),
                       message: msg,
-                      isMine: msg.senderUid == currentUserId,
+                      isMine: isMine,
                       onRetry: msg.status == MessageStatus.failed
                           ? () => ref
                                 .read(chatNotifierProvider(convId).notifier)
                                 .retryMessage(msg.localId)
                           : null,
                     );
+                    // PERF-08：仅新增消息首次入场播放动画；滚动重建直接渲染。
+                    if (_enteredMessageIds.add(msg.localId)) {
+                      return Entrance(
+                        key: ValueKey(msg.localId),
+                        scaleBegin: isMine ? 0.8 : 1,
+                        slideBegin: isMine ? null : const Offset(0, 1),
+                        duration: isMine
+                            ? AppMotion.medium
+                            : const Duration(milliseconds: 300),
+                        child: bubble,
+                      );
+                    }
+                    return bubble;
                   },
                 ),
               ),
