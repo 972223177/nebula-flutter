@@ -246,4 +246,48 @@ void main() {
       expect(g, contains('"\\"web_search\\""'));
     });
   });
+
+  group('PERF-02 GBNF LRU 缓存', () {
+    test('相同结构不同实例应 命中缓存返回一致文法', () {
+      // 同一 Skill 高频调用时，SchemaNode 每次可能是新实例（相同结构）。
+      // key = jsonEncode(schema.toJsonSchema()) 结构哈希 → 命中缓存，
+      // 避免重复生成。验证：两个结构相同、实例不同的 schema 产出一致。
+      const a = SchemaObject(
+        properties: {'x': SchemaField(SchemaString(), required: true)},
+        required: ['x'],
+      );
+      const b = SchemaObject(
+        properties: {'x': SchemaField(SchemaString(), required: true)},
+        required: ['x'],
+      );
+      expect(
+        SchemaToGrammar.toGBNF(a),
+        equals(SchemaToGrammar.toGBNF(b)),
+        reason: '相同结构应命中缓存，产出完全一致的文法串',
+      );
+    });
+
+    test('不同结构应 不串扰缓存', () {
+      const obj = SchemaObject(
+        properties: {'x': SchemaField(SchemaString(), required: true)},
+        required: ['x'],
+      );
+      const enm = SchemaEnum(['a', 'b']);
+      // 先缓存 obj，再生成 enm——enm 不应被 obj 缓存影响（key 不同）。
+      final objG = SchemaToGrammar.toGBNF(obj);
+      final enmG = SchemaToGrammar.toGBNF(enm);
+      expect(enmG, startsWith('root ::= ( "\\"a\\""'));
+      expect(enmG, isNot(equals(objG)));
+    });
+
+    test('缓存为纯计算优化 不改变语义（空对象仍生成 {} 文法）', () {
+      // 空对象 SchemaObject(properties: {}) 是合法结构 → 生成 `{ }` 文法（非空）。
+      // 缓存只加速、不改语义：两次调用（首算 + 命中）产出完全一致。
+      const schema = SchemaObject(properties: {}, required: []);
+      final first = SchemaToGrammar.toGBNF(schema);
+      final second = SchemaToGrammar.toGBNF(schema);
+      expect(first, startsWith('root ::= "{"'));
+      expect(second, equals(first), reason: '命中缓存应产出与首次计算完全一致的文法');
+    });
+  });
 }

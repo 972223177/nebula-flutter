@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:nebula_flutter/core/services/llm/schema/schema_node.dart';
 
 /// JSON Schema → GBNF 转换器（SCHEMA-03）。
@@ -58,15 +60,39 @@ class SchemaToGrammar {
   /// 之间都有合法空白，避免 `expecting newline or end`。
   static const String _spaceRule = 'space ::= | " " | "\\n"{1,2} [ \\t]{0,20}';
 
+  /// 进程内 GBNF 缓存容量（LRU）。同一 Skill 高频调用时避免重复生成——
+  /// [toGBNF] 为纯函数（输入 Schema 树 → 输出文法串），key = Schema 结构哈希。
+  static const int _cacheCapacity = 64;
+
+  /// GBNF LRU 缓存：插入序即 LRU 序（读命中时重新插入置尾，容量超限淘汰头部）。
+  static final Map<String, String> _cache = <String, String>{};
+
   /// 将 [schema] 转为 GBNF 文法串；若无法生成（空结构/未支持节点）返回空串。
   ///
   /// 始终追加自包含 [char] + [string] + [space] 规则定义，确保 `string`/`space`
   /// 引用合法（无引用时仅为休眠规则，无害）。[string] 依赖 [char] 作为内容
   /// 白名单，故需先定义 [char] 再定义 [string]（llama.cpp 按名称解析，顺序无关）。
+  ///
+  /// **LRU 缓存（PERF-02）**：key = `jsonEncode(schema.toJsonSchema())` 结构
+  /// 哈希——相同结构的 Schema（不同实例）共享同一文法，消除同一 Skill 高频
+  /// 调用时的重复生成。缓存读命中和插入均刷新 LRU 序；容量 [_cacheCapacity]
+  /// 超限时淘汰最久未用条目（纯计算缓存，无失效语义，schema 结构即完整指纹）。
   static String toGBNF(SchemaNode schema) {
+    final key = jsonEncode(schema.toJsonSchema());
+    final cached = _cache.remove(key);
+    if (cached != null) {
+      _cache[key] = cached; // 读命中：置尾刷新 LRU 序
+      return cached;
+    }
     final g = _generateGBNF(schema);
-    if (g.isEmpty) return '';
-    return 'root ::= $g\n$_charRule\n$_stringRule\n$_spaceRule';
+    final result = g.isEmpty ? '' : 'root ::= $g\n$_charRule\n$_stringRule\n$_spaceRule';
+    if (_cache.length >= _cacheCapacity) {
+      // 淘汰最久未用（头部 = 最早插入）。
+      final eldest = _cache.keys.first;
+      _cache.remove(eldest);
+    }
+    _cache[key] = result;
+    return result;
   }
 
   /// 递归生成节点文法片段（不含 `root ::=` 前缀）。
