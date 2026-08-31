@@ -67,7 +67,11 @@ class MessageBubble extends StatelessWidget {
             children: [
               GestureDetector(
                 onLongPress: () => _showMenu(context),
-                child: Container(
+                // PERF-09：气泡（渐变 + boxShadow blur 14-16）静态内容包
+                // RepaintBoundary——滚动聊天记录时气泡 layer 复用，不再每帧
+                // 重绘 GPU 模糊（chat 页列表滚动 jank 的主要剩余源）。
+                child: RepaintBoundary(
+                  child: Container(
                   constraints: BoxConstraints(maxWidth: maxBubbleWidth),
                   // M3: 16dp 水平 / 12dp 垂直
                   padding: const EdgeInsets.symmetric(
@@ -118,6 +122,7 @@ class MessageBubble extends StatelessWidget {
                     ),
                   ),
                 ),
+                ), // RepaintBoundary
               ),
               const SizedBox(height: AppSpacing.xs),
               Row(

@@ -50,6 +50,30 @@ void main() {
         );
       });
 
+      testWidgets('$label: 头像 glow 包 RepaintBoundary（PERF-09 静态 layer 隔离）',
+          (tester) async {
+        await tester.pumpWidget(
+          _wrap(
+            const NebulaAvatar(radius: 26, initials: 'A'),
+            themeMode: themeMode,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 头像 glow（Container + boxShadow）应被 RepaintBoundary 包裹——
+        // 列表滚动时 layer 缓存复用，不每帧重绘 GPU 模糊。
+        final glowContainer = find.descendant(
+          of: find.byType(NebulaAvatar),
+          matching: find.byType(Container),
+        );
+        final boundary = find.ancestor(
+          of: glowContainer.first,
+          matching: find.byType(RepaintBoundary),
+        );
+        expect(boundary, findsWidgets,
+            reason: 'glow 容器应位于 RepaintBoundary 内（PERF-09）');
+      });
+
       testWidgets('$label: presence 在线点颜色取自 AuroraColors.presence token', (
         tester,
       ) async {

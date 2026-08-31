@@ -75,17 +75,23 @@ class NebulaAvatar extends StatelessWidget {
       backgroundImage: imageProvider,
       child: imageProvider == null ? Text(initials ?? '?', style: textStyle) : null,
     );
-    final glowed = Container(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        boxShadow: AppElevation.glow(
-          scheme.primary,
-          opacity: glowOpacity,
-          blur: glowBlur,
-          spread: glowSpread,
+    final glowed = RepaintBoundary(
+      // PERF-09：头像 + boxShadow 静态内容包 RepaintBoundary——列表滚动时
+      // 头像 layer 缓存复用，不再每帧重绘 boxShadow 模糊（blur 14-22 是 GPU
+      // 绘制成本）。头像内容（emoji/首字母）静态，仅在真正变化时重绘；
+      // presence 在线点变化也只重绘 dot 层，不波及头像 shadow 层。
+      child: Container(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: AppElevation.glow(
+            scheme.primary,
+            opacity: glowOpacity,
+            blur: glowBlur,
+            spread: glowSpread,
+          ),
         ),
+        child: avatar,
       ),
-      child: avatar,
     );
     if (!presence) return glowed;
     return Stack(
@@ -95,7 +101,9 @@ class NebulaAvatar extends StatelessWidget {
         Positioned(
           right: radius * 0.06,
           bottom: radius * 0.06,
-          child: NebulaPresenceDot(color: dotColor, radius: radius * 0.28),
+          child: RepaintBoundary(
+            child: NebulaPresenceDot(color: dotColor, radius: radius * 0.28),
+          ),
         ),
       ],
     );
