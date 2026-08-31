@@ -8,6 +8,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_sessi
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_partial_text_provider.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/ai_assistant_page.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_input_bar.dart';
 
 /// 固定处于生成态的假 Notifier，避免引入整套推理 / 模型管理依赖。
 ///
@@ -35,6 +36,54 @@ class _FakeAiNotifier extends AIAssistantNotifier {
           ),
         ],
       );
+}
+
+/// PERF-05：可切换 state 的假 Notifier——在 [AiReady] 间追加消息（生成/完成
+/// 外事件），验证「消息追加不触发 AiInputBar 重建」（select 派生隔离）。
+class _SwitchableAiNotifier extends AIAssistantNotifier {
+  AiChatState _current = const AiReady(
+    sessionId: 's1',
+    character: AssistantPersona(
+      id: 'builtin_default',
+      userId: '0',
+      name: '默认',
+      avatarEmoji: '🤖',
+      createdAt: 0,
+    ),
+    messages: [
+      AssistantSessionMessage(
+        id: 'u1',
+        userId: '0',
+        sessionId: 's1',
+        role: AssistantMessageRole.user,
+        content: '你好',
+        createdAt: 0,
+      ),
+    ],
+  );
+
+  @override
+  AiChatState build() => _current;
+
+  /// 追加一条消息（AiReady → AiReady，input 相关 select 派生不变）。
+  void appendMessage() {
+    _current = AiReady(
+      sessionId: 's1',
+      character: (_current as AiReady).character,
+      messages: [
+        ...(_current as AiReady).messages,
+        const AssistantSessionMessage(
+          id: 'u2',
+          userId: '0',
+          sessionId: 's1',
+          role: AssistantMessageRole.assistant,
+          content: '收到',
+          createdAt: 1,
+        ),
+      ],
+    );
+    ref.invalidateSelf();
+  }
 }
 
 final _longText = '流式生成内容 ' * 200; // 超出测试视口，使列表可滚动
@@ -103,5 +152,39 @@ void main() {
 
     expect(ctl.offset, greaterThan(50.0),
         reason: '用户已上滑时不抢占其滚动位置');
+  });
+
+  testWidgets('PERF-05 AiReady 间消息追加不应重建 AiInputBar（select 派生隔离）',
+      (tester) async {
+    final container = ProviderContainer(overrides: [
+      aiAssistantNotifierProvider
+          .overrideWith(() => _SwitchableAiNotifier()),
+    ]);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(theme: AppTheme.dark, home: const AiAssistantPage()),
+      ),
+    );
+    await tester.pump();
+
+    // 初始 AiInputBar State 实例（重建后若 State 复用则输入框内容不丢）。
+    final state1 = tester.state(find.byType(AiInputBar).first);
+
+    // AiReady 间追加消息：input 相关 select 派生（非隐藏 / 非 generating）不变。
+    (container.read(aiAssistantNotifierProvider.notifier)
+            as _SwitchableAiNotifier)
+        .appendMessage();
+    await tester.pump();
+
+    // Body 正常响应：新消息渲染出来。
+    expect(find.text('收到'), findsOneWidget,
+        reason: '消息追加后列表应更新（Body 子树正常响应）');
+    // 输入区 State 复用：无重建导致的输入框 State 丢失。
+    final state2 = tester.state(find.byType(AiInputBar).first);
+    expect(identical(state1, state2), isTrue,
+        reason: 'AiReady→AiReady 消息追加不应重建输入区（select 隔离）');
   });
 }

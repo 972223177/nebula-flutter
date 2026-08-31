@@ -70,8 +70,9 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(aiAssistantNotifierProvider);
-    final notifier = ref.read(aiAssistantNotifierProvider.notifier);
+    // PERF-05：父级不再 watch 整个 AiChatState——拆成局部 Consumer 细粒度订阅。
+    // 消息追加/状态切换只重建真正依赖它的子树（Body），AppBar / InputSection
+    // 仅在其 select 派生值变化时才 rebuild，避免每次消息变化整页重建。
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final auroraColors =
@@ -87,13 +88,43 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       _followStreamingIfNeeded();
     });
 
-    final inputSection = _buildInputSection(state, notifier);
     return NebulaScaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: isDark
           ? (auroraColors?.seedDeep ?? scheme.surface)
           : scheme.surface,
-      appBar: _buildAppBar(state, notifier, isDark, auroraColors),
+      appBar: NebulaAppBar(
+        title: Text(
+          'Nebula 助手',
+          style: TextStyle(color: isDark ? auroraColors?.onDeep : null),
+        ),
+        actions: [
+          // 清空按钮：仅当「AiReady 且有消息」时显示——select 派生，消息变化
+          // 不触发本按钮 rebuild（除非显隐真变了）。
+          Consumer(
+            builder: (context, ref, _) {
+              final showClear = ref.watch(
+                aiAssistantNotifierProvider.select(
+                  (s) => s is AiReady && s.messages.isNotEmpty,
+                ),
+              );
+              if (!showClear) return const SizedBox.shrink();
+              return IconButton(
+                icon: const Icon(Icons.delete_outline),
+                tooltip: '清空聊天',
+                onPressed: () => _confirmClear(
+                  ref.read(aiAssistantNotifierProvider.notifier),
+                ),
+              );
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.tune),
+            tooltip: '选择角色',
+            onPressed: () => _showCharacterPicker(),
+          ),
+        ],
+      ),
       body: Column(
         children: [
           if (isDark && auroraColors != null)
@@ -104,38 +135,54 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
                 gradient: auroraColors.auroraGradient,
               ),
             ),
-          Expanded(child: _buildBody(state)),
-          ?inputSection,
+          // Body：唯一全量 watch state 的子树（消息列表 / 状态分支都依赖）。
+          Expanded(
+            child: Consumer(
+              builder: (context, ref, _) {
+                final state = ref.watch(aiAssistantNotifierProvider);
+                return _buildBody(state);
+              },
+            ),
+          ),
+          // 输入区：select 派生（隐藏态 / generating）——AiReady↔AiReady 消息
+          // 追加时 select 值不变，本子树不 rebuild。
+          Consumer(
+            builder: (context, ref, _) {
+              final hidden = ref.watch(
+                aiAssistantNotifierProvider.select(
+                  (s) => s is AiModelLoading || s is AiError,
+                ),
+              );
+              if (hidden) return const SizedBox.shrink();
+              final isGenerating = ref.watch(
+                aiAssistantNotifierProvider.select(
+                  (s) => s is AiGenerating,
+                ),
+              );
+              final notifier =
+                  ref.read(aiAssistantNotifierProvider.notifier);
+              return SafeArea(
+                top: false,
+                child: AiInputBar(
+                  disabled: isGenerating,
+                  onSend: (text) async {
+                    try {
+                      await notifier.sendMessage(text);
+                      _scrollToBottom();
+                    } on Object catch (e) {
+                      TopNotification.showError('发送失败: $e');
+                    }
+                  },
+                  onStop:
+                      isGenerating ? () => notifier.stopGeneration() : null,
+                ),
+              );
+            },
+          ),
         ],
       ),
     );
   }
-
-  PreferredSizeWidget _buildAppBar(
-    AiChatState state,
-    AIAssistantNotifier notifier,
-    bool isDark,
-    AuroraColors? auroraColors,
-  ) =>
-      NebulaAppBar(
-        title: Text(
-          'Nebula 助手',
-          style: TextStyle(color: isDark ? auroraColors?.onDeep : null),
-        ),
-        actions: [
-          if (state is AiReady && state.messages.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.delete_outline),
-              tooltip: '清空聊天',
-              onPressed: () => _confirmClear(notifier),
-            ),
-          IconButton(
-            icon: const Icon(Icons.tune),
-            tooltip: '选择角色',
-            onPressed: () => _showCharacterPicker(),
-          ),
-        ],
-      );
 
   Widget _buildBody(AiChatState state) {
     final isLoading = state is AiModelLoading || state is AiRestoring;
@@ -188,25 +235,6 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
         ],
       AiErrorGuide.none => const [],
     };
-  }
-
-  Widget? _buildInputSection(AiChatState state, AIAssistantNotifier notifier) {
-    if (state is AiModelLoading || state is AiError) return null;
-    return SafeArea(
-      top: false,
-      child: AiInputBar(
-        disabled: state is AiGenerating,
-        onSend: (text) async {
-          try {
-            await notifier.sendMessage(text);
-            _scrollToBottom();
-          } on Object catch (e) {
-            TopNotification.showError('发送失败: $e');
-          }
-        },
-        onStop: state is AiGenerating ? () => notifier.stopGeneration() : null,
-      ),
-    );
   }
 
   /// 欢迎态：角色 emoji + 标题 + 推荐问题 chip 列表。
