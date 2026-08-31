@@ -165,7 +165,6 @@ const AssistantPersona _persona = AssistantPersona(
 
 AssistantService _buildService({
   RagRetriever? retriever,
-  ExternalServiceGateway? external,
   AssistantSessionStore? repo,
   ContextWindowManager? cwm,
 }) {
@@ -176,9 +175,6 @@ AssistantService _buildService({
     contextBuilder: const LlmContextBuilder(),
     retriever: retriever ?? FakeRagRetriever(),
     memoryStore: memory,
-    modelManager: FakeLlmModelController(),
-    sessionRepo: repo_,
-    externalRepo: external ?? FakeExternalServiceRepository(),
     contextWindowManager: cwm,
   );
 }

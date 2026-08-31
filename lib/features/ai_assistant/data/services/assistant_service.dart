@@ -12,7 +12,6 @@ import 'package:nebula_flutter/core/services/llm/function_calling/nebula_tool_pr
 import 'package:nebula_flutter/core/services/llm/function_calling/tool_selector.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/function_calling/tool_definition.dart';
-import 'package:nebula_flutter/core/services/llm/runtime/llm_model_controller.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/rag/context_window_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
@@ -22,7 +21,6 @@ import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memo
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/character_role.dart';
-import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_conversation_store.dart';
 
@@ -61,9 +59,6 @@ class AssistantService {
     required this.contextBuilder,
     required this.retriever,
     required this.memoryStore,
-    required this.modelManager,
-    required this.sessionRepo,
-    required this.externalRepo,
     ContextWindowManager? contextWindowManager,
     this.hardCapTokens = 4096,
     // Phase 10 ReAct 依赖（可选注入，默认 null → processMessage 不可用；
@@ -108,15 +103,6 @@ class AssistantService {
 
   /// 对话存储：消息落盘 + 意图状态槽（延续意图复用核心，拆自本服务）。
   final AssistantConversationStore conversation;
-
-  /// 推理引擎（流式生成由调用方驱动，本服务只负责构造上下文）。
-  final LlmModelController modelManager;
-
-  /// 会话持久化（落盘 SSOT）。
-  final AssistantSessionStore sessionRepo;
-
-  /// 外部服务（天气 / 搜索 Agent 工具后端）。
-  final ExternalServiceGateway externalRepo;
 
   /// 无状态分层预算装配器。
   final ContextWindowManager contextWindow;

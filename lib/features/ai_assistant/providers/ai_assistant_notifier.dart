@@ -38,8 +38,6 @@ import 'package:nebula_flutter/features/model_management/data/models/model_info.
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
-import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart'
-    show ExternalServiceGateway, externalServiceRepositoryProvider;
 import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_service.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/assistant_model_loader.dart'
@@ -88,7 +86,6 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   late ContextCompressor _compressor;
   late ModelManager _modelManager;
   late LlmContextBuilder _contextBuilder;
-  late ExternalServiceGateway _externalService;
   late   AgentTracer _tracer;
   AgentHub? _agentHub;
 
@@ -147,7 +144,6 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     // scopedBuild 逻辑（family 参数 = sessionId，仅做标识）
     final db = ref.watch(appDatabaseProvider);
     _modelManager = ref.watch(modelManagerProvider);
-    _externalService = ref.watch(externalServiceRepositoryProvider);
     _contextBuilder = const LlmContextBuilder();
     _tracer = ref.watch(aiAssistantTracerProvider);
     // 声明式订阅本地资源管理器：让其在 notifier 首次构建（build 帧内）就绪。
@@ -231,13 +227,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       // 不在构造时 ref.read 任何 provider（避免 notifier 初始化触发真实 gRPC/
       // runtime 副作用，卡测试 state）。
       _service = AssistantService(
-        sessionRepo: _repo,
         memoryStore: _memoryStore,
-        modelManager: _modelManager,
         contextWindowManager: _contextWindow,
         contextBuilder: _contextBuilder,
         retriever: _ragRetriever,
-        externalRepo: _externalService,
         // AI-SPEC §7 可观测性：注入 ReAct 链路 tracer（react.turn/tool_call 采集）
         tracer: _tracer,
         reactToolProviderGetter: () => ref.read(nebulaToolProviderProvider),
