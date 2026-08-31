@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -147,6 +148,31 @@ class ModelStorageRepository {
   /// 正式落盘路径（`{id}.gguf`）。
   Future<String> finalPathFor(ModelInfo model) async =>
       '${(await _dir()).path}/${model.id}.gguf';
+
+  /// 内置模型首启安装：从 [ModelInfo.assetPath] 资源拷贝到本地
+  /// `models/{id}.gguf`，存在则跳过（幂等，避免重复拷贝）。
+  ///
+  /// 仅 [ModelInfo.isBundled] 为 true 时由 [ModelManager.load] 调用；资源经
+  /// `rootBundle.load` 读取（24MB 量级一次性拷贝，微秒级开销）。
+  ///
+  /// 迁自 ModelManager._ensureBundled（架构优化：内置安装属模型文件层职责，
+  /// 归位本 Repository，ModelManager 不再依赖 rootBundle）。
+  Future<void> installBundled(ModelInfo model) async {
+    final finalPath = await finalPathFor(model);
+    final file = File(finalPath);
+    final dir = file.parent;
+    if (!await dir.exists()) await dir.create(recursive: true);
+    // 内置资源随包分发、不可变，仅需判断目标文件是否存在即可保证幂等，
+    // 避免按 sizeBytes 比对（声明值可能与真实文件字节数存在偏差）导致每次启动重拷。
+    if (await file.exists()) return;
+    final data = await rootBundle.load(model.assetPath!);
+    // ByteData.buffer 可能共享底层 ByteBuffer，必须按 offsetInBytes/lengthInBytes
+    // 截取，否则可能写出多余字节或损坏 GGUF 文件。
+    await file.writeAsBytes(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
+    _log.info('内置模型已安装: $finalPath');
+  }
 
   /// 扫描已下载模型 id 列表（目录内 `*.gguf` 文件名去扩展名）。
   Future<List<String>> listDownloadedModelIds() async {

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:llamadart/llamadart.dart';
 
 import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
@@ -194,9 +193,10 @@ class ModelManager implements LlmModelController {
         );
       }
       // 内置模型首启安装：从资源拷贝到本地 models/ 目录（幂等）。
+      // 委托 ModelStorageRepository.installBundled（模型文件层职责，架构优化）。
       if (model.isBundled && model.assetPath != null) {
         _log.info('安装内置模型: ${model.assetPath}');
-        await _ensureBundled(model);
+        await _storage.installBundled(model);
       }
       final path = await _storage.finalPathFor(model);
       if (!await File(path).exists()) {
@@ -268,28 +268,6 @@ class ModelManager implements LlmModelController {
       loadCompleter.complete();
       rethrow;
     }
-  }
-
-  /// 内置模型首启安装：从 [ModelInfo.assetPath] 资源拷贝到本地
-  /// `models/{id}.gguf`，存在且大小匹配则跳过（幂等，避免重复拷贝）。
-  ///
-  /// 仅 [ModelInfo.isBundled] 为 true 时由 [load] 调用；资源经
-  /// `rootBundle.load` 读取（24MB 量级一次性拷贝，微秒级开销）。
-  Future<void> _ensureBundled(ModelInfo model) async {
-    final finalPath = await _storage.finalPathFor(model);
-    final file = File(finalPath);
-    final dir = file.parent;
-    if (!await dir.exists()) await dir.create(recursive: true);
-    // 内置资源随包分发、不可变，仅需判断目标文件是否存在即可保证幂等，
-    // 避免按 sizeBytes 比对（声明值可能与真实文件字节数存在偏差）导致每次启动重拷。
-    if (await file.exists()) return;
-    final data = await rootBundle.load(model.assetPath!);
-    // ByteData.buffer 可能共享底层 ByteBuffer，必须按 offsetInBytes/lengthInBytes
-    // 截取，否则可能写出多余字节或损坏 GGUF 文件。
-    await file.writeAsBytes(
-      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-    );
-    _log.info('内置模型已安装: $finalPath');
   }
 
   /// 减少双槽引用计数；各自归零时释放对应原生资源并复位状态。
