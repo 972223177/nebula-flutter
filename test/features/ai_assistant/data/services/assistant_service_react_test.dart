@@ -917,6 +917,67 @@ void main() {
         reason: 'JSON 外壳不得泄漏到 UI（CR-02 根治）');
   });
 
+  // CR-03 回归：纯文本轮模型复述 persona systemPrompt（「【人设】…」开头）时
+  // 不得泄漏到 UI——首块前缀判别扩展「【」→ fall through 判别式安全网，由
+  // isSystemPromptLeak 后验降级。
+  test('ReAct 纯文本轮：persona systemPrompt 复述应被拦截不泄漏（CR-03）',
+      () async {
+    const systemPrompt = '''
+【人设】
+你是一个元气满满、像小太阳一样的朋友~ 说话带波浪线和 emoji。''';
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval:
+          ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = const LocalToolAdapter();
+    // 首轮：模型复述 system prompt（首块以「【」开头）→ 前缀判别拦截，continue。
+    // 次轮：判别式路径（finish-only schema），模型再次复述 → isSystemPromptLeak
+    // 后验降级为提示文本。判别式 JSON 的 text 须为合法 JSON 转义（\n 不能是
+    // 原始换行，否则 SchemaParser/jsonDecode 失败判 ReActInvalid 跑满 10 轮）。
+    final leakedJson =
+        '{"type":"finish","text":"${systemPrompt.replaceAll('\n', '\\n')}"}';
+    final runtime = _FakeRuntime([
+      Stream<String>.fromIterable([systemPrompt]),
+      Stream<String>.fromIterable([leakedJson]),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _EmptySelector(),
+      llmRuntime: runtime,
+    );
+
+    final chunks = <String>[];
+    await for (final chunk in service.processMessageStream(
+      '你好',
+      persona: const AssistantPersona(
+        id: 'builtin_energetic',
+        userId: '0',
+        name: '元气',
+        systemPrompt: systemPrompt,
+        avatarEmoji: '💫',
+        isBuiltin: true,
+        createdAt: 0,
+      ),
+    )) {
+      chunks.add(chunk);
+    }
+    final joined = chunks.join();
+    expect(joined, isNot(contains('【人设】')),
+        reason: 'persona systemPrompt 原文不得泄漏到 UI（CR-03 根治）');
+    expect(joined, contains('复述'),
+        reason: '应降级为提示文本（检测到系统提示被复述）');
+  });
+
   // B' 与判别式共存的守卫：有工具轮仍走判别式 schema（GBNF 约束不被破坏）。
   test('ReAct 纯文本轮：有工具可选时仍走判别式（不受打字机短路影响）', () async {
     final repo = _FakeRepo()..tools = [_descriptor()];

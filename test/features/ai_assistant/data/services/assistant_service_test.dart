@@ -521,4 +521,42 @@ void main() {
       expect(svc.normalizeContinuation('下一个', history), '下一个');
     });
   });
+
+  group('AssistantService.isSystemPromptLeak（CR-03）', () {
+    const systemPrompt = '''
+【人设】
+你是一个元气满满、像小太阳一样的朋友~ 说话带波浪线和 emoji。
+
+【说话方式】
+- 每条回复至少用 1 个 emoji。''';
+
+    test('回答以 systemPrompt 原文开头 → 判定复述', () {
+      // 模型把 system 完整复述（与用户报告场景一致）。
+      final leaked = '''
+【人设】
+你是一个元气满满、像小太阳一样的朋友~ 说话带波浪线和 emoji。
+
+【说话方式】
+- 每条回复至少用 1 个 emoji。''';
+      expect(AssistantService.isSystemPromptLeak(leaked, systemPrompt), isTrue,
+          reason: 'system prompt 原文复述应被识别');
+    });
+
+    test('正常回答不以 systemPrompt 开头 → 不误判', () {
+      expect(
+        AssistantService.isSystemPromptLeak('哦！无聊的时候最适合开启新副本啦 ✨', systemPrompt),
+        isFalse,
+        reason: '正常回答不应被误判为复述',
+      );
+    });
+
+    test('空回答 / 空 systemPrompt → 安全返回 false', () {
+      expect(AssistantService.isSystemPromptLeak('', systemPrompt), isFalse);
+      expect(
+        AssistantService.isSystemPromptLeak('随便聊聊~', ''),
+        isFalse,
+      );
+      expect(AssistantService.isSystemPromptLeak('', ''), isFalse);
+    });
+  });
 }

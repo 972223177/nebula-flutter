@@ -536,17 +536,21 @@ class AssistantService {
           first = stream.current;
           cancelToken?.throwIfCanceled();
         }
-        // 模型输出以 `{` 开头（判别式 JSON 泄漏风险）→ 不流式，fall through
-        // 到判别式安全网（finish-only schema 强制解包）。首块已被消费，故先
-        // 释放生成流再 continue，让判别式路径用干净上下文重生成。
+        // 模型输出以 `{`（判别式 JSON）或 `【`（persona systemPrompt 复述特征：
+        // 「【人设】【说话方式】【参考对话】」等结构标记）开头 → 不流式，fall
+        // through 到判别式安全网（finish-only schema 强制解包）。首块已被消费，
+        // 故先释放生成流再 continue，让判别式路径用干净上下文重生成。
         // `first == null`（模型零输出）同样 fall through，避免静默空气泡。
-        if (first == null || first.trim().startsWith('{')) {
+        final trimmed = first?.trim() ?? '';
+        if (first == null ||
+            trimmed.startsWith('{') ||
+            trimmed.startsWith('【')) {
           await stream.cancel();
           // 标记已尝试：下一轮 selected 仍为空时不再进本短路（防死循环），
           // 直接走下方判别式路径（finish-only schema 解包）。
           convergenceAttempted = true;
           // ignore: avoid_print
-          print('[ReAct] 纯文本轮首块为 JSON → 判别式安全网');
+          print('[ReAct] 纯文本轮首块为 JSON/persona 复述 → 判别式安全网');
           continue;
         }
         // 纯文本路径：逐 chunk 流式透传（打字机）。
@@ -680,6 +684,17 @@ class AssistantService {
         // 判别式 `{"type":"finish","text":"..."}` 时用提取的 text 字段
         // （LocalToolAdapter），回退到流收集原文（云端原生/默认实现）。
         final answer = step.text ?? text;
+        // CR-03（2026-08-31）：persona systemPrompt 复述后验检测——本地弱模型
+        // 可能把 system 消息原文（「【人设】【说话方式】…」）完整复述进 text
+        // 字段（GBNF 只约束 JSON 外壳、不约束内容）。与 persona.systemPrompt
+        // 结构标记前缀一致即判定复述，降级为提示重试而非泄漏给用户。
+        if (persona != null &&
+            persona.systemPrompt.isNotEmpty &&
+            isSystemPromptLeak(answer, persona.systemPrompt)) {
+          tracer.trace('react.system_prompt_leak', data: {'len': answer.length});
+          yield '（检测到系统提示被复述，请重新发送或稍后再试）';
+          return;
+        }
         // Synthesizer：local 判别式收敛整段生成完才 yield，可做**实时**忠实度
         // 校验——不通过（明显未基于工具结果，编造/漏转述）降级为提示文本，
         // 不把可能胡编的答案直接抛给用户。云端打字机路径（下方短路）因逐
@@ -945,6 +960,28 @@ class AssistantService {
       buf.write(chunk);
     }
     return buf.toString();
+  }
+
+  /// CR-03：persona systemPrompt 复述检测（2026-08-31）。
+  ///
+  /// 本地弱模型可能把 system 消息原文（「【人设】【说话方式】…」）完整复述进
+  /// 回答。检测策略：取 persona.systemPrompt 去除首尾空白后的**显著前缀锚**
+  /// （前 [kLeakAnchorLength] 个字符），若回答以其开头则判定复述。锚足够长
+  /// （跨过「【人设】」标题 + 换行进入正文）避免误判正常回答恰好提「设定」。
+  /// 公开供 [AssistantChatSkill]（legacy 文本路径）与 ReAct 收敛路径复用。
+  static const int kLeakAnchorLength = 12;
+
+  static bool isSystemPromptLeak(String answer, String systemPrompt) {
+    final trimmed = answer.trim();
+    if (trimmed.isEmpty) return false;
+    final prompt = systemPrompt.trim();
+    if (prompt.length < 4) return false;
+    // 锚取 min(12, prompt 长度)，避免越界；「【人设】\n你是一个…」前缀锚
+    // 足够独特，正常回答不会恰好以 system prompt 原文开头。
+    final anchorLen = prompt.length < kLeakAnchorLength
+        ? prompt.length
+        : kLeakAnchorLength;
+    return trimmed.startsWith(prompt.substring(0, anchorLen));
   }
 
   /// Synthesizer 收敛产出（local 判别式收敛用，可实时拦截）。
