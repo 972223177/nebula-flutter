@@ -130,7 +130,9 @@ class _ThinkingIndicatorState extends State<_ThinkingIndicator>
 
   @override
   void dispose() {
-    _scrollable?.position.removeListener(_syncAnimationToVisibility);
+    // 必须移除与 didChangeDependencies 注册一致的 listener（_scheduleVisibilitySync），
+    // 否则 position 残留对已 dispose State 的引用（审查 WARNING：资源未释放）。
+    _scrollable?.position.removeListener(_scheduleVisibilitySync);
     _ctrl.dispose();
     super.dispose();
   }
