@@ -114,13 +114,15 @@ void main() {
     container.read(aiAssistantPartialTextProvider.notifier).set(_longText);
     await tester.pump();
 
-    // 用户仍在底部（offset 0），跟随生效。
+    // 跟随是 50ms trailing 节流（PERF-06）：推进窗口后 Timer 触发跳转。
+    await tester.pump(const Duration(milliseconds: 60));
     expect(ctl.offset, 0.0, reason: '贴底时应跟随到最新内容（offset 0）');
 
     // 轻微上滑但仍在跟随阈值内（≤50），新 chunk 到达应被拉回底部。
     ctl.jumpTo(10);
     await tester.pump();
     container.read(aiAssistantPartialTextProvider.notifier).set(_longText * 2);
+    await tester.pump(const Duration(milliseconds: 60)); // 节流窗口结束
     await tester.pump();
     expect(ctl.offset, 0.0,
         reason: '阈值内（offset 10）新 chunk 应跟随回底部');

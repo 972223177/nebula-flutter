@@ -44,8 +44,24 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   /// 「在底部」，生成内容增长时保持跟随；超出则不抢占用户上滑查看历史的滚动位置。
   static const double _followThreshold = 50.0;
 
+  /// 跟随跳转节流窗口（PERF-06）：与渲染节流（50ms）对齐——partialText 每
+  /// chunk 触发本方法，若每 chunk 都 `jumpTo(0)` 会在真机流式期间持续强制
+  /// 同步滚动（打断用户滚动、触发 ScrollToBottomButton setState），是 jank
+  /// 高危源。窗口内只跳转一次，节流后跟随频率 ~20fps 足够平滑。
+  static const Duration _followThrottle = Duration(milliseconds: 50);
+
+  /// 跟随跳转的待执行 Timer（节流状态，PERF-06）。
+  Timer? _followTimer;
+
+  /// 已播放入场动画的消息 id（PERF-07）：ListView 滚动时 item 滚出 cacheExtent
+  /// 销毁、滚回重建，[Entrance] 会重新播放 300ms 动画——快速滚动长会话时连续
+  /// 触发动画（每帧 slide+fade+repaint）是 jank 源。仅**新增**消息首次入场播放，
+  /// 滚动重建（id 已在集合内）直接渲染无动画。
+  final Set<String> _enteredMessageIds = {};
+
   @override
   void dispose() {
+    _followTimer?.cancel();
     _scrollController.dispose();
     super.dispose();
   }
@@ -60,12 +76,23 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     );
   }
 
-  /// 流式生成期间跟随最新内容。
+  /// 流式生成期间跟随最新内容（PERF-06：50ms 窗口节流，避免每 chunk 强制跳转）。
+  ///
+  /// 用 Timer 实现 trailing 节流：partialText 每 chunk 触发本方法，窗口内多次
+  /// 触发只重置 Timer，窗口结束执行一次 `jumpTo(0)`——跟随频率与渲染节流
+  /// （50ms）对齐（~20fps），真机流式期间不再每 chunk 同步强制滚动。
+  /// 用 Timer 而非时间戳：fake async 测试可推进时钟，且 dispose 可取消防泄漏。
   void _followStreamingIfNeeded() {
     if (!_scrollController.hasClients) return;
-    if (_scrollController.offset <= _followThreshold) {
-      _scrollController.jumpTo(0);
-    }
+    if (_scrollController.offset > _followThreshold) return;
+    _followTimer ??= Timer(_followThrottle, () {
+      _followTimer = null;
+      if (!mounted) return;
+      if (!_scrollController.hasClients) return;
+      if (_scrollController.offset <= _followThreshold) {
+        _scrollController.jumpTo(0);
+      }
+    });
   }
 
   @override
@@ -276,11 +303,14 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       _ => <AssistantSessionMessage>[],
     };
 
-    final messages = rawMessages
-        .where((m) => m.role != AssistantMessageRole.system)
-        .toList()
-        .reversed
-        .toList();
+    // PERF-07：单次反向遍历过滤——原 filter+toList+reversed+toList 是四次
+    // O(n) 拷贝，长会话每次追加都全量重复；反向单遍过滤一次拷贝即得
+    // 「从新到旧、排除 system」的展示列表（reverse ListView 语义）。
+    final messages = <AssistantSessionMessage>[
+      for (var i = rawMessages.length - 1; i >= 0; i--)
+        if (rawMessages[i].role != AssistantMessageRole.system)
+          rawMessages[i],
+    ];
 
     if (messages.isEmpty) return const SizedBox.shrink();
 
@@ -328,11 +358,16 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       ),
       AssistantMessageRole.system => const SizedBox.shrink(),
     };
-    return Entrance(
-      key: ValueKey(msg.id),
-      slideBegin: const Offset(0, 0.25),
-      child: bubble,
-    );
+    // PERF-07：仅新增消息首次入场播放 slide 动画；滚动重建（item 滚回视口）
+    // 直接渲染，避免连续重放动画造成滚动 jank。
+    if (_enteredMessageIds.add(msg.id)) {
+      return Entrance(
+        key: ValueKey(msg.id),
+        slideBegin: const Offset(0, 0.25),
+        child: bubble,
+      );
+    }
+    return bubble;
   }
 
   Future<void> _confirmClear(AIAssistantNotifier notifier) async {
@@ -342,7 +377,10 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       message: '确定清空与 Nebula 助手的所有聊天记录吗？',
       confirmText: '确定清空',
     );
-    if (ok) notifier.clearHistory();
+    if (ok) {
+      _enteredMessageIds.clear(); // 清空后新消息重新走入场动画
+      notifier.clearHistory();
+    }
   }
 
   /// 角色数据发生增删改后，失效「人格列表 / 当前人格」Provider，

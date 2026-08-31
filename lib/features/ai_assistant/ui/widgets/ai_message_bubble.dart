@@ -39,6 +39,12 @@ class _AiMessageBubbleState extends State<AiMessageBubble> {
   String? _cachedContent;
   ThemeData? _cachedTheme;
 
+  /// styleSheet 缓存（PERF-07）：由 theme 派生，theme 未变时每次 build 重建
+  /// （含 copyWith/BoxDecoration 构造）是纯浪费——生成态 50ms 节流下每窗口
+  /// 一次，历史消息缓存命中路径也已跳过。按 theme identity 缓存。
+  MarkdownStyleSheet? _cachedStyleSheet;
+  ThemeData? _cachedStyleSheetTheme;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -165,41 +171,55 @@ class _AiMessageBubbleState extends State<AiMessageBubble> {
         ? (auroraColors?.onDeep.withValues(alpha: 0.06) ??
             scheme.surfaceContainerHighest)
         : scheme.surfaceContainerHighest;
-    final styleSheet = MarkdownStyleSheet(
-      p: theme.textTheme.bodyLarge?.copyWith(color: onSurface),
-      code: theme.textTheme.bodyMedium?.copyWith(
-        color: isDark ? auroraColors?.aurora : scheme.primary,
-        backgroundColor: codeBg,
-      ),
-      codeblockDecoration: BoxDecoration(
-        color: isDark
-            ? (auroraColors?.onDeep.withValues(alpha: 0.06) ??
-                scheme.surfaceContainerLow)
-            : scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-      ),
-    );
+    // PERF-07：theme 未变时复用缓存的 styleSheet（避免每 build 重建 copyWith/
+    // BoxDecoration）。isDark/auroraColors 均派生自 theme，theme identity 未变
+    // 则三者一致，缓存安全。
+    var styleSheet = _cachedStyleSheet;
+    if (_cachedStyleSheetTheme != theme) {
+      styleSheet = MarkdownStyleSheet(
+        p: theme.textTheme.bodyLarge?.copyWith(color: onSurface),
+        code: theme.textTheme.bodyMedium?.copyWith(
+          color: isDark ? auroraColors?.aurora : scheme.primary,
+          backgroundColor: codeBg,
+        ),
+        codeblockDecoration: BoxDecoration(
+          color: isDark
+              ? (auroraColors?.onDeep.withValues(alpha: 0.06) ??
+                  scheme.surfaceContainerLow)
+              : scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+        ),
+      );
+      _cachedStyleSheet = styleSheet;
+      _cachedStyleSheetTheme = theme;
+    }
 
+    // PERF-07：缓存命中检查在 protectLatex 之前——历史消息 rebuild 时若
+    // content+theme 未变，直接复用缓存 MarkdownBody，跳过整段正则保护
+    // （protectLatex 对长文本是 O(n) 的 RegExp replaceAllMapped，每 build 白跑
+    // 是隐藏 jank 源）。protectLatex 是纯函数，原始 content 相同则 safeContent
+    // 必相同，故缓存 key 存原始 content 即可。
+    if (!widget.isGenerating &&
+        _cachedBody != null &&
+        _cachedContent == widget.content &&
+        _cachedTheme == theme) {
+      return _cachedBody!;
+    }
     // 方案 B：渲染前保护 LaTeX 反斜杠，避免 `\frac` 被 markdown 转义吃成乱码。
     final safeContent = protectLatex(widget.content);
     if (widget.isGenerating) {
       return GeneratingMarkdownBody(
         content: safeContent,
-        styleSheet: styleSheet,
+        styleSheet: styleSheet!,
       );
     }
-    // 缓存命中条件：同 content + 同 theme（theme 含 dark/aurora 派生，变化即失效）。
-    if (_cachedBody == null ||
-        _cachedContent != safeContent ||
-        _cachedTheme != theme) {
-      _cachedBody = MarkdownBody(
-        selectable: true,
-        data: safeContent,
-        styleSheet: styleSheet,
-      );
-      _cachedContent = safeContent;
-      _cachedTheme = theme;
-    }
+    _cachedBody = MarkdownBody(
+      selectable: true,
+      data: safeContent,
+      styleSheet: styleSheet!,
+    );
+    _cachedContent = widget.content;
+    _cachedTheme = theme;
     return _cachedBody!;
   }
 }
