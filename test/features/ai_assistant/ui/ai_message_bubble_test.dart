@@ -109,5 +109,41 @@ void main() {
       await tester.pumpWidget(_wrap(const SizedBox.shrink()));
       expect(() => tester.pumpAndSettle(), returnsNormally);
     });
+
+    testWidgets('PERF-04 滚出视口停动画，滚回恢复（离屏不空转）', (tester) async {
+      final scrollCtrl = ScrollController();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView.builder(
+              controller: scrollCtrl,
+              itemExtent: 100,
+              itemCount: 10,
+              itemBuilder: (_, i) => i == 0
+                  ? GeneratingMarkdownBody(
+                      content: '生成中',
+                      styleSheet: MarkdownStyleSheet(),
+                    )
+                  : const SizedBox(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      // 在视口内：动画运行中（ticker 激活）。
+      expect(tester.binding.transientCallbackCount, greaterThan(0));
+
+      // 滚出视口（第 0 项离开可视区）→ 动画停止。
+      scrollCtrl.jumpTo(100);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.binding.transientCallbackCount, 0,
+          reason: '离屏后 ticker 应停止，不空转');
+
+      // 滚回视口 → 动画恢复。
+      scrollCtrl.jumpTo(0);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.binding.transientCallbackCount, greaterThan(0),
+          reason: '回到视口后动画应恢复');
+    });
   });
 }

@@ -49,6 +49,14 @@ class GeneratingMarkdownBody extends StatelessWidget {
 ///
 /// 固定 30×8 尺寸，点亮过程中气泡宽度不变，消除光标闪烁带来的抖动。
 /// 生成结束后随 [GeneratingMarkdownBody] 一并从 widget tree 移除。
+///
+/// ## PERF-04 离屏停帧（2026-08-31）
+///
+/// 原实现 `repeat()` 无限循环——指示器滚出视口（仍处 ListView cacheExtent
+/// 内，element 未销毁）时动画仍每帧空转。Flutter 框架只对路由遮挡
+/// （TickerMode）/应用后台（SchedulerBinding）自动停 ticker，滚动离屏不在
+/// 其列。现监听 [Scrollable] position：滚出视口 `stop()`，滚回 `repeat()`；
+/// 无 Scrollable 环境（测试直挂/独立使用）保持常开，兼容现状。
 class _ThinkingIndicator extends StatefulWidget {
   const _ThinkingIndicator();
 
@@ -59,6 +67,7 @@ class _ThinkingIndicator extends StatefulWidget {
 class _ThinkingIndicatorState extends State<_ThinkingIndicator>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
+  ScrollableState? _scrollable;
 
   @override
   void initState() {
@@ -70,7 +79,58 @@ class _ThinkingIndicatorState extends State<_ThinkingIndicator>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scrollable = Scrollable.maybeOf(context);
+    if (scrollable != _scrollable) {
+      _scrollable?.position.removeListener(_scheduleVisibilitySync);
+      _scrollable = scrollable;
+      _scrollable?.position.addListener(_scheduleVisibilitySync);
+    }
+    // 首帧 layout 完成后同步一次（此时才能取 render box 几何）。
+    // 仅负责「离屏则 stop」——可见/无 Scrollable 保持 initState 的 repeat 原状。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncAnimationToVisibility();
+    });
+  }
+
+  /// 滚动监听入口：position 同步通知时 render 几何尚未 layout 更新，
+  /// 延迟到帧末再判断，避免用旧位置误判（PERF-04）。
+  void _scheduleVisibilitySync() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncAnimationToVisibility();
+    });
+  }
+
+  /// 根据本指示器是否仍在视口内，启停动画。
+  void _syncAnimationToVisibility() {
+    final renderObject = context.findRenderObject();
+    final scrollable = _scrollable;
+    // 无 Scrollable 环境（测试直挂/独立使用）→ 视为可见，动画常开。
+    if (renderObject is! RenderBox || scrollable == null) {
+      if (!_ctrl.isAnimating) _ctrl.repeat();
+      return;
+    }
+    final scrollableRender = scrollable.context.findRenderObject();
+    if (scrollableRender is! RenderBox) {
+      if (!_ctrl.isAnimating) _ctrl.repeat();
+      return;
+    }
+    final myRect =
+        renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    final viewportRect =
+        scrollableRender.localToGlobal(Offset.zero) & scrollableRender.size;
+    final visible = myRect.overlaps(viewportRect);
+    if (visible && !_ctrl.isAnimating) {
+      _ctrl.repeat();
+    } else if (!visible && _ctrl.isAnimating) {
+      _ctrl.stop();
+    }
+  }
+
+  @override
   void dispose() {
+    _scrollable?.position.removeListener(_syncAnimationToVisibility);
     _ctrl.dispose();
     super.dispose();
   }
