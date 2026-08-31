@@ -15,7 +15,6 @@ class CharacterPicker extends StatelessWidget {
   final List<AssistantPersona> characters;
   final String? currentId;
   final void Function(AssistantPersona persona) onSelect;
-  final VoidCallback? onCreateTap;
   final void Function(AssistantPersona persona)? onEditTap;
   final void Function(AssistantPersona persona)? onDeleteTap;
 
@@ -24,7 +23,6 @@ class CharacterPicker extends StatelessWidget {
     required this.characters,
     required this.currentId,
     required this.onSelect,
-    this.onCreateTap,
     this.onEditTap,
     this.onDeleteTap,
   });
