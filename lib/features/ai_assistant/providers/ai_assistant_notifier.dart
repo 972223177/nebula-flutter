@@ -30,7 +30,7 @@ import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
 import 'package:nebula_flutter/core/utils/providers.dart' show sharedPreferencesProvider;
 import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provider.dart'
-    show approvalManagerProvider;
+    show approvalManagerProvider, skillRegistryProvider;
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart'
@@ -272,10 +272,12 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       // runtime），替换原"永远本地"的 llmRuntimeProvider 死入口——否则用户在
       // 设置里选云端策略完全不生效（实测问题）。
       //
-      // Skill 注册上移到组合根（原 AgentHub 自注册改为此处手动注册），
-      // 消除 core→features 反向依赖。
+      // Skill 注册收敛到共享 skillRegistryProvider（keepAlive 单例）：
+      // manifest 动态 skill 与代码版 skill 同实例，Agent/Executor 零改动即可
+      // 调用动态 skill（动态化端到端打通）。原独立 InMemorySkillRegistry 使
+      // manifest 注册的 skill 对 AI 助手 AgentHub 不可见（分裂遗留）。
       final db = ref.read(appDatabaseProvider);
-      final registry = InMemorySkillRegistry();
+      final registry = ref.read(skillRegistryProvider);
       registry.register(AssistantChatSkill(
         service: _service,
         modelManager: _modelManager,

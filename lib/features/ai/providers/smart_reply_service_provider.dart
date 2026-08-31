@@ -27,7 +27,13 @@ final smartReplyServiceProvider = FutureProvider<SmartReplyService>((ref) async 
 ///
 /// 注册 [PolishSkill]，供 Notifier 注入真实 [SkillContext] 后执行（生产执行不走
 /// [InMemorySkillRegistry.call]，因其硬编码 noop context；改为 Notifier 构造
-/// 真实 [SkillContext] 后直接 [Skill.execute]）。keepAlive 单例避免重复注册。
+/// 真实 [SkillContext] 后直接 [Skill.execute]）。
+///
+/// **进程级单例（动态化铺垫）**：AI 助手 / SmartReply / ManifestSkillRegistry
+/// 共享同一实例——manifest 动态 skill 注册进本 registry 后，Agent / Executor
+/// 零改动即可调用。Riverpod 3.x 中普通 Provider 默认即 keepAlive 语义（非
+/// autoDispose），notifier 重建（invalidate）时 registry 不被 dispose，避免
+/// 重复注册与闭包残留。
 final skillRegistryProvider = Provider<SkillRegistry>((ref) {
   final r = InMemorySkillRegistry();
   r.register(PolishSkill(outputFilter: ref.watch(outputFilterProvider)));

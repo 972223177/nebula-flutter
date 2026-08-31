@@ -15,6 +15,7 @@ import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_preferences.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_preferences_notifier.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
+import 'package:nebula_flutter/core/services/llm/manifest/manifest_skill.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/theme/section_bg.dart';
 import 'package:nebula_flutter/core/widgets/nebula_app_bar.dart';
@@ -160,7 +161,32 @@ class _SkillTrustTile extends StatelessWidget {
           skill.involvesLLM ? Icons.auto_awesome : Icons.chat_bubble_outline,
           color: scheme.onSurfaceVariant,
         ),
-        title: Text('${skill.name} v${skill.version}'),
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                '${skill.name} v${skill.version}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (skill is ManifestSkill) ...[
+              const SizedBox(width: 6),
+              // 动态 Skill 标记：由后端 Manifest 下发（Skill 动态化），区别于代码版。
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: scheme.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  '动态',
+                  style: textTheme.labelSmall?.copyWith(color: scheme.primary),
+                ),
+              ),
+            ],
+          ],
+        ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
