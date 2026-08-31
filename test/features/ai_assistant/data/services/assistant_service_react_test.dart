@@ -870,6 +870,53 @@ void main() {
         reason: '纯文本轮应逐 chunk 流式透传（打字机），而非攒整段一次 yield');
   });
 
+  // CR-02 回归（2026-08-31）：纯文本轮模型概率输出判别式 JSON
+  // `{"type":"finish","text":"..."}` 时不得泄漏 JSON 外壳到 UI——
+  // 首块前缀判别 fall through 到判别式安全网，由 parseReActStep 解包出 text。
+  test('ReAct 纯文本轮：模型输出判别式 JSON 应解包不泄漏（CR-02）', () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval:
+          ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    // 用真实 LocalToolAdapter（判别式解析会提取 finish 的 text 字段），
+    // 对齐生产路径：fall through 后 finish-only schema + 判别式解析解包。
+    final adapter = const LocalToolAdapter();
+    // 首轮：模型输出判别式 JSON（首块以 `{` 开头）→ 前缀判别拦截，continue。
+    // 次轮：convergenceAttempted=true → 走判别式路径（finish-only schema），
+    // 模型输出同款 JSON → parseReActStep 解包 text。
+    final runtime = _FakeRuntime([
+      Stream<String>.fromIterable(['{"type":"finish","text":"你好，很高兴见到你！"}']),
+      Stream<String>.fromIterable(['{"type":"finish","text":"你好，很高兴见到你！"}']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _EmptySelector(), // 无工具可选 -> 纯文本轮短路
+      llmRuntime: runtime,
+    );
+
+    final chunks = <String>[];
+    await for (final chunk
+        in service.processMessageStream('你好')) {
+      chunks.add(chunk);
+    }
+    // 输出的必须是解包后的 text（你好，很高兴见到你！），而非 JSON 原文。
+    final joined = chunks.join();
+    expect(joined, contains('你好，很高兴见到你！'),
+        reason: '判别式 JSON 应被解包，text 内容可达 UI');
+    expect(joined, isNot(contains('{"type":"finish"')),
+        reason: 'JSON 外壳不得泄漏到 UI（CR-02 根治）');
+  });
+
   // B' 与判别式共存的守卫：有工具轮仍走判别式 schema（GBNF 约束不被破坏）。
   test('ReAct 纯文本轮：有工具可选时仍走判别式（不受打字机短路影响）', () async {
     final repo = _FakeRepo()..tools = [_descriptor()];

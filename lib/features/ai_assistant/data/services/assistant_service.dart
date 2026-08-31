@@ -509,15 +509,50 @@ class AssistantService {
       // 纯文本轮无工具可执行，模型自由文本（等同普通无工具聊天）直接给用户，
       // 无残缺 JSON 泄漏风险。判别式约束仅保留给有工具轮（action/finish 判定
       // 与工具调用需结构化）。
-      if (selected.isEmpty) {
+      //
+      // **2026-08-31 修复（CR-02）**：云端模型在带工具上下文中可能**概率性**
+      // 输出判别式 JSON（`{"type":"finish","text":"..."}`）——即使本轮无工具
+      // 可选（selector 判定直接回答），历史轮次的工具定义/JSON 示例会诱导模型
+      // 沿用 JSON 外壳。旧实现裸生成逐 chunk 透传，这类 JSON 原样泄漏到 UI
+      // （用户报告真机偶现）。新增**首块前缀判别**（复用云端收敛轮 StreamIterator
+      // peek 模式）：首块以 `{` 开头 → fall through 到下方判别式安全网
+      // （`_buildToolCallSchema([])` 返回 finish-only schema，强制模型输出
+      // `{"type":"finish","text":"..."}` 并由 `parseReActStep` 解包出 text，
+      // 不泄漏 JSON 外壳）；否则逐 chunk 流式透传打字机。
+      if (selected.isEmpty && !convergenceAttempted) {
         runtime.setTools(const []);
         // ignore: avoid_print
         print('[ReAct] turn=$turn 纯文本轮短路（无工具）');
-        await for (final chunk in runtime.generate(
-          messages: messages,
-          temp: 0.3,
-          maxTokens: _reactMaxTokens(runtime),
-        )) {
+        final stream = StreamIterator(
+          runtime.generate(
+            messages: messages,
+            temp: 0.3,
+            maxTokens: _reactMaxTokens(runtime),
+          ),
+        );
+        // 取首个非空 chunk 做 JSON 前缀判别（不浪费 generate）。
+        String? first;
+        while ((first == null || first.isEmpty) && await stream.moveNext()) {
+          first = stream.current;
+          cancelToken?.throwIfCanceled();
+        }
+        // 模型输出以 `{` 开头（判别式 JSON 泄漏风险）→ 不流式，fall through
+        // 到判别式安全网（finish-only schema 强制解包）。首块已被消费，故先
+        // 释放生成流再 continue，让判别式路径用干净上下文重生成。
+        // `first == null`（模型零输出）同样 fall through，避免静默空气泡。
+        if (first == null || first.trim().startsWith('{')) {
+          await stream.cancel();
+          // 标记已尝试：下一轮 selected 仍为空时不再进本短路（防死循环），
+          // 直接走下方判别式路径（finish-only schema 解包）。
+          convergenceAttempted = true;
+          // ignore: avoid_print
+          print('[ReAct] 纯文本轮首块为 JSON → 判别式安全网');
+          continue;
+        }
+        // 纯文本路径：逐 chunk 流式透传（打字机）。
+        yield first;
+        while (await stream.moveNext()) {
+          final chunk = stream.current;
           cancelToken?.throwIfCanceled();
           yield chunk;
         }
