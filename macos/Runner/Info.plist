@@ -20,6 +20,10 @@
 	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<!-- 启用 Impeller 渲染引擎（macOS 在 Flutter 3.44 尚未默认，3.47 起才默认；
+	     显式 opt-in 以与 iOS/Android 对齐，降低渲染卡顿）。 -->
+	<key>FLTEnableImpeller</key>
+	<true/>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHumanReadableCopyright</key>
