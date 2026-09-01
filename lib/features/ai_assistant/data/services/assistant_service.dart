@@ -691,15 +691,24 @@ class AssistantService {
         // 判别式 `{"type":"finish","text":"..."}` 时用提取的 text 字段
         // （LocalToolAdapter），回退到流收集原文（云端原生/默认实现）。
         final answer = step.text ?? text;
-        // CR-03（2026-08-31）：persona systemPrompt 复述后验检测——本地弱模型
-        // 可能把 system 消息原文（「【人设】【说话方式】…」）完整复述进 text
-        // 字段（GBNF 只约束 JSON 外壳、不约束内容）。与 persona.systemPrompt
-        // 结构标记前缀一致即判定复述，降级为提示重试而非泄漏给用户。
+        // CR-03（2026-08-31 ~ 09-01）：persona systemPrompt 复述后验——本地弱
+        // 模型可能把 system 消息原文（「【人设】【说话方式】…」）完整复述进 text
+        // 字段（GBNF 只约束 JSON 外壳、不约束内容）。**区域标准化**：先尝试剥离
+        // system 区域、恢复真实最终回答；剥离后为空（纯复述无真实内容）才降级
+        // 提示重试，避免「复述后又给了真实回答」被整体丢弃。
         if (persona != null &&
             persona.systemPrompt.isNotEmpty &&
             isSystemPromptLeak(answer, persona.systemPrompt)) {
           tracer.trace('react.system_prompt_leak', data: {'len': answer.length});
-          yield '（检测到系统提示被复述，请重新发送或稍后再试）';
+          final restored = stripSystemPromptLeak(
+            answer,
+            persona.systemPrompt,
+          );
+          if (restored != null && restored.isNotEmpty) {
+            yield restored;
+          } else {
+            yield '（检测到系统提示被复述，请重新发送或稍后再试）';
+          }
           return;
         }
         // Synthesizer：local 判别式收敛整段生成完才 yield，可做**实时**忠实度
@@ -969,12 +978,15 @@ class AssistantService {
     return buf.toString();
   }
 
-  /// CR-03：persona systemPrompt 复述检测（2026-08-31）。
+  /// CR-03：persona systemPrompt 复述检测与区域标准化（2026-08-31 ~ 09-01）。
   ///
   /// 本地弱模型可能把 system 消息原文（「【人设】【说话方式】…」）完整复述进
-  /// 回答。检测策略：取 persona.systemPrompt 去除首尾空白后的**显著前缀锚**
-  /// （前 [kLeakAnchorLength] 个字符），若回答以其开头则判定复述。锚足够长
-  /// （跨过「【人设】」标题 + 换行进入正文）避免误判正常回答恰好提「设定」。
+  /// 回答。**区域标准化**思路：system prompt 由多个「【标题】」区域组成
+  /// （人设/说话方式/参考对话…），复述通常从某个区域标题开始照抄原文。据此：
+  /// - 判定：回答是否以 system prompt 的显著前缀锚开头（快速判定复述）；
+  /// - 恢复：从「首个出现区域标题」开始剥离 system 原文，**保留其后真实的
+  ///   最终回答**——而非一刀切整体降级。
+  ///
   /// 公开供 [AssistantChatSkill]（legacy 文本路径）与 ReAct 收敛路径复用。
   static const int kLeakAnchorLength = 12;
 
@@ -989,6 +1001,59 @@ class AssistantService {
         ? prompt.length
         : kLeakAnchorLength;
     return trimmed.startsWith(prompt.substring(0, anchorLen));
+  }
+
+  /// CR-03 区域标准化：剥离回答中复述的 system prompt 区域，返回剩余最终结果。
+  ///
+  /// 策略：system prompt 的「【标题】」区域在回答中重复出现即为复述——从回答
+  /// 中**移除所有与 system prompt 原文逐段匹配的区域**（按「【…】」标题切分
+  /// 比对），剩余即模型自己的最终回答。返回 `null` 表示剥离后为空（纯复述，
+  /// 无真实内容可恢复），调用方降级为提示重试。
+  ///
+  /// 相比「整体降级」的收益：模型先复述 system 又给出真实回答时，能恢复出
+  /// 真实回答而不是丢弃整个输出（如「…（复述）…最终：哦！无聊的时候最适合…」）。
+  static String? stripSystemPromptLeak(String answer, String systemPrompt) {
+    final trimmed = answer.trim();
+    if (trimmed.isEmpty) return null;
+    final prompt = systemPrompt.trim();
+    if (prompt.isEmpty) return trimmed;
+
+    // 按「【标题】」切分 system prompt 为区域（保留标题本身作匹配单元）。
+    final sections = _splitPromptSections(prompt);
+    if (sections.isEmpty) {
+      // 无结构标题（异常 prompt）：退回前缀剥离。
+      return trimmed.startsWith(prompt)
+          ? (trimmed.length > prompt.length
+              ? trimmed.substring(prompt.length).trim()
+              : null)
+          : trimmed;
+    }
+
+    // 逐段在回答中查找并移除（保留顺序无关，先大段后小段防重叠误删）。
+    var rest = trimmed;
+    for (final section in sections) {
+      rest = rest.replaceAll(section, '').replaceAll('\n\n\n', '\n\n');
+    }
+    rest = rest
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+    return rest.isEmpty ? null : rest;
+  }
+
+  /// 按「【标题】」将 prompt 切分为区域（含标题行的完整段落）。
+  ///
+  /// 匹配 `【...】` 标题到下一个标题（或末尾）的整段原文；无标题时返回空。
+  /// 例：「【人设】\n…\n【说话方式】\n…」→ ['【人设】\n…', '【说话方式】\n…']。
+  static List<String> _splitPromptSections(String prompt) {
+    final titles = RegExp(r'【[^】]+】').allMatches(prompt).toList();
+    if (titles.isEmpty) return const [];
+    final sections = <String>[];
+    for (var i = 0; i < titles.length; i++) {
+      final start = titles[i].start;
+      final end = (i + 1 < titles.length) ? titles[i + 1].start : prompt.length;
+      sections.add(prompt.substring(start, end).trim());
+    }
+    return sections;
   }
 
   /// Synthesizer 收敛产出（local 判别式收敛用，可实时拦截）。

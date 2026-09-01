@@ -559,4 +559,45 @@ void main() {
       expect(AssistantService.isSystemPromptLeak('', ''), isFalse);
     });
   });
+
+  group('AssistantService.stripSystemPromptLeak（CR-03 区域标准化）', () {
+    const systemPrompt = '''
+【人设】
+你是一个元气满满、像小太阳一样的朋友~ 说话带波浪线和 emoji。
+
+【说话方式】
+- 每条回复至少用 1 个 emoji。''';
+
+    test('纯复述（无真实回答）→ 返回 null（调用方降级）', () {
+      final leaked = systemPrompt;
+      expect(
+        AssistantService.stripSystemPromptLeak(leaked, systemPrompt),
+        isNull,
+        reason: '纯复述剥离后为空，应返回 null 触发降级提示',
+      );
+    });
+
+    test('复述后又给真实回答 → 剥离 system 区域，恢复真实回答', () {
+      final leaked =
+          '$systemPrompt\n\n最终：哦！无聊的时候最适合开启新副本啦 ✨ 要不要试试？';
+      final restored = AssistantService.stripSystemPromptLeak(
+        leaked,
+        systemPrompt,
+      );
+      expect(restored, isNotNull);
+      expect(restored, contains('哦！无聊的时候最适合开启新副本啦 ✨'),
+          reason: '剥离 system 区域后应保留真实最终回答');
+      expect(restored, isNot(contains('【人设】')),
+          reason: 'system 区域应被剥离，不残留');
+    });
+
+    test('正常回答（无复述）→ 原样返回', () {
+      final normal = '哦！无聊的时候最适合开启新副本啦 ✨ 要不要试试？';
+      expect(
+        AssistantService.stripSystemPromptLeak(normal, systemPrompt),
+        normal,
+        reason: '未复述 system 的回答应原样返回',
+      );
+    });
+  });
 }

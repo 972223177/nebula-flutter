@@ -192,9 +192,16 @@ final class AssistantChatSkill implements Skill {
     // 3. 流结束：产出最终结果
     var reply = fullText.toString();
     // CR-03：本地弱模型可能复述 persona systemPrompt 原文（「【人设】…」），
-    // legacy 文本路径无判别式约束，需与 ReAct 路径同样后验检测降级。
+    // legacy 文本路径无判别式约束，需与 ReAct 路径同样后验检测。区域标准化：
+    // 先尝试剥离 system 区域恢复真实回答，剥离后为空才降级提示。
     if (AssistantService.isSystemPromptLeak(reply, persona.systemPrompt)) {
-      reply = '（检测到系统提示被复述，请重新发送或稍后再试）';
+      final restored = AssistantService.stripSystemPromptLeak(
+        reply,
+        persona.systemPrompt,
+      );
+      reply = (restored != null && restored.isNotEmpty)
+          ? restored
+          : '（检测到系统提示被复述，请重新发送或稍后再试）';
     }
     yield SkillDoneEvent(SkillSuccess({
       'reply': reply,
