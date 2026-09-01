@@ -5,6 +5,10 @@ import 'package:go_router/go_router.dart';
 
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart'
+    show AssistantPersona;
+import 'package:nebula_flutter/features/ai_assistant/providers/persona_provider.dart'
+    show currentPersonaProvider;
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_entry_item.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
@@ -133,5 +137,66 @@ void main() {
 
     await tester.pumpAndSettle();
     expect(find.text('AI 助手对话'), findsOneWidget);
+  });
+
+  testWidgets('tile 头像与副标题展示当前人格（emoji + 名字）', (tester) async {
+    const persona = AssistantPersona(
+      id: 'builtin_energetic',
+      userId: '0',
+      name: '元气',
+      avatarEmoji: '💫',
+      isBuiltin: true,
+      createdAt: 0,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(['qwen3']),
+          ),
+          currentPersonaProvider.overrideWith((ref) async => persona),
+        ],
+        child: MaterialApp.router(
+          theme: AppTheme.dark,
+          routerConfig: _router(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 头像显示人格 emoji，副标题显示人格名（而非固定 🤖 / 默认文案）。
+    expect(find.text('💫'), findsOneWidget);
+    expect(find.text('元气'), findsOneWidget);
+  });
+
+  testWidgets('人格 avatarEmoji 为空 应 兜底显示 🤖（回归：空头像）', (tester) async {
+    // 存量脏数据：早期播种/旧自定义角色可能 avatarEmoji=''，tile 头像不得为空。
+    const persona = AssistantPersona(
+      id: 'builtin_default',
+      userId: '0',
+      name: '默认',
+      avatarEmoji: '',
+      isBuiltin: true,
+      createdAt: 0,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          modelProviderProvider.overrideWith(
+            () => _FakeModelProvider(['qwen3']),
+          ),
+          currentPersonaProvider.overrideWith((ref) async => persona),
+        ],
+        child: MaterialApp.router(
+          theme: AppTheme.dark,
+          routerConfig: _router(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 副标题仍显示人格名，头像兜底 🤖（而非空）。
+    expect(find.text('默认'), findsOneWidget);
+    expect(find.text('🤖'), findsOneWidget);
   });
 }

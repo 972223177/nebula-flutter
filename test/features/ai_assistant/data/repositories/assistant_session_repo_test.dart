@@ -108,6 +108,24 @@ void main() {
       final again = await db.assistantPersonasDao.getAll('0');
       expect(again.length, CharacterRoleRepo.builtins.length);
     });
+
+    test('内置人格 prompt 相同但 avatarEmoji 为空 应 重新播种修复', () async {
+      // 模拟早期版本播种的脏数据：prompt 与当前一致但 avatarEmoji=''。
+      await repo.seedBuiltinPersonas();
+      final first = CharacterRoleRepo.builtins.first;
+      final rows = await db.assistantPersonasDao.getAll('0');
+      final stale = rows.firstWhere((r) => r.id == first.id);
+      await db.assistantPersonasDao.upsert(
+        stale.copyWith(avatarEmoji: ''),
+      );
+
+      await repo.seedBuiltinPersonas();
+
+      final healed = (await db.assistantPersonasDao.getAll('0'))
+          .firstWhere((r) => r.id == first.id);
+      expect(healed.avatarEmoji, first.icon,
+          reason: 'avatarEmoji 纳入比对后，存量空 emoji 应被修复');
+    });
   });
 
   group('ensureDefaultSession', () {

@@ -36,6 +36,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant
 import 'package:nebula_flutter/core/services/llm/external/external_query_repository.dart'
     show ExternalServiceGateway, externalServiceRepositoryProvider;
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/model_readiness.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
@@ -591,6 +592,79 @@ void main() {
           reason: '审批拒绝不应触发 generateStream -> 不应有 assistant 落库');
     });
 
+    /// WR-06 修订（2026-09-01）：regenerate 的删旧 assistant 从「审批通过即删」
+    /// 推迟到「首块 token 到达才删」。新语义：审批被拒时旧回复完整保留。
+    /// 此用例针对该**时机**变更（既有「风险2」只断言最终结果，不覆盖失败窗口）。
+    test('WR-06: regenerate 审批拒绝 应 保留旧 assistant 回复（不误删）', () async {
+      for (var i = 0; i < 100; i++) {
+        final s = rejectContainer.read(aiAssistantNotifierProvider);
+        if (s is! AiRestoring) break;
+        await Future.delayed(const Duration(milliseconds: 10));
+      }
+      // 首次 build 无历史 → AiWelcome；有历史 → AiReady。二者均暴露 sessionId。
+      final initial = rejectContainer.read(aiAssistantNotifierProvider);
+      final sid = switch (initial) {
+        AiWelcome(:final sessionId) => sessionId,
+        AiReady(:final sessionId) => sessionId,
+        _ => fail('reject 容器初始化后应为 AiWelcome/AiReady，实为 ${initial.runtimeType}'),
+      };
+
+      // 预置历史：user + 旧 assistant（assistant 在后，作为 regenerate 目标）。
+      final t0 = DateTime.now().millisecondsSinceEpoch;
+      await rejectDb.assistantSessionMessagesDao.upsert(AssistantSessionMessageRow(
+        id: 'user_old_1',
+        userId: '0',
+        sessionId: sid,
+        role: AssistantMessageRole.user.name,
+        content: '你好',
+        createdAt: t0,
+        tokenCount: 0,
+      ));
+      await rejectDb.assistantSessionMessagesDao.upsert(AssistantSessionMessageRow(
+        id: 'assistant_old_1',
+        userId: '0',
+        sessionId: sid,
+        role: AssistantMessageRole.assistant.name,
+        content: '旧回复',
+        createdAt: t0 + 1,
+        tokenCount: 0,
+      ));
+
+      // 重建 notifier：内存加载含旧 assistant 的历史。
+      rejectContainer.invalidate(aiAssistantNotifierProvider);
+      final notifier2 = rejectContainer.read(aiAssistantNotifierProvider.notifier);
+      await notifier2.ready;
+      for (var i = 0; i < 200; i++) {
+        final s = rejectContainer.read(aiAssistantNotifierProvider);
+        if (s is AiReady && s.messages.any((m) => m.id == 'assistant_old_1')) {
+          break;
+        }
+        await Future.delayed(const Duration(milliseconds: 10));
+      }
+
+      notifier2.regenerate();
+      // 等审批拒绝回 AiReady（regenerate 走审批 → Rejected → SkillFailure）。
+      for (var i = 0; i < 500; i++) {
+        final s = rejectContainer.read(aiAssistantNotifierProvider);
+        if (s is AiReady) break;
+        await Future.delayed(const Duration(milliseconds: 10));
+      }
+
+      final rejectRepo2 = AssistantSessionRepo(
+        rejectDb.assistantSessionsDao,
+        rejectDb.assistantPersonasDao,
+        rejectDb.assistantSessionMessagesDao,
+        '0',
+      );
+      final after = await rejectRepo2.loadMessages(sid);
+      expect(after.any((m) => m.id == 'assistant_old_1'), isTrue,
+          reason: 'WR-06 修订：审批拒绝不应删除旧 assistant 回复（首块未到）');
+      final assistants =
+          after.where((m) => m.role == AssistantMessageRole.assistant);
+      expect(assistants.length, 1,
+          reason: '审批拒绝不应产出新 assistant 消息');
+    });
+
     /// AC1：Notifier 不再直调 ModelManager.generateStream。
     /// 验证方法：Notifier 源码中无 generateStream 调用（grep 已在 CI 覆盖）。
     /// 此处验证行为等价：sendMessage 经 AgentHub 走通，产出 assistant 消息。
@@ -659,9 +733,13 @@ void main() {
     // 回归：用户真机场景——进入 AI 助手页未先在「模型设置」加载模型，
     // approve 弹窗选永久信任后 sendMessage 会抛 LLamaException 'Engine not ready'
     // 污染整页。Phase 7 FakeModelManager 默认继承 _channel.isReady=false 掩盖。
-    test('sendMessage 模型未就绪 -> 设 AiError(带引导) 不进生成流程', () async {
+    //
+    // CR-04 架构解耦（2026-09-01）：模型未就绪**不再设整页 AiError**（历史照常
+    // 显示），仅 modelReadyProvider 降级为 error（带引导）+ 不进生成流程。
+    test('sendMessage 模型未就绪 -> 降级 readiness 不进生成流程（不整页 AiError）',
+        () async {
       late FakeModelManager localManager;
-      // 本地语义（isLocal=true）：此用例验证「本地模型未就绪」应设 AiError。
+      // 本地语义（isLocal=true）：此用例验证「本地模型未就绪」的 readiness 降级。
       // 共享容器是云端（_isCloudMode=true 跳过本地检查），故局部重建本地容器。
       final localContainer = ProviderContainer(
         overrides: [
@@ -688,17 +766,15 @@ void main() {
       await localNotifier.ready;
       await localNotifier.sendMessage('你好');
 
-      expect(localNotifier.state, isA<AiError>(),
-          reason: '模型未就绪时 sendMessage 应设 AiError 而非上抛异常');
-      final aiError = localNotifier.state as AiError;
-      expect(aiError.errorMessage, contains('模型设置'),
-          reason: '应给用户友好引导文案（引导去设置配置/下载）');
-      expect(aiError.guide, AiErrorGuide.goToModelSetup,
-          reason: '未配置/未下载默认模型时应带"去设置"引导');
+      expect(localNotifier.state, isNot(isA<AiError>()),
+          reason: '模型未就绪不应整页 AiError（历史照常显示）');
       expect(localNotifier.state, isNot(isA<AiGenerating>()),
           reason: '不应触发 AgentHub 推理流程');
-      expect(aiError.messages, isEmpty,
-          reason: 'isReady=false 早退时不应 recordUserMessage 落库');
+      final ready = localContainer.read(modelReadyProvider);
+      expect(ready, isA<ModelReadyError>(),
+          reason: '模型未就绪应降级为 ModelReadyError（带引导）');
+      expect((ready as ModelReadyError).guide, AiErrorGuide.goToModelSetup,
+          reason: '未配置/未下载默认模型时应带"去设置"引导');
       localContainer.dispose();
     });
   });

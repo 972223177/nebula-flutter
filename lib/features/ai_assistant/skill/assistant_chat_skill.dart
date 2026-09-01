@@ -194,14 +194,16 @@ final class AssistantChatSkill implements Skill {
     // CR-03：本地弱模型可能复述 persona systemPrompt 原文（「【人设】…」），
     // legacy 文本路径无判别式约束，需与 ReAct 路径同样后验检测。区域标准化：
     // 先尝试剥离 system 区域恢复真实回答，剥离后为空才降级提示。
-    if (AssistantService.isSystemPromptLeak(reply, persona.systemPrompt) ||
+    // CR-05：终检基准用「实际注入的完整 system」而非 raw persona.systemPrompt。
+    final builtSystemPrompt = AssistantService.systemPromptFor(persona);
+    if (AssistantService.isSystemPromptLeak(reply, builtSystemPrompt) ||
         AssistantService.containsSystemPromptSections(
           reply,
-          persona.systemPrompt,
+          builtSystemPrompt,
         )) {
       final restored = AssistantService.stripSystemPromptLeak(
         reply,
-        persona.systemPrompt,
+        builtSystemPrompt,
       );
       reply = (restored != null && restored.isNotEmpty)
           ? restored

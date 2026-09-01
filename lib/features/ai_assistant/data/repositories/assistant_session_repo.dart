@@ -111,13 +111,20 @@ class AssistantSessionRepo implements AssistantSessionStore {
   /// 幂等：仅当 `user_id='0'` 的 persona 为空时播种，避免重跑重复插入。
   Future<void> seedBuiltinPersonas() async {
     final existing = await _personasDao.getAll('0');
-    // 升级式播种：内置 persona 内容（systemPrompt/name/描述等）变更时覆盖更新，
-    // 避免已登录用户的 Drift 里旧 prompt 永不生效（需清 DB/重装才能拿到新版）。
-    // 比对 key = systemPrompt 差异；无差异才 skip，有差异 upsert 覆盖。
+    // 升级式播种：内置 persona 内容（systemPrompt/avatarEmoji/name/描述等）变更
+    // 时覆盖更新，避免已登录用户的 Drift 里旧数据永不生效（需清 DB/重装才能
+    // 拿到新版）。比对 key = systemPrompt + avatarEmoji；无差异才 skip，有差异
+    // upsert 覆盖。
+    //
+    // 2026-09-01：avatarEmoji 纳入比对——早期版本播种的内置人格未写 icon
+    // （avatarEmoji=''）而 prompt 未变，旧逻辑 skip 导致会话列表 tile 头像
+    // 恒空（用户实测）。纳入比对后存量空 emoji 自动修复。
     final existingById = {for (final r in existing) r.id: r};
     final allSame = CharacterRoleRepo.builtins.every((role) {
       final old = existingById[role.id];
-      return old != null && old.systemPrompt == role.systemPrompt;
+      return old != null &&
+          old.systemPrompt == role.systemPrompt &&
+          old.avatarEmoji == role.icon;
     });
     if (existing.isNotEmpty && allSame) {
       _log.info('seedBuiltinPersonas: skip (builtin 内容未变更, count=${existing.length})');

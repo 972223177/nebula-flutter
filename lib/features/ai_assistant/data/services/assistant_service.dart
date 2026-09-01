@@ -242,8 +242,16 @@ class AssistantService {
         return LlamaChatMessage.fromText(role: role, text: m.content);
       }).toList();
 
+  /// 实际注入上下文的完整 system 文本（raw persona prompt + 【能力边界】+
+  /// 数学 + 技能 + 【不可覆盖指令】后缀）。CR-05（2026-09-01）：泄漏检测基准
+  /// 统一用它而非 raw [AssistantPersona.systemPrompt]——0.5B 复述常从后缀
+  /// 区域开始，旧基准漏判。供 ReAct 路径与 [AssistantChatSkill] 终检共用。
+  static String systemPromptFor(AssistantPersona persona) =>
+      const LlmContextBuilder().buildSystemPrompt(_toCharacterRole(persona));
+
   /// 由 [AssistantPersona] 桥接构造 [CharacterRole]，复用既有系统提示组装。
-  CharacterRole _toCharacterRole(AssistantPersona persona) => CharacterRole(
+  static CharacterRole _toCharacterRole(AssistantPersona persona) =>
+      CharacterRole(
         id: persona.id,
         name: persona.name,
         icon: persona.avatarEmoji,
@@ -419,15 +427,20 @@ class AssistantService {
     final historyToInject = builtHistory.messages
         .where((m) => m.role != AssistantMessageRole.system)
         .toList();
+    // 2026-09-01 泄漏检测基准（CR-05）：0.5B 复述的通常是**注入上下文的完整
+    // system 文本**（raw persona prompt + 【能力边界】+ 数学 + 技能 + 【不可覆盖
+    // 指令】），而非仅原始 persona.systemPrompt——旧基准只查 raw，模型从后缀
+    // 区域开始复述时全部漏判（用户实测「提示语泄露未缓解」）。此处一次计算
+    // 实际注入文本，注入与泄漏检测共用同一基准（单一事实源）。
+    final builtSystemPrompt = persona != null
+        ? contextBuilder.buildSystemPrompt(_toCharacterRole(persona))
+        : '';
     final messages = <ChatMessage>[
       // PERF/人格桥接：persona 系统提示固定为槽 0（每轮只注入一次，不随工具
       // 更新），使内置人格（默认友好/高冷/毒舌…）的说话方式在 ReAct 装配后
       // 仍然生效——此前 ReAct 路径 systemPrompt: ''，人格完全丢失。
       if (persona != null)
-        ChatMessage(
-          role: 'system',
-          content: contextBuilder.buildSystemPrompt(_toCharacterRole(persona)),
-        ),
+        ChatMessage(role: 'system', content: builtSystemPrompt),
       for (final m in historyToInject)
         ChatMessage(
           role: m.role == AssistantMessageRole.user ? 'user' : 'assistant',
@@ -558,9 +571,8 @@ class AssistantService {
         final trimmed = first?.trim() ?? '';
         if (first == null ||
             trimmed.startsWith('{') ||
-            (persona != null &&
-                persona.systemPrompt.isNotEmpty &&
-                isSystemPromptLeak(trimmed, persona.systemPrompt))) {
+            (builtSystemPrompt.isNotEmpty &&
+                isSystemPromptLeak(trimmed, builtSystemPrompt))) {
           await stream.cancel();
           // 标记已尝试：下一轮 selected 仍为空时不再进本短路（防死循环），
           // 直接走下方判别式路径（finish-only schema 解包）。
@@ -580,11 +592,10 @@ class AssistantService {
         while (await stream.moveNext()) {
           final chunk = stream.current;
           cancelToken?.throwIfCanceled();
-          if (persona != null &&
-              persona.systemPrompt.isNotEmpty &&
+          if (builtSystemPrompt.isNotEmpty &&
               _containsAnySystemSection(
                 leakBuf.toString() + chunk,
-                persona.systemPrompt,
+                builtSystemPrompt,
               )) {
             await stream.cancel();
             // ignore: avoid_print
@@ -726,12 +737,12 @@ class AssistantService {
         // 提示重试，避免「复述后又给了真实回答」被整体丢弃。
         if (persona != null &&
             persona.systemPrompt.isNotEmpty &&
-            (isSystemPromptLeak(answer, persona.systemPrompt) ||
-                containsSystemPromptSections(answer, persona.systemPrompt))) {
+            (isSystemPromptLeak(answer, builtSystemPrompt) ||
+                containsSystemPromptSections(answer, builtSystemPrompt))) {
           tracer.trace('react.system_prompt_leak', data: {'len': answer.length});
           final restored = stripSystemPromptLeak(
             answer,
-            persona.systemPrompt,
+            builtSystemPrompt,
           );
           if (restored != null && restored.isNotEmpty) {
             yield restored;

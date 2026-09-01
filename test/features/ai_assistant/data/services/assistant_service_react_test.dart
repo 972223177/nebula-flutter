@@ -264,12 +264,14 @@ void main() {
     await service.processMessage('你好', persona: persona);
     final firstTurn = runtime.messageLogs[0];
     final systemMsgs = firstTurn.where((m) => m.role == 'system').toList();
-    // 槽 0 = persona systemPrompt（人设 + 边界），工具定义在 persona 之后。
+    // 槽 0 = persona systemPrompt（persona 原文在前 + 组装后缀），工具定义在
+    // persona 之后。CR-05 后假 ctxBuilder 对齐生产「persona 在前」顺序，组装
+    // 证据改断言边界后缀（【人设】标题属于 persona 内容而非组装特征）。
     expect(systemMsgs, isNotEmpty, reason: 'ReAct 应注入 persona system 消息');
     expect(systemMsgs.first.content, contains('友好、乐于助人的聊天伙伴'),
         reason: 'persona.systemPrompt 应桥接进 ReAct system 槽 0');
-    expect(systemMsgs.first.content, contains('【人设】'),
-        reason: '应经 buildSystemPrompt 组装（人设 + 边界）');
+    expect(systemMsgs.first.content, contains('【边界】能力声明'),
+        reason: '应经 buildSystemPrompt 组装（persona 内容 + 边界后缀）');
   });
 
   // 2026-08-15 上下文压缩回归：历史 token 超 recentBudget 时应被预算裁剪。
@@ -1989,9 +1991,13 @@ class _ParamHintFailingRepo extends ExternalQueryRepository {
 // ---- 最小依赖 Fake（processMessage 不触碰这些依赖，仅需构造注入） ----
 class _CtxBuilder implements LlmContextBuilder {
   /// 真实实现 systemPrompt 组装，供 persona 桥接测试断言注入内容。
+  ///
+  /// CR-05（2026-09-01）：对齐生产 [LlmContextBuilder.buildSystemPrompt] 的
+  /// 「persona 原文在前 + 后缀」顺序——泄漏检测基准是实际注入文本，锚点须与
+  /// 复述内容一致（旧 fake 前置「【人设】」会双标题错位，CR-05 后锚点不匹配）。
   @override
   String buildSystemPrompt(CharacterRole character) =>
-      '【人设】${character.systemPrompt}\n\n【边界】能力声明';
+      '${character.systemPrompt}\n\n【边界】能力声明';
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

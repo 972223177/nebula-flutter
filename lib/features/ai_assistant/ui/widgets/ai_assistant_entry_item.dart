@@ -3,13 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_entry_provider.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/persona_provider.dart'
+    show currentPersonaProvider;
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_entry_tile.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/character_picker_sheet.dart';
 
 /// 会话列表中的 AI 助手虚拟条目。
 ///
 /// 纯展示组件：仅消费 [aiAssistantEntryProvider] 的状态——
 /// [AiAssistantEntryReady.preparing] 驱动 tile 的等待 UI，[AiAssistantEntryNavigate]
 /// 经 [ref.listen] 触发导航；点击只发出 `open()` 意图，不承载任何业务逻辑。
+///
+/// 头像与副标题展示当前人格（[currentPersonaProvider]），点击头像弹角色选择
+/// 面板（[showCharacterPickerSheet]）——切人格独立于进入页面，不触发本地模型加载。
 ///
 /// 始终渲染 [AiAssistantEntryTile]（commit `060bf6c` 改为「始终显示入口」，
 /// 无模型时点击引导去下载）。
@@ -35,9 +41,18 @@ class AiAssistantEntryItem extends ConsumerWidget {
       if (next is AiAssistantEntryNavigate) context.push(next.route);
     });
 
+    final persona = ref.watch(currentPersonaProvider).value;
     final loading = state is AiAssistantEntryReady && state.preparing;
+    // 空 emoji 兜底（防御）：存量人格可能 avatarEmoji=''（早期播种/旧自定义
+    // 角色），tile 头像不得渲染空——与 seedBuiltinPersonas 的修复双保险。
+    final personaEmoji = (persona?.avatarEmoji.isNotEmpty ?? false)
+        ? persona!.avatarEmoji
+        : '🤖';
     return AiAssistantEntryTile(
       onTap: () => ref.read(aiAssistantEntryProvider.notifier).open(),
+      onPersonaTap: () => showCharacterPickerSheet(context, ref),
+      personaEmoji: personaEmoji,
+      personaName: persona?.name ?? '你的 AI 聊天伙伴',
       loading: loading,
       isFirstInGroup: isFirstInGroup,
       isLastInGroup: isLastInGroup,

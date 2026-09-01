@@ -23,7 +23,7 @@ import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/context_window_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
 import 'package:nebula_flutter/core/widgets/top_notification.dart'
-    show globalNavigatorKeyProvider;
+    show TopNotification, globalNavigatorKeyProvider;
 import 'package:nebula_flutter/core/services/llm/core/skill_context_deps.dart'
     show AgentTracer, CancellationToken;
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
@@ -50,6 +50,7 @@ import 'package:nebula_flutter/features/ai_assistant/data/services/input_sanitiz
 import 'package:nebula_flutter/features/ai_assistant/data/services/llm_context_builder.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_partial_text_provider.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_tracer_provider.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/model_readiness.dart';
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart' show modelInfoById;
 
 /// AI 助手对话 Notifier（T7 体系全量迁移版）。
@@ -121,6 +122,21 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   // 压缩 debounce Timer（D-11：3s 延迟触发 _maybeCompress，避免占用主推理队列）
   Timer? _compressTimer;
 
+  /// 恢复对话看门狗（2026-09-01）：build 后 15s 内仍未离开 [AiRestoring] 即强制
+  /// 转 [AiError] 并暴露卡住步骤——「正在恢复对话…」不再无限死转（此前多轮修改
+  /// 未根治的真机卡死：任何一步 DB await 挂起即永久 AiRestoring，UI 无重试入口）。
+  Timer? _restoreWatchdog;
+
+  /// 恢复已被看门狗中止：_seedAndInit 晚到的终态不得覆盖看门狗设的 AiError。
+  bool _restoreAborted = false;
+
+  /// 重新生成（regenerate）待删旧回复标记（2026-09-01 UX 修订）：WR-06 原在
+  /// 审批通过（SkillStartEvent）即删除末尾 assistant——本地 eval + 撞锁重试
+  /// 可达数秒，期间旧气泡消失只剩空白占位（用户反馈「点重新推理气泡消失数秒」）。
+  /// 改为**推迟到首块 token 到达才删**：暖机期旧回复保持可见，首块到达时新流
+  /// 已顶上；审批被拒/生成失败时旧回复完整保留（比旧行为更稳）。
+  bool _pendingRegenerateDelete = false;
+
   // 初始化完成信号：_seedAndInit 完成后 complete，供测试/调用方 await，
   // 避免 build() 中 unawaited(_seedAndInit()) 与 tearDown 关闭 db 的竞态。
   final Completer<void> _seedCompleter = Completer<void>();
@@ -183,14 +199,59 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
 
     // 确保内置人格播种 + 默认会话存在（T10.1）
     _seedAndInit();
+    _startRestoreWatchdog();
 
     ref.onDispose(() {
       _disposed = true;
       _currentSubscription?.cancel();
       _compressTimer?.cancel();
+      _restoreWatchdog?.cancel();
     });
 
     return const AiRestoring();
+  }
+
+  /// 启动恢复看门狗：15s 未离开 AiRestoring → 强制 AiError（含卡住步骤诊断）。
+  ///
+  /// 终态（AiWelcome/AiReady/AiError）由 [_seedAndInit] 取消本定时器；dispose
+  /// 亦取消。设计为「有限等待 + 可诊断」，杜绝无限死转。
+  void _startRestoreWatchdog() {
+    _restoreWatchdog?.cancel();
+    _restoreWatchdog = Timer(const Duration(seconds: 15), () {
+      if (_disposed || !ref.mounted) return;
+      if (state is AiRestoring) {
+        _restoreAborted = true;
+        final step = (state as AiRestoring).step;
+        _log.error('恢复对话超时（15s），卡在步骤 $step，强制转 AiError');
+        state = AiError(
+          sessionId: _sessionId,
+          messages: List.of(_messages),
+          errorMessage: '恢复对话超时（卡在「${_stepLabel(step)}」），请重试',
+          character: _currentPersona ?? _fallbackPersona,
+        );
+      }
+    });
+  }
+
+  /// 恢复步骤的中文标签（watchdog 诊断文案用）。
+  static String _stepLabel(AiRestoreStep step) => switch (step) {
+        AiRestoreStep.seedPersonas => '播种内置人格',
+        AiRestoreStep.prepareSession => '准备会话',
+        AiRestoreStep.loadHistory => '加载历史消息',
+      };
+
+  /// 看门狗兜底人格（避免 AiError 构造引用未初始化的 _currentPersona）。
+  AssistantPersona get _fallbackPersona => const AssistantPersona(
+        id: 'builtin_default',
+        userId: '0',
+        name: '小星',
+        createdAt: 0,
+      );
+
+  /// 推进恢复阶段（UI 可见的「正在恢复对话…（加载历史）」）。
+  void _setRestoreStep(AiRestoreStep step, [String? detail]) {
+    if (_disposed) return;
+    state = AiRestoring(step: step, detail: detail);
   }
 
   Future<void> _seedAndInit() async {
@@ -200,9 +261,34 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     }
     _log.info('_seedAndInit start userId=${_repo.userId}');
     try {
-      await _repo.seedBuiltinPersonas();
+      // 初始 build state 即 AiRestoring(step: seedPersonas)，无需同步再设
+      // （build 期改 state 会被 Riverpod 拒绝）；首个 await 之后的阶段推进
+      // 均为异步帧内，安全。
+      //
+      // 2026-09-01「恢复卡死根治」：播种是 **best-effort 维护操作**（内置人格
+      // 旧数据亦可正常合并展示），挂起 5s 即跳过继续恢复——不再允许单次维护
+      // 操作把恢复流程无限卡在「播种内置人格」（用户实测必现）。后续 DB 步骤
+      // 同样有界等待（见下），恢复链路整体永不无限挂起。
+      try {
+        await _repo
+            .seedBuiltinPersonas()
+            .timeout(const Duration(seconds: 5));
+      } on TimeoutException {
+        _log.warning('seedBuiltinPersonas 超时（5s），跳过播种继续恢复');
+      }
+      if (!ref.mounted) return; // provider 被 invalidate/rebuild 时旧 ref 已失效
       _log.info('seedBuiltinPersonas done');
-      _sessionId = await _repo.ensureDefaultSession();
+      _setRestoreStep(AiRestoreStep.prepareSession);
+      try {
+        _sessionId = await _repo
+            .ensureDefaultSession()
+            .timeout(const Duration(seconds: 10));
+      } on TimeoutException {
+        // 默认会话挂起：降级空会话继续（历史为空），不再无限卡恢复。
+        _log.warning('ensureDefaultSession 超时（10s），降级空会话继续');
+        _sessionId = '';
+      }
+      if (!ref.mounted) return;
       _memoryStore = InSessionMemoryStore(_repo, sessionId: _sessionId);
       _ragRetriever = RagRetriever(_modelManager);
       _contextWindow = ContextWindowManager();
@@ -286,7 +372,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         //    + `_idToken++` 会覆盖 _loadSession 加载中的历史状态（实测：重启进入
         //    后历史记录不显示）。无生成时仅重建 AgentHub，加载流程不受干扰。
         scheduleMicrotask(() {
-          if (_disposed) return;
+          // ref.mounted 覆盖「provider invalidate/rebuild 后旧 ref 失效」——
+          // _disposed 只挡 dispose（onDispose 时序依赖），rebuild 场景旧 ref
+          // 已弃用但 _disposed 可能仍 false，用 ref.mounted 一并拦截。
+          if (!ref.mounted || _disposed) return;
           final hadActiveGeneration = _currentSubscription != null;
           if (hadActiveGeneration) {
             _currentSubscription?.cancel();
@@ -312,7 +401,17 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       // 当前人格：SP 持久化（key 切换为 persona id），默认取内置 default
       final prefs = ref.read(sharedPreferencesProvider);
       final savedPersonaId = prefs.getString('ai_assistant_current_persona');
-      final personas = await _repo.loadPersonas();
+      List<AssistantPersona> personas;
+      try {
+        personas = await _repo
+            .loadPersonas()
+            .timeout(const Duration(seconds: 10));
+      } on TimeoutException {
+        // 人格加载挂起：降级为可见错误（带重试），不再无限卡恢复。
+        _log.warning('loadPersonas 超时（10s），转人格加载失败');
+        personas = const <AssistantPersona>[];
+      }
+      if (!ref.mounted) return; // provider 重建后旧 ref 失效，停止继续用 ref
       _log.info(
         'loadPersonas returned ${personas.length} (savedPersonaId=$savedPersonaId)',
       );
@@ -339,6 +438,19 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         ),
       );
 
+      // 看门狗已把卡死转 AiError：不再继续加载历史（避免晚到终态覆盖诊断）。
+      if (_restoreAborted || !ref.mounted) {
+        // 诊断：静默早退是「卡在播种内置人格」的头号嫌疑（ref.mounted 被
+        // 外部失效置 false 时无任何日志）。此分支必须打点。
+        _log.warning(
+          'restore 提前退出: restoreAborted=$_restoreAborted '
+          'refMounted=${ref.mounted}',
+        );
+        return;
+      }
+      _log.info('restore: 设置 loadHistory 步骤前');
+      _setRestoreStep(AiRestoreStep.loadHistory);
+      _log.info('restore: loadHistory 步骤已设置，进入 _loadSession');
       await _loadSession();
     } catch (e, st) {
       // 关键修复：原 try 无 catch，异常导致 try 中断 + finally complete ready，
@@ -348,7 +460,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       // _runSerialized 内的 unawaited(_ensureChatLoaded) 自身有 try-catch 不会冒到此处；
       // 抛出源通常是 _repo DAO（loadPersonas/loadMessages/ensureDefaultSession）。
       _log.error('_seedAndInit failed: $e\n$st');
-      if (!_disposed) {
+      if (!_disposed && !_restoreAborted) {
         state = AiError(
           // catch 分支不依赖 _sessionId（异常可能在线 201 赋值前触发，
           // 引用未初始化字段会 LateInitializationError 二次冒泡，再被外层吞，
@@ -357,15 +469,12 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
           sessionId: '',
           messages: const [],
           errorMessage: 'AI 助手初始化失败：$e',
-          character: const AssistantPersona(
-            id: 'builtin_default',
-            userId: '0',
-            name: '小星',
-            createdAt: 0,
-          ),
+          character: _fallbackPersona,
         );
       }
     } finally {
+      _restoreWatchdog?.cancel();
+      _restoreWatchdog = null;
       if (!_seedCompleter.isCompleted) _seedCompleter.complete();
     }
   }
@@ -418,37 +527,48 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   InSessionMemoryStore get memoryStoreForTest => _memoryStore;
 
   Future<void> _loadSession() async {
-    if (_disposed || _currentPersona == null) return;
+    if (!ref.mounted || _disposed || _currentPersona == null) return;
 
-    // 进入即加载：先确保推理就绪（本地切 AiModelLoading 过渡 → 自动加载；
-    // 云端天然就绪）。业务层无感——不判 isCloud / 不看返回值，只消费 state：
-    // 失败时 [_ensureModelReady] 已按原因设 AiError（去设置 / 清理运存），
-    // 此处用 `state is AiError` 判定中止，避免展示欢迎页/历史却实际无法推理。
-    await _ensureModelReady();
-    if (_disposed || state is AiError) return;
+    // 模型就绪独立异步（更新 modelReadyProvider），**不阻塞历史加载**——根治
+    // 「模型加载失败/挂起整页卡 AiRestoring 或整页 AiError」（历史与模型解耦）：
+    // 历史消息加载完即 AiReady/AiWelcome，模型就绪与否只影响人格入口显隐与
+    // 发消息前置检查。
+    // 诊断边界日志（2026-09-01 黑盒定位）：loadPersonas 之后若无本行即卡在
+    // _loadSession 入口（_ensureModelReady 调度或 state 更新同步段）。
+    _log.info('_loadSession start sessionId=$_sessionId');
+    unawaited(_ensureModelReady());
 
-    final history = await _repo.loadMessages(_sessionId);
+    List<AssistantSessionMessage> history;
+    try {
+      history = await _repo
+          .loadMessages(_sessionId)
+          .timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      // 历史加载挂起：降级空历史（进欢迎页），不再无限卡「加载历史消息」。
+      _log.warning('loadMessages 超时（10s），降级空历史继续');
+      history = const <AssistantSessionMessage>[];
+    }
+    _log.info('loadMessages done: ${history.length} 条');
 
-    if (!_disposed) {
-      _messages
-        ..clear()
-        ..addAll(history);
-      // 同步 memoryStore._recent 与 _messages（修复首次推理丢历史，PRD 7.5d item 1）。
-      _memoryStore.rebuildFrom(history);
-      if (_messages.isEmpty) {
-        state = AiWelcome(
-          sessionId: _sessionId,
-          characterName: _currentPersona!.name,
-          characterEmoji: _currentPersona!.avatarEmoji,
-          suggestedQuestions: suggestedQuestionsFor(_currentPersona!.name),
-        );
-      } else {
-        state = AiReady(
-          sessionId: _sessionId,
-          messages: List.of(_messages),
-          character: _currentPersona!,
-        );
-      }
+    if (!ref.mounted || _disposed) return;
+    _messages
+      ..clear()
+      ..addAll(history);
+    // 同步 memoryStore._recent 与 _messages（修复首次推理丢历史，PRD 7.5d item 1）。
+    _memoryStore.rebuildFrom(history);
+    if (_messages.isEmpty) {
+      state = AiWelcome(
+        sessionId: _sessionId,
+        characterName: _currentPersona!.name,
+        characterEmoji: _currentPersona!.avatarEmoji,
+        suggestedQuestions: suggestedQuestionsFor(_currentPersona!.name),
+      );
+    } else {
+      state = AiReady(
+        sessionId: _sessionId,
+        messages: List.of(_messages),
+        character: _currentPersona!,
+      );
     }
   }
 
@@ -480,7 +600,16 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     //   - 默认模型已下载但 _ensureChatLoaded 未跑 → 等 scan + 匹配 + ensureChatLoaded
     // 失败（无默认/未下载/路径错误）才设 AiError 引导去「设置 → 模型设置」。
     await _ensureModelReady();
-    if (_disposed || state is AiError) return;
+    if (!ref.mounted) return;
+    final ready = ref.read(modelReadyProvider);
+    if (ready is! ModelReadyOk) {
+      // 模型未就绪（失败/加载中）→ 提示引导，不设整页 AiError（历史照常显示）。
+      final msg = ready is ModelReadyError
+          ? ready.message
+          : '模型尚未就绪，请稍候再试';
+      TopNotification.showError(msg);
+      return;
+    }
 
     final token = ++_idToken;
 
@@ -546,14 +675,16 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   /// 切换当前人格（持久化到 SP）。
   Future<void> selectCharacter(String personaId) async {
     await _runSerialized(() async {
-      if (_disposed) return;
+      if (!ref.mounted || _disposed) return;
       final personas = await _repo.loadPersonas();
+      if (!ref.mounted) return; // provider rebuild 后旧 ref 失效，停止
       final target = personas.where((p) => p.id == personaId).firstOrNull;
       if (target == null) return;
       _currentPersona = target;
 
       final prefs = ref.read(sharedPreferencesProvider);
       await prefs.setString('ai_assistant_current_persona', personaId);
+      if (!ref.mounted) return; // await 后仍须检查（state setter 依赖有效 ref）
 
       // 切人格不清空会话（与旧 CharacterRole 行为一致：会话跨角色共享）
       if (_messages.isEmpty) {
@@ -617,31 +748,38 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     });
 
     if (lastUserContent != null) {
-      // WR-06：删除末尾连续 assistant 消息的副作用延迟到审批通过后才执行，
-      // 避免审批被拒时已删消息无法补回（旧实现在 _runInference 前已删除并落库）。
-      // 7.5c：onApproved 在 SkillStartEvent 时回调（审批通过、executeStream 开始前）。
+      // WR-06 修订（2026-09-01）：删除末尾 assistant 的副作用**推迟到首块
+      // token 到达**（原在审批通过即删，暖机期气泡空白数秒）。审批被拒/生成
+      // 失败时旧回复保留（比旧行为更稳，无「已删无法补回」问题）。
       await _runInference(
         token,
         lastUserContent!,
         onApproved: () {
-          var removedCount = 0;
-          while (_messages.isNotEmpty &&
-              _messages.last.role == AssistantMessageRole.assistant) {
-            final removed = _messages.removeLast();
-            unawaited(_repo.deleteMessage(removed.id));
-            removedCount++;
-          }
-          // 同步 memoryStore._recent 尾部（PRD 7.5d item 3：三源一致性）。
-          _memoryStore.removeLast(removedCount);
-          // 删除后刷新生成态，使界面立即反映已移除待重生成的 assistant 消息。
-          state = AiGenerating(
-            sessionId: _sessionId,
-            messages: List.of(_messages),
-            character: _currentPersona!,
-          );
+          _pendingRegenerateDelete = true;
         },
       );
     }
+  }
+
+  /// 首块 token 到达时执行的重生成删除（见 [_pendingRegenerateDelete]）：
+  /// 删除末尾连续 assistant 消息并刷新生成态——此时新流已开始，旧回复被
+  /// 新内容自然替代，不再有「气泡消失数秒」的空窗。
+  void _applyRegenerateDelete() {
+    var removedCount = 0;
+    while (_messages.isNotEmpty &&
+        _messages.last.role == AssistantMessageRole.assistant) {
+      final removed = _messages.removeLast();
+      unawaited(_repo.deleteMessage(removed.id));
+      removedCount++;
+    }
+    if (removedCount == 0 || _disposed) return;
+    // 同步 memoryStore._recent 尾部（PRD 7.5d item 3：三源一致性）。
+    _memoryStore.removeLast(removedCount);
+    state = AiGenerating(
+      sessionId: _sessionId,
+      messages: List.of(_messages),
+      character: _currentPersona!,
+    );
   }
 
   /// 删除指定消息（含其后的后续消息级联）。
@@ -709,26 +847,56 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   /// 云端直接就绪，跳过本地模型装载（消除「进入 AI 助手页仍加载本地 GGUF」假象）。
   /// 此处保留 isCloudRuntime 仅用于「本地才切 AiModelLoading 过渡」（云端不该
   /// 显示本地装载过渡），属 UI 编排而非推理来源分支。
-  Future<void> _ensureModelReady() async {
-    if (_modelManager.isReady) return; // 本地已就绪
-    if (await isCloudRuntime(ref)) return; // 云端天然就绪
-    if (!_disposed) {
-      state = const AiModelLoading('正在装载模型...');
-    }
-    final result = await _modelLoader.tryAutoLoadChatModel();
-    if (_disposed) return;
-    if (result != LlmReadyResult.success) {
-      state = _modelErrorState(result);
-    }
+  /// 进行中的模型就绪检查（防重入：_loadSession unawaited 与 sendMessage
+  /// await 可能并发触发，共享同一 future 避免重复装载 llama.cpp）。
+  Future<void>? _modelReadyInFlight;
+
+  Future<void> _ensureModelReady() {
+    return _modelReadyInFlight ??=
+        _doEnsureModelReady().whenComplete(() => _modelReadyInFlight = null);
   }
 
-  /// 把模型加载失败结果映射为带引导的 [AiError]。
+  Future<void> _doEnsureModelReady() async {
+    if (!ref.mounted) return; // provider 已 rebuild，旧 ref 失效（勿再 read）
+    final ready = ref.read(modelReadyProvider.notifier);
+    // 诊断边界日志：卡在本地装载的哪一步一目了然。
+    _log.info('_ensureModelReady: isReady=${_modelManager.isReady}');
+    if (_modelManager.isReady) {
+      ready.setOk(); // 本地已就绪
+      _log.info('_ensureModelReady done: 本地已就绪');
+      return;
+    }
+    if (await isCloudRuntime(ref)) {
+      if (!ref.mounted) return;
+      ready.setOk(); // 云端天然就绪（不装本地 GGUF）
+      _log.info('_ensureModelReady done: 云端就绪');
+      return;
+    }
+    ready.setLoading();
+    final result = await _modelLoader.tryAutoLoadChatModel();
+    if (!ref.mounted) return;
+    if (result == LlmReadyResult.success) {
+      ready.setOk();
+    } else {
+      final (message, guide) = _modelErrorInfo(result);
+      ready.setError(message, guide);
+    }
+    _log.info('_ensureModelReady done: result=$result');
+  }
+
+  /// 重新触发模型就绪检查（ModelReadyBanner「重试」入口）。
   ///
-  /// 文案与 [AiErrorGuide] 按失败原因区分，供 [_ensureModelReady] 及
-  /// sendMessage 兜底复用。返回的 AiError 已携带 [AiErrorGuide]，
-  /// UI 据此渲染「去设置 / 清理运存」等引导按钮。
-  AiError _modelErrorState(LlmReadyResult result) {
-    final (message, guide) = switch (result) {
+  /// 防重入由 [_ensureModelReady] 的 in-flight 合并保证：已有检查在跑时复用
+  /// 同一 future，不重复装载 llama.cpp。
+  Future<void> retryModelReady() => _ensureModelReady();
+
+  /// 把模型加载失败结果映射为（文案, 引导）元组。
+  ///
+  /// 文案与 [AiErrorGuide] 按失败原因区分，供 [_ensureModelReady] 更新
+  /// [modelReadyProvider] 与 sendMessage 提示复用。UI 据此渲染
+  /// 「去设置 / 清理运存」等引导。
+  (String, AiErrorGuide) _modelErrorInfo(LlmReadyResult result) {
+    return switch (result) {
       LlmReadyResult.noDefaultModel => (
           '尚未配置默认模型。请到「设置 → 模型设置」选择并下载一个模型后重试。',
           AiErrorGuide.goToModelSetup),
@@ -738,24 +906,14 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       LlmReadyResult.insufficientMemory => (
           '设备可用运存不足，无法加载模型。请清理后台应用或关闭部分占用后再试。',
           AiErrorGuide.freeUpMemory),
+      LlmReadyResult.verifyFailed => (
+          '模型文件完整性校验失败（可能已被篡改），请到「设置 → 模型设置」删除后重新下载。',
+          AiErrorGuide.goToModelSetup),
       _ => (
           '模型加载失败，请重试。',
           AiErrorGuide.none,
         ),
     };
-    return AiError(
-      sessionId: _sessionId,
-      messages: List.of(_messages),
-      errorMessage: message,
-      character: _currentPersona ??
-          const AssistantPersona(
-            id: 'builtin_default',
-            userId: '0',
-            name: '小星',
-            createdAt: 0,
-          ),
-      guide: guide,
-    );
   }
 
   // --- 内部推理流程（7.5c：经 AgentHub 编排） ---
@@ -772,7 +930,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     String userQuery, {
     void Function()? onApproved,
   }) async {
-    if (_disposed || _currentPersona == null) return;
+    if (!ref.mounted || _disposed || _currentPersona == null) return;
 
     // 统一就绪（决策 4）：经 [_ensureModelReady] 确保推理就绪——本地未就绪时
     // 自动加载（失败设 AiError），云端天然就绪。业务层无感：不判 isCloud / 不看
@@ -788,7 +946,8 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     // _runInference（regenerate 等公共入口）漏加守卫导致 always cloud 下发消息
     // 误报「模型未加载」。
     await _ensureModelReady();
-    if (_disposed || state is AiError) return;
+    if (!ref.mounted) return;
+    if (ref.read(modelReadyProvider) is! ModelReadyOk) return; // 模型未就绪，静默中止
 
     // 先停旧 generation（CR-04 补漏，2026-09-01）：regenerate 连点/生成中重发
     // 时，旧 llama.cpp native generation 若未中断，新 generate 会撞同一 context
@@ -846,23 +1005,43 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
 
     _currentSubscription = agentHub.run(input, cancel: _cancelToken).listen(
       (event) async {
-        if (_disposed || token != _idToken) return;
+        if (_disposed) return;
+        if (token != _idToken) {
+          // 代际失效：残留的待删标记一并清掉，避免误删下一代的旧回复。
+          _pendingRegenerateDelete = false;
+          return;
+        }
         switch (event) {
           case TokenEvent(:final chunk):
+            // 首块到达：执行重生成的旧回复删除（旧气泡被新流自然替代，
+            // 不再有「点重新推理气泡消失数秒」空窗）。
+            if (_pendingRegenerateDelete) {
+              _pendingRegenerateDelete = false;
+              _applyRegenerateDelete();
+            }
             full.write(chunk);
             ref.read(aiAssistantPartialTextProvider.notifier).state =
                 full.toString();
           case SkillStartEvent():
-            // 审批已通过、executeStream 即将开始 -> 回调删旧 assistant（风险 2）
+            // 审批已通过、executeStream 即将开始 -> 标记待删旧 assistant
+            // （首块 token 到达时才真正删除，见 [_pendingRegenerateDelete]）。
             onApproved?.call();
           case SkillResultEvent(:final result):
             if (result.isSuccess) {
+              // 兜底：skill 直接产出结果（无 TokenEvent）时，首块删除未触发，
+              // 此处补删旧回复再落新结果，避免新旧并存。
+              if (_pendingRegenerateDelete) {
+                _pendingRegenerateDelete = false;
+                _applyRegenerateDelete();
+              }
               final reply =
                   (result as SkillSuccess).value['reply'] as String? ??
                       full.toString();
               await _finalizeAssistant(token, reply);
             } else {
-              // 审批拒绝或 Skill 失败 -> 回到就绪态，不残留 partialText
+              // 审批拒绝或 Skill 失败 -> 回到就绪态，不残留 partialText；
+              // 旧回复未被删（首块未到），待删标记清除。
+              _pendingRegenerateDelete = false;
               ref.read(aiAssistantPartialTextProvider.notifier).state = '';
               state = AiReady(
                 sessionId: _sessionId,
@@ -873,9 +1052,12 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
           case DoneEvent():
             // 压缩延迟触发在 7.5e 实现；此处保持 unawaited(_maybeCompress())
             if (full.isEmpty && !_disposed) {
+              // 零 token 结束：旧回复保留，清除待删标记。
+              _pendingRegenerateDelete = false;
               ref.read(aiAssistantPartialTextProvider.notifier).state = '';
             }
           case ErrorEvent(:final error, :final cause):
+            _pendingRegenerateDelete = false;
             await _handleError(cause ?? Exception(error));
           case ThinkingEvent():
             break;
@@ -884,6 +1066,7 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
         }
       },
       onError: (e) async {
+        _pendingRegenerateDelete = false;
         if (_disposed || token != _idToken) return;
         // D-10：stopGeneration 导致的取消不是错误，回 AiReady（不残留 partialText）。
         // _RealCancellationToken.cancel() -> Executor throwIfCanceled 抛 StateError，

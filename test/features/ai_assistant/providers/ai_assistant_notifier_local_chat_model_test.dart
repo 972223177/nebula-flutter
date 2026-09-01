@@ -152,7 +152,6 @@ class _FakeScanNotifier extends ModelScanNotifier {
           id: 'm1',
           fileName: 'm1.gguf',
           sizeBytes: 1024,
-          sha256: 'x',
         ),
       ]);
 }

@@ -5,9 +5,26 @@ sealed class AiChatState {
   const AiChatState();
 }
 
+/// 恢复会话的阶段（「正在恢复对话…」到底在做什么——2026-09-01 引入，
+/// 供 UI 展示当前步骤，也供恢复超时诊断定位卡住环节）。
+enum AiRestoreStep {
+  /// 播种/校验内置人格（Drift）。
+  seedPersonas,
+  /// 准备默认会话（Drift）与内存上下文组件。
+  prepareSession,
+  /// 加载会话历史消息（Drift）。
+  loadHistory,
+}
+
 /// 恢复历史中（从 Drift 加载消息）。
+///
+/// 带 [step] 阶段 + 可选 [detail]：UI 可展示「正在恢复对话…（加载历史）」，
+/// 卡住时不再是无信息死转——恢复超时兜底会以 AiError 暴露具体卡在哪个步骤。
 class AiRestoring extends AiChatState {
-  const AiRestoring();
+  final AiRestoreStep step;
+  final String? detail;
+
+  const AiRestoring({this.step = AiRestoreStep.seedPersonas, this.detail});
 }
 
 /// 模型加载中。

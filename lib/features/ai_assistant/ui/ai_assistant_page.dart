@@ -12,17 +12,14 @@ import 'package:nebula_flutter/core/widgets/entrance.dart';
 import 'package:nebula_flutter/core/widgets/nebula_app_bar.dart';
 import 'package:nebula_flutter/core/widgets/nebula_dialog.dart';
 import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
-import 'package:nebula_flutter/core/widgets/nebula_sheet.dart';
 import 'package:nebula_flutter/core/widgets/top_notification.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_partial_text_provider.dart';
-import 'package:nebula_flutter/features/ai_assistant/providers/persona_provider.dart';
-import 'package:nebula_flutter/features/ai_assistant/ui/character_create_page.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_input_bar.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_message_bubble.dart';
-import 'package:nebula_flutter/features/ai_assistant/ui/widgets/character_picker.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/model_ready_banner.dart';
 import 'package:nebula_flutter/core/widgets/loading_barrier.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/scroll_to_bottom_button.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/streaming_message_bubble.dart';
@@ -61,6 +58,11 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
           HapticFeedback.lightImpact();
         }
       });
+      // 2026-09-01 撤销「进入页面 invalidate 重置」：post-frame 失效正在恢复中
+      // 的单例 notifier 会令旧实例 `ref.mounted` 变 false，_seedAndInit 在
+      // `if (!ref.mounted) return` 处**静默早退**——UI 永久停在最后渲染的
+      // 「播种内置人格」（真机实测卡死、日志断流）。恢复路径改由看门狗 +
+      // 有界等待兜底（卡死转 AiError 带重试），不再激进失效。
     });
   }
 
@@ -90,6 +92,13 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     _scrollController.dispose();
     super.dispose();
   }
+
+  /// 恢复阶段中文标签（与 notifier 的 watchdog 诊断同口径）。
+  static String _restoreStepLabel(AiRestoreStep step) => switch (step) {
+        AiRestoreStep.seedPersonas => '播种内置人格',
+        AiRestoreStep.prepareSession => '准备会话',
+        AiRestoreStep.loadHistory => '加载历史消息',
+      };
 
   void _scrollToBottom() {
     if (!_scrollController.hasClients) return;
@@ -164,11 +173,6 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
               );
             },
           ),
-          IconButton(
-            icon: const Icon(Icons.tune),
-            tooltip: '选择角色',
-            onPressed: () => _showCharacterPicker(),
-          ),
         ],
       ),
       body: Column(
@@ -190,6 +194,8 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
               },
             ),
           ),
+          // 模型就绪状态条：装载中/失败可见反馈（Ok 不渲染），输入区上方。
+          const ModelReadyBanner(),
           // 输入区：select 派生（隐藏态 / generating）——AiReady↔AiReady 消息
           // 追加时 select 值不变，本子树不 rebuild。
           Consumer(
@@ -238,7 +244,8 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       isError: isError,
       message: switch (state) {
         AiModelLoading(:final message) => message,
-        AiRestoring() => '正在恢复对话...',
+        AiRestoring(:final step) =>
+          '正在恢复对话…（${_restoreStepLabel(step)}）',
         AiError(:final errorMessage) => errorMessage,
         _ => '',
       },
@@ -400,111 +407,5 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       _enteredMessageIds.clear(); // 清空后新消息重新走入场动画
       notifier.clearHistory();
     }
-  }
-
-  /// 角色数据发生增删改后，失效「人格列表 / 当前人格」Provider，
-  /// 使欢迎页头像、生成气泡头像、角色选择面板即时刷新（C2 / P4）。
-  void _refreshPersonaProviders() {
-    ref.invalidate(personaListProvider);
-    ref.invalidate(currentPersonaProvider);
-  }
-
-  void _showCharacterPicker() {
-    final characters = ref.read(personaListProvider).value ?? [];
-    final currentId = ref.read(currentPersonaProvider).value?.id;
-    final notifier = ref.read(aiAssistantNotifierProvider.notifier);
-    final repo = ref.read(assistantSessionRepoProvider);
-
-    NebulaSheet.draggableHalfPanel<void>(
-      context: context,
-      title: '选择角色',
-      isDismissible: true,
-      bottom: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.xxl,
-          AppSpacing.sm,
-          AppSpacing.xxl,
-          AppSpacing.sm,
-        ),
-        child: SizedBox(
-          width: double.infinity,
-          child: FilledButton.tonal(
-            onPressed: () async {
-              Navigator.of(context).pop();
-              final created = await Navigator.of(context)
-                  .push<AssistantPersona>(
-                MaterialPageRoute(
-                  builder: (_) => const CharacterCreatePage(),
-                ),
-              );
-              if (created != null && mounted) {
-                await notifier.selectCharacter(created.id);
-                _refreshPersonaProviders();
-              }
-            },
-            child: const Text('＋ 自定义角色'),
-          ),
-        ),
-      ),
-      child: CharacterPicker(
-        characters: characters,
-        currentId: currentId,
-        onSelect: (persona) {
-          notifier.selectCharacter(persona.id);
-          Navigator.of(context).pop();
-        },
-        onEditTap: (persona) async {
-          Navigator.of(context).pop();
-          final updated = await Navigator.of(context)
-              .push<AssistantPersona>(
-            MaterialPageRoute(
-              builder: (_) => CharacterCreatePage(editPersona: persona),
-            ),
-          );
-          if (updated != null && mounted) {
-            if (ref.read(currentPersonaProvider).value?.id == persona.id) {
-              await notifier.selectCharacter(updated.id);
-            }
-            _refreshPersonaProviders();
-          }
-        },
-        onDeleteTap: (persona) async {
-          Navigator.of(context).pop();
-          if (persona.isBuiltin) {
-            if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('内置角色不可删除')),
-            );
-            return;
-          }
-          final confirmed = await _confirmDelete(persona.name);
-          if (confirmed != true || !mounted) return;
-          await repo.deletePersona(persona.id);
-          if (!mounted) return;
-          if (ref.read(currentPersonaProvider).value?.id == persona.id) {
-            // WR-04：删除当前人格后，回退目标须从「删除后剩余列表」取，
-            // 杜绝回退到已删除对象（orElse: persona）导致 UI 悬空。
-            final remaining = await repo.loadPersonas();
-            if (remaining.isNotEmpty) {
-              final fallback = remaining.firstWhere(
-                (p) => p.isBuiltin,
-                orElse: () => remaining.first,
-              );
-              await notifier.selectCharacter(fallback.id);
-            }
-          }
-          _refreshPersonaProviders();
-        },
-      ),
-    );
-  }
-
-  Future<bool> _confirmDelete(String name) {
-    return NebulaDialog.destructive(
-      context,
-      title: '删除角色',
-      message: '确定删除角色「$name」吗？此操作不可撤销。',
-      confirmText: '删除',
-    );
   }
 }
