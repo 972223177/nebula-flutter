@@ -978,6 +978,56 @@ void main() {
         reason: '应降级为提示文本（检测到系统提示被复述）');
   });
 
+  // CR-03 精度修正（2026-09-01）：正常回答以「【」开头（用户要求「用【重要】
+  // 标注」）不应被误判为 persona 复述——仅当首块与 persona systemPrompt 前
+  // 12 字符锚匹配才拦截，否则逐 chunk 透传打字机。
+  test('ReAct 纯文本轮：正常回答以【开头不被误拦（CR-03 精度）', () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval:
+          ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter(const []);
+    final runtime = _FakeRuntime([
+      // 首块「【重要】…」——不以 persona systemPrompt 原文开头，应透传。
+      Stream<String>.fromIterable(['【重要】', '请注意安全']),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _EmptySelector(),
+      llmRuntime: runtime,
+    );
+
+    final chunks = <String>[];
+    await for (final chunk in service.processMessageStream(
+      '用【重要】标注一下',
+      persona: const AssistantPersona(
+        id: 'builtin_energetic',
+        userId: '0',
+        name: '元气',
+        systemPrompt: '''
+【人设】
+你是一个元气满满、像小太阳一样的朋友~ 说话带波浪线和 emoji。''',
+        avatarEmoji: '💫',
+        isBuiltin: true,
+        createdAt: 0,
+      ),
+    )) {
+      chunks.add(chunk);
+    }
+    expect(chunks, ['【重要】', '请注意安全'],
+        reason: '正常回答以【开头应逐 chunk 透传（不误判为 persona 复述）');
+  });
+
   // B' 与判别式共存的守卫：有工具轮仍走判别式 schema（GBNF 约束不被破坏）。
   test('ReAct 纯文本轮：有工具可选时仍走判别式（不受打字机短路影响）', () async {
     final repo = _FakeRepo()..tools = [_descriptor()];

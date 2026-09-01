@@ -536,15 +536,22 @@ class AssistantService {
           first = stream.current;
           cancelToken?.throwIfCanceled();
         }
-        // 模型输出以 `{`（判别式 JSON）或 `【`（persona systemPrompt 复述特征：
-        // 「【人设】【说话方式】【参考对话】」等结构标记）开头 → 不流式，fall
-        // through 到判别式安全网（finish-only schema 强制解包）。首块已被消费，
-        // 故先释放生成流再 continue，让判别式路径用干净上下文重生成。
-        // `first == null`（模型零输出）同样 fall through，避免静默空气泡。
+        // 模型输出以 `{`（判别式 JSON）开头，或**首块与 persona systemPrompt
+        // 前缀锚匹配**（「【人设】…」原文复述）→ 不流式，fall through 到判别式
+        // 安全网（finish-only schema 强制解包）。
+        //
+        // CR-03 精度修正（2026-09-01）：**不**用笼统的 `startsWith('【')`——
+        // 正常回答可能以「【」开头（如用户要求「用【重要】标注」），会误伤
+        // 拦截导致 UI 空结果。改用 [isSystemPromptLeak]（比较前 12 字符锚），
+        // 仅当首块确实以 persona systemPrompt 原文开头（复述特征）才拦截。
+        // 首块已被消费，故先释放生成流再 continue，让判别式路径用干净上下文
+        // 重生成。`first == null`（模型零输出）同样 fall through，避免空气泡。
         final trimmed = first?.trim() ?? '';
         if (first == null ||
             trimmed.startsWith('{') ||
-            trimmed.startsWith('【')) {
+            (persona != null &&
+                persona.systemPrompt.isNotEmpty &&
+                isSystemPromptLeak(trimmed, persona.systemPrompt))) {
           await stream.cancel();
           // 标记已尝试：下一轮 selected 仍为空时不再进本短路（防死循环），
           // 直接走下方判别式路径（finish-only schema 解包）。
