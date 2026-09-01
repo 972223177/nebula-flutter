@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:llamadart/llamadart.dart';
 
 import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
@@ -16,6 +17,18 @@ import 'package:nebula_flutter/core/services/llm/runtime/inference_channel.dart'
 class LlmEngineChannel implements InferenceChannel {
   static final _log = const AiSmartReplyLog('LlmEngineChannel');
 
+  /// 「already in progress」重试上限：llamadart llama.cpp 后端的生成占用锁
+  /// （_activeCancelToken）在取消后要等 worker 观察到取消标志并回终端响应才释放。
+  /// 真机实测（0.5B CPU，minicpm5）：纯文本轮首块判别在 **prompt eval 中途**
+  /// 取消流时，worker 直到 eval 完成才轮询取消标志——锁可保持 5s+（首块本身
+  /// 就要 ~5.4s）。重试窗口须覆盖该释放延迟。
+  @visibleForTesting
+  static const int busyRetryMax = 60;
+
+  /// 重试间隔（60 × 500ms ≈ 30s 上限；超过仍撞锁则透传错误，不无界等待）。
+  @visibleForTesting
+  static const Duration busyRetryDelay = Duration(milliseconds: 500);
+
   final LlamaEngine _engine;
 
   /// 模型加载后引擎真实选中的后端（如 metal/vulkan/cpu）。
@@ -24,7 +37,16 @@ class LlmEngineChannel implements InferenceChannel {
   GpuBackend? _loadedBackend;
 
   /// 创建推理通道，底层使用 [LlamaBackend] 平台无关推理后端。
-  LlmEngineChannel() : _engine = LlamaEngine(LlamaBackend());
+  ///
+  /// [_busyRetryMax] / [_busyRetryDelay] 可注入（测试用短间隔避免真实等待；
+  /// 生产保持默认）。
+  LlmEngineChannel({
+    this._busyRetryMax = LlmEngineChannel.busyRetryMax,
+    this._busyRetryDelay = LlmEngineChannel.busyRetryDelay,
+  })  : _engine = LlamaEngine(LlamaBackend());
+
+  final int _busyRetryMax;
+  final Duration _busyRetryDelay;
 
   /// 从本地 [modelPath] 加载 GGUF 模型。
   ///
@@ -81,22 +103,24 @@ class LlmEngineChannel implements InferenceChannel {
     String? grammar,
   }) {
     _log.debug('流式推理开始: history=${history.length} maxTokens=$maxTokens temp=$temp penalty=$penalty thinking=$enableThinking grammar=${grammar != null}');
-    return rawStream(
-      history,
-      maxTokens: maxTokens,
-      temp: temp,
-      penalty: penalty,
-      enableThinking: enableThinking,
-      grammar: grammar,
-    )
-        .map((c) => c.choices.first.delta.content ?? '')
-        .where((s) => s.isNotEmpty)
-        .timeout(
-          const Duration(seconds: 30),
-          onTimeout: (sink) => sink.addError(
-            TimeoutException('LLM 推理超时（疑似原生死锁）'),
+    return _retryBusy(
+      () => rawStream(
+        history,
+        maxTokens: maxTokens,
+        temp: temp,
+        penalty: penalty,
+        enableThinking: enableThinking,
+        grammar: grammar,
+      )
+          .map((c) => c.choices.first.delta.content ?? '')
+          .where((s) => s.isNotEmpty)
+          .timeout(
+            const Duration(seconds: 30),
+            onTimeout: (sink) => sink.addError(
+              TimeoutException('LLM 推理超时（疑似原生死锁）'),
+            ),
           ),
-        );
+    );
   }
 
   /// 调用底层 [LlamaEngine.create] 获取原始 chunk 流。
@@ -131,6 +155,85 @@ class LlmEngineChannel implements InferenceChannel {
       ),
       enableThinking: enableThinking,
     );
+  }
+
+  /// 对「llama.cpp generation is already in progress」做有界重试。
+  ///
+  /// llamadart llama.cpp 后端的生成占用锁（[_activeCancelToken]）在取消后是
+  /// **异步释放**的：`sub.cancel()` 只置原生取消标志并关 Dart 端控制器，worker
+  /// 观察到标志、发出终端 Done/Error 后锁才真正清空。此窗口（毫秒～秒级，prompt
+  /// eval 慢时更长）内任何新 `create` 都会立即以 `StateError('llama.cpp generation
+  /// is already in progress.')` 失败——多轮发送「上一轮抢占后立刻启新」即撞此锁。
+  ///
+  /// 本方法把该竞态收敛在 channel 内：首帧收到该错误时取消订阅、等待
+  /// [busyRetryDelay] 后重建流（再次 `create`），最多 [busyRetryMax] 次；
+  /// 超过仍撞锁则透传错误（有界，不无界等待，不掩盖真实引擎故障）。
+  ///
+  /// [build] 每次调用重建底层流（含 `_engine.create`）；同步抛异常也按同一
+  /// 规则判断是否重试。
+  Stream<String> _retryBusy(Stream<String> Function() build) {
+    final controller = StreamController<String>();
+    StreamSubscription<String>? sub;
+    Timer? retryTimer;
+    var attempts = 0;
+
+    // 2026-09-01 修正：llamadart 把后端 `StateError('llama.cpp generation is
+    // already in progress.')` **包装成 LlamaException('Generation failed',
+    // cause)** 抛给调用方（类型不是 StateError）。按类型匹配会漏判 → 撞锁错误
+    // 直接透传、重试失效（真机必现：纯文本轮取消后 worker 在 prompt eval 中途
+    // 不轮询取消标志，锁可保持数秒，第二次生成必撞）。改按**消息内容**匹配，
+    // 与 llamadart 的包装形式解耦。
+    bool isBusyError(Object e) => e.toString().contains('already in progress');
+
+    void tryStart() {
+      Stream<String>? stream;
+      try {
+        stream = build();
+      } catch (e, st) {
+        if (isBusyError(e) && attempts < _busyRetryMax) {
+          attempts++;
+          retryTimer = Timer(_busyRetryDelay, tryStart);
+          return;
+        }
+        _log.error('streamChat 同步启动失败: $e', error: e, stackTrace: st);
+        if (!controller.isClosed) controller.addError(e, st);
+        return;
+      }
+      sub = stream.listen(
+        (s) {
+          if (!controller.isClosed) controller.add(s);
+        },
+        onError: (e, st) {
+          if (isBusyError(e) && attempts < _busyRetryMax) {
+            attempts++;
+            sub?.cancel();
+            _log.warning('streamChat 撞 native 生成锁，重试第 $attempts 次（等释放）');
+            retryTimer = Timer(_busyRetryDelay, tryStart);
+          } else {
+            // 非撞锁错误（或重试耗尽）：显式取消底层订阅（cancelOnError 兜底
+            // 但双保险）——llamadart 后端 onCancel 会置原生取消标志，尽量让
+            // worker 释放 context，避免「失败后引擎仍 busy → 下一条 already in
+            // progress」。同时记录**完整内因**（'Generation failed' 的真实 cause
+            // 被包装在 LlamaInferenceException 内），供真机诊断定位根因。
+            sub?.cancel();
+            _log.error('streamChat 生成失败: $e', error: e, stackTrace: st);
+            if (!controller.isClosed) controller.addError(e, st);
+          }
+        },
+        onDone: () {
+          if (!controller.isClosed) controller.close();
+        },
+        cancelOnError: true,
+      );
+    }
+
+    controller.onCancel = () {
+      retryTimer?.cancel();
+      sub?.cancel();
+    };
+
+    tryStart();
+    return controller.stream;
   }
 
   /// 单次生成：将 [prompt] 作为单条用户消息进行 [streamChat]，聚合为完整字符串。
