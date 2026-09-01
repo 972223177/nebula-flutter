@@ -115,4 +115,104 @@ void main() {
     await tester.pump();
     expect(_bubbleContent(tester), '完整回复内容');
   });
+
+  // CR-04 reveal（2026-09-01）：bulk 一次性到达（local 判别式路径，无逐 chunk
+  // 流式）时，UI 本地模拟打字机——按 50ms×12 字符逐段 reveal。
+  testWidgets('bulk 一次性到达 → 逐段 reveal 模拟打字机', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: StreamingMessageBubble()),
+        ),
+      ),
+    );
+
+    final notifier = container.read(aiAssistantPartialTextProvider.notifier);
+    // 60 字符，远超 bulk 阈值（40）——模拟 local 判别式整段一次性到达。
+    final longText = List.filled(60, '字').join();
+
+    notifier.set(longText);
+    await tester.pump(); // 触发 rebuild，注册节流 timer
+    await tester.pump(const Duration(milliseconds: 60)); // flush：判定 bulk，启动 reveal
+
+    // reveal 进行中：每 50ms 推进 12 字符（tick1 → 12，tick2 → 24 …）。
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(_bubbleContent(tester), longText.substring(0, 12),
+        reason: 'reveal tick 1 应显示前 12 字符（打字机逐步出现）');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(_bubbleContent(tester), longText.substring(0, 24),
+        reason: 'reveal tick 2 应推进到 24 字符');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(_bubbleContent(tester), longText.substring(0, 36),
+        reason: 'reveal tick 3 应推进到 36 字符');
+
+    // 追平后：全部显示且 reveal 停止。
+    await tester.pump(const Duration(milliseconds: 5000));
+    expect(_bubbleContent(tester), longText,
+        reason: 'reveal 结束应显示完整文本');
+  });
+
+  // CR-04：流式增量（cloud 逐 chunk）不触发 reveal——每次小增量直接显示。
+  testWidgets('流式小增量 → 直接显示（不触发 reveal，兼容 cloud 打字机）',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: StreamingMessageBubble()),
+        ),
+      ),
+    );
+
+    final notifier = container.read(aiAssistantPartialTextProvider.notifier);
+
+    notifier.set('你'); // 1 字符增量 ≤ 阈值
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60)); // flush：追平
+    expect(_bubbleContent(tester), '你');
+
+    notifier.set('你好，今天天气不错'); // 后续流式增量
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(_bubbleContent(tester), '你好，今天天气不错',
+        reason: '流式小增量应直接显示，不做本地 reveal');
+  });
+
+  // CR-04：reveal 中途 provider 清空（生成结束/取消）→ 立即追平清空。
+  testWidgets('reveal 中途 partialText 清空 → 立即追平空文本', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: StreamingMessageBubble()),
+        ),
+      ),
+    );
+
+    final notifier = container.read(aiAssistantPartialTextProvider.notifier);
+    final longText = List.filled(60, '字').join();
+
+    notifier.set(longText);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60)); // bulk reveal 启动
+    await tester.pump(const Duration(milliseconds: 50)); // reveal tick 1：12 字符
+    expect(_bubbleContent(tester), longText.substring(0, 12));
+
+    // 生成结束/取消：partialText 清空 → flush 追平空（不再残留半截）。
+    notifier.set('');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(_bubbleContent(tester), isEmpty,
+        reason: 'reveal 中清空应立即追平为空文本');
+  });
 }

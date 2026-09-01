@@ -29,6 +29,11 @@ class LlamadartRuntime extends LlmRuntime {
   /// 当前返回的 [StreamController]（cancel 时关闭，通知消费者流结束）。
   StreamController<String>? _controller;
 
+  /// 生成串行抢占链（CR-04）：所有 generate 排队启动，每个启动前停旧
+  /// generation 并等其 native 释放，杜绝 regenerate 连点/生成中重发撞
+  /// llama.cpp「already in progress」。
+  Future<void> _startTail = Future.value();
+
   /// 本地资源管理者（[ModelManager] 包装）。[releaseResources] 委托其引用计数
   /// 释放原生引擎；为 null 时退化为 noop（测试 Fake Channel 或无需释放的场景）。
   final LocalLlmResourceManager? _resourceManager;
@@ -40,9 +45,15 @@ class LlamadartRuntime extends LlmRuntime {
     this._resourceManager,
   });
 
-  /// 生成流式输出（非重入：连续两次调用会覆盖 [_sub]，前一次订阅泄漏且无法
-  /// 被 [cancel] 取消）。当前由 [ModelManager] 单推理队列串行化；若作为独立运行时
-  /// 直接使用，调用方须自行保证串行。
+  /// 生成流式输出。
+  ///
+  /// **串行抢占（CR-04 根治，2026-09-01）**：llamadart 的 native `create` 同一
+  /// context 同时只允许一个 generation——regenerate 连点/生成中重发时，旧
+  /// generation 未释放就启动新的会报「already in progress」。调用方（notifier
+  /// 的 ReAct 路径 / smart_reply 等）不保证串行，故在 runtime 层强制：
+  /// 所有 generate 经 [_startTail] 链**排队启动**，每个启动前**执行时**抢占
+  /// 当前活跃 [_sub]（`await cancel()` 等 producer 清理、native 释放 context）
+  /// 再启动新的——连点场景严格「停旧 → 等释放 → 启新」。
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,
@@ -51,6 +62,45 @@ class LlamadartRuntime extends LlmRuntime {
     double temp = 0.3,
     double penalty = 1.2,
   }) {
+    final controller = StreamController<String>();
+    _controller = controller;
+    _startTail = _startTail.then((_) async {
+      // 执行时抢占：连点时前一个可能刚启动（提交时 _sub 尚为 null），必须在此
+      // 捕获当前活跃 sub 并等其清理完成，杜绝「already in progress」。
+      final active = _sub;
+      _sub = null;
+      if (active != null) {
+        await active.cancel();
+      }
+      if (controller.isClosed) return; // 等待期间被 stopGeneration 关闭
+      try {
+        _launch(
+          controller,
+          messages,
+          outputSchema,
+          maxTokens,
+          temp,
+          penalty,
+        );
+      } catch (e, st) {
+        // 启动失败（如 channel 异常）不破坏串行链：错误透传给消费者，
+        // 后续 generate 仍可正常排队启动（否则 _startTail 变 error future，
+        // 之后所有 generate 永久卡死）。
+        if (!controller.isClosed) controller.addError(e, st);
+      }
+    });
+    return controller.stream;
+  }
+
+  /// 启动一次原生生成（串行链的原子单元，[_startTail] 保证同一时刻只有一个）。
+  void _launch(
+    StreamController<String> controller,
+    List<ChatMessage> messages,
+    SchemaNode? outputSchema,
+    int maxTokens,
+    double temp,
+    double penalty,
+  ) {
     // 将本地轻量 ChatMessage 映射为 llamadart 的 LlamaChatMessage。
     final history = messages
         .map(
@@ -69,8 +119,6 @@ class LlamadartRuntime extends LlmRuntime {
         ? null
         : rawGrammar;
 
-    final controller = StreamController<String>();
-    _controller = controller;
     // 用 StreamController 包裹底层流，以支持外部 cancel 取消订阅（避免孤立流
     // 在 30s 超时抛未捕获异常），同时隔绝 cancel 与底层 cancelChat 语义差异。
     _sub = _channel
@@ -92,7 +140,6 @@ class LlamadartRuntime extends LlmRuntime {
             if (!controller.isClosed) controller.close();
           },
         );
-    return controller.stream;
   }
 
   @override

@@ -519,6 +519,15 @@ class AssistantService {
       // （`_buildToolCallSchema([])` 返回 finish-only schema，强制模型输出
       // `{"type":"finish","text":"..."}` 并由 `parseReActStep` 解包出 text，
       // 不泄漏 JSON 外壳）；否则逐 chunk 流式透传打字机。
+      //
+      // CR-04 修订（2026-09-01）：**恢复 local 裸透传**——CR-04 曾把 local
+      // 整体切到判别式路径（GBNF finish-only + temp 0.3）根治复述泄漏，但
+      // 副作用是**人格表现被压制**（用户反馈「多次生成回复没人格，只有泄漏
+      // 场景才体现元气」：0.5B 被 JSON 外壳绑架，text 敷衍平淡）。local 恢复
+      // 自由文本透传（0.5B 自然输出、人格表现空间），泄漏治理改为**中段实时
+      // 检测截断**（下方透传循环内：累积文本出现任一完整 system 区域原文即
+      // 截断，泄漏窗口从「完整复述」缩小到「首个区域」）。cloud 不受影响
+      // （强模型复述低概率，继续裸透传打字机）。
       if (selected.isEmpty && !convergenceAttempted) {
         runtime.setTools(const []);
         // ignore: avoid_print
@@ -560,11 +569,30 @@ class AssistantService {
           print('[ReAct] 纯文本轮首块为 JSON/persona 复述 → 判别式安全网');
           continue;
         }
-        // 纯文本路径：逐 chunk 流式透传（打字机）。
+        // 纯文本路径：逐 chunk 流式透传（打字机），并**实时检测中段复述**。
+        // 本地弱模型可能先输出正常前缀、再从某处照抄 system 区域——首块判别
+        // 只查首块无法拦截。累积已透传文本，一旦出现**任一完整 system 区域
+        // 原文**（逐字照抄特征）判定开始复述 → 立即截断剩余并降级提示。
+        // 泄漏窗口从「完整复述（数百字符）」缩小到「首个区域（数十字符）」，
+        // 人格（自由文本）与防泄漏取得平衡。
+        final leakBuf = StringBuffer(first);
         yield first;
         while (await stream.moveNext()) {
           final chunk = stream.current;
           cancelToken?.throwIfCanceled();
+          if (persona != null &&
+              persona.systemPrompt.isNotEmpty &&
+              _containsAnySystemSection(
+                leakBuf.toString() + chunk,
+                persona.systemPrompt,
+              )) {
+            await stream.cancel();
+            // ignore: avoid_print
+            print('[ReAct] 纯文本轮中段复述 system → 截断剩余');
+            yield '（检测到系统提示被复述，已截断）';
+            return;
+          }
+          leakBuf.write(chunk);
           yield chunk;
         }
         return;
@@ -698,7 +726,8 @@ class AssistantService {
         // 提示重试，避免「复述后又给了真实回答」被整体丢弃。
         if (persona != null &&
             persona.systemPrompt.isNotEmpty &&
-            isSystemPromptLeak(answer, persona.systemPrompt)) {
+            (isSystemPromptLeak(answer, persona.systemPrompt) ||
+                containsSystemPromptSections(answer, persona.systemPrompt))) {
           tracer.trace('react.system_prompt_leak', data: {'len': answer.length});
           final restored = stripSystemPromptLeak(
             answer,
@@ -1001,6 +1030,52 @@ class AssistantService {
         ? prompt.length
         : kLeakAnchorLength;
     return trimmed.startsWith(prompt.substring(0, anchorLen));
+  }
+
+  /// 实时中段复述检测（CR-04 修订，2026-09-01）：累积文本中出现**任一完整
+  /// system 区域原文**（标题+内容，复用 [_splitPromptSections] 切分）→ 判定
+  /// 模型开始逐区域照抄 system，供纯文本轮透传循环**实时截断**。
+  ///
+  /// 与 [containsSystemPromptSections]（≥2 区域，判别式路径完整后验）不同：
+  /// 本方法**单个完整区域即命中**——纯文本轮是逐 chunk 透传，命中越早截断
+  /// 越早、泄漏窗口越小（首个区域，数十字符）。正常回答引用「【人设】」标题
+  /// 但不复述内容不命中（标题单独出现 ≠ 完整区域原文）。
+  static bool _containsAnySystemSection(
+    String accumulated,
+    String systemPrompt,
+  ) {
+    if (accumulated.isEmpty) return false;
+    final sections = _splitPromptSections(systemPrompt.trim());
+    for (final section in sections) {
+      if (accumulated.contains(section)) return true;
+    }
+    return false;
+  }
+
+  /// CR-04 中段复述判定（2026-09-01）：前缀锚（[isSystemPromptLeak]）只覆盖
+  /// 「回答以 system prompt 原文开头」的复述；若模型先输出正常前缀（如
+  /// 「好的！\n」）再照抄 system 区域，前缀锚漏判 → 复述原样泄漏。
+  ///
+  /// 此处检查回答中是否出现 **≥2 个不同的 system 区域原文**（复用
+  /// [_splitPromptSections] 的「【标题】」切分）。**仅用于完整文本后验**
+  /// （判别式收敛 / legacy 流结束），不用于流式首块判别（短 chunk 不含完整
+  /// 区域）。单区域标题出现不判复述（用户可能正常引用「【人设】」一词）。
+  static bool containsSystemPromptSections(
+    String answer,
+    String systemPrompt,
+  ) {
+    final trimmed = answer.trim();
+    if (trimmed.isEmpty) return false;
+    final sections = _splitPromptSections(systemPrompt.trim());
+    if (sections.length < 2) return false;
+    var hits = 0;
+    for (final section in sections) {
+      if (trimmed.contains(section)) {
+        hits++;
+        if (hits >= 2) return true;
+      }
+    }
+    return false;
   }
 
   /// CR-03 区域标准化：剥离回答中复述的 system prompt 区域，返回剩余最终结果。

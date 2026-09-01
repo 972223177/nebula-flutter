@@ -560,6 +560,73 @@ void main() {
     });
   });
 
+  group('AssistantService.containsSystemPromptSections（CR-04 中段复述）', () {
+    const systemPrompt = '''
+【人设】
+你是一个元气满满、像小太阳一样的朋友~ 说话带波浪线和 emoji。
+
+【说话方式】
+- 每条回复至少用 1 个 emoji。''';
+
+    test('中段完整复述 ≥2 区域 → 判定复述（前缀锚漏判场景）', () {
+      // 先输出正常前缀（「好的！」）再照抄 system——isSystemPromptLeak 前缀锚
+      // 不命中，需区域命中兜底。
+      final leaked = '''
+好的！我先给你打打气！
+
+【人设】
+你是一个元气满满、像小太阳一样的朋友~ 说话带波浪线和 emoji。
+
+【说话方式】
+- 每条回复至少用 1 个 emoji。
+
+最终：哦！无聊的时候最适合开启新副本啦 ✨''';
+      expect(
+        AssistantService.isSystemPromptLeak(leaked, systemPrompt),
+        isFalse,
+        reason: '前缀锚只查开头，中段复述应漏判（需区域判定兜底）',
+      );
+      expect(
+        AssistantService.containsSystemPromptSections(leaked, systemPrompt),
+        isTrue,
+        reason: '回答中出现 ≥2 个 system 区域原文 → 判定中段复述',
+      );
+    });
+
+    test('正常回答（无任何 system 区域原文）→ 不误判', () {
+      final normal = '哦！无聊的时候最适合开启新副本啦 ✨ 要不要试试？';
+      expect(
+        AssistantService.containsSystemPromptSections(normal, systemPrompt),
+        isFalse,
+      );
+    });
+
+    test('仅出现单个区域标题（用户正常引用）→ 不误判', () {
+      final quoted = '你说的【人设】里提到了元气满满，具体是什么风格呀？';
+      expect(
+        AssistantService.containsSystemPromptSections(quoted, systemPrompt),
+        isFalse,
+        reason: '单区域标题出现不算复述（需 ≥2 个区域原文）',
+      );
+    });
+
+    test('空回答 / 单区域 prompt → 安全返回 false', () {
+      expect(
+        AssistantService.containsSystemPromptSections('', systemPrompt),
+        isFalse,
+      );
+      const single = '【人设】\n你是一个元气满满的朋友。';
+      expect(
+        AssistantService.containsSystemPromptSections(
+          '好的！\n$single',
+          single,
+        ),
+        isFalse,
+        reason: 'prompt 仅 1 个区域时无法满足 ≥2 命中，不判复述',
+      );
+    });
+  });
+
   group('AssistantService.stripSystemPromptLeak（CR-03 区域标准化）', () {
     const systemPrompt = '''
 【人设】

@@ -835,7 +835,13 @@ void main() {
   // schema，runtime.generate 逐 chunk 流式透传（非攒整段）。修复前收敛轮
   // 强制判别式 `{"type":"finish","text":"..."}`，需模型完整生成 JSON 才能
   // 解析出 text，整段生成完才 yield，UI 数秒 loading 无打字机。
-  test('ReAct 纯文本轮：无工具可选时逐 chunk 流式透传（打字机，B\'）', () async {
+  //
+  // CR-04 修订（2026-09-01）：local 纯文本轮同样恢复裸透传（人格表现），
+  // 泄漏治理靠「中段实时截断」（透传循环内累积文本区域检测）；本测试改用
+  // 云端 runtime（_CloudSchemaRuntime）显式验证「无工具时逐 chunk 透传」
+  // 语义对 cloud 保持——local 的同款行为由「中段截断」测试覆盖。
+  test('ReAct 纯文本轮：无工具可选时逐 chunk 流式透传（打字机，B\'，cloud）',
+      () async {
     final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
@@ -846,7 +852,7 @@ void main() {
     );
     final adapter = _FakeAdapter(const []);
     // 多 chunk 流（模拟 SSE 增量）：验证逐 chunk yield（打字机）而非整段一次。
-    final runtime = _FakeRuntime([
+    final runtime = _CloudSchemaRuntime([
       Stream<String>.fromIterable(['你', '好', '，', '今天天气不错']),
     ]);
 
@@ -978,10 +984,85 @@ void main() {
         reason: '应降级为提示文本（检测到系统提示被复述）');
   });
 
-  // CR-03 精度修正（2026-09-01）：正常回答以「【」开头（用户要求「用【重要】
-  // 标注」）不应被误判为 persona 复述——仅当首块与 persona systemPrompt 前
-  // 12 字符锚匹配才拦截，否则逐 chunk 透传打字机。
-  test('ReAct 纯文本轮：正常回答以【开头不被误拦（CR-03 精度）', () async {
+  // CR-04 兜底回归（2026-09-01）：纯文本轮首块为**判别式 JSON**（`{` 开头）时
+  // fall through 判别式安全网（GBNF finish-only schema）→ 完整 text 后验剥离。
+  // 本测试覆盖**中段复述**场景：text 里先有正常前缀（「好的！」）再照抄 system
+  // 区域——前缀锚（isSystemPromptLeak）漏判，需 containsSystemPromptSections
+  // （≥2 区域命中）兜底剥离恢复。local 自由文本透传的中段截断由下方
+  // 「实时截断（CR-04 修订）」测试覆盖。
+  test('ReAct 纯文本轮：判别式 JSON 中段复述 system 应剥离恢复（CR-04 兜底）',
+      () async {
+    const systemPrompt = '''
+【人设】
+你是一个元气满满、像小太阳一样的朋友~ 说话带波浪线和 emoji。
+【说话方式】
+- 每条回复至少用 1 个 emoji 或颜文字。''';
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval:
+          ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = const LocalToolAdapter();
+    // 模型输出判别式 JSON：text = 「好的！」前缀 + 完整复述 + 真实回答。
+    // \n 须为 JSON 转义（否则 SchemaParser/jsonDecode 失败判 ReActInvalid）。
+    final leakedText = '好的！\n$systemPrompt\n最终：哦！无聊的时候最适合开启'
+        '新副本啦 ✨';
+    final leakedJson =
+        '{"type":"finish","text":"${leakedText.replaceAll('\n', '\\n')}"}';
+    final runtime = _FakeRuntime([
+      Stream<String>.fromIterable([leakedJson]),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _EmptySelector(),
+      llmRuntime: runtime,
+    );
+
+    final chunks = <String>[];
+    await for (final chunk in service.processMessageStream(
+      '今天好无聊啊',
+      persona: const AssistantPersona(
+        id: 'builtin_energetic',
+        userId: '0',
+        name: '元气',
+        systemPrompt: systemPrompt,
+        avatarEmoji: '💫',
+        isBuiltin: true,
+        createdAt: 0,
+      ),
+    )) {
+      chunks.add(chunk);
+    }
+    final joined = chunks.join();
+    expect(joined, isNot(contains('【人设】')),
+        reason: '中段复述的 system 区域不得泄漏到 UI（CR-04）');
+    expect(joined, isNot(contains('【说话方式】')),
+        reason: '中段复述的 system 区域不得泄漏到 UI（CR-04）');
+    expect(joined, contains('哦！无聊的时候最适合开启新副本啦 ✨'),
+        reason: '剥离复述后应恢复真实最终回答，而非整体降级');
+    expect(joined, isNot(contains('{"type":"finish"')),
+        reason: 'JSON 外壳不得泄漏到 UI');
+  });
+
+  // CR-04 修订（2026-09-01）：local 纯文本轮恢复自由文本透传（人格表现），
+  // 泄漏治理改为**中段实时截断**——累积文本出现任一完整 system 区域原文即
+  // 停止透传剩余（泄漏窗口 = 首个区域，且 chunk 粒度下通常整体拦截）。
+  test('ReAct 本地纯文本轮：中段复述 system 应实时截断（CR-04 修订）',
+      () async {
+    const systemPrompt = '''
+【人设】
+你是一个元气满满、像小太阳一样的朋友~ 说话带波浪线和 emoji。
+【说话方式】
+- 每条回复至少用 1 个 emoji 或颜文字。''';
     final repo = _FakeRepo()..tools = [_descriptor()];
     final registry = NebulaServiceRegistry(repo);
     final provider = NebulaToolProvider(
@@ -991,7 +1072,71 @@ void main() {
       repo: repo,
     );
     final adapter = _FakeAdapter(const []);
+    // 逐 chunk 自由文本：先输出正常前缀「好的！」，再逐区域照抄 system
+    // （模拟「先废话后复述」——首块判别前缀锚漏判的场景）。
     final runtime = _FakeRuntime([
+      Stream<String>.fromIterable([
+        '好的！\n',
+        '【人设】\n你是一个元气满满、像小太阳一样的朋友~ 说话带波浪线和 emoji。\n',
+        '【说话方式】\n- 每条回复至少用 1 个 emoji 或颜文字。\n最终：哦！无聊的时候最适合开启新副本啦 ✨',
+      ]),
+    ]);
+
+    final service = AssistantService(
+      contextBuilder: _ctxBuilder(),
+      retriever: _retriever(),
+      memoryStore: _memory(),
+      toolProvider: provider,
+      toolAdapter: adapter,
+      serviceRegistry: registry,
+      toolSelector: _EmptySelector(),
+      llmRuntime: runtime,
+    );
+
+    final chunks = <String>[];
+    await for (final chunk in service.processMessageStream(
+      '今天好无聊啊',
+      persona: const AssistantPersona(
+        id: 'builtin_energetic',
+        userId: '0',
+        name: '元气',
+        systemPrompt: systemPrompt,
+        avatarEmoji: '💫',
+        isBuiltin: true,
+        createdAt: 0,
+      ),
+    )) {
+      chunks.add(chunk);
+    }
+    final joined = chunks.join();
+    expect(joined, contains('好的！'),
+        reason: '复述前的正常前缀应保留（不整体丢弃）');
+    expect(joined, contains('检测到系统提示被复述'),
+        reason: '中段复述应被截断并降级提示');
+    expect(joined, isNot(contains('【说话方式】')),
+        reason: '后续 system 区域不得泄漏（截断于首个区域命中）');
+    expect(joined, isNot(contains('最终：哦！')),
+        reason: '复述后的内容不得透传（截断剩余生成）');
+  });
+
+  // CR-03 精度修正（2026-09-01）：正常回答以「【」开头（用户要求「用【重要】
+  // 标注」）不应被误判为 persona 复述——仅当首块与 persona systemPrompt 前
+  // 12 字符锚匹配才拦截，否则逐 chunk 透传打字机。
+  //
+  // CR-04 修正（2026-09-01）：本地已禁用纯文本轮裸透传（走判别式），本测试
+  // 改用云端 runtime 保留「cloud 正常回答逐 chunk 透传」语义。
+  test('ReAct 纯文本轮：正常回答以【开头不被误拦（CR-03 精度，cloud）',
+      () async {
+    final repo = _FakeRepo()..tools = [_descriptor()];
+    final registry = NebulaServiceRegistry(repo);
+    final provider = NebulaToolProvider(
+      registry: registry,
+      approval:
+          ApprovalManager(dialogHandler: (_) async => const ApprovalApproved()),
+      repo: repo,
+    );
+    final adapter = _FakeAdapter(const []);
+    final runtime = _CloudSchemaRuntime([
       // 首块「【重要】…」——不以 persona systemPrompt 原文开头，应透传。
       Stream<String>.fromIterable(['【重要】', '请注意安全']),
     ]);

@@ -40,6 +40,30 @@ class AiAssistantPage extends ConsumerStatefulWidget {
 class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   final _scrollController = ScrollController();
 
+  /// 生成结束震动反馈的订阅（时序修复后从 build 期 listen 移出）。
+  ProviderSubscription<AiChatState>? _stateSub;
+
+  @override
+  void initState() {
+    super.initState();
+    // 时序修复（2026-09-01）：build 期 `ref.listen(aiAssistantNotifierProvider)`
+    // 激活订阅会**同步 flush** 该 provider——若其 watch 依赖
+    // （localLlmResourceManagerProvider 等）因 cloud↔local 切换已过期，flush
+    // 触发 invalidateSelf → scheduleProviderRefresh → setState during build
+    // （实测：切 runtime 后返回页面必现，报 UncontrolledProviderScope）。post
+    // -frame 后订阅脱离 build 期，flush 的重建调度到帧后执行，安全。
+    // partialText 是简单 Notifier（无 watch 依赖，订阅 flush 不 invalidate），
+    // 保留 build 期 listen 无碍。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _stateSub = ref.listenManual(aiAssistantNotifierProvider, (prev, next) {
+        if (prev is AiGenerating && next is AiReady) {
+          HapticFeedback.lightImpact();
+        }
+      });
+    });
+  }
+
   /// 流式跟随阈值：用户距底部 ≤ 此值（reverse 列表 offset 0 = 底部）即视为
   /// 「在底部」，生成内容增长时保持跟随；超出则不抢占用户上滑查看历史的滚动位置。
   static const double _followThreshold = 50.0;
@@ -62,6 +86,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
   @override
   void dispose() {
     _followTimer?.cancel();
+    _stateSub?.close();
     _scrollController.dispose();
     super.dispose();
   }
@@ -104,12 +129,6 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final auroraColors =
         isDark ? Theme.of(context).extension<AuroraColors>() : null;
-
-    ref.listen(aiAssistantNotifierProvider, (prev, next) {
-      if (prev is AiGenerating && next is AiReady) {
-        HapticFeedback.lightImpact();
-      }
-    });
 
     ref.listen(aiAssistantPartialTextProvider, (_, next) {
       _followStreamingIfNeeded();

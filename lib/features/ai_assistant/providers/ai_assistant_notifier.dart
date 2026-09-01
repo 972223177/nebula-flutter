@@ -273,11 +273,39 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       // 激活 runtime 变更（策略/默认 Provider 切换）时重建 AgentHub，确保实时生效。
       // 依赖（localLlmResourceManagerProvider 等）已在 build() 声明式订阅，
       // 此处回调不再触发首建（避免 build 期 setState 竞态）。
-      ref.listen(activeLlmRuntimeProvider, (_, _) {
-        // runtime 变更（策略/默认 Provider 切换）时重建 AgentHub（同步，非阻塞）。
-        // 保持同步以保证 _agentHub 及时生效（异步延后会令 ready 后立即发消息时
-        // _agentHub 仍为 null，报「AI 推理引擎未就绪」）。
-        _rebuildAgentHub();
+      ref.listen(activeLlmRuntimeProvider, (prev, _) {
+        // runtime 变更（策略/默认 Provider 切换）时重建 AgentHub。
+        //
+        // 时序加固（2026-09-01）：
+        // ① 推迟到微任务——cloud 首次 resolve 可能恰逢页面 build 期，同步
+        //    _rebuildAgentHub read 首建会「setState during build」。
+        // ② 仅在「有进行中推理」时中断老 generation——切 runtime 时老 llama.cpp
+        //    若未中断，新 generate 撞同一 context 报「already in progress」。
+        //    **无生成时不触碰 state / _idToken**：正常重启进入页面时 runtime
+        //    也可能变化（local 装载 / cloud resolve），若无条件 `state = AiReady`
+        //    + `_idToken++` 会覆盖 _loadSession 加载中的历史状态（实测：重启进入
+        //    后历史记录不显示）。无生成时仅重建 AgentHub，加载流程不受干扰。
+        scheduleMicrotask(() {
+          if (_disposed) return;
+          final hadActiveGeneration = _currentSubscription != null;
+          if (hadActiveGeneration) {
+            _currentSubscription?.cancel();
+            _currentSubscription = null;
+            _cancelToken?.cancel();
+            _cancelToken = null;
+            _idToken++;
+            prev?.value?.cancel();
+            ref.read(aiAssistantPartialTextProvider.notifier).state = '';
+            if (state is AiGenerating && _currentPersona != null) {
+              state = AiReady(
+                sessionId: _sessionId,
+                messages: List.of(_messages),
+                character: _currentPersona!,
+              );
+            }
+          }
+          _rebuildAgentHub();
+        });
       });
       _rebuildAgentHub();
 
@@ -762,6 +790,18 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     await _ensureModelReady();
     if (_disposed || state is AiError) return;
 
+    // 先停旧 generation（CR-04 补漏，2026-09-01）：regenerate 连点/生成中重发
+    // 时，旧 llama.cpp native generation 若未中断，新 generate 会撞同一 context
+    // 报「Generation failed (Bad state: llama.cpp generation is already in
+    // progress)」。此处停 AgentHub 层（旧 cancelToken + 旧订阅）；**native 层
+    // 的抢占由 LlamadartRuntime.generate 内部完成**（启动前 await 旧 _sub.cancel()
+    // 等引擎释放 context）——不在 notifier 调 void 的 runtime.cancel()（会置
+    // _sub = null，破坏 generate 的抢占等待）。
+    _cancelToken?.cancel();
+    _cancelToken = null;
+    await _currentSubscription?.cancel();
+    _currentSubscription = null;
+
     // 构造真实取消令牌（D-10：替代 noop）
     _cancelToken = _RealCancellationToken();
 
@@ -775,10 +815,6 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       },
       userMessage: userQuery,
     );
-
-    // 取消上一轮可能仍在进行的流式订阅（WR-03：避免旧订阅泄漏）
-    await _currentSubscription?.cancel();
-    _currentSubscription = null;
 
     final full = StringBuffer();
 
