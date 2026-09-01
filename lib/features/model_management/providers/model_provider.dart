@@ -230,7 +230,13 @@ class ModelProvider extends Notifier<ModelProviderState> {
 final modelProviderProvider =
     NotifierProvider<ModelProvider, ModelProviderState>(ModelProvider.new);
 
-/// 聊天输入栏 AI 图标可用性：AI 已启用且已落盘至少一个非 embedding 模型。
+/// 聊天输入栏 AI 图标可用性：AI 已启用，且（本地推理时）已落盘至少一个
+/// 非 embedding 模型。
+///
+/// 2026-09-01 云端放行：`activeLlmRuntimeProvider` 解析出云端
+/// （specificCloud / adaptive）时不要求本地模型——否则配置云端但未下载 GGUF
+/// 的用户 AI 图标熄灭，SmartReply / AI 助手入口均不可用（与两处 build 门槛
+/// 的云端放行语义对齐）。未就绪（`.value == null`）视为本地（保守）。
 ///
 /// 直接由 [modelProviderProvider] 派生的 memoized 值：
 /// - 避免在 [ChatPage] 顶层 build 中每次聊天状态变更都遍历 downloadedIds；
@@ -245,5 +251,7 @@ final aiChatAvailableProvider = Provider<bool>((ref) {
   final ai = ref.watch(modelProviderProvider);
   if (ai is! ModelProviderReady) return false;
   if (!ai.aiEnabled) return false;
+  final isCloud = ref.watch(activeLlmRuntimeProvider).value?.isLocal == false;
+  if (isCloud) return true;
   return ai.downloadedIds.any((id) => id != 'minilm_embed');
 });

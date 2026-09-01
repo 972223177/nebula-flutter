@@ -11,7 +11,7 @@ import 'package:nebula_flutter/core/services/llm/agent/routing_strategy.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_dialog.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
 import 'package:nebula_flutter/core/services/llm/cloud_semantics.dart'
-    show isCloudRuntime;
+    show isCloudRuntime, resolveActiveRuntime;
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
@@ -127,6 +127,17 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     final hasChatModel =
         aiState is ModelProviderReady &&
         aiState.downloadedIds.any(chatModelIds.contains);
+    // 2026-09-01 云端不要求本地模型：activeLlmRuntimeProvider 解析出云端
+    // （specificCloud / adaptive）时，本地「聊天模型未下载」门槛应放行——
+    // 否则配置云端但未下载 GGUF 的用户被 SmartReplyUnavailable 挡住，与
+    // _runGenerate「云端跳过本地装载」的语义矛盾。未就绪（.value==null）视为
+    // 本地（保守，与 isCloudRuntime 同源）。
+    // **read 快照而非 watch**：watch 会在 runtime 异步解析（loading→data）时
+    // 整树 rebuild 重置生成态（openPanel 后 Loading/Ready 被冲回 Idle，测试与
+    // 生产同险）。runtime 晚于 build 解析为云端的补放行由下方 ref.listen 的
+    // 门槛自愈分支处理（仅改写 gate-Unavailable 状态，不重建）。
+    final isCloud = ref.read(activeLlmRuntimeProvider).value?.isLocal == false;
+    final needLocalModel = !isCloud;
     // 模式回退：上下文回复不可用时回退到输入润色。
     _fallbackModeIfNeeded();
 
@@ -136,6 +147,14 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     ref.listen<AsyncValue<LlmRuntime>>(
       activeLlmRuntimeProvider,
       (previous, next) {
+        // 门槛自愈（v14）：runtime 解析为云端时，build 期按「未就绪→本地保守」
+        // 快照判的「聊天模型未下载」gate-Unavailable 应放行。仅改写该状态，
+        // 不整树 rebuild（避免重置生成态）。
+        if (next.value?.isLocal == false &&
+            state is SmartReplyUnavailable &&
+            (state as SmartReplyUnavailable).reason == '聊天模型未下载') {
+          state = SmartReplyIdle(_mode, _polishStyle);
+        }
         if (previous?.hasValue == true &&
             next.hasValue &&
             !identical(previous!.value, next.value)) {
@@ -165,13 +184,14 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     });
 
     _log.debug(
-      'SmartReply 可用性: aiEnabled=$aiEnabled hasChatModel=$hasChatModel',
+      'SmartReply 可用性: aiEnabled=$aiEnabled isCloud=$isCloud '
+      'hasChatModel=$hasChatModel needLocalModel=$needLocalModel',
     );
     if (!aiEnabled) {
       // reason null -> 隐藏（全局开关关）。
       return SmartReplyUnavailable(null, _mode, _polishStyle);
     }
-    if (!hasChatModel) {
+    if (needLocalModel && !hasChatModel) {
       return SmartReplyUnavailable('聊天模型未下载', _mode, _polishStyle);
     }
 
@@ -374,9 +394,13 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     // 注册 ContextReplySkill（PolishSkill 已由 skillRegistryProvider 注册）。
     registry.register(ContextReplySkill(service: _svc!));
     final chatModel = await _resolveChatModelInfo(await _chatModelId());
+    // v14 对齐 aiassistant：不再裸 await activeLlmRuntimeProvider.future——
+    // runtime 未就绪/解析挂起（异常态/平台通道无响应）时永久挂起，面板卡
+    // 「模型加载中/AI 推理中」无输出。经 resolveActiveRuntime 有界等待 +
+    // 本地回落（与 isCloudRuntime「未就绪视为本地（保守）」同语义）。
     _agentHub = AgentHub(
       registry: registry,
-      runtime: await ref.read(activeLlmRuntimeProvider.future),
+      runtime: await resolveActiveRuntime(ref),
       resources: ref.read(localLlmResourceManagerProvider),
       approval: ref.read(approvalManagerProvider),
       chatModel: chatModel,

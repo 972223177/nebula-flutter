@@ -83,10 +83,15 @@ final nebulaToolProviderProvider = Provider<NebulaToolProvider>(
 /// 为占位 _PlaceholderCloudRuntime 时回落 [LocalToolAdapter]（保守，prompt+GBNF）。
 final llmToolAdapterProvider = FutureProvider<LLMToolAdapter>((ref) async {
   try {
-    final runtime = await ref.watch(activeLlmRuntimeProvider.future);
+    // v14 防挂起：runtime future 未就绪（异常态/平台通道无响应）时永不
+    // resolve，裸 await 会让 AgentHub 工具调用链卡死（无输出）。有界超时后
+    // 走既有 catch 回落 LocalToolAdapter（保守，prompt+GBNF）。
+    final runtime = await ref
+        .watch(activeLlmRuntimeProvider.future)
+        .timeout(const Duration(seconds: 5));
     return LLMToolAdapter.forProvider(runtime);
   } catch (_) {
-    // 占位 runtime / 未就绪 -> 保守回落 Local（D3）
+    // 占位 runtime / 未就绪 / 超时 -> 保守回落 Local（D3）
     return const LocalToolAdapter();
   }
 });

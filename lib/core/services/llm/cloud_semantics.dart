@@ -9,7 +9,11 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
-    show activeLlmRuntimeProvider;
+    show
+        activeLlmRuntimeProvider,
+        llmEngineChannelProvider,
+        localLlmResourceManagerProvider;
+import 'package:nebula_flutter/core/services/llm/runtime/llamadart_runtime.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart';
 
 /// 纯判定：给定 runtime 是否为云端（[LlmRuntime.isLocal] 为 false）。
@@ -38,4 +42,36 @@ Future<bool> isCloudRuntime(Ref ref) async {
   final runtime = ref.read(activeLlmRuntimeProvider).value;
   if (runtime == null) return false; // 未就绪/异常态 → 本地（保守不跳过装载）
   return isCloudRuntimeOf(runtime);
+}
+
+/// 解析当前激活 runtime，**永不挂起**（本地回落兜底，v14 对齐 aiassistant）。
+///
+/// 与 [isCloudRuntime] 同源语义：优先读同步值 `.value`；未就绪则**有界等待**
+/// [timeout]（默认 3s，超时/异常回落本地 [LlamadartRuntime]——「未就绪视为
+/// 本地（保守）」）。
+///
+/// 根治「裸 `await activeLlmRuntimeProvider.future` 永久挂起」：该 future 依赖
+/// `llmRuntimeFactoryProvider`（经 `restoreCloudProviderRegistryProvider` /
+/// `readApiKey` 等异步链），任一环永不 resolve（异常态 / 平台通道无响应）时
+/// `catch` 只捕获异常、捕获不了挂起。供 SmartReplyService /
+/// SmartReplyNotifier._ensureAgentHub 等仍按「runtime 异步解析」构造的消费方
+/// 替换裸 await（aiassistant `_buildAgentHub` 用 `.value` 非阻塞降级，本 helper
+/// 是「必须拿到具体 runtime」场景的有界版本）。
+Future<LlmRuntime> resolveActiveRuntime(
+  Ref ref, {
+  Duration timeout = const Duration(seconds: 3),
+}) async {
+  final current = ref.read(activeLlmRuntimeProvider).value;
+  if (current != null) return current;
+  try {
+    return await ref
+        .read(activeLlmRuntimeProvider.future)
+        .timeout(timeout);
+  } on Object {
+    // 超时 / 解析失败 → 本地回落（不无限阻塞）。
+  }
+  return LlamadartRuntime(
+    ref.read(llmEngineChannelProvider),
+    resourceManager: ref.read(localLlmResourceManagerProvider),
+  );
 }

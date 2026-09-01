@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:nebula_flutter/core/services/llm/cloud_semantics.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill_registry.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/features/ai/data/output_filter.dart';
@@ -17,8 +18,16 @@ export 'package:nebula_flutter/core/services/llm/approval/approval_manager_provi
 /// 经 [activeLlmRuntimeProvider] 解析当前激活 runtime（本地/云端）后构造
 /// [SmartReplyService]，实现「切云端即走云端推理」的接线闭环。
 /// [OutputFilter]（后处理）同步注入。FutureProvider 因 runtime 异步解析。
+///
+/// v14 对齐 aiassistant（根治「卡模型加载中无输出」）：不再裸
+/// `await activeLlmRuntimeProvider.future`——runtime 未就绪/解析挂起
+/// （异常态/平台通道无响应）时该 future 永不 resolve 会永久挂起，面板停在
+/// 加载态。改经 [resolveActiveRuntime] 有界等待 + 本地回落；`ref.watch`
+/// 保持对 runtime 变更的响应（云端切换仍重建 service）。
 final smartReplyServiceProvider = FutureProvider<SmartReplyService>((ref) async {
-  final runtime = await ref.watch(activeLlmRuntimeProvider.future);
+  // 订阅 runtime 状态：未就绪→就绪 / 云端切换时本 provider 重建。
+  ref.watch(activeLlmRuntimeProvider);
+  final runtime = await resolveActiveRuntime(ref);
   final filter = ref.watch(outputFilterProvider);
   return SmartReplyService(runtime, filter);
 });

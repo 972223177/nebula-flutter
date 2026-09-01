@@ -196,6 +196,16 @@ class FakeModelProvider extends ModelProvider {
       );
 }
 
+/// 云端放行门槛用例：本地**无**任何聊天模型（downloadedIds 空）。
+class _FakeNoLocalModelProvider extends ModelProvider {
+  @override
+  ModelProviderState build() => const ModelProviderReady(
+        aiEnabled: true,
+        defaultModelId: null,
+        downloadedIds: [],
+      );
+}
+
 /// 未就绪的 ModelManager：记录 [load] 调用与所加载 [ModelInfo]，供验证
 /// 用户自带 GGUF（非预置 id）能否被解析并加载（边界：未知 id 不抛 [ArgumentError]）。
 class FakeModelManagerNotReady extends ModelManager {
@@ -585,12 +595,11 @@ void main() {
   test('用户自带 GGUF 设为默认 应 被解析并加载', () async {
     final svc = FakeSmartReplyService();
     final manager = FakeModelManagerNotReady();
-    final scan = ModelScanDone([
+    final scan = const ModelScanDone([
       ScannedModel(
         id: 'my-custom-7b-q4',
         fileName: 'my-custom-7b-q4.gguf',
         sizeBytes: 1024 * 1024 * 512,
-        sha256: 'a' * 64,
         quant: 'Q4_K_M',
       ),
     ]);
@@ -640,7 +649,6 @@ void main() {
         id: 'my-custom-7b-q4',
         fileName: 'my-custom-7b-q4.gguf',
         sizeBytes: 1024 * 1024 * 512,
-        sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         quant: 'Q4_K_M',
       ),
     ]);
@@ -674,6 +682,42 @@ void main() {
         reason: '云端推理应跳过本地 chat 模型装载');
     sub.close();
     c.dispose();
+  });
+
+  // 2026-09-01 云端放行门槛：activeLlmRuntime 为云端（specificCloud/adaptive）
+  // 时，本地「聊天模型未下载」门槛应放行（云端推理不需要本地 GGUF）。
+  test('云端模式 且 本地无聊天模型 应 可用（不拦截为 Unavailable）', () async {
+    final c = ProviderContainer(overrides: [
+      modelProviderProvider.overrideWith(_FakeNoLocalModelProvider.new),
+      chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+      aiContextPrefProvider.overrideWith(() => FakeEnabledCtxNotifier()),
+      activeLlmRuntimeProvider
+          .overrideWith((ref) async => const _FakeRuntime(local: false)),
+    ]);
+    addTearDown(c.dispose);
+
+    // runtime 异步解析：等就绪后 build 的 ref.watch 自动重评门槛。
+    await c.read(activeLlmRuntimeProvider.future);
+    final state = c.read(smartReplyProvider('c1'));
+    expect(state, isNot(isA<SmartReplyUnavailable>()),
+        reason: '云端模式不要求本地模型，不应拦「聊天模型未下载」');
+    expect(state, isA<SmartReplyIdle>());
+  });
+
+  test('本地模式 且 本地无聊天模型 应 拦截为 Unavailable', () async {
+    final c = ProviderContainer(overrides: [
+      modelProviderProvider.overrideWith(_FakeNoLocalModelProvider.new),
+      chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+      aiContextPrefProvider.overrideWith(() => FakeEnabledCtxNotifier()),
+      activeLlmRuntimeProvider
+          .overrideWith((ref) async => const _FakeRuntime(local: true)),
+    ]);
+    addTearDown(c.dispose);
+
+    await c.read(activeLlmRuntimeProvider.future);
+    final state = c.read(smartReplyProvider('c1'));
+    expect(state, isA<SmartReplyUnavailable>());
+    expect((state as SmartReplyUnavailable).reason, '聊天模型未下载');
   });
 
   test('setMode 切换重取新候选（生成 +1，mode 更新）', () async {
