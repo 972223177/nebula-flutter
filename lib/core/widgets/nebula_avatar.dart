@@ -73,7 +73,10 @@ class NebulaAvatar extends StatelessWidget {
       backgroundColor: backgroundColor ?? scheme.primaryContainer,
       foregroundColor: foregroundColor ?? scheme.onPrimaryContainer,
       backgroundImage: imageProvider,
-      child: imageProvider == null ? Text(initials ?? '?', style: textStyle) : null,
+      // 无 initials（占位 / 过渡态 / 名称缺失）时渲染空白头像，不显示 '?'。
+      child: imageProvider == null && initials != null
+          ? Text(initials!, style: textStyle)
+          : null,
     );
     final glowed = RepaintBoundary(
       // PERF-09：头像 + boxShadow 静态内容包 RepaintBoundary——列表滚动时

@@ -180,9 +180,11 @@ class _ProfileContent extends StatelessWidget {
     );
   }
 
-  static String _avatarLetter(UserInfoModel? info) {
+  static String? _avatarLetter(UserInfoModel? info) {
     final display = info?.display;
-    if (display == null || display.isEmpty || display == 'Unknown') return '?';
+    if (display == null || display.isEmpty || display == 'Unknown') {
+      return null;
+    }
     return display[0].toUpperCase();
   }
 }

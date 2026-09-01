@@ -189,8 +189,8 @@ class _FriendProfilePageState extends ConsumerState<FriendProfilePage> {
     if (ok && context.mounted) context.pop();
   }
 
-  static String _avatarLetter(String name) {
-    if (name.isEmpty || name == 'Unknown') return '?';
+  static String? _avatarLetter(String name) {
+    if (name.isEmpty || name == 'Unknown') return null;
     return name[0].toUpperCase();
   }
 }

@@ -169,7 +169,7 @@ class _RequestTile extends StatelessWidget {
         glowSpread: 0,
         initials: req.displayName.isNotEmpty && req.displayName != 'Unknown'
             ? req.displayName[0].toUpperCase()
-            : '?',
+            : null,
         textStyle: theme.textTheme.titleMedium?.copyWith(
           color: scheme.onPrimaryContainer,
         ),

@@ -173,7 +173,7 @@ class _UserTile extends StatelessWidget {
     final name =
         (user.displayName.isNotEmpty ? user.displayName : user.username)
             as String;
-    final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
+    final initial = name.isNotEmpty ? name[0].toUpperCase() : null;
     final bg = sectionBg(context);
 
     return NebulaListTile(

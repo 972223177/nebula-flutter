@@ -232,7 +232,9 @@ class _FriendTile extends StatelessWidget {
       radius: 18,
       glowOpacity: 0.25,
       glowBlur: 12,
-      initials: friend.display.isNotEmpty ? friend.display[0].toUpperCase() : '?',
+      initials: friend.display.isNotEmpty
+          ? friend.display[0].toUpperCase()
+          : null,
       backgroundColor: avatarBg,
       textStyle: TextStyle(
         color: avatarFg,

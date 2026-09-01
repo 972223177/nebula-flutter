@@ -135,10 +135,9 @@ class _ConversationTileState extends ConsumerState<ConversationTile> {
         radius: 26,
         glowOpacity: 0.28,
         glowBlur: 16,
-        initials: (widget.conversation.displayName.isNotEmpty
-                ? widget.conversation.displayName[0]
-                : '?')
-            .toUpperCase(),
+        initials: widget.conversation.displayName.isNotEmpty
+            ? widget.conversation.displayName[0].toUpperCase()
+            : null,
       ),
       title: Text(
         widget.conversation.displayName,

@@ -108,8 +108,9 @@ class UserSearchDelegate extends SearchDelegate<Set<int>> {
                   radius: 20,
                   glowOpacity: 0.25,
                   glowBlur: 12,
-                  initials: (user.username.isNotEmpty ? user.username[0] : '?')
-                      .toUpperCase(),
+                  initials: user.username.isNotEmpty
+                      ? user.username[0].toUpperCase()
+                      : null,
                   backgroundColor: avatarBg,
                   foregroundColor: avatarFg,
                 ),

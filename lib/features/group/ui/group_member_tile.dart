@@ -54,7 +54,7 @@ class GroupMemberTile extends StatelessWidget {
         glowSpread: 0,
         initials: member.display.isNotEmpty && member.display != 'Unknown'
             ? member.display[0].toUpperCase()
-            : '?',
+            : null,
         backgroundColor: avatarBg,
         textStyle: TextStyle(
           color: avatarFg,

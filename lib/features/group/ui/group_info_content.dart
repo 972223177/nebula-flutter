@@ -72,7 +72,7 @@ class GroupInfoContent extends StatelessWidget {
                     glowSpread: 0,
                     initials: group.name.isNotEmpty
                         ? group.name[0].toUpperCase()
-                        : '?',
+                        : null,
                     textStyle: theme.textTheme.headlineMedium,
                   ),
                   const SizedBox(height: 12),
