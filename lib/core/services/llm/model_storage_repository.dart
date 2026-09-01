@@ -8,17 +8,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/services/llm/model_info.dart';
+import 'package:nebula_flutter/core/services/local/daos/model_integrity_baselines_dao.dart';
 
 /// 日志器（模块标识）。
 final _log = const NebulaLogger('ModelStorageRepository');
 
 /// 模型加载异常（下游统一 catch 转 [AppException]）。
 class ModelLoadException implements Exception {
-  /// 构造异常。
-  const ModelLoadException(this.message);
+  /// 构造异常。[integrityFailure] 为 true 表示完整性校验失败（文件与基线
+  /// 不一致，疑似被篡改），UI 据此给出「删除后重新下载」引导而非笼统报错。
+  const ModelLoadException(this.message, {this.integrityFailure = false});
 
   /// 错误描述。
   final String message;
+
+  /// 是否为完整性校验失败。
+  final bool integrityFailure;
 
   @override
   String toString() => 'ModelLoadException: $message';
@@ -34,13 +39,24 @@ class ModelLoadException implements Exception {
 class ModelStorageRepository {
   /// [modelsDir] 模型目录（可注入，测试用）；缺省懒加载应用私有 `models/`。
   /// [prefs] 去重键持久化（可注入，缺省懒加载 [SharedPreferences]）。
-  ModelStorageRepository([Directory? modelsDir, SharedPreferences? prefs])
-      : _modelsDir = modelsDir,
+  /// [integrityDao] / [integrityDaoProvider] 完整性基线 DAO（v14，实例或惰性
+  /// 解析二选一）；缺省时下载完成不锚基线（测试/未接线场景），由 Verifier
+  /// 首验 TOFU 补齐。惰性解析保证 storage provider 构建不初始化 Drift。
+  ModelStorageRepository([
+    Directory? modelsDir,
+    SharedPreferences? prefs,
+    ModelIntegrityBaselinesDao? integrityDao,
+    ModelIntegrityBaselinesDao Function()? integrityDaoProvider,
+  ])  : _modelsDir = modelsDir,
         _prefs = prefs,
+        _integrityDao = integrityDao,
+        _integrityDaoProvider = integrityDaoProvider,
         _resolvedDir = modelsDir;
 
   final Directory? _modelsDir;
   final SharedPreferences? _prefs;
+  final ModelIntegrityBaselinesDao? _integrityDao;
+  final ModelIntegrityBaselinesDao Function()? _integrityDaoProvider;
   Directory? _resolvedDir;
   SharedPreferences? _resolvedPrefs;
 
@@ -68,6 +84,14 @@ class ModelStorageRepository {
 
   SharedPreferences? get _activePrefs => _resolvedPrefs ?? _prefs;
 
+  /// 读取下载链路已持久化的 digest（v14 之前的模型迁移 seed 用：Verifier
+  /// 首验时若 Drift 无基线但此处有值且与实得一致 → 以 `download` 来源锚定）。
+  Future<String?> persistedSha256For(String id) async {
+    final prefs = _activePrefs;
+    if (prefs == null) return null;
+    return prefs.getString(_shaKey(id));
+  }
+
   /// 预解析目录与 prefs（供调用方在首次使用前主动触发，避免长时间阻塞）。
   Future<void> ready() async {
     await _dir();
@@ -76,10 +100,14 @@ class ModelStorageRepository {
     }
   }
 
-  /// 校验并落盘：SHA256 流式校验 → 原子 rename → 去重键持久化。
+  /// 校验并落盘：SHA256 流式校验 → 原子 rename → 去重键持久化 →
+  /// **写完整性基线**（v14，`source='download'`）。
   ///
   /// 返回正式落盘路径（`{id}.gguf`）。校验失败（[ModelInfo.expectedSha256] 非空
   /// 且不匹配，或读取异常）时删除 `.part` 并抛 [ModelLoadException]，绝不重命名。
+  ///
+  /// 注：[ModelInfo.expectedSha256] 为空（Phase 8 不强制服务端哈希）时，
+  /// 实得 digest 直接作为 TOFU 基线锚定（仍是当前文件的确定快照）。
   Future<String> verifyAndFinalize(ModelInfo model, String partPath) async {
     final part = File(partPath);
     if (!await part.exists()) {
@@ -115,6 +143,20 @@ class ModelStorageRepository {
     final prefs = _activePrefs;
     if (prefs != null) await prefs.setString(_shaKey(model.id), digest);
 
+    // v14：下载完成即锚定完整性基线（对正式落盘文件取 stat）。此后装载前
+    // 校验（ModelIntegrityVerifier）以此基线比对，文件被篡改可检出。
+    final dao = _integrityDao ?? _integrityDaoProvider?.call();
+    if (dao != null) {
+      final stat = await File(finalPath).stat();
+      await dao.anchorBaseline(
+        id: model.id,
+        sha256: digest,
+        sizeBytes: stat.size,
+        mtimeMs: stat.modified.millisecondsSinceEpoch,
+        source: 'download',
+      );
+    }
+
     return finalPath;
   }
 
@@ -146,8 +188,12 @@ class ModelStorageRepository {
   }
 
   /// 正式落盘路径（`{id}.gguf`）。
-  Future<String> finalPathFor(ModelInfo model) async =>
-      '${(await _dir()).path}/${model.id}.gguf';
+  Future<String> finalPathFor(ModelInfo model) => finalPathForId(model.id);
+
+  /// 按模型 id 直接解析正式落盘路径（[finalPathFor] 的轻量入口，供
+  /// 设置页校验弹窗等仅有 id 的调用方使用，无需合成 [ModelInfo]）。
+  Future<String> finalPathForId(String id) async =>
+      '${(await _dir()).path}/$id.gguf';
 
   /// 内置模型首启安装：从 [ModelInfo.assetPath] 资源拷贝到本地
   /// `models/{id}.gguf`，存在则跳过（幂等，避免重复拷贝）。

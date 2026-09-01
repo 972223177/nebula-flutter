@@ -441,11 +441,10 @@ void main() {
 
     testWidgets('已检测到模型 应 在 第三区 渲染 DetectedModelCard', (tester) async {
       final prefs = await SharedPreferences.getInstance();
-      final scanned = ScannedModel(
+      final scanned = const ScannedModel(
         id: 'minicpm5',
         fileName: 'MiniCPM5-1B-Q4_K_M.gguf',
         sizeBytes: 688 * 1024 * 1024,
-        sha256: 'a' * 64,
         quant: 'Q4_K_M',
       );
 

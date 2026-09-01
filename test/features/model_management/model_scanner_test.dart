@@ -36,7 +36,7 @@ void main() {
       expect(result, isEmpty);
     });
 
-    test('scanDirectory 识别 GGUF 应 提取 id/quant/size/sha256', () async {
+    test('scanDirectory 识别 GGUF 应 提取 id/quant/size', () async {
       final f = await _writeGguf(
         temp,
         'MiniCPM5-1B-Q4_K_M.gguf',
@@ -51,8 +51,7 @@ void main() {
       expect(m.fileName, 'MiniCPM5-1B-Q4_K_M.gguf');
       expect(m.quant, 'Q4_K_M');
       expect(m.sizeBytes, f.lengthSync());
-      // 64 位 hex。
-      expect(m.sha256, hasLength(64));
+      // 轻量化：扫描不再计算 SHA256（完整性校验由装载前 Verifier 按需执行）。
       // sizeLabel 向上取整到 MB。
       expect(m.sizeLabel, endsWith('MB'));
     });

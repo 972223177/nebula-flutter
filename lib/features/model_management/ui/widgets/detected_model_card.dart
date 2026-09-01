@@ -7,6 +7,7 @@ import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
+import 'package:nebula_flutter/features/model_management/ui/widgets/verify_set_default_dialog.dart';
 
 /// 已检测模型卡（08-07）。
 ///
@@ -71,9 +72,12 @@ class DetectedModelCard extends ConsumerWidget {
               )
             else
               TextButton(
-                onPressed: () => ref
-                    .read(modelProviderProvider.notifier)
-                    .setDefaultModel(model.id),
+                // v14：前置完整性校验（阻塞式弹窗），通过才写默认。
+                onPressed: () => showVerifyAndSetDefaultDialog(
+                  context,
+                  ref,
+                  modelId: model.id,
+                ),
                 child: const Text('设为默认'),
               ),
           ],

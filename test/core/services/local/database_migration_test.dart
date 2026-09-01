@@ -246,6 +246,46 @@ void main() {
       expect(rows.first.read<String>('user_id'), '0');
     });
 
+    test('v10 → v14: model_integrity_baselines 建表且可锚定读写（v14 BLOCKER 防御）',
+        () async {
+      // v14 是被改块起点（`from < 14`）；起点 10 ≤ 14，真实执行到 v14 建表。
+      // 注意：v11-v13 快照缺失（历史提交未生成），GeneratedHelper 仅含
+      // [6..10, 14]，故起点取 10 而非 13——仍能覆盖 v14 迁移分支。
+      final schema = await verifier.schemaAt(10);
+
+      final db = AppDatabase(schema.newConnection());
+      addTearDown(() => db.close());
+      await verifier.migrateAndValidate(db, 14);
+
+      // 表存在 + 列结构正确（Drift 生成列名：size_bytes / mtime_ms / verified_at）。
+      final dao = db.modelIntegrityBaselinesDao;
+      await dao.anchorBaseline(
+        id: 'minicpm5',
+        sha256: 'a' * 64,
+        sizeBytes: 1024,
+        mtimeMs: 123,
+        source: 'download',
+      );
+      final row = await dao.baselineFor('minicpm5');
+      expect(row, isNotNull);
+      expect(row!.sha256, 'a' * 64);
+      expect(row.sizeBytes, 1024);
+      expect(row.mtimeMs, 123);
+      expect(row.source, 'download');
+
+      // 锚定可重复（insertOnConflictUpdate 幂等）。
+      await dao.anchorBaseline(
+        id: 'minicpm5',
+        sha256: 'b' * 64,
+        sizeBytes: 2048,
+        mtimeMs: 456,
+        source: 'firstUse',
+      );
+      final updated = await dao.baselineFor('minicpm5');
+      expect(updated!.sha256, 'b' * 64);
+      expect(updated.sizeBytes, 2048);
+    });
+
     test('v6 部分失败恢复: friend_requests_old 残留时可重跑不卡死', () async {
       final schema = await verifier.schemaAt(6);
 

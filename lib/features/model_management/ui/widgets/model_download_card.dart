@@ -11,6 +11,7 @@ import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/widgets/notice_box.dart';
+import 'package:nebula_flutter/features/model_management/ui/widgets/verify_set_default_dialog.dart';
 
 /// 复用的 [Connectivity] 单例。
 ///
@@ -377,8 +378,12 @@ class _DownloadedActions extends ConsumerWidget {
             child: Text('默认模型'),
           )
         : TextButton(
-            onPressed: () =>
-                ref.read(modelProviderProvider.notifier).setDefaultModel(modelId),
+            // v14：前置完整性校验（阻塞式弹窗），通过才写默认。
+            onPressed: () => showVerifyAndSetDefaultDialog(
+              context,
+              ref,
+              modelId: modelId,
+            ),
             child: const Text('设为默认'),
           );
   }

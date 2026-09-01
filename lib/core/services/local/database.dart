@@ -12,6 +12,7 @@ import 'package:nebula_flutter/core/services/local/daos/friend_requests_dao.dart
 import 'package:nebula_flutter/core/services/local/daos/friends_dao.dart';
 import 'package:nebula_flutter/core/services/local/daos/group_members_dao.dart';
 import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
+import 'package:nebula_flutter/core/services/local/daos/model_integrity_baselines_dao.dart';
 import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
 
 import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
@@ -27,6 +28,7 @@ import 'package:nebula_flutter/core/services/local/tables/friend_requests_table.
 import 'package:nebula_flutter/core/services/local/tables/friends_table.dart';
 import 'package:nebula_flutter/core/services/local/tables/group_members_table.dart';
 import 'package:nebula_flutter/core/services/local/tables/messages_table.dart';
+import 'package:nebula_flutter/core/services/local/tables/model_integrity_baselines_table.dart';
 import 'package:nebula_flutter/core/services/local/tables/user_info_table.dart';
 
 part 'database.g.dart';
@@ -64,6 +66,7 @@ part 'fts5_setup.dart';
 /// - v11:新增 assistant_sessions / assistant_personas / assistant_session_messages
 ///       三张表(Phase 7 人格化聊天持久化 SSOT),全部带 user_id 用户级隔离,对齐
 ///       v10 的隔离模式;新装用户直接建表,无历史数据回填。
+/// - v14:新增 model_integrity_baselines 表(模型完整性校验基线,装载前比对)。
 @DriftDatabase(
   tables: [
     Conversations,
@@ -76,6 +79,7 @@ part 'fts5_setup.dart';
     AssistantSessions,
     AssistantPersonas,
     AssistantSessionMessages,
+    ModelIntegrityBaselines,
   ],
   daos: [
     ConversationsDao,
@@ -88,6 +92,7 @@ part 'fts5_setup.dart';
     AssistantSessionsDao,
     AssistantPersonasDao,
     AssistantSessionMessagesDao,
+    ModelIntegrityBaselinesDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -95,7 +100,7 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -394,6 +399,14 @@ class AppDatabase extends _$AppDatabase {
           // 注：assistant_personas.max_tokens 列随该表在 v11 建表时即已存在
           // （表定义中声明 .withDefault(2048)），不存在"旧库缺列"路径，
           // 故无需 addColumn 迁移；任何 addColumn 都会对已含列的表抛错。
+          // v14:新增 model_integrity_baselines 表(模型完整性校验基线 SSOT,
+          //       ModelIntegrityVerifier 装载前比对)。新装用户直接建表;
+          //       旧用户升级时 createTable 建空表,基线由「下载完成写锚」/
+          //       「首次装载 TOFU 锚定」/「prefs _shaKey seed」三条路径补齐,
+          //       无历史数据回填。
+          if (from < 14) {
+            await m.createTable(modelIntegrityBaselines);
+          }
         },
         // v13：无 schema 变更（仅文档/注释更新），故无 `from < 13` 迁移分支。
         // schemaVersion 提升只为对齐代码事实版本号；Drift 在 `from=12` 时

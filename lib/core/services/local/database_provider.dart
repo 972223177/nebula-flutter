@@ -9,6 +9,7 @@ import 'package:nebula_flutter/core/services/local/daos/friend_requests_dao.dart
 import 'package:nebula_flutter/core/services/local/daos/friends_dao.dart';
 import 'package:nebula_flutter/core/services/local/daos/group_members_dao.dart';
 import 'package:nebula_flutter/core/services/local/daos/messages_dao.dart';
+import 'package:nebula_flutter/core/services/local/daos/model_integrity_baselines_dao.dart';
 import 'package:nebula_flutter/core/services/local/daos/user_info_dao.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 
@@ -61,4 +62,9 @@ final assistantPersonasDaoProvider = Provider<AssistantPersonasDao>(
 
 final assistantSessionMessagesDaoProvider = Provider<AssistantSessionMessagesDao>(
   (ref) => ref.watch(appDatabaseProvider).assistantSessionMessagesDao,
+);
+
+/// 模型完整性基线 DAO Provider（v14，ModelIntegrityVerifier 注入用）。
+final modelIntegrityBaselinesDaoProvider = Provider<ModelIntegrityBaselinesDao>(
+  (ref) => ref.watch(appDatabaseProvider).modelIntegrityBaselinesDao,
 );

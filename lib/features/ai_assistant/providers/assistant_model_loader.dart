@@ -37,6 +37,7 @@ enum LlmReadyResult {
   notDownloaded,
   insufficientMemory,
   scanFailed,
+  verifyFailed,
   loadError,
 }
 
@@ -88,6 +89,7 @@ class AssistantModelLoader {
   /// 5. 经 LocalLlmResourceManager.ensureChatLoaded 加载（槽位互斥 + 幂等复用）
   Future<LlmReadyResult> tryAutoLoadChatModel() async {
     final mgr = ref.read(modelManagerProvider);
+    _log.info('tryAutoLoadChatModel 开始: isReady=${mgr.isReady}');
     if (mgr.isReady) return LlmReadyResult.success;
     try {
       // 1. 等 scan 完成（Idle/Scannning/Done 三态安全处理 — P1 修复时序 bug）
@@ -101,8 +103,11 @@ class AssistantModelLoader {
           // **超时兜底（根治「重试卡 AiRestoring」）**：ref.listen 默认
           // fireImmediately=false，存在竞态——listener 注册前 scan 已完成
           // （状态已变 Done）时，listener 收不到 Done，Completer 永不 complete，
-          // await 永久挂起，_seedAndInit 链卡死 AiRestoring。加 5s 超时降级
-          // 为 scanFailed（由上层转 AiError 暴露重试入口），杜绝无界等待。
+          // await 永久挂起。超时取 60s 的历史沿用值：v14 前 scan 对目录内全部
+          // GGUF 逐个做全量 SHA256（Isolate.run），GB 级多模型真机可达数十秒，
+          // 5s 会把合法慢扫描误杀为 scanFailed（2026-09-01 实测回归：模型永不
+          // 装载）。v14 后 scan 已轻量化（枚举 + GGUF 魔数，秒级），60s 仅兜
+          // 目录枚举/平台通道真卡死；模型就绪已解耦为后台检查（不阻塞页面）。
           final c = Completer<void>();
           ref.listen<ModelScanState>(
             modelScanNotifierProvider,
@@ -112,15 +117,23 @@ class AssistantModelLoader {
             fireImmediately: false,
           );
           await c.future.timeout(
-            const Duration(seconds: 5),
+            const Duration(seconds: 60),
             onTimeout: () {
               _log.warning(
-                  'tryAutoLoadChatModel: 等待 scan 完成超时（5s），降级 scanFailed');
+                  'tryAutoLoadChatModel: 等待 scan 完成超时（60s），降级 scanFailed');
             },
           );
         } else {
-          // ModelScanIdle（或被并发重置的中间态）→ 触发 scan
-          await scanNotifier.scan();
+          // ModelScanIdle（或被并发重置的中间态）→ 触发 scan。
+          // 超时兜底（根治「重试卡 AiRestoring」）：scan() 内部无超时，若扫描
+          // 卡死（模型目录异常/原生扫描挂起）会永久等待。60s（v14 前 SHA256
+          // 慢扫描时代的沿用值，现扫描秒级，仅兜真卡死）。
+          await scanNotifier.scan().timeout(
+            const Duration(seconds: 60),
+            onTimeout: () {
+              _log.warning('tryAutoLoadChatModel: scan() 超时（60s），降级 scanFailed');
+            },
+          );
         }
         if (ref.read(modelScanNotifierProvider) is! ModelScanDone) {
           _log.warning('tryAutoLoadChatModel: scan 未达 Done');
@@ -146,6 +159,24 @@ class AssistantModelLoader {
         }
       }
       if (match == null) {
+        // 2026-09-01 根治「首次下载后误报未下载」：`Done` 可能来自下载**之前**
+        // 的旧扫描（刚装 App：模型设置页先扫空目录 → Done([]) 缓存；下载完成后
+        // 再进 AI 页读到过期 Done → 匹配失败）。目录已变但 scan 状态未刷新时
+        // 重扫一次再匹配（真没下载则重扫仍为空，照常回 notDownloaded，不会误
+        // 判成功）。后续下载成功链路已同步触发 scan（见 model_download_notifier），
+        // 此处为兜底防御，双保险。
+        await scanNotifier.scan();
+        final fresh = ref.read(modelScanNotifierProvider);
+        if (fresh is ModelScanDone) {
+          for (final s in fresh.models) {
+            if (s.id == defaultId && !s.isEmbedding) {
+              match = s;
+              break;
+            }
+          }
+        }
+      }
+      if (match == null) {
         _log.warning(
           'tryAutoLoadChatModel: 默认模型 $defaultId 未在扫描结果中找到'
           '（可能未下载；请到「设置 → 模型设置」下载）',
@@ -163,7 +194,20 @@ class AssistantModelLoader {
         isEmbedding: false,
       );
       _log.info('懒加载 chat 模型: id=${model.id} file=${match.fileName}');
-      await ref.read(localLlmResourceManagerProvider).ensureChatLoaded(model);
+      _log.info('tryAutoLoadChatModel: 开始 ensureChatLoaded（加载 llama.cpp 权重）');
+      // 超时兜底（根治「重试卡 AiRestoring」）：ensureChatLoaded 加载 llama.cpp
+      // 权重，加载挂起（内存不足阻塞/原生加载卡死）时无超时会令 _seedAndInit
+      // 链永久等待。30s 超时降级 loadError（上层转 AiError 暴露重试）；后台加载
+      // 若最终成功，下次重试 `mgr.isReady` 短路返回 success。
+      await ref
+          .read(localLlmResourceManagerProvider)
+          .ensureChatLoaded(model)
+          .timeout(
+        const Duration(seconds: 30),
+        onTimeout: () {
+          _log.warning('tryAutoLoadChatModel: 模型加载超时（30s），降级 loadError');
+        },
+      );
       if (mgr.isReady) {
         // 修复「local 模式发消息不推理」：记录 chatModel 并重建 AgentHub，
         // 使 SkillContext.ensureReady 拿到非空 chatModel（懒装载晚于 hub 首建）。
@@ -177,6 +221,12 @@ class AssistantModelLoader {
       if (e is ModelLoadException && e.message.contains('内存不足')) {
         _log.warning('tryAutoLoadChatModel: 运存不足: $e');
         return LlmReadyResult.insufficientMemory;
+      }
+      // v14：完整性校验失败（文件与基线不一致，疑似篡改）→ 引导删除重下，
+      // 与「设为默认」弹窗校验同源（ModelManager.load 唯一收口点抛出）。
+      if (e is ModelLoadException && e.integrityFailure) {
+        _log.warning('tryAutoLoadChatModel: 完整性校验失败: $e');
+        return LlmReadyResult.verifyFailed;
       }
       _log.warning('tryAutoLoadChatModel failed: $e\n$st');
       return LlmReadyResult.loadError;

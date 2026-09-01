@@ -23,6 +23,8 @@ import 'package:nebula_flutter/core/services/llm/provider/default_model_selector
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/core/services/llm/model_setup_notifier.dart';
 import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_integrity_verifier.dart';
+import 'package:nebula_flutter/core/services/local/database_provider.dart';
 
 /// 模块级日志器，记录 LLM 引擎/Manager 的 Provider 生命周期。
 final _log = const AiSmartReplyLog('LlmProviders');
@@ -85,9 +87,29 @@ final modelSetupNotifierProvider =
 ///
 /// 无参构造，目录与 [SharedPreferences] 懒加载解析
 /// （详见 [ModelStorageRepository]），Provider 生命周期与 app 同寿。
+/// v14：惰性注入完整性基线 DAO（**构建不触库**，首次 verifyAndFinalize
+/// 锚基线时才解析），避免 LLM 层 Provider 被拉取即初始化 Drift。
 final modelStorageRepositoryProvider = Provider<ModelStorageRepository>(
-  (ref) => ModelStorageRepository(),
+  (ref) => ModelStorageRepository(
+    null,
+    null,
+    null,
+    () => ref.read(modelIntegrityBaselinesDaoProvider),
+  ),
 );
+
+/// 模型完整性校验器 Provider（v14）。
+///
+/// 装载前基线比对（ModelManager.load 唯一收口点）+ 设置页「设为默认」
+/// 前置校验共用实例。DAO 惰性解析（构建不触库）。
+final modelIntegrityVerifierProvider = Provider<ModelIntegrityVerifier>((ref) {
+  final storage = ref.watch(modelStorageRepositoryProvider);
+  return ModelIntegrityVerifier(
+    daoProvider: () => ref.read(modelIntegrityBaselinesDaoProvider),
+    // seed：v14 前已下载模型无 Drift 基线，优先对齐下载链路持久化的 digest。
+    persistedShaLookup: storage.persistedSha256For,
+  );
+});
 
 /// 模型生命周期 Owner Provider（Phase 8 全局单例）。
 ///
@@ -101,6 +123,7 @@ final modelManagerProvider = Provider<ModelManager>((ref) {
     ref.watch(embeddingEngineChannelProvider),
     ref.watch(platformCapabilityDetectorProvider),
     ref.watch(modelStorageRepositoryProvider),
+    integrityVerifier: ref.watch(modelIntegrityVerifierProvider),
   );
   ref.onDispose(manager.dispose);
   return manager;

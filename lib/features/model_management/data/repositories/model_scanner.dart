@@ -1,7 +1,5 @@
 import 'dart:io';
-import 'dart:isolate';
 
-import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -15,6 +13,11 @@ final _log = const NebulaLogger('ModelScanner');
 const List<int> _ggufMagic = <int>[0x47, 0x47, 0x55, 0x46];
 
 /// 单个扫描到的端侧模型（仅元数据，未加载）。
+///
+/// **不含 SHA256**（2026-09-01 轻量化）：完整性校验由
+/// [ModelManager.load] 装载前经 ModelIntegrityVerifier 按需对目标模型
+/// 执行（哈希缓存基线比对），扫描只做枚举（魔数 + size + 文件名解析），
+/// 避免 GB 级多模型全量哈希拖慢每次扫描（实测 3 个模型 >5s）。
 class ScannedModel {
   /// 模型 id（文件名去扩展名），如 `minicpm5`。
   final String id;
@@ -24,9 +27,6 @@ class ScannedModel {
 
   /// 文件字节数。
   final int sizeBytes;
-
-  /// 流式 SHA256（64 位 hex）。
-  final String sha256;
 
   /// 量化方案（从文件名解析，未知为 null）。
   final String? quant;
@@ -41,7 +41,6 @@ class ScannedModel {
     required this.id,
     required this.fileName,
     required this.sizeBytes,
-    required this.sha256,
     this.quant,
     this.isEmbedding = false,
   });
@@ -50,15 +49,17 @@ class ScannedModel {
   String get sizeLabel => '${sizeBytes ~/ (1024 * 1024)}MB';
 }
 
-/// 模型目录扫描器（08-07）。
+/// 模型目录扫描器（08-07，2026-09-01 轻量化）。
 ///
-/// 仅扫描 + GGUF 头解析 + SHA256 记录，**不**自动 load；实际加载由
-/// [ModelManager.load] 的门控 + 校验流程负责（投毒防护）。
+/// 仅扫描 + GGUF 头解析，**不**算 SHA256、**不**自动 load。完整性校验由
+/// [ModelManager.load] 装载前经 ModelIntegrityVerifier 按需执行
+/// （哈希基线比对，只验待加载文件）；扫描枚举保持秒级。
 class ModelScanner {
   /// 扫描 [dir] 内所有 `*.gguf` 文件，返回解析后的模型列表。
   ///
   /// 非 GGUF 文件（魔数不匹配）直接跳过，不计入结果；目录不存在返回空列表。
   Future<List<ScannedModel>> scanDirectory(Directory dir) async {
+    _log.debug('scanDirectory 开始: ${dir.path}');
     if (!dir.existsSync()) return const <ScannedModel>[];
     final out = <ScannedModel>[];
     await for (final entity in dir.list()) {
@@ -66,12 +67,6 @@ class ModelScanner {
       if (!entity.path.endsWith('.gguf')) continue;
       if (!await _isGguf(entity)) continue;
       final bytes = await entity.length();
-      // 大文件 SHA256 放到独立 isolate 计算，避免阻塞主线程 UI（08-07）。
-      final digest = await Isolate.run(() async {
-        final f = File(entity.path);
-        final d = await crypto.sha256.bind(f.openRead()).first;
-        return d.toString();
-      });
       final name = p.basename(entity.path);
       final id = p.basenameWithoutExtension(entity.path);
       out.add(
@@ -79,12 +74,12 @@ class ModelScanner {
           id: id,
           fileName: name,
           sizeBytes: bytes,
-          sha256: digest,
           quant: _extractQuant(name),
           isEmbedding: isEmbeddingOf(id),
         ),
       );
     }
+    _log.debug('scanDirectory 完成: ${out.length} 个模型');
     return out;
   }
 
@@ -161,11 +156,14 @@ class ModelScanNotifier extends Notifier<ModelScanState> {
 
   /// 扫描应用私有 `models/` 目录，结果流入 [ModelScanDone]。
   Future<void> scan() async {
+    // 诊断边界日志：卡在 path_provider 平台通道还是目录枚举一目了然。
+    _log.info('scan() 开始');
     state = const ModelScanScanning();
     try {
       final support = await getApplicationSupportDirectory();
       final dir = Directory('${support.path}/models');
       state = ModelScanDone(await _scanner.scanDirectory(dir));
+      _log.info('scan() 完成');
     } on Object catch (e) {
       _log.warning('扫描模型目录失败: $e');
       state = const ModelScanDone(<ScannedModel>[]);

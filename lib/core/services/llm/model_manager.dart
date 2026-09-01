@@ -8,6 +8,7 @@ import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/core/services/llm/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/llm/model_integrity_verifier.dart';
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
 import 'package:nebula_flutter/core/services/llm/llm_memory_gate.dart';
 import 'package:nebula_flutter/core/services/llm/runtime/llm_model_controller.dart';
@@ -83,13 +84,24 @@ class ModelManager implements LlmModelController {
 
   /// 构造注入四个抽象依赖（均可 Fake）：
   /// [channel] 聊天推理通道、[embedChannel] 语义向量通道、
-  /// [detector] 平台能力、[storage] 模型存储。
-  ModelManager(this._channel, this._embedChannel, this._detector, this._storage);
+  /// [detector] 平台能力、[storage] 模型存储；
+  /// [integrityVerifier] 完整性校验器（v14，可空——未接线时跳过校验，
+  /// 生产经 modelIntegrityVerifierProvider 注入，测试保持 4 参构造不破坏）。
+  ModelManager(
+    this._channel,
+    this._embedChannel,
+    this._detector,
+    this._storage, {
+    this.integrityVerifier,
+  });
 
   final LlmEngineChannel _channel;
   final LlmEngineChannel _embedChannel;
   final PlatformCapabilityDetector _detector;
   final ModelStorageRepository _storage;
+
+  /// 完整性校验器（装载前基线比对；null 时跳过）。
+  ModelIntegrityVerifier? integrityVerifier;
 
   // ---- chat 槽 ----
   final ValueNotifier<ModelLoadStatus> _chatStatus =
@@ -202,6 +214,19 @@ class ModelManager implements LlmModelController {
       if (!await File(path).exists()) {
         _log.warning('模型文件不存在，拒绝加载: $path');
         throw const ModelLoadException('模型文件不存在，无法加载');
+      }
+      // v14：装载前完整性校验（基线比对，只验待加载文件）。唯一装载收口点
+      // （chat/embedding 双槽、AIAssistant/SmartReply/Polish/RAG 全链路覆盖）。
+      // 哈希缓存命中毫秒级；首次锚定/失效重算为全量 SHA256（Isolate），
+      // 120s 兜底只防真卡死（GB 级文件重算可达数十秒）。
+      final verifier = integrityVerifier;
+      if (verifier != null) {
+        await verifier
+            .verify(id: model.id, file: File(path))
+            .timeout(
+          const Duration(seconds: 120),
+          onTimeout: () => throw const ModelLoadException('模型完整性校验超时'),
+        );
       }
       _log.info('引擎加载模型文件: $path');
       final sw = Stopwatch()..start();

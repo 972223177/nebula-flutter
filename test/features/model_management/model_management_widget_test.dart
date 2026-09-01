@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,8 +10,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:riverpod/misc.dart' show Override;
 
 import 'package:nebula_flutter/core/services/llm/llm_engine_channel.dart';
+import 'package:nebula_flutter/core/services/llm/model_integrity_verifier.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_interface.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
@@ -96,6 +99,21 @@ class _FakeStorage extends ModelStorageRepository {
 
   @override
   Future<List<String>> listDownloadedModelIds() async => const <String>[];
+
+  @override
+  Future<String> finalPathForId(String id) async => '/fake/models/$id.gguf';
+}
+
+/// 假完整性校验器：verify 恒成功（v14 设置默认弹窗流程用）。
+class _FakeVerifier extends ModelIntegrityVerifier {
+  _FakeVerifier()
+      : super(dao: _memoryDb().modelIntegrityBaselinesDao);
+
+  static AppDatabase _memoryDb() =>
+      AppDatabase.forTesting(NativeDatabase.memory());
+
+  @override
+  Future<void> verify({required String id, required File file}) async {}
 }
 
 /// 固定状态的假 ModelProvider。
@@ -301,13 +319,18 @@ void main() {
             _FakeManager(const ModelLoadStatusReady(), true, 'qwen3'),
           ),
           modelStorageRepositoryProvider.overrideWithValue(_FakeStorage()),
+          // v14：「设为默认」经完整性校验弹窗，注入恒成功假校验器。
+          modelIntegrityVerifierProvider.overrideWithValue(_FakeVerifier()),
         ],
       );
 
       // 初始无默认设定（prefs 为空）→ 渲染「设为默认」。
       expect(find.widgetWithText(TextButton, '设为默认'), findsOneWidget);
       await tester.tap(find.widgetWithText(TextButton, '设为默认'));
-      await tester.pumpAndSettle();
+      // 弹窗打开（verifying 态含无限 spinner，固定帧 pump 而非 pumpAndSettle）。
+      await tester.pump();
+      await tester.pump(); // postFrame 回调执行校验 + setDefaultModel + pop
+      await tester.pumpAndSettle(); // 弹窗关闭动画（此时无持续动画）
 
       final container = ProviderScope.containerOf(
         tester.element(find.byType(ModelDownloadCard)),
@@ -319,11 +342,10 @@ void main() {
   });
 
   group('DetectedModelCard', () {
-    final model = ScannedModel(
+    final model = const ScannedModel(
       id: 'minicpm5',
       fileName: 'MiniCPM5-1B-Q4_K_M.gguf',
       sizeBytes: 688 * 1024 * 1024,
-      sha256: 'x' * 64,
       quant: 'Q4_K_M',
     );
 

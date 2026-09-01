@@ -10,6 +10,8 @@ import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/platform_capability/platform_capability_detector.dart';
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 import 'package:nebula_flutter/features/model_management/data/repositories/model_download_repository.dart';
+import 'package:nebula_flutter/features/model_management/data/repositories/model_scanner.dart'
+    show modelScanNotifierProvider;
 import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
@@ -252,6 +254,12 @@ class ModelDownloadNotifier extends Notifier<DownloadStatus> {
       final partPath = await _repo.partPathFor(_model);
       await _storage.verifyAndFinalize(_model, partPath);
       ref.read(modelProviderProvider.notifier).refreshDownloadedIds();
+      // 2026-09-01 根治「首次下载后误报未下载」：扫描状态须与目录同步刷新——
+      // 刚装 App 时模型设置页已把空目录扫成 Done([])，若下载后不重扫，进入
+      // AI 助手页会读到过期 Done 而误判「模型未下载」（loader 另有重扫兜底）。
+      // 同步触发 scan：Done 后 modelProvider 的 listen 会再 refreshDownloadedIds
+      //（幂等，无副作用）。
+      unawaited(ref.read(modelScanNotifierProvider.notifier).scan());
       state = const DownloadStatusDownloaded();
     } on ModelLoadException {
       state = const DownloadStatusError('SHA256 校验失败（文件可能被篡改）');

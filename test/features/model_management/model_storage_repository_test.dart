@@ -1,11 +1,13 @@
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nebula_flutter/features/model_management/data/models/model_info.dart';
 import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
+import 'package:nebula_flutter/core/services/local/database.dart';
 
 /// 构造测试模型（小体积）。
 ModelInfo _model(String id, int sizeBytes, {String? expectedSha256}) => ModelInfo(
@@ -152,6 +154,34 @@ void main() {
 
       expect(ids, containsAll(<String>['a', 'b']));
       expect(ids.length, 2);
+    });
+
+    test('verifyAndFinalize 注入 DAO 应 锚定完整性基线（source=download）',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final dir = await Directory.systemTemp.createTemp('store6_');
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final model = _model('m6', 4096);
+      final part = await _writePart(dir, 'm6', 4096);
+      final expectedDigest =
+          (await crypto.sha256.bind(part.openRead()).first).toString();
+
+      final repo = ModelStorageRepository(
+        dir,
+        prefs,
+        db.modelIntegrityBaselinesDao,
+      );
+      await repo.verifyAndFinalize(model, part.path);
+
+      final baseline = await db.modelIntegrityBaselinesDao.baselineFor('m6');
+      expect(baseline, isNotNull, reason: '下载完成即锚定基线');
+      expect(baseline!.sha256, expectedDigest);
+      expect(baseline.source, 'download');
+      expect(baseline.sizeBytes, 4096);
+      // seed 访问器：v14 前模型迁移路径可用。
+      expect(await repo.persistedSha256For('m6'), expectedDigest);
     });
   });
 }
