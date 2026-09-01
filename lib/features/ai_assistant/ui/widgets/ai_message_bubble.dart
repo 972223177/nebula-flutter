@@ -5,6 +5,7 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
+import 'package:nebula_flutter/core/widgets/top_notification.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/generating_markdown_body.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/latex_protect.dart';
 
@@ -128,6 +129,10 @@ class _AiMessageBubbleState extends State<AiMessageBubble> {
                             Clipboard.setData(
                                 ClipboardData(text: widget.content));
                             HapticFeedback.lightImpact();
+                            // 与 chat 气泡复制反馈一致：全局 TopNotification。
+                            if (context.mounted) {
+                              TopNotification.showSuccessCtx(context, '已复制');
+                            }
                           },
                         ),
                         AppSpacing.gapXs,

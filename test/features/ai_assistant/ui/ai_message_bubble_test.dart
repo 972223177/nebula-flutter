@@ -82,6 +82,19 @@ void main() {
     expect(ops.any((o) => o > 0), isTrue);
   });
 
+  testWidgets('复制按钮 应 写剪贴板并弹「已复制」toast', (tester) async {
+    await tester.pumpWidget(
+      _wrap(const AiMessageBubble(content: 'AI 回复内容', showActions: true)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('复制'));
+    await tester.pump();
+
+    // 复制后弹默认 SnackBar toast。
+    expect(find.text('已复制'), findsOneWidget);
+  });
+
   group('GeneratingMarkdownBody', () {
     testWidgets('思考中指示器的三个圆点应交替浮动', (tester) async {
       await tester.pumpWidget(_wrap(GeneratingMarkdownBody(
