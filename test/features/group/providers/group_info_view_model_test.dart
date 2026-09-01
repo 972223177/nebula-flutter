@@ -10,9 +10,11 @@ import 'package:nebula_flutter/core/services/grpc/grpc_codec_provider.dart';
 import 'package:nebula_flutter/core/services/grpc/grpc_unauthorized_handler.dart';
 import 'package:nebula_flutter/core/services/local/database.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
+import 'package:nebula_flutter/core/models/conversation_model.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/features/group/providers/group_info_view_model.dart';
 import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
+import 'package:nebula_flutter/generated/nebula/conversation/conversation.pbenum.dart';
 import '../../../core/services/grpc/fakes/fake_grpc_caller.dart';
 
 class _FakeEngine extends FakeGrpcCaller {
@@ -75,6 +77,13 @@ class _FakeGroupNotifier extends GroupNotifier {
   }
 }
 
+/// 模拟网络未返回的全局 notifier：loadGroup 不改变 state（保持 GroupInitial），
+/// 用于验证「本地缓存兜底秒开」路径。
+class _PendingGroupNotifier extends GroupNotifier {
+  @override
+  Future<void> loadGroup(String groupId, {CancelToken? cancelToken}) async {}
+}
+
 void main() {
   group('GroupInfoPageNotifier 错误处理', () {
     late AppDatabase db;
@@ -118,6 +127,56 @@ void main() {
       expect(st.operatingMessage, isNull);
       expect(st.errorMessage, isNotNull);
       expect(st.errorMessage, contains('仅群主可编辑群信息'));
+    });
+
+    test('本地缓存存在 网络未返回 应 立即 Ready 秒开(本地群名,ownerUid 未解析 → isOwner false)',
+        () async {
+      // 预置 conversations 群行（群列表页刚展示过同一行 → 本地必有）
+      await db.conversationsDao.upsert(const ConversationModel(
+        conversationId: 'g1',
+        userId: 1,
+        type: ConversationType.GROUP,
+        name: '本地群名',
+        lastUpdatedAt: 0,
+      ));
+      final c = ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        groupNotifierProvider.overrideWith(() => _PendingGroupNotifier()),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+        grpcCodecProvider.overrideWithValue(_FakeCodec()),
+      ]);
+      addTearDown(c.dispose);
+      final vm = c.read(groupInfoViewModelProvider.notifier);
+
+      await vm.loadGroup('g1');
+      final st = c.read(groupInfoViewModelProvider);
+
+      // 网络未返回（GroupInitial）时也立即 Ready：本地缓存兜底秒开
+      expect(st, isA<GroupInfoPageReady>());
+      final ready = st as GroupInfoPageReady;
+      expect(ready.group.name, '本地群名');
+      // 本地无成员缓存 → ownerUid=-1 → isOwner 恒 false，不误显示仅群主可见入口
+      expect(ready.isOwner, isFalse);
+    });
+
+    test('网络数据就绪 应 覆盖本地缓存兜底(权威 GroupLoaded 接管)', () async {
+      await db.conversationsDao.upsert(const ConversationModel(
+        conversationId: 'g1',
+        userId: 1,
+        type: ConversationType.GROUP,
+        name: '本地群名',
+        lastUpdatedAt: 0,
+      ));
+      final c = buildContainer(); // _FakeGroupNotifier: loadGroup → GroupLoaded
+      final vm = c.read(groupInfoViewModelProvider.notifier);
+
+      await vm.loadGroup('g1');
+      final st = c.read(groupInfoViewModelProvider) as GroupInfoPageReady;
+
+      // 网络权威数据覆盖本地兜底
+      expect(st.group.name, '群'); // fake GroupLoaded 的 name
+      expect(st.group.ownerUid, 1);
+      expect(st.isOwner, isTrue);
     });
   });
 }

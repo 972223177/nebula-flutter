@@ -126,10 +126,17 @@ class GroupNotifier extends Notifier<GroupState> with CancelScope<GroupState> {
   });
 
   /// 加载群信息(进入群信息页时调用)。
+  ///
+  /// 已加载同一群时**静默刷新**（不置 [GroupLoading]，避免进入页面闪骨架、
+  /// 打断过渡动画——群信息页已由本地缓存秒开兜底）；仅首次进入 / 切换群 /
+  /// 当前非 [GroupLoaded] 时才置 Loading。
   Future<void> loadGroup(String groupId, {CancelToken? cancelToken}) =>
       withCancel((token) async {
         final t = cancelToken ?? token;
-        state = const GroupLoading(); //fix me
+        final current = state;
+        if (current is! GroupLoaded || current.group.groupId != groupId) {
+          state = const GroupLoading();
+        }
         try {
           final repo = ref.read(groupRepositoryProvider);
           final resp = await repo.groupMembers(cancelToken: t, groupId);

@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:shimmer/shimmer.dart';
 
 import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
 import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
 
-/// Shimmer 骨架屏列表组件。
+/// 骨架屏列表组件。
 ///
 /// 通用 loading 占位，用于 conversation/chat/contact 列表页。
 ///
@@ -12,11 +11,12 @@ import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
 /// - 整页/大区域列表 loading 用骨架屏（用户体验更好，提前感知布局）
 /// - 按钮内 / 小区域 / splash 用 `CircularProgressIndicator`（骨架屏反而突兀）
 ///
-/// **暗色极光视觉规范（plan PR1B）**：
-/// - `baseColor` 走 `scheme.primary @ 5%`（极淡主色底，与列表骨架同源）；
-/// - `highlightColor` 走 `scheme.primary @ 15%`（极光闪烁主色）；
-/// - 替代原 M3 stock 的 `surfaceContainerHighest / primaryContainer` 灰底，
-///   让骨架屏与极光语言一致。
+/// **静态骨架（2026-09-01 起）**：
+/// - 原基于 `shimmer` 包的全屏动画（`Shimmer.fromColors`）每帧 SaveLayer +
+///   `alwaysNeedsCompositing` 强制全屏离屏合成，是「所有异步页面跳转/加载
+///   卡顿」的共性根因之一（真机实测确认）；
+/// - 现为**静态色块骨架**（零动画、零每帧开销），色块统一走
+///   `scheme.primary @ 8%` 极光派生（替代 M3 stock 灰底）。
 class ShimmerList extends StatelessWidget {
   final int itemCount;
   final Widget Function(int index) builder;
@@ -29,19 +29,13 @@ class ShimmerList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Shimmer.fromColors(
-      // 极光派生：primary 主色 5% 透明度作底，比 surfaceContainerHighest 更
-      // 与极光语言对齐；highlightColor 走 primary 15%，保留「主色脉冲」
-      // 的视觉感。
-      baseColor: scheme.primary.withValues(alpha: 0.05),
-      highlightColor: scheme.primary.withValues(alpha: 0.15),
-      child: ListView.builder(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        itemCount: itemCount,
-        physics: const NeverScrollableScrollPhysics(),
-        itemBuilder: (context, index) => builder(index),
-      ),
+    // 静态骨架：不引入 shimmer 动画层（每帧 SaveLayer + 强制合成），
+    // 消除异步页面骨架期卡顿（2026-09-01 真机验证）。
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      itemCount: itemCount,
+      physics: const NeverScrollableScrollPhysics(),
+      itemBuilder: (context, index) => builder(index),
     );
   }
 }
@@ -190,42 +184,40 @@ class ShimmerGroupInfo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 静态骨架：不引入 shimmer 动画层（每帧 SaveLayer + 强制合成），
+    // 消除异步页面骨架期卡顿（2026-09-01 真机验证）。
     final scheme = Theme.of(context).colorScheme;
-    return Shimmer.fromColors(
-      baseColor: scheme.primary.withValues(alpha: 0.05),
-      highlightColor: scheme.primary.withValues(alpha: 0.15),
-      child: ListView(
-        physics: const NeverScrollableScrollPhysics(),
-        children: [
-          // 头部
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                NebulaAvatar(
-                  radius: 40,
-                  glowOpacity: 0,
-                  backgroundColor: scheme.primary.withValues(alpha: 0.08),
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  width: 160,
-                  height: 18,
-                  color: scheme.primary.withValues(alpha: 0.08),
-                ),
-                const SizedBox(height: 4),
-                Container(
-                  width: 80,
-                  height: 12,
-                  color: scheme.primary.withValues(alpha: 0.08),
-                ),
-              ],
-            ),
+    return ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      children: [
+        // 头部
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              NebulaAvatar(
+                radius: 40,
+                glowOpacity: 0,
+                backgroundColor: scheme.primary.withValues(alpha: 0.08),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: 160,
+                height: 18,
+                color: scheme.primary.withValues(alpha: 0.08),
+              ),
+              const SizedBox(height: 4),
+              Container(
+                width: 80,
+                height: 12,
+                color: scheme.primary.withValues(alpha: 0.08),
+              ),
+            ],
           ),
-          const Divider(),
-          for (int i = 0; i < memberCount; i++) const ShimmerGroupMemberTile(),
-        ],
-      ),
+        ),
+        const Divider(),
+        for (int i = 0; i < memberCount; i++) const ShimmerGroupMemberTile(),
+      ],
     );
   }
 }

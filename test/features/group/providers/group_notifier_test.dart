@@ -271,6 +271,23 @@ void main() {
       expect(loaded.currentUserId, equals(100));
     });
 
+    test('loadGroup 同群已加载 应 静默刷新(不经过 GroupLoading,避免进页面闪骨架/打断过渡)', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      final states = <GroupState>[];
+      final sub = c.listen<GroupState>(groupNotifierProvider, (_, next) {
+        states.add(next);
+      }, fireImmediately: true);
+      // 首次加载：Loading → Loaded
+      await c.read(groupNotifierProvider.notifier).loadGroup('g1');
+      states.clear();
+      // 同群再次加载（重复进入群信息页 / 下拉刷新）：应静默，不闪 Loading
+      await c.read(groupNotifierProvider.notifier).loadGroup('g1');
+      expect(states.whereType<GroupLoading>(), isEmpty);
+      expect(c.read(groupNotifierProvider), isA<GroupLoaded>());
+      sub.close();
+    });
+
     test('updateGroup 成功 → GroupLoaded 保留原有数据', () async {
       final c = buildContainer();
       addTearDown(c.dispose);

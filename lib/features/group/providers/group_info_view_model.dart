@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/services/grpc/cancel_scope.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/models/group_member_model.dart';
+import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
+    show tokenManagerProvider;
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/features/group/providers/group_notifier.dart';
 
@@ -76,6 +78,11 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   List<GroupMemberModel> _members = const [];
   StreamSubscription<List<GroupMemberModel>>? _membersSub;
 
+  /// 本地缓存拼出的群元数据（conversations 表行）——网络权威数据
+  /// （[GroupNotifier] 的 GroupLoaded）就绪前用于秒开，避免闪骨架、
+  /// 数据到达撞页面过渡动画。网络数据就绪后由 [scopedBuild] 接管。
+  GroupModel? _localGroup;
+
   @override
   GroupInfoPageState scopedBuild() {
     // 群元数据: 全局 Notifier SSOT
@@ -107,36 +114,70 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
       });
     }
 
-    if (groupState is! GroupLoaded) {
-      return const GroupInfoPageLoading();
+    // 网络权威数据已就绪(groupNotifier 已 GroupLoaded),组合 members
+    if (groupState is GroupLoaded) {
+      return _readyFrom(
+        group: groupState.group,
+        currentUserId: groupState.currentUserId,
+        isOwner: groupState.group.ownerUid == groupState.currentUserId,
+      );
     }
 
-    // 群元数据已就绪(groupNotifier 已 GroupLoaded),组合 members
-    return GroupInfoPageReady(
-      group: groupState.group,
-      members: _members,
-      currentUserId: groupState.currentUserId,
-      isOwner: groupState.group.ownerUid == groupState.currentUserId,
-      errorMessage: _errorMessage,
-    );
+    // 网络数据未就绪(GroupInitial/GroupLoading/GroupError):
+    // 用本地缓存拼的群元数据秒开(conversations 行必有,群列表页刚展示过),
+    // 避免进入页面闪骨架、数据到达撞页面过渡动画。
+    // ownerUid 未解析时为 -1 → isOwner 恒 false,仅群主可见入口不渲染,
+    // 等网络权威数据就绪后由上方分支接管。
+    if (_localGroup != null) {
+      final currentUserId =
+          ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
+      return _readyFrom(
+        group: _localGroup!,
+        currentUserId: currentUserId,
+        isOwner: _localGroup!.ownerUid == currentUserId,
+      );
+    }
+
+    if (groupState is GroupError) {
+      return GroupInfoPageError(groupState.message);
+    }
+    return const GroupInfoPageLoading();
   }
 
   // ─── 操作方法(委派给 groupNotifierProvider.notifier)───
 
   /// 加载群信息(进入页面时调用)。
   ///
+  /// **本地缓存秒开**：`conversations` 表必有该群行(群列表页刚展示过同一行)，
+  /// 立即用本地数据渲染 Ready(网络未就绪时由 [_localGroup] 兜底)，随后再
+  /// 后台静默刷新([GroupNotifier.loadGroup] 同群已不再闪 Loading)——避免
+  /// 进入页面闪骨架、数据到达撞上页面过渡动画造成卡顿。
+  ///
   /// 注意：**不传页面级 [cancelToken]** 给全局 [groupNotifierProvider]。
   /// 全局 notifier 拥有自身稳定的生命周期 token（仅在 app 退出时取消），
-  /// 入场加载由此 token 驱动，既不会被本 VM 因 `GroupLoading` 重建触发的
-  /// rebuild 误取消（Riverpod 3.x rebuild→onDispose 语义），离开页面也不会
+  /// 入场加载由此 token 驱动，既不会被本 VM 因 rebuild 触发的 dispose
+  /// 误取消（Riverpod 3.x rebuild→onDispose 语义），离开页面也不会
   /// 中断——群信息会落地到 `groupMembersDao` 缓存，符合预期。
   Future<void> loadGroup(String groupId) async {
     if (_currentGroupId != groupId) {
       _members = const [];
+      _localGroup = null;
       _membersSub?.cancel();
       _membersSub = null;
     }
     _currentGroupId = groupId;
+    final conv = await ref.read(conversationsDaoProvider).findById(groupId);
+    if (conv != null) {
+      _localGroup = GroupModel(
+        groupId: groupId,
+        name: (conv.name?.isNotEmpty ?? false) ? conv.name! : '群聊',
+        avatarUrl: conv.avatarUrl,
+        memberCount: _members.length,
+        ownerUid: _resolveOwnerUid(),
+        createdAt: 0,
+      );
+      _emit();
+    }
     await ref.read(groupNotifierProvider.notifier).loadGroup(groupId);
   }
 
@@ -211,9 +252,8 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   void _setOperating(String message) {
     final groupState = ref.read(groupNotifierProvider);
     if (groupState is GroupLoaded) {
-      state = GroupInfoPageReady(
+      state = _readyFrom(
         group: groupState.group,
-        members: _members,
         currentUserId: groupState.currentUserId,
         isOwner: groupState.group.ownerUid == groupState.currentUserId,
         operatingMessage: message,
@@ -230,14 +270,46 @@ class GroupInfoPageNotifier extends Notifier<GroupInfoPageState>
   void _emit() {
     final groupState = ref.read(groupNotifierProvider);
     if (groupState is GroupLoaded) {
-      state = GroupInfoPageReady(
+      state = _readyFrom(
         group: groupState.group,
-        members: _members,
         currentUserId: groupState.currentUserId,
         isOwner: groupState.group.ownerUid == groupState.currentUserId,
-        errorMessage: _errorMessage,
+      );
+    } else if (_localGroup != null) {
+      final currentUserId =
+          ref.read(tokenManagerProvider).getCurrentUserId() ?? 0;
+      state = _readyFrom(
+        group: _localGroup!,
+        currentUserId: currentUserId,
+        isOwner: _localGroup!.ownerUid == currentUserId,
       );
     }
+  }
+
+  /// 组装 Ready 状态（统一注入 members / errorMessage / operatingMessage）。
+  GroupInfoPageReady _readyFrom({
+    required GroupModel group,
+    required int currentUserId,
+    required bool isOwner,
+    String? operatingMessage,
+  }) {
+    return GroupInfoPageReady(
+      group: group,
+      members: _members,
+      currentUserId: currentUserId,
+      isOwner: isOwner,
+      errorMessage: _errorMessage,
+      operatingMessage: operatingMessage,
+    );
+  }
+
+  /// 从本地成员列表推导群主 uid(role==OWNER)；无成员缓存时返回 -1
+  /// (isOwner 恒 false,避免把 owner 误判为当前用户,误显示仅群主可见入口)。
+  int _resolveOwnerUid() {
+    for (final m in _members) {
+      if (m.isOwner) return m.uid;
+    }
+    return -1;
   }
 }
 
