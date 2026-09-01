@@ -7,6 +7,8 @@ import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/core/constants/route_paths.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart'
     show AssistantPersona;
+import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_entry_provider.dart'
+    show aiAssistantEntryPreviewProvider;
 import 'package:nebula_flutter/features/ai_assistant/providers/persona_provider.dart'
     show currentPersonaProvider;
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_entry_item.dart';
@@ -139,7 +141,9 @@ void main() {
     expect(find.text('AI 助手对话'), findsOneWidget);
   });
 
-  testWidgets('tile 头像与副标题展示当前人格（emoji + 名字）', (tester) async {
+  testWidgets('tile 头像展示当前人格 emoji，副标题显示消息预览（非人格名）', (
+    tester,
+  ) async {
     const persona = AssistantPersona(
       id: 'builtin_energetic',
       userId: '0',
@@ -155,6 +159,10 @@ void main() {
             () => _FakeModelProvider(['qwen3']),
           ),
           currentPersonaProvider.overrideWith((ref) async => persona),
+          // subtitle 消息概要位：默认会话最近消息预览
+          aiAssistantEntryPreviewProvider.overrideWith(
+            (ref) => Stream.value('最近一条 AI 消息预览'),
+          ),
         ],
         child: MaterialApp.router(
           theme: AppTheme.dark,
@@ -164,9 +172,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 头像显示人格 emoji，副标题显示人格名（而非固定 🤖 / 默认文案）。
+    // 头像显示人格 emoji；副标题显示消息预览，而非人格名「元气」。
     expect(find.text('💫'), findsOneWidget);
-    expect(find.text('元气'), findsOneWidget);
+    expect(find.text('最近一条 AI 消息预览'), findsOneWidget);
+    expect(find.text('元气'), findsNothing);
   });
 
   testWidgets('人格 avatarEmoji 为空 应 兜底显示 🤖（回归：空头像）', (tester) async {
@@ -186,6 +195,10 @@ void main() {
             () => _FakeModelProvider(['qwen3']),
           ),
           currentPersonaProvider.overrideWith((ref) async => persona),
+          // 无消息时 subtitle 显示引导文案（不再显示人格名「默认」）。
+          aiAssistantEntryPreviewProvider.overrideWith(
+            (ref) => Stream.value(null),
+          ),
         ],
         child: MaterialApp.router(
           theme: AppTheme.dark,
@@ -195,8 +208,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 副标题仍显示人格名，头像兜底 🤖（而非空）。
-    expect(find.text('默认'), findsOneWidget);
+    // 头像兜底 🤖（而非空）；subtitle 为引导文案，而非人格名「默认」。
     expect(find.text('🤖'), findsOneWidget);
+    expect(find.text('开始和 Nebula 助手聊天'), findsOneWidget);
+    expect(find.text('默认'), findsNothing);
   });
 }

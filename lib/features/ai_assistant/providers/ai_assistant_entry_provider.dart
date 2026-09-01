@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/persona_provider.dart'
+    show assistantSessionRepoProvider;
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
 /// AI 助手入口的交互状态（ViewModel 层，与 UI 解耦）。
@@ -62,3 +64,21 @@ final aiAssistantEntryProvider =
     NotifierProvider<AiAssistantEntryNotifier, AiAssistantEntryState>(
   AiAssistantEntryNotifier.new,
 );
+
+/// AI 助手条目的最近消息预览（subtitle 消息概要位）。
+///
+/// 取默认会话（personaId=''）最后一条消息内容；无消息时为 null →
+/// 调用方显示引导文案。数据源为本地 Drift（DB 即 SSOT），消息变化自动推送，
+/// 与普通会话 tile 的 `lastMessagePreview` 语义一致。
+final aiAssistantEntryPreviewProvider =
+    StreamProvider.autoDispose<String?>((ref) async* {
+  final repo = ref.watch(assistantSessionRepoProvider);
+  final sessionId = await repo.ensureDefaultSession();
+  if (sessionId.isEmpty) {
+    yield null;
+    return;
+  }
+  yield* repo.watchMessages(sessionId).map(
+        (msgs) => msgs.isEmpty ? null : msgs.last.content,
+      );
+});

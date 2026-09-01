@@ -9,8 +9,8 @@ import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
 /// 会话列表中的 AI 助手虚拟条目（固定第 1 条，M3 tonal 风格）。
 ///
 /// - **点击条目主体** → 进入 AI 助手页（[onTap]）；
-/// - **点击头像** → 切换人格（[onPersonaTap]），头像与副标题展示当前人格
-///   （emoji + 名字），切换人格不依赖进入页面、不触发本地模型加载。
+/// - **点击头像** → 切换人格（[onPersonaTap]），头像展示当前人格 emoji，
+///   切换人格不依赖进入页面、不触发本地模型加载。
 class AiAssistantEntryTile extends StatelessWidget {
   final VoidCallback onTap;
 
@@ -20,8 +20,9 @@ class AiAssistantEntryTile extends StatelessWidget {
   /// 当前人格 emoji（展示于发光头像）。
   final String personaEmoji;
 
-  /// 当前人格名（展示于副标题）。
-  final String personaName;
+  /// 副标题（消息概要位）：显示默认 AI 会话最近消息 / 引导文案，
+  /// 与普通会话 tile 的 lastMessagePreview 语义一致。
+  final String subtitle;
 
   /// 是否处于准备/加载态：为 true 时禁用点击并展示进度指示，提示用户正在准备。
   final bool loading;
@@ -33,7 +34,7 @@ class AiAssistantEntryTile extends StatelessWidget {
     required this.onTap,
     this.onPersonaTap,
     this.personaEmoji = '🤖',
-    this.personaName = '你的 AI 聊天伙伴',
+    this.subtitle = '开始和 Nebula 助手聊天',
     this.loading = false,
     this.isFirstInGroup = false,
     this.isLastInGroup = false,
@@ -78,7 +79,9 @@ class AiAssistantEntryTile extends StatelessWidget {
         ),
       ),
       subtitle: Text(
-        personaName,
+        subtitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: AppText.muted(scheme),
       ),
       trailing: loading

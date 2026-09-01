@@ -48,11 +48,17 @@ class AiAssistantEntryItem extends ConsumerWidget {
     final personaEmoji = (persona?.avatarEmoji.isNotEmpty ?? false)
         ? persona!.avatarEmoji
         : '🤖';
+    // subtitle（消息概要位）：显示默认 AI 会话最近一条消息，与普通会话 tile
+    // 的 lastMessagePreview 语义一致；无消息时显示引导文案（不再显示人格名）。
+    final preview = ref.watch(aiAssistantEntryPreviewProvider).value;
+    final subtitle = (preview != null && preview.trim().isNotEmpty)
+        ? preview
+        : '开始和 Nebula 助手聊天';
     return AiAssistantEntryTile(
       onTap: () => ref.read(aiAssistantEntryProvider.notifier).open(),
       onPersonaTap: () => showCharacterPickerSheet(context, ref),
       personaEmoji: personaEmoji,
-      personaName: persona?.name ?? '你的 AI 聊天伙伴',
+      subtitle: subtitle,
       loading: loading,
       isFirstInGroup: isFirstInGroup,
       isLastInGroup: isLastInGroup,
