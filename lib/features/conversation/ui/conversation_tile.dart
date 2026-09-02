@@ -210,6 +210,14 @@ class _ConversationTileState extends ConsumerState<ConversationTile> {
 /// - 更早 → `MM/dd`。
 ///
 /// [now] 可注入固定时钟以便测试；默认取 [DateTime.now]。
+///
+/// **性能（2026-09-02）**：`DateFormat` 构造需解析 pattern + ICU 数据，
+/// 属昂贵操作；会话列表每行每次 build 都会调用本函数，故将 3 种 pattern
+/// 缓存为顶层常量复用（`DateFormat.format` 只读，可安全复用）。
+final DateFormat _kTimeFmt = DateFormat('HH:mm');
+final DateFormat _kWeekdayFmt = DateFormat('EEEE');
+final DateFormat _kDateFmt = DateFormat('MM/dd');
+
 String formatConversationTime(int? ts, [DateTime? now]) {
   if (ts == null || ts <= 0) return '';
   final dt = DateTime.fromMillisecondsSinceEpoch(ts);
@@ -217,10 +225,10 @@ String formatConversationTime(int? ts, [DateTime? now]) {
   final today = DateTime(n.year, n.month, n.day);
   final msgDate = DateTime(dt.year, dt.month, dt.day);
 
-  if (msgDate == today) return DateFormat('HH:mm').format(dt);
+  if (msgDate == today) return _kTimeFmt.format(dt);
   if (today.difference(msgDate).inDays == 1) return '昨天';
   if (msgDate.isAfter(n.subtract(const Duration(days: 7)))) {
-    return DateFormat('EEEE').format(dt);
+    return _kWeekdayFmt.format(dt);
   }
-  return DateFormat('MM/dd').format(dt);
+  return _kDateFmt.format(dt);
 }
