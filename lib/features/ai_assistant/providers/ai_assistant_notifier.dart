@@ -729,6 +729,23 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
 
   /// 重新生成最后一条助手回复（删除 last assistant，重新推理）。
   Future<void> regenerate() async {
+    // 就绪门控（2026-09-02）：与 [sendMessage] 一致的统一就绪检查。修复前
+    // regenerate 跳过就绪门控直接置 [AiGenerating] + [_runInference]——任何模式
+    // 均未配置 LLM（本地无默认/未下载、云端无 Provider）时点击「重新生成」会
+    // 进入「推理中」假推理（无任何可用端点却显示推理态）。复用 [_ensureModelReady]
+    // （in-flight 合并防重入）：未就绪按原因提示引导并中止，不删旧回复、不动会话态。
+    await _ensureModelReady();
+    if (!ref.mounted) return;
+    final ready = ref.read(modelReadyProvider);
+    if (ready is! ModelReadyOk) {
+      // 模型未就绪（失败/加载中）→ 提示引导，不设整页 AiError（历史照常显示）。
+      final msg = ready is ModelReadyError
+          ? ready.message
+          : '模型尚未就绪，请稍候再试';
+      TopNotification.showError(msg);
+      return;
+    }
+
     final token = ++_idToken;
 
     AssistantSessionMessage? lastUser;
