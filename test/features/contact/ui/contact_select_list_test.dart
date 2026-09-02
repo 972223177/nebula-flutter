@@ -66,6 +66,22 @@ void main() {
     expect(find.byType(ListView), findsOneWidget);
   });
 
+  testWidgets('扁平化虚拟化 应 不构建视口外的组内好友行（回归：组内全量构建）', (
+    tester,
+  ) async {
+    // 单组 50 人：旧实现「组内 Column 全量构建」会构建全部 50 个 tile；
+    // 扁平化后按行惰性构建，视口（600 高 ≈ 12 行）外的行不应出现在树上。
+    final big = {
+      'A': [
+        for (int i = 0; i < 50; i++)
+          FriendModel(uid: i, displayName: 'A$i'),
+      ],
+    };
+    await pumpList(tester, groupedFriends: big);
+    expect(find.text('A0'), findsOneWidget);
+    expect(find.text('A49'), findsNothing);
+  });
+
   testWidgets('好友选择列表 选择模式 点击好友 应 触发 onToggle', (tester) async {
     var toggled = -1;
     await pumpList(tester, onToggle: (uid) => toggled = uid);

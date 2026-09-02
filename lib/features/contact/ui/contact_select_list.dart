@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/section_bg.dart';
 import 'package:nebula_flutter/core/widgets/letter_index_bar.dart';
 import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
 import 'package:nebula_flutter/core/widgets/nebula_group.dart';
@@ -40,6 +41,14 @@ class _ContactSelectListState extends State<ContactSelectList> {
   final _sectionOffsets = <String, double>{};
   String? _currentLetter;
 
+  // 扁平化虚拟化索引：组头与好友行合并为单个 ListView.builder 序列
+  // （每组 = 1 个组头 + N 个好友行），滚动时按 index 惰性构建，避免
+  // 原「组内 Column 全量构建所有好友 tile」在好友多时滚动卡顿。
+  List<String> _letters = const [];
+  List<int> _startIndexes = const [];
+  List<int> _groupSizes = const [];
+  int _totalCount = 0;
+
   @override
   void initState() {
     super.initState();
@@ -55,21 +64,72 @@ class _ContactSelectListState extends State<ContactSelectList> {
     }
   }
 
-  /// 同步计算每个字母分组的 scroll 偏移量（供右侧字母索引跳转使用）。
+  /// 同步计算每个字母分组的 scroll 偏移量（供右侧字母索引跳转使用）
+  /// 与扁平序列的组起始 index（组头 1 项 + 好友 N 项，均惰性构建）。
   void _rebuild() {
     _sectionOffsets.clear(); // 清掉已消失分组的残留偏移，避免字母跳转错位
+    _letters = widget.groupedFriends.keys.toList();
+    _startIndexes = List<int>.filled(_letters.length, 0);
+    _groupSizes = List<int>.filled(_letters.length, 0);
     double offset = 0;
-    for (final entry in widget.groupedFriends.entries) {
-      _sectionOffsets[entry.key] = offset;
+    var index = 0;
+    for (var i = 0; i < _letters.length; i++) {
+      final letter = _letters[i];
+      final size = widget.groupedFriends[letter]!.length;
+      _sectionOffsets[letter] = offset;
+      _startIndexes[i] = index;
+      _groupSizes[i] = size;
+      index += 1 + size; // 组头 + 该组全部好友
       offset += ContactSelectList.headerH;
-      offset += entry.value.length * ContactSelectList.tileH;
+      offset += size * ContactSelectList.tileH;
     }
+    _totalCount = index;
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
+  }
+
+  /// 扁平化后的单行渲染：复刻原 [NebulaGroup] 软分组视觉
+  /// （水平缩进 + 组底色 + 圆角归属 + 组间 gap），每行独立 [Material]。
+  Widget _buildGroupItem({
+    required bool isFirst,
+    required bool isLast,
+    required Widget child,
+    double bottomGap = 0,
+  }) {
+    final radius = BorderRadius.only(
+      topLeft: isFirst
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+      topRight: isFirst
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+      bottomLeft: isLast
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+      bottomRight: isLast
+          ? const Radius.circular(AppSpacing.radiusMd)
+          : Radius.zero,
+    );
+    return Padding(
+      // 复刻原结构：NebulaGroup(margin: horizontal lg) + 外层 Padding(right: lg+xs)。
+      padding: EdgeInsets.only(
+        right: AppSpacing.lg + AppSpacing.xs,
+        bottom: bottomGap,
+      ),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+        child: Material(
+          color: sectionBg(context),
+          shape: RoundedRectangleBorder(borderRadius: radius),
+          clipBehavior: Clip.antiAlias,
+          child: child,
+        ),
+      ),
+    );
   }
 
   void _scrollToLetter(String letter) {
@@ -103,47 +163,58 @@ class _ContactSelectListState extends State<ContactSelectList> {
 
     return Stack(
       children: [
-        // 左侧好友列表（ListView.builder 虚拟化，大数量可回收复用）。
+        // 左侧好友列表（扁平化虚拟化：组头 + 好友行合并为单序列）。
         // 分隔规则（plan 极光主题 C 软分组）：
-        // - **同一字母分组内**：所有 tile 通过 [NebulaGroup] 共享软分组底色 +
-        //   圆角归属形成 M3 软分组容器，不再画硬分割线。
-        // - **不同字母分组之间**：用 [AppSpacing.gapSm] gap 隔开。
-        // - 分组头紧贴分组内首个 tile（圆角归属自动衔接）。
+        // - **同一字母分组内**：组头 + 好友行通过行级 [Material]（[sectionBg]
+        //   底色 + 圆角归属）共享软分组容器视觉，不再画硬分割线。
+        // - **不同字母分组之间**：组尾行追加 [AppSpacing.sm] gap。
+        // - 分组头紧贴组内首个好友行（圆角归属自动衔接）。
+        //
+        // 性能（2026-09-02）：原实现 `itemCount = 分组数`、组内用
+        // [NebulaGroup(children)]（Column 非虚拟化）**全量构建组内所有好友
+        // tile**，好友多时滚动无 tile 级虚拟化。现扁平化为 `组头数 + 好友总数`
+        // 的惰性序列，滚动时仅构建可视行。
         ListView.builder(
           controller: _scrollController,
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-          itemCount: widget.groupedFriends.length,
+          itemCount: _totalCount,
           itemBuilder: (context, index) {
-            final entry = widget.groupedFriends.entries.elementAt(index);
-            final letter = entry.key;
-            final friends = entry.value;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // 卡片右内缩 22dp，给右侧 LetterIndexBar（28dp + right:2）让出 8dp gap，
-                // 避免 T 字符中心压在卡片右边缘造成视觉粘连。
-                Padding(
-                  padding: const EdgeInsets.only(right: AppSpacing.lg + AppSpacing.xs),
-                  child: NebulaGroup(
-                    children: [
-                      _SectionHeader(
-                        key: ValueKey('header:$letter'),
-                        letter: letter,
-                      ),
-                      for (final f in friends)
-                        _FriendTile(
-                          key: ValueKey('friend:${f.uid}'),
-                          friend: f,
-                          isChecked: widget.selectedUids.contains(f.uid),
-                          showCheckbox: isSelectMode,
-                          onToggle: widget.onToggle,
-                          onTap: widget.onTap,
-                        ),
-                    ],
-                  ),
+            // 定位 index 所在分组（组数 ≤ 26，倒序线性查找，开销可忽略）。
+            var g = _startIndexes.length - 1;
+            while (g > 0 && index < _startIndexes[g]) {
+              g--;
+            }
+            final local = index - _startIndexes[g];
+            final letter = _letters[g];
+            if (local == 0) {
+              final size = _groupSizes[g];
+              return _buildGroupItem(
+                isFirst: true,
+                isLast: size == 0,
+                // 空分组（组内无好友）时 header 即组尾，保留组间 gap——
+                // 与原 Column「header + gapSm」行为一致。
+                bottomGap: size == 0 ? AppSpacing.sm : 0,
+                child: _SectionHeader(
+                  key: ValueKey('header:$letter'),
+                  letter: letter,
                 ),
-                AppSpacing.gapSm,
-              ],
+              );
+            }
+            final f = widget.groupedFriends[letter]![local - 1];
+            final isLast = local == _groupSizes[g];
+            return _buildGroupItem(
+              isFirst: false,
+              isLast: isLast,
+              // 组尾追加组间 gap（替代原 Column 内 AppSpacing.gapSm）。
+              bottomGap: isLast ? AppSpacing.sm : 0,
+              child: _FriendTile(
+                key: ValueKey('friend:${f.uid}'),
+                friend: f,
+                isChecked: widget.selectedUids.contains(f.uid),
+                showCheckbox: isSelectMode,
+                onToggle: widget.onToggle,
+                onTap: widget.onTap,
+              ),
             );
           },
         ),
@@ -248,7 +319,8 @@ class _FriendTile extends StatelessWidget {
     // 与内容上下间距不对称（上宽下挤），自管 InkWell 可保证 hover 矩形贴合
     // 整行、内容垂直居中，消除不对称观感。
     //
-    // 软分组底色 + 圆角归属交由外层 [NebulaGroup] 统一提供（plan 极光主题 C）。
+    // 软分组底色 + 圆角归属交由外层行级容器统一提供（plan 极光主题 C；
+    // 抽屉/建群场景为 _buildGroupItem 的行级 Material，分组容器场景为 NebulaGroup）。
     return SizedBox(
       height: ContactSelectList.tileH,
       child: InkWell(
