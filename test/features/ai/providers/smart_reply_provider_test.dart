@@ -457,9 +457,19 @@ class _FakeApprovalPrefsNotifier extends ApprovalPreferencesNotifier {
 /// （「用户自带 GGUF」）显式传 local=true。
 class _FakeRuntime extends LlmRuntime {
   final bool local;
-  const _FakeRuntime({this.local = false});
+
+  /// 非 null 时 [checkStatus] 报不可用（模拟云端未配置 / key 缺失等判定维度，
+  /// 供「云端未配置引导」类测试注入确定性状态）。
+  final LlmUnavailableReason? unavailableReason;
+
+  const _FakeRuntime({this.local = false, this.unavailableReason});
   @override
   bool get isLocal => local;
+  @override
+  Future<LlmEndpointStatus> checkStatus() async =>
+      unavailableReason == null
+          ? const LlmEndpointStatus.available()
+          : LlmEndpointStatus.unavailable(unavailableReason!);
   @override
   Stream<String> generate({
     required List<ChatMessage> messages,
@@ -718,6 +728,70 @@ void main() {
     final state = c.read(smartReplyProvider('c1'));
     expect(state, isA<SmartReplyUnavailable>());
     expect((state as SmartReplyUnavailable).reason, '聊天模型未下载');
+  });
+
+  // 2026-09-02 引导一致性：云端未配置时，「润色」tab（空输入）不应把 Unavailable
+  // 引导吞成 Idle——修复前 setMode(inputPolish) 后 500ms debounce 的 _generate
+  // 空输入短路无条件降 Idle，引导「切换时显示一会就消失」；「建议」tab 因有历史
+  // 重判而常驻。修复：build 期 runtime 监听补判云端 missing（与本地门槛同级）+ 
+  // _generate 空输入/无上下文短路与 cancel 不再覆盖 Unavailable。
+  test('云端未配置：润色 tab 空输入引导常驻（不随 debounce 消失）', () async {
+    final c = ProviderContainer(overrides: [
+      smartReplyServiceProvider
+          .overrideWith((ref) async => FakeSmartReplyService()),
+      modelProviderProvider.overrideWith(() => FakeModelProvider()),
+      modelManagerProvider.overrideWithValue(FakeModelManagerReady()),
+      localLlmResourceManagerProvider
+          .overrideWithValue(FakeLocalLlmResourceManager()),
+      skillRegistryProvider.overrideWithValue(FakeSkillRegistry()),
+      chatNotifierProvider('c1').overrideWith(() => FakeChatNotifier('c1')),
+      dynamicContextSelectorProvider
+          .overrideWith((ref) => FakeDynamicContextSelector(ref)),
+      aiContextPrefProvider.overrideWith(() => FakeEnabledCtxNotifier()),
+      approvalPreferencesProvider
+          .overrideWith(() => _FakeApprovalPrefsNotifier()),
+      approvalManagerProvider.overrideWithValue(
+        ApprovalManager(trustAll: true),
+      ),
+      // 云端 runtime + 未配置 Provider（checkStatus 报 noProviderConfigured）。
+      activeLlmRuntimeProvider.overrideWith((ref) async => const _FakeRuntime(
+            unavailableReason: LlmUnavailableReason.noProviderConfigured,
+          )),
+    ]);
+    addTearDown(c.dispose);
+    final sub = c.listen(smartReplyProvider('c1'), (_, _) {});
+    final notifier = c.read(smartReplyProvider('c1').notifier);
+
+    // runtime 异步解析 → build 监听补判：润色 tab（默认 inputPolish）空输入即
+    // 出现「去配置」引导（修复前需先输入触发 generate 才有，首屏无引导）。
+    await c.read(activeLlmRuntimeProvider.future);
+    await pumpEventQueue();
+    var st = sub.read();
+    expect(st, isA<SmartReplyUnavailable>(),
+        reason: '云端未配置应在任何 tab / 有无输入下都给出去配置引导');
+    expect(st.mode, ReplyMode.inputPolish);
+    expect((st as SmartReplyUnavailable).cause,
+        LlmUnavailableReason.noProviderConfigured);
+
+    // 打开面板（空输入）→ 空输入短路不吞引导。
+    notifier.openPanel();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(sub.read(), isA<SmartReplyUnavailable>());
+
+    // 切「建议」tab（有历史）→ 引导常驻。
+    notifier.setMode(ReplyMode.contextReply);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(sub.read(), isA<SmartReplyUnavailable>());
+
+    // 切回「润色」tab（空输入）→ 越过 500ms debounce 后引导仍在（核心断言）。
+    notifier.setMode(ReplyMode.inputPolish);
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+    final finalState = sub.read();
+    expect(finalState, isA<SmartReplyUnavailable>(),
+        reason: '润色 tab 空输入不应把云端未配置引导吞成 Idle（与建议 tab 一致）');
+    expect((finalState as SmartReplyUnavailable).cause,
+        LlmUnavailableReason.noProviderConfigured);
+    sub.close();
   });
 
   test('setMode 切换重取新候选（生成 +1，mode 更新）', () async {

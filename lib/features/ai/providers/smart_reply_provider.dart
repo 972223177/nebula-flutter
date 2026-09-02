@@ -155,6 +155,15 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
             (state as SmartReplyUnavailable).reason == '聊天模型未下载') {
           state = SmartReplyIdle(_mode, _polishStyle);
         }
+        // 云端配置缺失补判（2026-09-02）：本地「聊天模型未下载」是 build 同步
+        // 门槛，而云端 Provider/key/endpoint 缺失须等 runtime 异步解析后才能
+        // 判定——补在 runtime 监听处异步校验，使未配置的用户**无论当前 tab /
+        // 有无输入**都持续看到「去配置」引导（润色 tab 空输入不再丢失引导，
+        // 与建议 tab 常驻一致）。仅改写无内容态（Idle），输入触发的 Loading /
+        // Ready 由 _runGenerate 的云端 missing 检查收敛，避免竞态覆盖生成态。
+        if (next.value?.isLocal == false && state is SmartReplyIdle) {
+          unawaited(_recheckCloudMissing());
+        }
         if (previous?.hasValue == true &&
             next.hasValue &&
             !identical(previous!.value, next.value)) {
@@ -213,6 +222,27 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     return t.substring(0, kMaxPolishInputLength);
   }
 
+  /// 云端配置缺失异步补判（build 期 runtime 监听处调用，见 listen 分支）。
+  ///
+  /// build 无法同步完成云端 missing 判定（[cloudConfigMissingReason] 依赖
+  /// runtime 异步解析 + [LlmRuntime.checkStatus]），故在 runtime 首次解析为云端
+  /// 时异步补判：未配置 Provider/key/endpoint → 将空态（Idle）改写为 Unavailable
+  /// 引导（与本地「聊天模型未下载」门槛同级），保证润色 tab 空输入时也有引导。
+  Future<void> _recheckCloudMissing() async {
+    final missingReason = await cloudConfigMissingReason(ref);
+    if (!ref.mounted) return;
+    // 竞态防护：await 期间用户已触发生成（Loading/Ready/Error）或已进入其它
+    // 不可用态则不改写；仅把仍停在空 Idle 的状态补为「去配置」引导。
+    if (missingReason == null || state is! SmartReplyIdle) return;
+    state = SmartReplyUnavailable(
+      '尚未配置云端 AI 服务，请到「设置 → AI 服务」配置后再试',
+      _mode,
+      _polishStyle,
+      null,
+      missingReason,
+    );
+  }
+
   /// 取消在途推理 + 重启 debounce 预取（仅面板打开时有效）。
   void _schedulePrefetch() {
     if (!_panelOpen) return;
@@ -237,6 +267,11 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         _lastInput = fresh;
       }
       if (_lastInput == null || _lastInput!.trim().isEmpty) {
+        // 不可用引导不随空输入隐藏（2026-09-02）：AI 不可用（未配置 Provider /
+        // 模型未下载）是入口级设备事实，与「建议」tab 常驻引导保持一致——润色
+        // tab 空输入短路若无条件降 Idle，会把已显示的 Unavailable 吞掉，造成
+        // 「切换时引导显示一会就消失」的不一致（建议 tab 有历史重判保住引导）。
+        if (state is SmartReplyUnavailable) return;
         state = SmartReplyIdle(_mode, _polishStyle);
         return;
       }
@@ -252,6 +287,8 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         disableChatContext: disableCtx,
         hasHistory: hasHistory,
       )) {
+        // 同润色空输入短路：不可用引导不随「无可用上下文」降级隐藏。
+        if (state is SmartReplyUnavailable) return;
         state = SmartReplyIdle(_mode, _polishStyle);
         return;
       }
@@ -927,7 +964,11 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     _timeout = null;
     _genStart = null;
     _currentResult = null;
-    if (resetState) {
+    // 不可用引导不清零（2026-09-02）：无输入/关面板触发的取消若无条件归 Idle，
+    // 会把云端未配置 / 本地未下载的 Unavailable 引导一并吞掉（与「润色」tab
+    // 空输入短路同一问题）。Unavailable 只应由可用性变化（build 重评 / runtime
+    // 切换监听）清除；null-reason（全局开关关的隐藏态）不在此列，仍可归零。
+    if (resetState && state is! SmartReplyUnavailable) {
       state = SmartReplyIdle(_mode, _polishStyle);
     }
   }
