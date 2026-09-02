@@ -595,25 +595,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     }
     if (text.isEmpty || _currentPersona == null) return;
 
-    // 统一就绪（决策 4）：经 [_ensureModelReady] 确保推理就绪——本地未就绪时
-    // 自动加载默认模型（切 AiModelLoading 过渡，失败按原因设 AiError 引导），
-    // 云端天然就绪（不装本地 GGUF）。业务层无感：不判 isCloud / 不看返回值，
-    // 只消费 state——失败时 [_ensureModelReady] 已设 AiError，用 `state is AiError`
-    // 判定中止。解决"页面进入立即发消息 vs 后台预加载"的竞争：
-    //   - _ensureChatLoaded 后台预加载未完成 → _tryAutoLoadChatModel 等加载完成
-    //   - 默认模型已下载但 _ensureChatLoaded 未跑 → 等 scan + 匹配 + ensureChatLoaded
-    // 失败（无默认/未下载/路径错误）才设 AiError 引导去「设置 → 模型设置」。
-    await _ensureModelReady();
-    if (!ref.mounted) return;
-    final ready = ref.read(modelReadyProvider);
-    if (ready is! ModelReadyOk) {
-      // 模型未就绪（失败/加载中）→ 提示引导，不设整页 AiError（历史照常显示）。
-      final msg = ready is ModelReadyError
-          ? ready.message
-          : '模型尚未就绪，请稍候再试';
-      TopNotification.showError(msg);
-      return;
-    }
+    // 统一就绪门控（sendMessage / regenerate 共用，见 [_ensureReadyOrNotify] doc）：
+    // 经 _ensureModelReady 自动装载默认模型 / 云端校验配置（in-flight 合并防重入），
+    // 未就绪按原因提示引导并中止——解决"页面进入立即发消息 vs 后台预加载"的竞争。
+    if (!await _ensureReadyOrNotify()) return;
 
     final token = ++_idToken;
 
@@ -729,22 +714,11 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
 
   /// 重新生成最后一条助手回复（删除 last assistant，重新推理）。
   Future<void> regenerate() async {
-    // 就绪门控（2026-09-02）：与 [sendMessage] 一致的统一就绪检查。修复前
-    // regenerate 跳过就绪门控直接置 [AiGenerating] + [_runInference]——任何模式
-    // 均未配置 LLM（本地无默认/未下载、云端无 Provider）时点击「重新生成」会
-    // 进入「推理中」假推理（无任何可用端点却显示推理态）。复用 [_ensureModelReady]
-    // （in-flight 合并防重入）：未就绪按原因提示引导并中止，不删旧回复、不动会话态。
-    await _ensureModelReady();
-    if (!ref.mounted) return;
-    final ready = ref.read(modelReadyProvider);
-    if (ready is! ModelReadyOk) {
-      // 模型未就绪（失败/加载中）→ 提示引导，不设整页 AiError（历史照常显示）。
-      final msg = ready is ModelReadyError
-          ? ready.message
-          : '模型尚未就绪，请稍候再试';
-      TopNotification.showError(msg);
-      return;
-    }
+    // 就绪门控（2026-09-02，与 sendMessage 共用 [_ensureReadyOrNotify]）：修复前
+    // regenerate 跳过门控直接置 [AiGenerating]——任何模式均未配置 LLM（本地无
+    // 默认/未下载、云端无 Provider）时点「重新生成」显示推理中却无可用端点
+    // （假推理）。未就绪按原因提示引导并中止，不删旧回复、不动会话态。
+    if (!await _ensureReadyOrNotify()) return;
 
     final token = ++_idToken;
 
@@ -868,6 +842,31 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   /// 云端直接就绪，跳过本地模型装载（消除「进入 AI 助手页仍加载本地 GGUF」假象）。
   /// 此处保留 isCloudRuntime 仅用于「本地才切 AiModelLoading 过渡」（云端不该
   /// 显示本地装载过渡），属 UI 编排而非推理来源分支。
+  /// 统一就绪门控（**用户交互入口共用**：sendMessage / regenerate）。
+  ///
+  /// 经 [_ensureModelReady] 确保推理就绪（in-flight 合并防重入）：
+  /// - 本地未就绪 → 自动装载默认模型（切过渡），失败按原因设 [ModelReadyError]；
+  /// - 云端 → 校验 Provider/key/endpoint（未配置设错误引导），就绪天然放行。
+  ///
+  /// 返回是否放行生成：
+  /// - 就绪（[ModelReadyOk]）→ true，调用方继续进入生成流程；
+  /// - 未就绪（[ModelReadyError] / 仍在加载）→ 按原因 [TopNotification] 提示
+  ///   引导并返回 false（**不设整页 AiError**，历史照常显示），调用方中止。
+  ///
+  /// [_runInference] 内部的静默守卫（无提示、直接 return）是另一层防御兜底，
+  /// 不走本方法——本方法面向可直接提示用户的交互入口。
+  Future<bool> _ensureReadyOrNotify() async {
+    await _ensureModelReady();
+    if (!ref.mounted) return false;
+    final ready = ref.read(modelReadyProvider);
+    if (ready is ModelReadyOk) return true;
+    final msg = ready is ModelReadyError
+        ? ready.message
+        : '模型尚未就绪，请稍候再试';
+    TopNotification.showError(msg);
+    return false;
+  }
+
   /// 进行中的模型就绪检查（防重入：_loadSession unawaited 与 sendMessage
   /// await 可能并发触发，共享同一 future 避免重复装载 llama.cpp）。
   Future<void>? _modelReadyInFlight;
