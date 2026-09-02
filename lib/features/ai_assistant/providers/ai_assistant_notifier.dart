@@ -18,7 +18,11 @@ import 'package:nebula_flutter/core/services/llm/function_calling/function_calli
 import 'package:nebula_flutter/core/services/llm/cloud_semantics.dart'
     show isCloudRuntime;
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart'
-    show modelManagerProvider, activeLlmRuntimeProvider, localLlmResourceManagerProvider;
+    show
+        modelManagerProvider,
+        activeLlmRuntimeProvider,
+        localLlmResourceManagerProvider,
+        cloudConfigMissingReason;
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/context_window_manager.dart';
 import 'package:nebula_flutter/core/services/llm/rag/retriever.dart';
@@ -868,7 +872,20 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     }
     if (await isCloudRuntime(ref)) {
       if (!ref.mounted) return;
-      ready.setOk(); // 云端天然就绪（不装本地 GGUF）
+      // 云端可用性经统一判定 [cloudConfigMissingReason]（runtime 真实实现决定
+      // 原因）：占位（未配置 Provider）/ noApiKey / invalidEndpoint → 引导去
+      // 「设置 → AI 服务」配置，替代「云端天然就绪」放行后撞占位「未实现」。
+      final missingReason = await cloudConfigMissingReason(ref);
+      if (!ref.mounted) return;
+      if (missingReason != null) {
+        ready.setError(
+          '尚未配置云端 AI 服务。请到「设置 → AI 服务」添加并启用一个服务商后重试。',
+          AiErrorGuide.goToAiProviders,
+        );
+        _log.info('_ensureModelReady done: 云端 runtime 不可用: $missingReason');
+        return;
+      }
+      ready.setOk(); // 云端可用，天然就绪（不装本地 GGUF）
       _log.info('_ensureModelReady done: 云端就绪');
       return;
     }

@@ -279,6 +279,12 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
             child: const Text('去设置下载模型'),
           ),
         ],
+      AiErrorGuide.goToAiProviders => [
+          TextButton(
+            onPressed: () => context.push(RoutePaths.aiProviders),
+            child: const Text('去配置 AI 服务'),
+          ),
+        ],
       AiErrorGuide.freeUpMemory => [
           // 运存不足无独立路由，用说明性按钮提示用户释放运存后重试。
           TextButton(

@@ -78,9 +78,10 @@ class AiReady extends AiChatState {
 ///
 /// 进入初始化或发送消息时，模型加载失败按原因区分，引导用户解决而非只报错：
 /// - [goToModelSetup]：未配置默认模型 / 模型未下载 → 引导去「设置 → 模型设置」。
+/// - [goToAiProviders]：云端推理但未配置 AI Provider → 引导去「设置 → AI 服务」。
 /// - [freeUpMemory]：运存不足（[ModelManager.load] 预检拒绝）→ 引导清理运存。
 /// - [none]：通用错误，仅显示错误 + 重试。
-enum AiErrorGuide { none, goToModelSetup, freeUpMemory }
+enum AiErrorGuide { none, goToModelSetup, goToAiProviders, freeUpMemory }
 
 /// 错误态。
 class AiError extends AiChatState {

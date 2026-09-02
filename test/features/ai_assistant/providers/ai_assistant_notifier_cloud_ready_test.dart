@@ -45,6 +45,7 @@ import 'package:nebula_flutter/features/ai/providers/smart_reply_service_provide
     show approvalManagerProvider;
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/model_readiness.dart';
 import 'package:nebula_flutter/features/auth/providers/auth_provider.dart'
     show tokenManagerProvider;
 import 'package:nebula_flutter/core/services/auth/token_manager.dart';
@@ -111,8 +112,20 @@ class _FakeTokenManager implements TokenManager {
 }
 
 /// Fake LlmRuntime：云端语义（isLocal=false），generate 立即完成（无 delayed）。
+///
+/// [checkStatusReason] 非 null 时 [checkStatus] 返回对应不可用原因（模拟「云端
+/// 未配置 Provider」等引导场景）；null（默认）→ available（云端已可用）。
 class _FakeLlmRuntime extends LlmRuntime {
-  const _FakeLlmRuntime();
+  const _FakeLlmRuntime({this.checkStatusReason});
+
+  final LlmUnavailableReason? checkStatusReason;
+
+  @override
+  Future<LlmEndpointStatus> checkStatus() async =>
+      checkStatusReason == null
+          ? const LlmEndpointStatus.available()
+          : LlmEndpointStatus.unavailable(checkStatusReason!);
+
   @override
   bool get isLocal => false;
   @override
@@ -211,5 +224,66 @@ void main() {
       await Future.delayed(const Duration(milliseconds: 10));
     }
     fail('云端推理超时未回到 AiReady');
+  });
+
+  test('云端意图但未配置 AI Provider 应 引导去 AI 服务配置（不显示占位未实现）', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    late _FakeModelManager cloudManager;
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+        modelManagerProvider
+            .overrideWithValue(cloudManager = _FakeModelManager()),
+        externalServiceRepositoryProvider
+            .overrideWithValue(_FakeExternalService()),
+        externalQueryRepositoryProvider
+            .overrideWithValue(_FakeExternalQueryRepo()),
+        // 云端 runtime（isLocal=false）但**未配置** Provider：fake runtime 的
+        // checkStatus 报 noProviderConfigured（判定由 runtime 真实实现决定）。
+        activeLlmRuntimeProvider.overrideWith(
+          (ref) async => const _FakeLlmRuntime(
+            checkStatusReason: LlmUnavailableReason.noProviderConfigured,
+          ),
+        ),
+        llmToolAdapterProvider.overrideWith((ref) async => const LocalToolAdapter()),
+        nebulaServiceRegistryProvider.overrideWithValue(
+          NebulaServiceRegistry(_FakeExternalQueryRepo()),
+        ),
+        toolSelectorProvider.overrideWithValue(const KeywordToolSelector()),
+        nebulaToolProviderProvider.overrideWithValue(
+          NebulaToolProvider(
+            registry: NebulaServiceRegistry(_FakeExternalQueryRepo()),
+            approval: ApprovalManager(trustAll: true),
+            repo: _FakeExternalQueryRepo(),
+          ),
+        ),
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        approvalManagerProvider
+            .overrideWithValue(ApprovalManager(trustAll: true)),
+      ],
+    );
+    addTearDown(container.dispose);
+    cloudManager.isReadyFlag = false; // 云端场景本地模型未就绪，走云端判定
+
+    final notifier = container.read(aiAssistantNotifierProvider.notifier);
+    await notifier.ready;
+
+    // 修复生效：云端未配置 → modelReady 为 Error（引导去 AI 服务配置），
+    // 而非「云端天然就绪 setOk」后在推理时撞占位 runtime 的「未实现」。
+    final sw = Stopwatch()..start();
+    while (sw.elapsedMilliseconds < 5000) {
+      final ready = container.read(modelReadyProvider);
+      if (ready is ModelReadyError) {
+        expect(ready.guide, AiErrorGuide.goToAiProviders);
+        expect(ready.message, contains('云端 AI 服务'));
+        return;
+      }
+      await Future.delayed(const Duration(milliseconds: 10));
+    }
+    fail('云端未配置未触发 ModelReadyError 引导');
   });
 }

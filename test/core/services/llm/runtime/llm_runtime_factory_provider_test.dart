@@ -102,8 +102,9 @@ void main() {
   test('llmRuntimeFactoryProvider.select(useCloud: true) 返回占位云端运行时', () async {
     final factory = await container.read(llmRuntimeFactoryProvider.future);
     final cloud = factory.select(useCloud: true);
-    // 占位类为私有 (_PlaceholderCloudRuntime)，以 checkStatus=notImplemented 区分。
+    // 容器未配置任何云端 Provider：_buildCloudRuntime 注入 noProviderConfigured
+    // （引导去 AI 服务配置），区别于「能力未落地」的 notImplemented 占位。
     final status = await cloud.checkStatus();
-    expect(status.reason, LlmUnavailableReason.notImplemented);
+    expect(status.reason, LlmUnavailableReason.noProviderConfigured);
   });
 }

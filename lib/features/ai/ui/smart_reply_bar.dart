@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:nebula_flutter/core/constants/route_paths.dart';
+import 'package:nebula_flutter/core/services/llm/llm_guidance.dart';
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart'
+    show LlmUnavailableReason;
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/widgets/nebula_segmented.dart';
@@ -81,8 +84,8 @@ class _Body extends StatelessWidget {
             ),
       SmartReplyError(:final message) =>
         _ErrorRow(message: message, conversationId: conversationId),
-      SmartReplyUnavailable(:final reason) =>
-        _UnavailableRow(reason: reason ?? 'AI 不可用'),
+      SmartReplyUnavailable(:final reason, :final cause) =>
+        _UnavailableRow(reason: reason ?? 'AI 不可用', cause: cause),
       _ => _ReadyHintInline(),
     };
 
@@ -547,19 +550,39 @@ class _ErrorRow extends ConsumerWidget {
   }
 }
 
-/// 不可用禁用态行（模型未加载等，显示原因）。
+/// 不可用禁用态行（模型未加载 / 云端未配置等，显示原因）。
 ///
-/// 任何非 null 原因（未下载 / 文件缺失）均附「去下载」按钮，一键跳转模型设置页，
-/// 解决「AI 不可用却不知去哪下载」的死路（断层 A）。
+/// 引导按钮目标按结构化原因 [cause] 经 [llmGuidanceFor] 归一到：
+/// - 本地模型（未下载/缺失）→ 模型设置页「去下载」；
+/// - 云端 Provider（未配置/key/endpoint 缺失）→ AI 服务页「去配置」；
+/// - [cause] 为 null（旧文案兜底）→ 按本地语义跳模型设置（历史行为）。
+/// 替代原「任何原因都跳模型下载页」导致云端未配置误跳错的缺口。
 class _UnavailableRow extends StatelessWidget {
   final String reason;
+  final LlmUnavailableReason? cause;
 
-  const _UnavailableRow({required this.reason});
+  const _UnavailableRow({required this.reason, this.cause});
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
+    final target = cause == null
+        ? LlmGuidanceTarget.localModelSetup // 旧文案兜底：本地模型下载
+        : llmGuidanceFor(cause!);
+    // 内嵌面板已无 BottomSheet，直接跳转目标配置页（不再 maybePop，
+    // 否则会误弹走整个 ChatPage 路由）。
+    final (route, label) = switch (target) {
+      LlmGuidanceTarget.cloudProviderSetup => (
+          RoutePaths.aiProviders,
+          '去配置',
+        ),
+      LlmGuidanceTarget.localModelSetup => (
+          RoutePaths.modelSetup,
+          '去下载',
+        ),
+      LlmGuidanceTarget.none => (null, null),
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.lg,
@@ -577,15 +600,13 @@ class _UnavailableRow extends StatelessWidget {
               ),
             ),
           ),
-          TextButton(
-            // 内嵌面板已无 BottomSheet，直接跳转模型下载页（不再 maybePop，
-            // 否则会误弹走整个 ChatPage 路由）。
-            onPressed: () {
-              final router = GoRouter.of(context);
-              router.push(RoutePaths.modelSetup);
-            },
-            child: const Text('去下载'),
-          ),
+          if (route != null)
+            TextButton(
+              onPressed: () {
+                GoRouter.of(context).push(route);
+              },
+              child: Text(label!),
+            ),
         ],
       ),
     );

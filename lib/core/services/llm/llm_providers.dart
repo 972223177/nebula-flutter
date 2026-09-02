@@ -280,6 +280,31 @@ void restoreCloudProviderRegistryFromPrefs(
 /// 不再依赖用户先经设置页。同时 [CloudProviderNotifier.build] 委托同一同步
 /// 函数（[restoreCloudProviderRegistryFromPrefs]）保证页面首帧即恢复完成
 /// （幂等，双路安全）。
+/// 云端 runtime 的「配置缺失」判定（统一入口，AI 助手 / 智能回复共用）。
+///
+/// 解析当前激活 runtime → [LlmRuntime.checkStatus]（**多态，由各 runtime 真实
+/// 实现决定不可用原因**）→ 返回「云端配置缺失」类原因（无则 null）：
+/// - [LlmUnavailableReason.noProviderConfigured]：意图云端但无激活 Provider
+///   （占位 runtime 由 [_buildCloudRuntime] 注入该原因）；
+/// - [LlmUnavailableReason.noApiKey] / [invalidEndpoint]：已配 Provider 但
+///   key/endpoint 缺失（Custom/Anthropic 真实判定）。
+///
+/// 返回非 null → 调用方引导去「设置 → AI 服务」配置；null → 云端可用或非云端
+/// （本地就绪由装载流程另判）。runtime 未就绪（`.value == null`）按本地保守
+/// 返回 null，与 [isCloudRuntime] 同源语义。
+Future<LlmUnavailableReason?> cloudConfigMissingReason(Ref ref) async {
+  final runtime = ref.read(activeLlmRuntimeProvider).value;
+  if (runtime == null || runtime.isLocal) return null;
+  final status = await runtime.checkStatus();
+  final reason = status.reason;
+  if (reason == LlmUnavailableReason.noProviderConfigured ||
+      reason == LlmUnavailableReason.noApiKey ||
+      reason == LlmUnavailableReason.invalidEndpoint) {
+    return reason;
+  }
+  return null;
+}
+
 final restoreCloudProviderRegistryProvider = FutureProvider<void>((ref) async {
   _log.info('从 SharedPreferences 恢复 Cloud Provider 注册表');
   restoreCloudProviderRegistryFromPrefs(
@@ -333,11 +358,21 @@ Future<LlmRuntime> _buildCloudRuntime(
   DefaultModelSelector selector,
 ) async {
   final cloudProviderId = selector.cloudProviderId;
-  if (cloudProviderId == null) return createPlaceholderCloudRuntime();
+  // 用户意图云端（specificCloud）但无激活 Provider → 占位原因标记为
+  // 「未配置」（引导去 AI 服务配置），区别于「能力未落地」的默认占位。
+  if (cloudProviderId == null) {
+    return createPlaceholderCloudRuntime(
+      reason: LlmUnavailableReason.noProviderConfigured,
+    );
+  }
 
   final registry = ref.watch(cloudProviderRegistryProvider);
   final provider = registry.get(cloudProviderId);
-  if (provider == null) return createPlaceholderCloudRuntime();
+  if (provider == null) {
+    return createPlaceholderCloudRuntime(
+      reason: LlmUnavailableReason.noProviderConfigured,
+    );
+  }
 
   final storage = ref.watch(secureProviderStorageProvider);
   final apiKey = await storage.readApiKey(cloudProviderId);

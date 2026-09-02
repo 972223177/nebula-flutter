@@ -109,6 +109,12 @@ enum LlmUnavailableReason {
   /// 网络不可达（运行时异常可回填）。
   networkUnavailable,
 
+  /// 用户选择了云端模式（`specificCloud`）但**未配置/无激活 Provider**
+  /// （registry 无该 id，如从未配置或目标被删除）。与 [noApiKey]（已配 Provider
+  /// 但 key 为空）区分：本原因是「没有任何可路由的云端 Provider」，应引导去
+  /// 「设置 → AI 服务」配置，而非 [notImplemented] 的「能力未落地」占位。
+  noProviderConfigured,
+
   /// 能力未实现（云端转发占位态，Phase 8/9/10 真实落地前）。与 [noApiKey] /
   /// [invalidEndpoint] 等「配置缺失」维度区分——占位态并非用户配置问题，而是
   /// 客户端该 runtime 尚未接线，[generate] 会抛 [UnsupportedError]。

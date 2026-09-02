@@ -1,3 +1,5 @@
+import 'package:nebula_flutter/core/services/llm/runtime/llm_runtime.dart'
+    show LlmUnavailableReason;
 import 'package:nebula_flutter/features/ai/data/smart_reply_service.dart';
 
 /// 智能回复状态机的唯一状态源（sealed 五态）。
@@ -99,10 +101,17 @@ final class SmartReplyUnavailable extends SmartReplyState {
   /// 禁用原因（null 表示隐藏）。
   final String? reason;
 
-  const SmartReplyUnavailable([
-    this.reason,
-    super.mode = ReplyMode.contextReply,
-    super.s,
-    super.elapsed,
-  ]);
+  /// 结构化不可用原因（本地/云端维度，null = 旧文案或隐藏）。
+  ///
+  /// UI 据此经 [llmGuidanceFor] 归一到引导目标（本地→模型设置、云端→AI 服务）
+  /// 渲染对应按钮——替代按文案字符串猜跳转目标（云端未配置曾误跳模型设置页）。
+  final LlmUnavailableReason? cause;
+
+  const SmartReplyUnavailable(
+    this.reason, [
+    ReplyMode mode = ReplyMode.contextReply,
+    PolishStyle? polishStyle,
+    Duration? elapsed,
+    this.cause,
+  ]) : super(mode, polishStyle, elapsed);
 }

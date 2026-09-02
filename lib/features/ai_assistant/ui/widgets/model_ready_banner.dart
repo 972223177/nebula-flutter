@@ -70,6 +70,11 @@ class ModelReadyBanner extends ConsumerWidget {
                 onPressed: () => context.push(RoutePaths.modelSetup),
                 child: const Text('去设置'),
               ),
+            if (ready.guide == AiErrorGuide.goToAiProviders)
+              TextButton(
+                onPressed: () => context.push(RoutePaths.aiProviders),
+                child: const Text('去配置'),
+              ),
             TextButton(
               onPressed: () => ref
                   .read(aiAssistantNotifierProvider.notifier)

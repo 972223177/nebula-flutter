@@ -192,7 +192,13 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
       return SmartReplyUnavailable(null, _mode, _polishStyle);
     }
     if (needLocalModel && !hasChatModel) {
-      return SmartReplyUnavailable('聊天模型未下载', _mode, _polishStyle);
+      return SmartReplyUnavailable(
+        '聊天模型未下载',
+        _mode,
+        _polishStyle,
+        null,
+        LlmUnavailableReason.notDownloaded,
+      );
     }
 
     // build 不自动预取（b6）：可用性就绪即返回 Idle，生成由面板交互触发。
@@ -303,6 +309,23 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
     // 不需要本地 chat 模型——跳过阶段1本地装载，消除「好几秒模型装载」假象
     // （用户观察云端推理却等本地 GGUF 装载）。经统一语义 isCloudRuntime 判定。
     final isCloud = await isCloudRuntime(ref);
+    if (isCloud) {
+      // 云端可用性经统一判定 [cloudConfigMissingReason]（runtime 真实实现决定
+      // 原因，与 AI 助手同源）：占位（未配置 Provider）/ noApiKey / invalidEndpoint
+      // → 降级 Unavailable（面板引导横幅与 AI 助手一致），避免「未实现」占位。
+      final missingReason = await cloudConfigMissingReason(ref);
+      if (!ref.mounted || !_panelOpen) return;
+      if (missingReason != null) {
+        state = SmartReplyUnavailable(
+          '尚未配置云端 AI 服务，请到「设置 → AI 服务」配置后再试',
+          _mode,
+          _polishStyle,
+          null,
+          LlmUnavailableReason.noProviderConfigured,
+        );
+        return;
+      }
+    }
     if (!isCloud) {
       final resources = ref.read(localLlmResourceManagerProvider);
       // 阶段1：冷加载展示 loading 阶段（已加载经 isChatLoaded 短路，跳过）。
@@ -330,6 +353,8 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
               '模型文件缺失，请前往模型设置下载',
               _mode,
               _polishStyle,
+              null,
+              LlmUnavailableReason.notDownloaded,
             );
           } else {
             state = SmartReplyError('模型加载失败：$e', _mode, _polishStyle);
@@ -805,10 +830,12 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         m,
         _polishStyle,
       ),
-      SmartReplyUnavailable(:final reason) => SmartReplyUnavailable(
+      SmartReplyUnavailable(:final reason, :final cause) => SmartReplyUnavailable(
         reason,
         m,
         _polishStyle,
+        null,
+        cause,
       ),
     };
     if (_panelOpen) _schedulePrefetch();
@@ -850,10 +877,12 @@ class SmartReplyNotifier extends Notifier<SmartReplyState> {
         s,
       ),
       SmartReplyError(:final message) => SmartReplyError(message, _mode, s),
-      SmartReplyUnavailable(:final reason) => SmartReplyUnavailable(
+      SmartReplyUnavailable(:final reason, :final cause) => SmartReplyUnavailable(
         reason,
         _mode,
         s,
+        null,
+        cause,
       ),
     };
     if (_mode == ReplyMode.inputPolish && _panelOpen) _schedulePrefetch();
