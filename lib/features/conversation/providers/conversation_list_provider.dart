@@ -57,6 +57,104 @@ List<Object?> _convKeys(ConversationModel c) => [
       c.lastUpdatedAt,
     ];
 
+// ── 缺陷 C-4:页面投影 + item 级订阅 ────────────────────────────────────
+//
+// 原页面 ref.watch(conversationListProvider) 监听整个 state,任何一条
+// 会话变更(未读/预览/时间戳)都触发整页 rebuild(AnimatedSwitcher /
+// NebulaRefreshable / 全部可见 tile)。拆为两层订阅:
+//   - 页面级:只订阅 [ConvListProjection](ids 顺序 + 加载/错误态),
+//     经 select 的 == 判等,ids 未变则整页不 rebuild;
+//   - item 级:tile 经 [conversationByIdProvider] 订阅自身模型,
+//     仅本会话字段值变化(ConversationModel ==)才重建该 tile。
+
+/// 会话列表页的页面级投影(缺陷 C-4)。
+///
+/// 值相等:ids 逐项比较(不依赖 List 实例身份),内容未变的 state 重发
+/// 不再通知页面依赖。未读/预览等单条内容变更**不改变**本投影——
+/// 页面不 rebuild,由 item 级订阅局部刷新。
+class ConvListProjection {
+  const ConvListProjection({
+    required this.ids,
+    this.loading = false,
+    this.error,
+  });
+
+  /// 会话 id 列表(顺序即展示顺序,DAO 保证 lastUpdatedAt DESC)。
+  final List<String> ids;
+
+  /// 首屏加载中。
+  final bool loading;
+
+  /// 错误信息(非 null 表示加载失败)。
+  final String? error;
+
+  bool _idsEquals(List<String> other) {
+    if (identical(ids, other)) return true;
+    if (ids.length != other.length) return false;
+    for (var i = 0; i < ids.length; i++) {
+      if (ids[i] != other[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ConvListProjection &&
+      loading == other.loading &&
+      error == other.error &&
+      _idsEquals(other.ids);
+
+  @override
+  int get hashCode => Object.hash(loading, error, Object.hashAll(ids));
+}
+
+/// 从会话列表 state 投影出页面级订阅的最小事实(缺陷 C-4)。
+///
+/// 纯函数,便于单测判等语义。
+ConvListProjection convListProjection(ConversationListState state) =>
+    switch (state) {
+      ConvListLoading() => const ConvListProjection(ids: [], loading: true),
+      ConvListError(:final message) => ConvListProjection(
+          ids: const [],
+          error: message,
+        ),
+      ConvListLoaded(:final conversations) => ConvListProjection(
+          ids: [for (final c in conversations) c.conversationId],
+        ),
+    };
+
+/// 单个会话的 item 级订阅(缺陷 C-4)。
+///
+/// 列表 state 重发时所有活跃 family 重算,但仅当对应 [ConversationModel]
+/// 值变化(全字段 ==,见 core/models/conversation_model.dart)才通知依赖,
+/// 未变 tile 不重建。
+///
+/// 会话不存在(已删除 / 加载未完成)返回 null,调用方需判空兜底。
+final conversationByIdProvider = Provider.family<ConversationModel?, String>((
+  ref,
+  conversationId,
+) {
+  final state = ref.watch(conversationListProvider);
+  return switch (state) {
+    ConvListLoaded(:final conversations) => _findById(
+        conversations,
+        conversationId,
+      ),
+    _ => null,
+  };
+});
+
+ConversationModel? _findById(
+  List<ConversationModel> conversations,
+  String conversationId,
+) {
+  for (final c in conversations) {
+    if (c.conversationId == conversationId) return c;
+  }
+  return null;
+}
+
+
 // ==========================================================================
 // Notifier — 瘦身后只负责 state + stream 订阅 + 协调 handler
 // ==========================================================================

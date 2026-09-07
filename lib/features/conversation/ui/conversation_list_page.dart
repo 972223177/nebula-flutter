@@ -25,27 +25,33 @@ class ConversationListPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(conversationListProvider);
+    // 缺陷 C-4:页面只订阅 [ConvListProjection](ids 顺序 + 加载/错误态)。
+    // 任何单条会话内容变更(未读/预览/时间戳)不再触发整页 rebuild,
+    // 变更 tile 由 [_LiveConversationTile] 经 conversationByIdProvider
+    // item 级订阅局部刷新。
+    final projection = ref.watch(
+      conversationListProvider.select(convListProjection),
+    );
     final vm = ref.read(conversationListProvider.notifier);
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),
-      child: switch (state) {
-        ConvListLoading() => ShimmerList(
+      child: switch (projection) {
+        ConvListProjection(loading: true) => ShimmerList(
           key: const ValueKey('loading'),
           itemCount: 8,
           builder: (_) => const ShimmerConversationTile(),
         ),
-        ConvListError(:final message) => EmptyState(
+        ConvListProjection(error: final message?) => EmptyState(
           key: const ValueKey('error'),
           icon: Icons.error_outline,
           message: '加载失败: $message',
           onRetry: vm.refresh,
         ),
-        ConvListLoaded(:final conversations) => NebulaRefreshable(
+        ConvListProjection(:final ids) => NebulaRefreshable(
           key: const ValueKey('ready'),
           onRefresh: vm.refresh,
-          emptyBuilder: conversations.isEmpty
+          emptyBuilder: ids.isEmpty
               ? (_) => const EmptyState(
                     icon: Icons.chat_bubble_outline,
                     message: '暂无会话',
@@ -65,12 +71,12 @@ class ConversationListPage extends ConsumerWidget {
           child: SlidableAutoCloseBehavior(
             child: ListView.builder(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-              itemCount: conversations.length + 1, // +1: AI 助手虚拟条目
+              itemCount: ids.length + 1, // +1: AI 助手虚拟条目
                 itemBuilder: (context, index) {
                   final delay = AppMotion.staggerDelay(index.clamp(0, 15));
                   // 机器人助手永久第 1 条（index=0），与会话 tile 共组软分组：
                   // AI 助手为组首（顶部圆角），最后一个会话为组尾（底部圆角）。
-                  final totalItems = conversations.length + 1;
+                  final totalItems = ids.length + 1;
                   final isFirst = index == 0;
                   final isLast = index == totalItems - 1;
                   final child = index == 0
@@ -84,18 +90,18 @@ class ConversationListPage extends ConsumerWidget {
                           ),
                         ) as Widget
                       : Entrance(
-                          key: ValueKey(conversations[index - 1].conversationId),
+                          key: ValueKey(ids[index - 1]),
                           delay: delay,
                           slideBegin: const Offset(0, 0.25),
-                          child: ConversationTile(
-                            key: ValueKey(conversations[index - 1].conversationId),
-                            conversation: conversations[index - 1],
+                          child: _LiveConversationTile(
+                            conversationId: ids[index - 1],
                             isFirstInGroup: isFirst,
                             isLastInGroup: isLast,
                             onTap: () => context.push(
-                              '${RoutePaths.conversations}/${conversations[index - 1].conversationId}',
+                              '${RoutePaths.conversations}/${ids[index - 1]}',
                             ),
-                            onDelete: () => vm.deleteConversation(conversations[index - 1].conversationId),
+                            onDelete: () =>
+                                vm.deleteConversation(ids[index - 1]),
                           ),
                         );
                   return Container(
@@ -107,6 +113,45 @@ class ConversationListPage extends ConsumerWidget {
             ),
           ),
       },
+    );
+  }
+}
+
+/// 单条会话 tile 的 item 级订阅壳(缺陷 C-4)。
+///
+/// 经 [conversationByIdProvider] 只订阅本会话的模型:列表 state 重发时,
+/// 仅当本会话字段值真正变化([ConversationModel] 值相等判等)才重建;
+/// 无关会话变更对本 tile 零影响。
+///
+/// 独立包装而非直接改 [ConversationTile]:后者还被 group_list_page 以
+/// 直接传 model 的方式复用(不走 conversationListProvider),保持其 API 不变。
+class _LiveConversationTile extends ConsumerWidget {
+  const _LiveConversationTile({
+    required this.conversationId,
+    required this.isFirstInGroup,
+    required this.isLastInGroup,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  final String conversationId;
+  final bool isFirstInGroup;
+  final bool isLastInGroup;
+  final VoidCallback onTap;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final conversation = ref.watch(conversationByIdProvider(conversationId));
+    // 会话已删除(列表 ids 尚未同步的一帧内)安全兜底。
+    if (conversation == null) return const SizedBox.shrink();
+    return ConversationTile(
+      key: ValueKey(conversationId),
+      conversation: conversation,
+      isFirstInGroup: isFirstInGroup,
+      isLastInGroup: isLastInGroup,
+      onTap: onTap,
+      onDelete: onDelete,
     );
   }
 }

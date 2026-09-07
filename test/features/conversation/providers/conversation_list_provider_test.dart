@@ -392,4 +392,165 @@ void main() {
       expect(conv.lastMessagePreview, equals('hi'));
     });
   });
+
+  // ── 缺陷 C-4:页面投影 + item 级订阅 ─────────────────────────────────
+  group('C-4 convListProjection 页面投影', () {
+    ConversationModel m(String id, {int unread = 0, String preview = 'hi'}) =>
+        ConversationModel(
+          conversationId: id,
+          userId: 42,
+          type: ConversationType.PRIVATE,
+          name: 'n-$id',
+          lastMessagePreview: preview,
+          lastUpdatedAt: 1000,
+          unreadCount: unread,
+        );
+
+    test('内容相同的两次 state 应投影相等(含 hashCode)', () {
+      // 列表 state 每次重发都是全新实例;ids 投影必须按内容判等。
+      final a = convListProjection(ConvListLoaded(
+        conversations: [m('c1'), m('c2')],
+      ));
+      final b = convListProjection(ConvListLoaded(
+        conversations: [m('c1'), m('c2')],
+      ));
+      expect(identical(a, b), isFalse, reason: '前置:两次投影非同一实例');
+      expect(a, equals(b));
+      expect(a.hashCode, b.hashCode);
+    });
+
+    test('顺序/增删变化应投影不等', () {
+      final base = convListProjection(ConvListLoaded(
+        conversations: [m('c1'), m('c2')],
+      ));
+      expect(
+        base,
+        isNot(equals(convListProjection(ConvListLoaded(
+          conversations: [m('c2'), m('c1')],
+        )))),
+        reason: '顺序变化改变展示顺序,页面应 rebuild',
+      );
+      expect(
+        base,
+        isNot(equals(convListProjection(ConvListLoaded(
+          conversations: [m('c1')],
+        )))),
+      );
+      expect(
+        base,
+        isNot(equals(convListProjection(ConvListLoaded(
+          conversations: [m('c1'), m('c2'), m('c3')],
+        )))),
+      );
+    });
+
+    test('单条内容变更(unread/preview)不改投影 —— 页面不 rebuild 的前提', () {
+      final base = convListProjection(ConvListLoaded(
+        conversations: [m('c1', unread: 0, preview: 'hi'), m('c2')],
+      ));
+      final after = convListProjection(ConvListLoaded(
+        conversations: [m('c1', unread: 5, preview: '新消息'), m('c2')],
+      ));
+      expect(after, equals(base),
+          reason: '未读/预览是 item 级订阅职责,不应拖动整页 rebuild');
+      expect(after.hashCode, base.hashCode);
+    });
+
+    test('loading / error / loaded 三态投影互不相等', () {
+      expect(
+        convListProjection(const ConvListLoading()),
+        isNot(equals(convListProjection(const ConvListLoaded(conversations: [])))),
+      );
+      expect(
+        convListProjection(const ConvListLoading()),
+        isNot(equals(convListProjection(const ConvListError(message: 'x')))),
+      );
+      expect(
+        convListProjection(const ConvListError(message: 'x')),
+        isNot(equals(convListProjection(const ConvListLoaded(conversations: [])))),
+      );
+    });
+  });
+
+  group('C-4 conversationByIdProvider item 级订阅', () {
+    late AppDatabase db;
+    late _FakeRepo repo;
+
+    setUp(() {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+      repo = _FakeRepo();
+    });
+
+    tearDown(() async {
+      await db.close();
+    });
+
+    ProviderContainer buildContainer() {
+      return ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
+        conversationRepositoryProvider.overrideWithValue(repo),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+        grpcCodecProvider.overrideWithValue(_FakeCodec()),
+      ]);
+    }
+
+    test('无关会话变更不通知,本会话变更通知一次(值相等判等)', () async {
+      // 预置 c1/c2(buildContainer 前,首帧 Loaded 即含两者)
+      await db.conversationsDao.upsert(const ConversationModel(
+        conversationId: 'c1', userId: 42, type: ConversationType.PRIVATE,
+        name: 'Alice', lastMessagePreview: 'old', lastUpdatedAt: 1000,
+        unreadCount: 0,
+      ));
+      await db.conversationsDao.upsert(const ConversationModel(
+        conversationId: 'c2', userId: 42, type: ConversationType.PRIVATE,
+        name: 'Bob', lastMessagePreview: 'old', lastUpdatedAt: 900,
+        unreadCount: 0,
+      ));
+
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(conversationListProvider);
+      await _waitForLoaded(c);
+
+      var notified = 0;
+      final sub = c.listen(conversationByIdProvider('c1'), (_, _) {
+        notified++;
+      });
+      addTearDown(sub.close);
+
+      // 无关会话 c2 变更 → 列表 state 重发 → family 重算但 c1 值 == → 不通知
+      await db.conversationsDao.updateMetadata(
+        conversationId: 'c2',
+        lastMessagePreview: 'bob-new',
+        lastMessageTs: 2000,
+        lastUpdatedAt: 2000,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(notified, 0,
+          reason: '无关会话内容变更不应通知 c1 的 item 级订阅者');
+
+      // c1 内容变更 → ConversationModel 值变化 → 通知一次
+      await db.conversationsDao.updateMetadata(
+        conversationId: 'c1',
+        lastMessagePreview: 'alice-new',
+        lastMessageTs: 3000,
+        lastUpdatedAt: 3000,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(notified, 1, reason: '本会话内容变更应通知恰好一次');
+
+      final model = c.read(conversationByIdProvider('c1'));
+      expect(model?.lastMessagePreview, 'alice-new');
+    });
+
+    test('会话不存在返回 null(已删除/加载未完成兜底)', () async {
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(conversationListProvider);
+      await _waitForLoaded(c);
+
+      expect(c.read(conversationByIdProvider('ghost')), isNull);
+    });
+  });
 }

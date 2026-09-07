@@ -36,6 +36,42 @@ class ConversationModel {
   /// 显示名。
   String get displayName => name ?? conversationId;
 
+  // ── 值相等(缺陷 C-4 tile 级订阅判等) ──
+  //
+  // conversationByIdProvider(Riverpod family)以 == 判定是否通知依赖:
+  // 列表 state 重发时所有 family 重算,但仅当本会话字段值真正变化才
+  // 触发对应 tile 重建。全字段值相等。
+
+  @override
+  bool operator ==(Object other) =>
+      other is ConversationModel &&
+      conversationId == other.conversationId &&
+      userId == other.userId &&
+      type == other.type &&
+      name == other.name &&
+      avatarUrl == other.avatarUrl &&
+      lastMessagePreview == other.lastMessagePreview &&
+      lastMessageTs == other.lastMessageTs &&
+      lastMessageSenderUid == other.lastMessageSenderUid &&
+      lastUpdatedAt == other.lastUpdatedAt &&
+      unreadCount == other.unreadCount &&
+      lastReadMsgId == other.lastReadMsgId;
+
+  @override
+  int get hashCode => Object.hash(
+        conversationId,
+        userId,
+        type,
+        name,
+        avatarUrl,
+        lastMessagePreview,
+        lastMessageTs,
+        lastMessageSenderUid,
+        lastUpdatedAt,
+        unreadCount,
+        lastReadMsgId,
+      );
+
   // ── Proto → Domain ──
 
   /// 从服务端 Proto [ConversationBrief] 创建。

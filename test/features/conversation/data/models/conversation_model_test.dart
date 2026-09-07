@@ -63,4 +63,49 @@ void main() {
       );
     });
   });
+
+  group('ConversationModel 值相等 (缺陷 C-4 tile 级订阅判等)', () {
+    ConversationModel m({
+      String id = 'c1',
+      int unread = 0,
+      String? name = 'Alice',
+      String? preview = 'hi',
+      int updatedAt = 1000,
+    }) =>
+        ConversationModel(
+          conversationId: id,
+          userId: 42,
+          type: ConversationType.PRIVATE,
+          name: name,
+          lastMessagePreview: preview,
+          lastUpdatedAt: updatedAt,
+          unreadCount: unread,
+        );
+
+    test('字段全等的两个独立实例应 == 且 hashCode 一致', () {
+      // 列表 state 每次重发都重建 model 实例,tile 级订阅依赖值相等判等。
+      final a = m();
+      final b = m();
+      expect(a, equals(b));
+      expect(a.hashCode, b.hashCode);
+      expect(identical(a, b), isFalse, reason: '前置:两者非同一实例');
+    });
+
+    test('任一展示字段不同应 != (unread/name/preview/updatedAt)', () {
+      final base = m();
+      expect(base, isNot(equals(m(unread: 1))));
+      expect(base, isNot(equals(m(name: 'Bob'))));
+      expect(base, isNot(equals(m(preview: 'hello'))));
+      expect(base, isNot(equals(m(updatedAt: 2000))));
+    });
+
+    test('id 不同即 != (不同会话不误判相等)', () {
+      expect(m(), isNot(equals(m(id: 'c2'))));
+    });
+
+    test('与 null / 其他类型比较应 !=', () {
+      expect(m(), isNot(equals(null)));
+      expect(m(), isNot(equals('c1')));
+    });
+  });
 }
