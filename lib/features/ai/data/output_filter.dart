@@ -1,7 +1,10 @@
+import 'dart:isolate';
+
 import 'package:aho_corasick/aho_corasick.dart';
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
 import 'package:nebula_flutter/core/utils/ai_smart_reply_log.dart';
+import 'package:nebula_flutter/core/utils/generation_guard.dart';
 
 /// 输出过滤器（SVC-03）。
 ///
@@ -31,17 +34,52 @@ class OutputFilter {
   /// 当前 AC 自动机（始终非空，空词库时为「不过滤」自动机）。
   AhoCorasick _ac = AhoCorasick.fromWordList(const []);
 
+  /// 后台构建竞态守卫（setWordsInBackground）：仅最新一次发起的构建允许写入
+  /// [_ac]，过期结果（先发后到）丢弃。机制为通用工具 [GenerationGuard]。
+  final GenerationGuard _guard = GenerationGuard();
+
   /// 用最新词库（通常来自服务端）重建 AC 自动机。
   ///
   /// 空列表/仅空白词 → 退化为「不过滤」自动机。构造与热更新共用同一入口，
   /// 保证首次加载与推送刷新走完全一致路径；重建为同步操作（单线程，无竞态）。
+  ///
+  /// **适用小词表**（构造器默认空词库、登出清空、测试注入）：同步构建无
+  /// isolate 开销。服务端全量词库（可达数千条）请用 [setWordsInBackground]。
   void setWords(List<String> words) {
-    final cleaned = words
-        .where((w) => w.trim().isNotEmpty)
-        .map((w) => w.trim())
-        .toList(growable: false);
+    final cleaned = _clean(words);
     _ac = AhoCorasick.fromWordList(cleaned);
   }
+
+  /// 用服务端全量词库在**后台 isolate** 重建 AC 自动机（启动链路 P0-2′）。
+  ///
+  /// 词库可达数千条，`AhoCorasick.fromWordList` 同步构建会阻塞主 isolate
+  /// 数十毫秒且恰好与会话列表首帧入场动画窗口重叠。改经 [Isolate.run] 在
+  /// 后台构建（[AhoCorasick] 为纯数据结构，可安全跨 isolate 传递）。
+  ///
+  /// 竞态守卫：初始拉取与 `SENSITIVE_WORD_UPDATED` 热更新可能并发发起，
+  /// 以单调代数保证仅最新一次构建的结果生效，先发后到的过期结果丢弃
+  /// （同步版"单线程无竞态"的等价保证）。
+  Future<void> setWordsInBackground(List<String> words) async {
+    final gen = _guard.next();
+    final cleaned = _clean(words);
+    if (cleaned.isEmpty) {
+      // 空词库（登出清空等）：同步退化，不为空转开 isolate。
+      if (!_guard.isStale(gen)) {
+        _ac = AhoCorasick.fromWordList(const []);
+      }
+      return;
+    }
+    final ac = await Isolate.run(() => AhoCorasick.fromWordList(cleaned));
+    if (!_guard.isStale(gen)) {
+      _ac = ac;
+    }
+  }
+
+  /// 词表清洗：去空白项 / trim（setWords 与 setWordsInBackground 共用）。
+  static List<String> _clean(List<String> words) => words
+      .where((w) => w.trim().isNotEmpty)
+      .map((w) => w.trim())
+      .toList(growable: false);
 
   /// Unicode NFKC 归一化 + 移除零宽/控制字符。
   String _normalizeNfkc(String text) {

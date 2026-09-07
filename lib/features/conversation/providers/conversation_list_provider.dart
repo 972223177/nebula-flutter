@@ -207,8 +207,15 @@ class ConversationListNotifier extends Notifier<ConversationListState>
     }
     _pushSubs.clear();
 
+    // 认证判定还在飞（tokenReconnect RPC 在途）：保持 loading 骨架。
+    // 若此窗口返回空 ConvListLoaded，页面会先闪「暂无会话」空态、authSucceeded
+    // 后再切 shimmer 再切数据——AnimatedSwitcher 双重过渡（启动链路 P1′）。
+    if (authStatus == AuthStatus.unknown) {
+      return const ConvListLoading();
+    }
+
     // 未登录：跳过数据加载,返回空列表
-    if (authStatus != AuthStatus.authenticated) {
+    if (authStatus == AuthStatus.unauthenticated) {
       ref.onDispose(() {
         _sub?.cancel();
         for (final s in _pushSubs) {

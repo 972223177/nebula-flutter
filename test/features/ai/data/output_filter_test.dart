@@ -48,6 +48,37 @@ void main() {
     });
   });
 
+  group('OutputFilter.setWordsInBackground (启动链路 P0-2′)', () {
+    test('后台 isolate 构建 应 使新词生效（结果跨 isolate 传回）', () async {
+      final f = OutputFilter();
+      await f.setWordsInBackground(['暴力', '色情']);
+
+      expect(await f.filter('这是暴力内容'), '这是**内容');
+    });
+
+    test('并发重建 应 仅最新一次生效（代数守卫丢弃过期结果）', () async {
+      final f = OutputFilter();
+      // 两次构建并发发起（第一次不 await）：无论完成顺序如何，
+      // 最终态必须以最后一次调用为准。
+      final first = f.setWordsInBackground(['旧词']);
+      await f.setWordsInBackground(['新词']);
+      await first;
+
+      expect(await f.filter('新词'), '**');
+      expect(await f.filter('旧词'), '旧词',
+          reason: '先发后到的过期词表不得覆盖最新词表');
+    });
+
+    test('空词库 后台清空 应 退化为不过滤', () async {
+      final f = OutputFilter();
+      await f.setWordsInBackground(['暴力']);
+      expect(await f.filter('暴力'), '**');
+
+      await f.setWordsInBackground(const []);
+      expect(await f.filter('暴力'), '暴力');
+    });
+  });
+
   group('OutputFilter 候选解析与长度', () {
     test('parseCandidates 应 按空行切分、去编号前缀与解释行', () {
       final f = OutputFilter(initialWords: _sampleWords);

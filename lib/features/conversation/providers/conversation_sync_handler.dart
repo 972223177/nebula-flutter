@@ -109,10 +109,12 @@ Future<void> _refreshPeerInfos(Ref ref, ConvListResp resp, String userId) async 
 
 /// 把 `ConvListResp` 写库(Stream 自动推 UI)。
 ///
-/// 保留当前数据库的 unreadCount(由 dao.upsertPreservingUnread 内部处理),
-/// 防止服务端拉回时把本地累加的未读清零。
+/// 保留当前数据库的 unreadCount(由 dao 内部处理)，防止服务端拉回时把本地
+/// 累加的未读清零。批量走**单事务**（[ConversationsDao.upsertAllPreservingUnread]）：
+/// N 条会话从 N 次独立写事务收敛为 1 次提交，conversations 表级失效与
+/// watchAll 重发从 N 次收敛为 1 次（启动链路分析 P0-1′）。
 ///
-/// 复用点:
+/// 复用点：
 ///   - [fetchConversations] 先 RPC 再调此(并发时经 inflight 守卫只执行一次)
 ///   - `ReconnectCompensationService` 步 1 经 `ConversationListNotifier.fetchAndWrite`
 ///     已拉好数据时由 [fetchConversations] 统一写库
@@ -123,6 +125,7 @@ Future<void> writeConvListResp(
 ) async {
   final dao = ref.read(conversationsDaoProvider);
   final currentUserId = int.tryParse(userId) ?? 0;
+  final models = <ConversationModel>[];
   for (final pb in resp.conversations) {
     final model = ConversationModel.fromProto(pb, userId: currentUserId);
     if (pb.type == ConversationType.GROUP) {
@@ -130,6 +133,7 @@ Future<void> writeConvListResp(
           'protoName="${pb.name}", modelName="${model.name}", '
           'displayName="${model.displayName}"');
     }
-    await dao.upsertPreservingUnread(model);
+    models.add(model);
   }
+  await dao.upsertAllPreservingUnread(models);
 }

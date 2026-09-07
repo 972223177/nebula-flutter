@@ -161,6 +161,20 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     }
   }
 
+  /// 批量"写入或更新、保留 unreadCount"（启动/刷新/补偿的会话同步路径）。
+  ///
+  /// 单事务包裹：N 条 UPDATE（+ 行不存在时的 INSERT）合并为 1 次事务提交，
+  /// conversations 表级失效从 N 次收敛为 1 次（Drift Stream 在事务提交后才
+  /// 通知）——启动期 `conversation/list` 同步不再触发逐条重发风暴。
+  /// 行不存在时的兜底语义与单条 [upsertPreservingUnread] 完全一致。
+  Future<void> upsertAllPreservingUnread(List<ConversationModel> models) {
+    return transaction(() async {
+      for (final model in models) {
+        await upsertPreservingUnread(model);
+      }
+    });
+  }
+
   /// 仅更新会话的展示元数据(lastMessagePreview / lastMessageTs /
   /// lastUpdatedAt / name),**不动** unreadCount。
   ///

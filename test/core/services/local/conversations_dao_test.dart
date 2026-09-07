@@ -48,6 +48,49 @@ void main() {
     expect(all.single.type, ConversationType.CONVERSATION_TYPE_UNKNOWN);
   });
 
+  group('upsertAllPreservingUnread (启动链路 P0-1′)', () {
+    test('批量写入 应 保留已有行 unreadCount 且为缺失行走 INSERT 兜底', () async {
+      await db.conversationsDao.upsert(const ConversationModel(
+        conversationId: 'c1',
+        userId: 42,
+        type: ConversationType.PRIVATE,
+        name: 'Alice',
+        lastMessagePreview: 'old',
+        lastUpdatedAt: 1000,
+        unreadCount: 3,
+      ));
+
+      await db.conversationsDao.upsertAllPreservingUnread(const [
+        ConversationModel(
+          conversationId: 'c1', // 已存在：更新元数据、保留本地 unreadCount
+          userId: 42,
+          type: ConversationType.PRIVATE,
+          name: 'Alice',
+          lastMessagePreview: 'new',
+          lastUpdatedAt: 2000,
+          unreadCount: 0, // 服务端值，不得覆盖本地 3
+        ),
+        ConversationModel(
+          conversationId: 'c2', // 不存在：INSERT 兜底
+          userId: 42,
+          type: ConversationType.GROUP,
+          name: '群',
+          lastMessagePreview: '',
+          lastUpdatedAt: 2000,
+          unreadCount: 1,
+        ),
+      ]);
+
+      final all = await db.conversationsDao.watchAll('42').first;
+      expect(all.length, 2);
+      final c1 = all.firstWhere((c) => c.conversationId == 'c1');
+      expect(c1.lastMessagePreview, 'new');
+      expect(c1.unreadCount, 3, reason: '批量路径应保留本地未读数');
+      final c2 = all.firstWhere((c) => c.conversationId == 'c2');
+      expect(c2.unreadCount, 1, reason: '缺失行走 INSERT 全量写入');
+    });
+  });
+
   group('upsertForPush (缺陷 C-1)', () {
     Future<void> seed() async {
       await db.conversationsDao.upsert(const ConversationModel(

@@ -61,12 +61,13 @@ class SensitiveWordNotifier extends Notifier<void> {
   /// 拉取词库并注入 [OutputFilter]。
   ///
   /// 失败仅记录 warning（不向上抛、不静默吞），[OutputFilter] 维持现状，
-  /// 保证过滤服务始终可用。
+  /// 保证过滤服务始终可用。构建走 [OutputFilter.setWordsInBackground]（后台
+  /// isolate）：数千条词表的 AC 构建不再阻塞主 isolate 的会话列表首帧窗口。
   Future<void> _triggerLoad() async {
     try {
       final repo = ref.read(sensitiveWordRepositoryProvider);
       final words = await repo.downloadAll();
-      ref.read(outputFilterProvider).setWords(words);
+      await ref.read(outputFilterProvider).setWordsInBackground(words);
       _log.info('敏感词词库已加载：${words.length} 条');
     } catch (e) {
       _log.warning('敏感词词库拉取失败（维持当前词库，下次登录/推送重试）: $e');

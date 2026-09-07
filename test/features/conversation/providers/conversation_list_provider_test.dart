@@ -133,6 +133,36 @@ void main() {
       c.dispose();
     });
 
+    test('auth=unknown 应 保持 ConvListLoading（不闪空态，启动链路 P1′）', () {
+      final c = ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        authStatusProvider.overrideWithValue(AuthStatus.unknown),
+        conversationRepositoryProvider.overrideWithValue(repo),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+        grpcCodecProvider.overrideWithValue(_FakeCodec()),
+      ]);
+      addTearDown(c.dispose);
+
+      final s = c.read(conversationListProvider);
+      expect(s, isA<ConvListLoading>(),
+          reason: 'tokenReconnect 在途时保持骨架，'
+              '防止先闪「暂无会话」空态再切 shimmer 的双重过渡');
+    });
+
+    test('auth=unauthenticated 应 返回空 ConvListLoaded（真未登录态）', () {
+      final c = ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        authStatusProvider.overrideWithValue(AuthStatus.unauthenticated),
+        conversationRepositoryProvider.overrideWithValue(repo),
+        tokenManagerProvider.overrideWithValue(_FakeTokenManager()),
+        grpcCodecProvider.overrideWithValue(_FakeCodec()),
+      ]);
+      addTearDown(c.dispose);
+
+      final s = c.read(conversationListProvider) as ConvListLoaded;
+      expect(s.conversations, isEmpty);
+    });
+
     test('build 完成后 stream 第一帧 应返回 ConvListLoaded', () async {
       final c = buildContainer();
       addTearDown(c.dispose);
