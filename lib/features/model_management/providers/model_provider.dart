@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/utils/generation_guard.dart';
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
@@ -75,7 +76,10 @@ class ModelProvider extends Notifier<ModelProviderState> {
   /// （state 重置为 [ModelProviderInitial]）或重新登录触发 [build] 重建（产生
   /// 新的代次），旧异步返回后必须以「代次已失效」为由丢弃结果，避免用过期
   /// 的 `_aiEnabled` / `_defaultModelId` 覆盖新 state（P-5 正确性护栏）。
-  int _generation = 0;
+  ///
+  /// 计数机制抽为通用工具 [GenerationGuard]（`core/utils`，TokenService /
+  /// OutputFilter 同型守卫共用）。
+  final GenerationGuard _generationGuard = GenerationGuard();
 
   /// 已下载 id 列表（从 state 派生，便于其他方法重建 Ready）。
   List<String> get _currentIds => switch (state) {
@@ -114,7 +118,7 @@ class ModelProvider extends Notifier<ModelProviderState> {
     _log.info('ModelProvider 就绪: aiEnabled=$_aiEnabled 默认模型=$_defaultModelId');
     // 异步回填已下载列表（目录扫描为异步），首屏先空列表渲染（一帧后刷新）。
     // 记录当前代次，旧异步返回时若代次已变则丢弃结果（见 refreshDownloadedIds）。
-    final generation = ++_generation;
+    final generation = _generationGuard.next();
     unawaited(refreshDownloadedIds(generation: generation));
     return state;
   }
@@ -128,7 +132,7 @@ class ModelProvider extends Notifier<ModelProviderState> {
     try {
       final ids = await _storage.listDownloadedModelIds();
       // 代次护栏：仅当本次扫描仍属于当前构建时才写回 state。
-      if (generation != null && generation != _generation) return;
+      if (generation != null && _generationGuard.isStale(generation)) return;
       if (state case ModelProviderReady()) {
         state = ModelProviderReady(
           aiEnabled: _aiEnabled,

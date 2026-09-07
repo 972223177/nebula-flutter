@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nebula_flutter/core/constants/auth_status.dart';
 import 'package:nebula_flutter/core/services/local/database_provider.dart';
 import 'package:nebula_flutter/core/error/app_exceptions.dart';
+import 'package:nebula_flutter/core/utils/generation_guard.dart';
 import 'package:nebula_flutter/core/utils/nebula_logger.dart';
 import 'package:nebula_flutter/core/widgets/top_notification.dart';
 import 'package:nebula_flutter/core/services/grpc/connection_provider.dart';
@@ -59,7 +60,10 @@ class TokenService extends Notifier<void> {
   /// 因此 establish / revoke 作为「更新的代际」总是获胜，过期的 refresh 结果被
   /// 丢弃；单一单调计数器天然表达「谁更晚发生谁优先」的时序语义，且无 boolean
   /// 守卫 flag 的漂移 / 漏置风险。
-  int _refreshGeneration = 0;
+  ///
+  /// 计数机制抽为通用工具 [GenerationGuard]（`core/utils`，ModelProvider /
+  /// OutputFilter 同型守卫共用），本类保留日志增强的 [_isStale] 包装。
+  final GenerationGuard _guard = GenerationGuard();
 
   @override
   void build() {}
@@ -86,7 +90,7 @@ class TokenService extends Notifier<void> {
       return;
     }
 
-    final gen = ++_refreshGeneration;
+    final gen = _guard.next();
     _isRefreshing = true;
     try {
       final tokenMgr = ref.read(tokenManagerProvider);
@@ -141,7 +145,7 @@ class TokenService extends Notifier<void> {
   /// - **同步完成** — 无 `await`，无竞态窗口。
   Future<void> establish(String token) {
     // 递增 generation → 还在飞的 refresh 从此过时
-    _refreshGeneration++;
+    _guard.invalidate();
     // token 已由 AuthRepository 写回 TokenManager，连接层发送时实时拉取。
     ref.read(authNotifierProvider.notifier).authSucceeded();
     _log.info('Token 已通过 TokenManager 注册，连接层发送时实时拉取');
@@ -157,7 +161,7 @@ class TokenService extends Notifier<void> {
   /// 清 token + 标记 auth 失败 + 强制重连丢弃旧 session 关联的 gRPC 流。
   /// 不销毁 isolate —— [forceReconnect] 复用现有 isolate 仅重建 ClientChannel。
   Future<void> revoke({bool sendLogoutRpc = false}) async {
-    _refreshGeneration++;
+    _guard.invalidate();
     if (sendLogoutRpc) {
       try {
         await ref.read(authRepositoryProvider).logout();
@@ -184,8 +188,8 @@ class TokenService extends Notifier<void> {
 
   /// 当前 generation 是否已过期（被后续 establish/revoke 取代）。
   bool _isStale(int capturedGen) {
-    if (capturedGen != _refreshGeneration) {
-      _log.info('refresh generation $capturedGen 已过期（当前=$_refreshGeneration），丢弃结果');
+    if (_guard.isStale(capturedGen)) {
+      _log.info('refresh generation $capturedGen 已过期，丢弃结果');
       return true;
     }
     return false;
