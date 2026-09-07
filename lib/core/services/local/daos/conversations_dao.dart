@@ -216,6 +216,58 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
+  /// push 消息到达路径专用(缺陷 C-1):**单条**原子 UPSERT 同时完成
+  /// "会话创建/元数据写入 + 未读累加"。
+  ///
+  /// 背景(docs/frame-rate-analysis.md 缺陷 C-1):原 push 路径是
+  /// `updateMetadata` + `incrementUnread` 两条独立 UPDATE(新会话是
+  /// `upsert(0)` + `incrementUnread`),conversations 表级 watch 会重发
+  /// 两次,且两次投影字段不同、`distinctContent` 拦不住。合并为单条
+  /// `INSERT ... ON CONFLICT DO UPDATE` 后一次写只重发一次。
+  ///
+  /// 行为:
+  /// - 行不存在:INSERT,`unread_count` 取 [unreadDelta](首个未读);
+  /// - 行存在(PK `conversation_id` 冲突):只更新展示元数据 +
+  ///   `unread_count = unread_count + delta` 原子累加(并发 push 不丢更新);
+  ///   `name` 为 null 时保留 DB 原值(COALESCE);
+  /// - [unreadDelta] > 0 时 `last_updated_at` 取 `serverClock.nowMs()`
+  ///   (与原 [incrementUnread] 语义一致——未读 bump 让会话以"到达时刻"
+  ///   排序),否则用 `model.lastUpdatedAt`(消息 serverTs)。
+  ///
+  /// [model] 的 `unreadCount` 字段被忽略——未读完全由 [unreadDelta] 接管,
+  /// 与"upsert 覆盖 unreadCount"的历史 bug 隔离。
+  Future<void> upsertForPush(ConversationModel model, {int unreadDelta = 0}) {
+    final updatedAt =
+        unreadDelta > 0 ? serverClock.nowMs() : model.lastUpdatedAt;
+    return customInsert(
+      'INSERT INTO conversations '
+      '(conversation_id, user_id, type, name, avatar_url, '
+      'last_message_preview, last_message_ts, last_updated_at, '
+      'unread_count, last_read_msg_id) '
+      'VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) '
+      'ON CONFLICT(conversation_id) DO UPDATE SET '
+      'last_message_preview = excluded.last_message_preview, '
+      'last_message_ts = excluded.last_message_ts, '
+      'last_updated_at = excluded.last_updated_at, '
+      'name = COALESCE(excluded.name, conversations.name), '
+      'unread_count = conversations.unread_count + ?11',
+      variables: [
+        Variable.withString(model.conversationId),
+        Variable.withString(model.userId.toString()),
+        Variable.withInt(model.type.value),
+        Variable<String>(model.name),
+        Variable<String>(model.avatarUrl),
+        Variable<String>(model.lastMessagePreview),
+        Variable.withInt(model.lastMessageTs ?? 0),
+        Variable.withInt(updatedAt),
+        Variable.withInt(unreadDelta),
+        Variable.withInt(model.lastReadMsgId ?? 0),
+        Variable.withInt(unreadDelta),
+      ],
+      updates: {conversations},
+    );
+  }
+
   /// 更新群组会话的展示元数据(name / avatarUrl / lastUpdatedAt)。
   ///
   /// 专门用于 GROUP_UPDATED push:仅更新群维度的字段,不动 unreadCount、

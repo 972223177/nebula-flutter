@@ -349,5 +349,47 @@ void main() {
       expect(conv!.unreadCount, equals(10),
           reason: '原子 incrementUnread 不应在并发下丢更新');
     });
+
+    test('单条 push 应只触发一次 conversations Stream 重发 (缺陷 C-1)', () async {
+      repo.nextResp = ConvListResp(conversations: []);
+      final c = buildContainer();
+      addTearDown(c.dispose);
+      c.read(conversationListProvider);
+      await _waitForLoaded(c);
+
+      // 预置已有会话(带 name,避免 _resolvePeerName 走 RPC 路径)
+      await db.conversationsDao.upsert(const ConversationModel(
+        conversationId: 'c1',
+        userId: 42,
+        type: ConversationType.PRIVATE,
+        name: 'Alice',
+        lastMessagePreview: 'old',
+        lastUpdatedAt: 1000,
+        unreadCount: 3,
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      // 订阅 conversations 表级 watch,统计重发次数
+      final emissions = <int>[];
+      final sub = db.conversationsDao.watchAll('42').listen((_) {
+        emissions.add(emissions.length);
+      });
+      addTearDown(sub.cancel);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final before = emissions.length;
+
+      // 一条 push(非活跃 chat):元数据 + 未读合并为单条 UPDATE
+      await c
+          .read(conversationListProvider.notifier)
+          .debugOnChatMessage(mkMsg('c1', serverTs: 5000));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      expect(emissions.length, before + 1,
+          reason: '一条 push 对 conversations 表只应写一次、Stream 重发一次');
+
+      final conv = await db.conversationsDao.findById('c1');
+      expect(conv!.unreadCount, equals(4), reason: '未读应原子累加 3→4');
+      expect(conv.lastMessagePreview, equals('hi'));
+    });
   });
 }

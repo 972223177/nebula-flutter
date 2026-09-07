@@ -2,8 +2,8 @@
 ///
 /// 拆出此 handler 的动机:
 ///   - 原 `ConversationListNotifier` 混了 push 处理 / stream 订阅 / 服务端拉取
-///   - push 处理涉及"读已有会话 → 决定 upsert vs updateMetadata → 未读累加"等
-///     多步骤业务逻辑,与 Notifier 主干无关
+///   - push 处理涉及"读已有会话 → 决定是否解析 displayName → 单条原子
+///     UPSERT(元数据 + 未读)"等业务逻辑,与 Notifier 主干无关
 ///
 /// 拆出后:
 ///   - `handleChatMessage`:    CHAT_MESSAGE 推送 → 写库 + 累加未读
@@ -41,8 +41,9 @@ String _safeUidPrefix(int uid) {
 ///
 /// 业务逻辑:
 ///   1. 写入消息到 messages 表（localId=clientMessageId，upsert 幂等）
-///   2. 更新会话元数据（preview/timestamp），首次 push 时创建会话
-///   3. 如果用户**不在**该会话的 chat 页面，累加未读
+///   2. 单条原子 UPSERT 会话表(缺陷 C-1):元数据写入 + 未读累加合并为
+///      `upsertForPush` 一次写,首次 push 时创建会话
+///   3. 如果用户**不在**该会话的 chat 页面,未读 +1(经 unreadDelta 传入)
 ///
 /// 注意:[ChatMessage] push payload 只带 senderUid 不带昵称,首次创建会话时
 /// 必须查 friends 表。未找到时走 user/batchGet 查询,再 fallback 为格式化 uid。
@@ -63,49 +64,32 @@ Future<void> handleChatMessage(Ref ref, ChatMessage msg, String userId) async {
   final isCurrentlyViewing =
       ref.read(activeChatRegistryProvider).contains(msg.conversationId);
 
-  // 找已有会话(用于决定 upsert vs updateMetadata,并保留 displayName/type/userId)
+  // 找已有会话(用于决定是否需要解析 displayName)
   final existing = await dao.findById(msg.conversationId);
 
-  // 串行:先确保会话存在,再 incrementUnread(顺序错乱会导致"会话未创建时
-  // incrementUnread 影响 0 行")。
-  if (existing == null) {
-    final peerName = await _resolvePeerName(
-      ref,
-      msg.conversationId,
-      currentUserId,
-    );
-    final newModel = ConversationModel(
-      conversationId: msg.conversationId,
-      userId: currentUserId,
-      type: ConversationType.PRIVATE,
-      name: peerName,
-      lastMessagePreview: msg.content,
-      lastMessageTs: msg.serverTs.toInt(),
-      lastUpdatedAt: msg.serverTs.toInt(),
-      unreadCount: 0,
-    );
-    await dao.upsert(newModel);
-  } else {
-    // 后续 push:只更新元数据,不覆盖 unreadCount(由 incrementUnread 维护)
-    // 若存量会话 name 为 null(陌生人首次创建时旧版本未补),顺带写入。
-    final resolvedName =
-        existing.name ??
-        await _resolvePeerName(ref, msg.conversationId, currentUserId);
-    await dao.upsert(
-      existing.copyWith(
-        lastMessagePreview: msg.content,
-        lastMessageTs: msg.serverTs.toInt(),
-        lastUpdatedAt: msg.serverTs.toInt(),
-        name: resolvedName,
-      ),
-      preserveUnreadCount: true,
-    );
-  }
-
-  // 3. 未读累加:仅在"非活跃 chat"时执行
-  if (!isCurrentlyViewing) {
-    await dao.incrementUnread(msg.conversationId);
-  }
+  // 3. 会话表写入(C-1):单条原子 UPSERT 同时完成"创建/元数据 + 未读累加",
+  // 消除原"updateMetadata + incrementUnread"(新会话为"upsert(0) +
+  // incrementUnread")两条独立 UPDATE 触发的两次 Stream 重发,且冲突路径
+  // 原子累加未读,并发首推不丢更新。
+  // 若会话不存在或 name 为 null(陌生人首次创建时旧版本未补),解析 displayName。
+  final peerName =
+      existing == null || existing.name == null
+          ? await _resolvePeerName(ref, msg.conversationId, currentUserId)
+          : null;
+  final model = ConversationModel(
+    conversationId: msg.conversationId,
+    userId: currentUserId,
+    type: ConversationType.PRIVATE,
+    name: existing?.name ?? peerName,
+    lastMessagePreview: msg.content,
+    lastMessageTs: msg.serverTs.toInt(),
+    lastUpdatedAt: msg.serverTs.toInt(),
+    unreadCount: 0, // 被 upsertForPush 忽略,未读由 unreadDelta 接管
+  );
+  await dao.upsertForPush(
+    model,
+    unreadDelta: isCurrentlyViewing ? 0 : 1,
+  );
 }
 
 /// 从 friends 表查对方显示名,查不到时走 user/batchGet 查询。
