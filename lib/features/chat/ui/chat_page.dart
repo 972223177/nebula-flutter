@@ -225,9 +225,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     // dialog 内部已处理重试/取消，此处无需额外逻辑
   }
 
-  /// 标题（Notifier 同步计算，立即可用）。
-  String _title(ChatState s) => s.displayTitle;
-
   /// 安全标题：未加载到会话名时回退为「聊天」，避免向用户暴露原始 conversationId。
   String _safeTitle(ChatState s) =>
       s.displayTitle == s.conversationId ? '聊天' : s.displayTitle;
@@ -235,7 +232,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
   @override
   Widget build(BuildContext context) {
     final convId = widget.conversationId;
-    final state = ref.watch(chatNotifierProvider(convId));
 
     // 副作用: 首次进入滚底 + sendError 变化弹通知
     ref.listen<ChatState>(chatNotifierProvider(convId), (prev, next) {
@@ -255,79 +251,105 @@ class _ChatPageState extends ConsumerState<ChatPage>
       }
     });
 
-    if (state is ChatLoading) {
+    // B-2 窄化订阅：顶层仅 select「是否已加载」阶段判别符。每条新消息到达
+    // （ChatLoaded.copyWith 整列表替换）不再触发 ChatPage 本体重建——AppBar /
+    // 输入栏 / AI 面板 / 横幅等子树经下方各 Consumer 以 select 局部订阅窄字段。
+    final isLoaded = ref.watch(
+      chatNotifierProvider(convId).select((s) => s is ChatLoaded),
+    );
+
+    if (!isLoaded) {
+      // ChatLoading / ChatError / 兜底：低频瞬态分支，整页 watch 无帧率影响。
+      return _buildUnloaded(convId);
+    }
+    return _buildLoaded(convId);
+  }
+
+  /// 未加载分支（ChatLoading / ChatError / 兜底）。
+  ///
+  /// 这些状态在页面生命周期内只出现一到两次（首屏 / invalidate），整页 watch
+  /// 不构成帧率热点，保持简单全量订阅。
+  Widget _buildUnloaded(String convId) {
+    return Consumer(builder: (context, ref, _) {
+      final state = ref.watch(chatNotifierProvider(convId));
+
+      if (state is ChatLoading) {
+        return NebulaScaffold(
+          appBar: NebulaAppBar(titleText: _safeTitle(state)),
+          body: ShimmerList(
+            itemCount: 6,
+            builder: (index) => ShimmerMessageBubble(isMe: index.isEven),
+          ),
+        );
+      }
+
+      if (state is ChatError) {
+        return NebulaScaffold(
+          appBar: NebulaAppBar(titleText: _safeTitle(state)),
+          body: EmptyState(
+            icon: Icons.error_outline,
+            message: '加载失败: ${state.message}',
+            onRetry: () => ref.invalidate(chatNotifierProvider(convId)),
+          ),
+        );
+      }
+
       return NebulaScaffold(
         appBar: NebulaAppBar(titleText: _safeTitle(state)),
-        body: ShimmerList(
-          itemCount: 6,
-          builder: (index) => ShimmerMessageBubble(isMe: index.isEven),
-        ),
+        body: const SizedBox.shrink(),
       );
-    }
+    });
+  }
 
-    if (state is ChatError) {
-      return NebulaScaffold(
-        appBar: NebulaAppBar(titleText: _safeTitle(state)),
-        body: EmptyState(
-          icon: Icons.error_outline,
-          message: '加载失败: ${state.message}',
-          onRetry: () => ref.invalidate(chatNotifierProvider(convId)),
-        ),
-      );
-    }
+  /// 已加载分支：按字段变更频率分档局部订阅（B-2）。
+  ///
+  /// | 子树 | 订阅字段 | 变更频率 |
+  /// |------|---------|---------|
+  /// | AppBar | displayTitle / currentUserId | 登录、改名时 |
+  /// | syncError 横幅 | syncError | 偶发 |
+  /// | 消息列表 | 完整 ChatLoaded | **每条消息**（虚拟化 ListView 缓冲） |
+  /// | 输入栏可见性 | isDissolved | 极少 |
+  Widget _buildLoaded(String convId) {
+    return NebulaScaffold(
+      // UI-03：键盘弹起时推挤内容上移，避免输入栏被遮挡。
+      resizeToAvoidBottomInset: true,
+      // B-2：AppBar 局部订阅由 [_ChatAppBar] 承担——仅订阅 displayTitle /
+      // currentUserId 等低频字段，消息到达不重建 AppBar。
+      appBar: _ChatAppBar(
+        conversationId: convId,
+        onDeleteFriend: _deleteFriend,
+      ),
+      body: Column(
+        children: [
+          // OOM 横幅：独立 Widget 自有 _dismissed 状态，
+          // 关闭时仅重建自身子树，不触发 _ChatPageState 全页 setState。
+          const _OomBannerSection(),
+          // syncError 横幅：仅订阅 syncError 字段（偶发变更）。
+          Consumer(builder: (context, ref, _) {
+            final syncError = ref.watch(
+              chatNotifierProvider(convId)
+                  .select((s) => s is ChatLoaded ? s.syncError : null),
+            );
+            if (syncError == null) return const SizedBox.shrink();
+            return NebulaChatBanner.banner(
+              type: ChatBannerType.syncError,
+              message: syncError,
+              onRetry: () => ref
+                  .read(chatNotifierProvider(convId).notifier)
+                  .retrySync(),
+            );
+          }),
+          Expanded(
+            // 仅列表子树订阅完整 ChatLoaded：每条消息到达只重建虚拟化
+            // ListView，AppBar / 输入栏 / AI 面板不再随之 rebuild（B-2 核心）。
+            child: Consumer(builder: (context, ref, _) {
+              final chat = ref.watch(chatNotifierProvider(convId));
+              if (chat is! ChatLoaded) return const SizedBox.shrink();
+              final currentUserId = chat.currentUserId;
 
-    if (state is ChatLoaded) {
-      final chat = state;
-      final currentUserId = chat.currentUserId;
-      final isSingle =
-          ConversationIdUtils.extractPeerUid(convId, currentUserId) != null;
-
-      // 面板化改造：保留 smartReplyProvider 常驻（provider 生命周期由面板
-      // openPanel/closePanel 管理，此处仅维持引用，避免 autoDispose 卸载）。
-      ref.watch(smartReplyProvider(convId));
-
-      return NebulaScaffold(
-        // UI-03：键盘弹起时推挤内容上移，避免输入栏被遮挡。
-        resizeToAvoidBottomInset: true,
-        appBar: NebulaAppBar(
-          titleText: _title(state),
-          actions: [
-            PopupMenuButton<String>(
-              itemBuilder: (_) => [
-                if (isSingle)
-                  const PopupMenuItem(value: 'delete', child: Text('删除好友'))
-                else
-                  const PopupMenuItem(value: 'info', child: Text('群组信息')),
-              ],
-              onSelected: (v) {
-                if (v == 'delete') {
-                  _deleteFriend(currentUserId);
-                } else if (v == 'info') {
-                  context.push(
-                    RoutePaths.groupInfo.replaceFirst(':groupId', convId),
-                    extra: {'fromChat': true},
-                  );
-                }
-              },
-            ),
-          ],
-        ),
-        body: Column(
-          children: [
-            // OOM 横幅：独立 Widget 自有 _dismissed 状态，
-            // 关闭时仅重建自身子树，不触发 _ChatPageState 全页 setState。
-            const _OomBannerSection(),
-            if (chat.syncError != null)
-              NebulaChatBanner.banner(
-                type: ChatBannerType.syncError,
-                message: chat.syncError!,
-                onRetry: () =>
-                    ref.read(chatNotifierProvider(convId).notifier).retrySync(),
-              ),
-            Expanded(
-              child: NebulaRefreshable(
+              return NebulaRefreshable(
                 // 反向列表(reverse:true)：历史加载位于顶部(更旧消息一侧)，
-                // 由下方手动滚动监听 [_onScroll] 触发 [ChatNotifier.loadMore]；
+                // 由手动滚动监听 [_onScroll] 触发 [ChatNotifier.loadMore]；
                 // 不启用 onLoad——footer 在反向列表会落于顶部，且短列表会误触发循环加载。
                 child: ListView.builder(
                   controller: _scrollController,
@@ -382,65 +404,156 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     return bubble;
                   },
                 ),
-              ),
-            ),
-            if (!chat.isDissolved) ...[
-              // 仅输入栏子树订阅模型状态：[Consumer] 局部 watch [aiChatAvailableProvider]，
-              // 模型下载/启用变化只重建输入栏，不再触发整个 ChatPage 顶层 build。
-              Consumer(
-                builder: (context, ref, _) => ValueListenableBuilder<bool>(
-                  valueListenable: _aiPanelOpen,
-                  builder: (context, open, _) => ChatInputBar(
-                    onSend: (content) {
-                      // 返回 Future 供输入栏展示「发送中」状态（2.4 反馈补全）。
-                      final future = ref
-                          .read(chatNotifierProvider(convId).notifier)
-                          .sendMessage(content);
-                      // 用户发消息 → 取消 AI 流 + 清空候选（UI-05，发消息场景）。
-                      ref.read(smartReplyProvider(convId).notifier).cancel();
-                      return future;
-                    },
-                    controller: ref.watch(
-                      chatInputControllerProvider(widget.conversationId),
+              );
+            }),
+          ),
+          // 输入栏可见性：仅订阅 isDissolved（群解散时隐藏输入区）。
+          Consumer(builder: (context, ref, _) {
+            final dissolved = ref.watch(
+              chatNotifierProvider(convId)
+                  .select((s) => s is ChatLoaded && s.isDissolved),
+            );
+            if (dissolved) return const SizedBox.shrink();
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // 仅输入栏子树订阅模型状态：[Consumer] 局部 watch [aiChatAvailableProvider]，
+                // 模型下载/启用变化只重建输入栏，不再触发整个 ChatPage 顶层 build。
+                Consumer(
+                  builder: (context, ref, _) => ValueListenableBuilder<bool>(
+                    valueListenable: _aiPanelOpen,
+                    builder: (context, open, _) => ChatInputBar(
+                      onSend: (content) {
+                        // 返回 Future 供输入栏展示「发送中」状态（2.4 反馈补全）。
+                        final future = ref
+                            .read(chatNotifierProvider(convId).notifier)
+                            .sendMessage(content);
+                        // 用户发消息 → 取消 AI 流 + 清空候选（UI-05，发消息场景）。
+                        ref.read(smartReplyProvider(convId).notifier).cancel();
+                        return future;
+                      },
+                      controller: ref.watch(
+                        chatInputControllerProvider(widget.conversationId),
+                      ),
+                      focusNode: ref.watch(
+                        chatInputFocusProvider(widget.conversationId),
+                      ),
+                      aiAvailable: ref.watch(aiChatAvailableProvider),
+                      aiPanelOpen: open,
+                      onAiTap: _toggleAiPanel,
+                      onAiUnavailableTap: () =>
+                          context.push(RoutePaths.modelSetup),
                     ),
-                    focusNode: ref.watch(
-                      chatInputFocusProvider(widget.conversationId),
-                    ),
-                    aiAvailable: ref.watch(aiChatAvailableProvider),
-                    aiPanelOpen: open,
-                    onAiTap: _toggleAiPanel,
-                    onAiUnavailableTap: () =>
-                        context.push(RoutePaths.modelSetup),
                   ),
                 ),
-              ),
-              // AI 面板（ChatInputBar 下方的内嵌单行紧凑条）：展开态显示，收起态高度 0。
-              // 用 AnimatedSize 平滑展开/收起；panel 占键盘位置（屏幕底部），
-              // 展开时把输入框顶到 panel 上方（面板与键盘互斥）。
-              ValueListenableBuilder<bool>(
-                valueListenable: _aiPanelOpen,
-                builder: (context, open, _) => AnimatedSize(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOut,
-                  alignment: Alignment.topCenter,
-                  child: open
-                      ? SmartReplyPanel(
-                          conversationId: convId,
-                          onCandidateApplied: () =>
-                              _collapseAiPanel(keepFocus: true),
-                        )
-                      : const SizedBox.shrink(),
+                // AI 面板（ChatInputBar 下方的内嵌单行紧凑条）：展开态显示，收起态高度 0。
+                // 用 AnimatedSize 平滑展开/收起；panel 占键盘位置（屏幕底部），
+                // 展开时把输入框顶到 panel 上方（面板与键盘互斥）。
+                ValueListenableBuilder<bool>(
+                  valueListenable: _aiPanelOpen,
+                  builder: (context, open, _) => AnimatedSize(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOut,
+                    alignment: Alignment.topCenter,
+                    child: open
+                        ? SmartReplyPanel(
+                            conversationId: convId,
+                            onCandidateApplied: () =>
+                                _collapseAiPanel(keepFocus: true),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
                 ),
-              ),
-            ],
-          ],
-        ),
-      );
-    }
+              ],
+            );
+          }),
+          // B-2：smartReplyProvider 保活改为零足迹 Consumer。原页面顶层
+          // `ref.watch(smartReplyProvider)` 会在面板生成态切换（Loading→Ready）
+          // 时触发整页 rebuild；面板收起时面板自身订阅已卸载，需此处常驻订阅
+          // 防 autoDispose 清理 notifier——但只重建本 SizedBox，不波及可见子树。
+          _SmartReplyKeepAlive(conversationId: convId),
+        ],
+      ),
+    );
+  }
+}
 
-    return NebulaScaffold(
-      appBar: NebulaAppBar(titleText: _safeTitle(state)),
-      body: const SizedBox.shrink(),
+/// smartReplyProvider 保活（零足迹 Consumer）。
+///
+/// 面板化改造依赖页面常驻订阅维持该 autoDispose provider 的生命周期（面板
+/// 收起时 [SmartReplyPanel] 自身订阅已卸载）。B-2 将其从页面顶层 watch 下放
+/// 到独立 Consumer：state 任何变化只重建本组件的 [SizedBox.shrink]，
+/// 不再触发 ChatPage 整页 build。
+class _SmartReplyKeepAlive extends ConsumerWidget {
+  final String conversationId;
+
+  const _SmartReplyKeepAlive({required this.conversationId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(smartReplyProvider(conversationId));
+    return const SizedBox.shrink();
+  }
+}
+
+/// 聊天页 AppBar（B-2 局部订阅容器）。
+///
+/// 实现 [PreferredSizeWidget] 以满足 [Scaffold.appBar] 约束；preferredSize
+/// 透传 [NebulaAppBar] 默认构造的值（默认 toolbarHeight，无 bottom），高度
+/// 事实源仍在 [NebulaAppBar]，此处不硬编码。
+///
+/// 仅订阅 displayTitle / currentUserId 低频字段——消息到达（messages 整列表
+/// 替换）不重建 AppBar（含 [PopupMenuButton]）。
+class _ChatAppBar extends ConsumerWidget implements PreferredSizeWidget {
+  final String conversationId;
+
+  /// 删除好友（UI 编排回调，由 [_ChatPageState._deleteFriend] 提供）。
+  final void Function(int currentUserId) onDeleteFriend;
+
+  const _ChatAppBar({
+    required this.conversationId,
+    required this.onDeleteFriend,
+  });
+
+  @override
+  Size get preferredSize =>
+      const NebulaAppBar(titleText: '').preferredSize;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final title = ref.watch(
+      chatNotifierProvider(conversationId).select((s) => s.displayTitle),
+    );
+    final currentUserId = ref.watch(
+      chatNotifierProvider(conversationId)
+          .select((s) => s is ChatLoaded ? s.currentUserId : 0),
+    );
+    final isSingle =
+        ConversationIdUtils.extractPeerUid(conversationId, currentUserId) !=
+            null;
+
+    return NebulaAppBar(
+      titleText: title,
+      actions: [
+        PopupMenuButton<String>(
+          itemBuilder: (_) => [
+            if (isSingle)
+              const PopupMenuItem(value: 'delete', child: Text('删除好友'))
+            else
+              const PopupMenuItem(value: 'info', child: Text('群组信息')),
+          ],
+          onSelected: (v) {
+            if (v == 'delete') {
+              onDeleteFriend(currentUserId);
+            } else if (v == 'info') {
+              context.push(
+                RoutePaths.groupInfo.replaceFirst(':groupId', conversationId),
+                extra: {'fromChat': true},
+              );
+            }
+          },
+        ),
+      ],
     );
   }
 }

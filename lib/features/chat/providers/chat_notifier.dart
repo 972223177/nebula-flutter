@@ -307,6 +307,9 @@ class ChatNotifier extends Notifier<ChatState> with CancelScope<ChatState> {
       }
       _pushSubs.clear();
       _pendingAcks.clear();
+      // C-2：离开会话立即 flush 微批合并器，避免 150ms 窗口内的 ACK/READ
+      // 状态更新随 notifier 销毁丢失（内部用缓存的 DAO，不经 ref.read）。
+      _pushHandler.disposeFlush();
     });
 
     // 初始拉取 + 恢复进程被杀时遗留的 sending 消息 + 清除未读 + 上报已读水位

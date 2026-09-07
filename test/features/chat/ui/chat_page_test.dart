@@ -17,6 +17,7 @@ import 'package:nebula_flutter/features/ai/providers/smart_reply_provider.dart';
 import 'package:nebula_flutter/features/ai/providers/smart_reply_state.dart';
 import 'package:nebula_flutter/features/ai/ui/smart_reply_panel.dart';
 import 'package:nebula_flutter/core/widgets/nebula_chat_banner.dart';
+import 'package:nebula_flutter/core/widgets/nebula_app_bar.dart';
 import 'package:nebula_flutter/core/widgets/entrance.dart';
 import 'package:nebula_flutter/core/models/message_model.dart';
 import 'package:nebula_flutter/features/chat/providers/chat_notifier.dart';
@@ -456,6 +457,84 @@ void main() {
     expect(entranceCount, bubbleCount,
         reason: '首次入场每条消息都应包 Entrance（含滑入动画）');
     await tester.pumpAndSettle();
+  });
+
+  ChatLoaded loadedState(List<MessageModel> msgs, {String title = '测试会话'}) =>
+      ChatLoaded(
+        conversationId: _kConvId,
+        displayTitle: title,
+        messages: msgs,
+        currentUserId: 1,
+      );
+
+  testWidgets('B-2 消息到达：列表子树更新渲染新消息，AppBar 实例不重建',
+      (tester) async {
+    final notifier =
+        FakeChatNotifierPaging(_kConvId, loadedState(_fakeMessages(3)));
+    final (container, widget) = _build(
+      const SmartReplyUnavailable(null),
+      chatNotifierFactory: () => notifier,
+    );
+    await tester.pumpWidget(widget);
+    // 首帧滚底 postFrame + 入场动画，分帧冲刷。
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    final appBarBefore = tester.widget(find.byType(NebulaAppBar).first);
+
+    // 模拟新消息到达：notifier state 整体替换（等价 Drift stream 推送路径的
+    // ChatLoaded.copyWith 整列表替换）。
+    final prev = container.read(chatNotifierProvider(_kConvId)) as ChatLoaded;
+    notifier.state = prev.copyWith(messages: [
+      ...prev.messages,
+      const MessageModel(
+        localId: 'm-new',
+        conversationId: _kConvId,
+        senderUid: 2,
+        content: '新消息内容',
+        status: MessageStatus.sent,
+        clientTs: 9999,
+        serverTs: 9999,
+      ),
+    ]);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    // 数据流不被窄化破坏：新消息应渲染。
+    expect(find.text('新消息内容'), findsOneWidget);
+    // B-2 核心断言：element 持有的 AppBar widget 实例应 identical（未重建）。
+    final appBarAfter = tester.widget(find.byType(NebulaAppBar).first);
+    expect(identical(appBarBefore, appBarAfter), isTrue,
+        reason: '消息到达不应重建 AppBar（顶层仅 select 阶段判别符）');
+  });
+
+  testWidgets('B-2 displayTitle 变化：AppBar 重建并更新标题（正例控制）',
+      (tester) async {
+    final notifier =
+        FakeChatNotifierPaging(_kConvId, loadedState(_fakeMessages(3)));
+    final (container, widget) = _build(
+      const SmartReplyUnavailable(null),
+      chatNotifierFactory: () => notifier,
+    );
+    await tester.pumpWidget(widget);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    final appBarBefore = tester.widget(find.byType(NebulaAppBar).first);
+    final prev = container.read(chatNotifierProvider(_kConvId)) as ChatLoaded;
+    notifier.state = prev.copyWith(displayTitle: '新标题');
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    // 正例控制：title select 应命中，AppBar 重建且标题更新——防止窄化过度。
+    expect(find.text('新标题'), findsOneWidget);
+    final appBarAfter = tester.widget(find.byType(NebulaAppBar).first);
+    expect(identical(appBarBefore, appBarAfter), isFalse,
+        reason: 'displayTitle 变化应重建 AppBar（title select 命中）');
   });
 }
 
