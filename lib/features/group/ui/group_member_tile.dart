@@ -51,7 +51,8 @@ class GroupMemberTile extends StatelessWidget {
         radius: 22,
         glowOpacity: 0.3,
         glowBlur: 16,
-        glowSpread: 0,
+        // 列表小头像光晕内收收敛（默认 -6），避免外扩漫出被 tile 裁成方块感；
+        // hero 大头像才用 glowSpread: 0 让光晕真正外扩。
         initials: member.display.isNotEmpty && member.display != 'Unknown'
             ? member.display[0].toUpperCase()
             : null,

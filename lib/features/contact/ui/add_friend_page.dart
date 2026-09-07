@@ -184,7 +184,6 @@ class _UserTile extends StatelessWidget {
         radius: 20,
         glowOpacity: 0.28,
         glowBlur: 14,
-        glowSpread: 0,
         initials: initial,
       ),
       title: Text(

@@ -166,7 +166,6 @@ class _RequestTile extends StatelessWidget {
         radius: 24,
         glowOpacity: 0.3,
         glowBlur: 16,
-        glowSpread: 0,
         initials: req.displayName.isNotEmpty && req.displayName != 'Unknown'
             ? req.displayName[0].toUpperCase()
             : null,
