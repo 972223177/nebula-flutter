@@ -82,6 +82,7 @@ dependencies:
   unorm_dart: ^0.3.2               # Unicode NFKC 归一化（Dart 核心 String 无 normalize()）
   path: ^1.9.0                     # 跨平台路径处理（Windows \ 分隔符，08-07/08-02）
   flutter_secure_storage: ^10.3.1
+  flutter_displaymode: ^0.7.0
 
 dev_dependencies:
   flutter_test:
