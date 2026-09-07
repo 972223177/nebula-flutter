@@ -119,6 +119,28 @@ void main() {
       expect(received, hasLength(1));
       expect(capturedError, isA<_TestError>());
     });
+
+    test('超长列表(超阈值,走 compute 分支) 去重行为与短列表一致', () async {
+      // _Item 每行 2 键 → 1200 行 = 2400 键 > kDistinctContentSyncCompareMaxKeys，
+      // 强制走 compute 分支，验证阈值两侧行为一致。
+      List<_Item> make(int n, String labelSuffix) => List.generate(
+            n,
+            (i) => _Item(i, 'x$labelSuffix'),
+          );
+
+      final src = StreamController<List<_Item>>();
+      final out = src.stream.distinctContent(itemKey);
+      final future = out.toList();
+
+      src.add(make(1200, 'a')); // 首条 → 推
+      src.add(make(1200, 'a')); // 内容相同 → 丢弃
+      src.add(make(1200, 'b')); // 内容变化 → 推
+      await src.close();
+      final received = await future;
+
+      expect(received, hasLength(2));
+      expect(received[1].last.label, 'xb');
+    });
   });
 }
 

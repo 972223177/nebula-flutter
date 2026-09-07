@@ -16,6 +16,14 @@ import 'package:flutter/foundation.dart' show compute;
 /// bool;枚举请用 `.index`/`.name`,以保证异步版本能安全跨 isolate)。
 typedef KeyProjector<T> = List<Object?> Function(T item);
 
+/// distinctContent 键比对的同步分流阈值（启动链路分析 P1-2 配套）。
+///
+/// 总键数（行数 × 每行键数）不超过该值时主线程直接比对（微秒级），不再为
+/// 每次发射 spawn 一个后台 isolate——启动期 8~16 次重发**即使被去重拦截**
+/// 也曾各付一次 spawn + 键序列化往返。超长列表（万级聊天记录）仍走 compute，
+/// 避免 O(n) 比对阻塞主线程。
+const int kDistinctContentSyncCompareMaxKeys = 2000;
+
 bool listContentEquals<T>(
   List<T> a,
   List<T> b, {
@@ -84,7 +92,9 @@ bool _keysEqual(List<Object?> a, List<Object?> b) {
 // 行为:
 // - 首次发射(此前无基线)总是向下游推送;
 // - 长度不同 → 必变,直接发射(主线程 O(1) 短路,省一次后台 compute 开销);
-// - 长度相等 → 投影键经官方 [compute] 落到后台 worker 逐元素比对,相同则丢弃;
+// - 长度相等 → 按总键数分流:短列表主线程同步比对(免去每次发射 spawn
+//   isolate 的固定开销,启动期 8~16 次重发即使被拦截也照付),超长列表经
+//   [compute] 落到后台 worker 逐元素比对,相同则丢弃;
 // - 按到达顺序**串行**处理,杜绝并发 compute 导致的乱序 emit 覆盖最新数据。
 //
 // 约定(同 [listContentEqualsAsync]):[project] 把元素投影为基础可发送键(枚举
@@ -103,6 +113,21 @@ class DistinctContentTransformer<T> extends StreamTransformerBase<List<T>, List<
 
   DistinctContentTransformer(this._project);
 
+  /// 键比对分流（启动链路 P1-2 配套）。
+  ///
+  /// 总键数不超过 [kDistinctContentSyncCompareMaxKeys] 时主线程同步比对
+  /// （免去每次发射 spawn 后台 isolate 的固定开销）；超长列表仍走 [compute]。
+  Future<bool> _compareKeysDispatched(
+    List<List<Object?>> a,
+    List<List<Object?>> b,
+  ) async {
+    final keyCount = a.isEmpty ? 0 : a.length * a.first.length;
+    if (keyCount <= kDistinctContentSyncCompareMaxKeys) {
+      return _compareKeys((a, b));
+    }
+    return compute(_compareKeys, (a, b));
+  }
+
   @override
   Stream<List<T>> bind(Stream<List<T>> stream) {
     late final StreamController<List<T>> controller;
@@ -120,9 +145,10 @@ class DistinctContentTransformer<T> extends StreamTransformerBase<List<T>, List<
       // 串行链接:下一个事件的处理必须等待上一个 emit 完成(compute 是异步的)。
       chain = (chain ?? Future<void>.value()).then((_) async {
         if (closed) return;
-        final changed = lastKeys == null ||
-            lastKeys!.length != newKeys.length ||
-            !await compute(_compareKeys, (newKeys, lastKeys!));
+        final last = lastKeys;
+        final changed = last == null ||
+            last.length != newKeys.length ||
+            !await _compareKeysDispatched(newKeys, last);
         if (closed) return;
         // 无论是否变化,都更新基线为最新快照(内容相同则等价,无需区分)。
         lastKeys = newKeys;
