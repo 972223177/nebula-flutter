@@ -101,7 +101,11 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(theme: AppTheme.dark, home: const AiAssistantPage()),
+        // AI 页已 shell 化（不自带 Scaffold/AppBar，由 HomePage 提供）：测试需补 Scaffold 祖先。
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(body: AiAssistantPage()),
+        ),
       ),
     );
     await tester.pump();
@@ -133,7 +137,11 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(theme: AppTheme.dark, home: const AiAssistantPage()),
+        // AI 页已 shell 化（不自带 Scaffold/AppBar，由 HomePage 提供）：测试需补 Scaffold 祖先。
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(body: AiAssistantPage()),
+        ),
       ),
     );
     await tester.pump();
@@ -167,7 +175,11 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(theme: AppTheme.dark, home: const AiAssistantPage()),
+        // AI 页已 shell 化（不自带 Scaffold/AppBar，由 HomePage 提供）：测试需补 Scaffold 祖先。
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(body: AiAssistantPage()),
+        ),
       ),
     );
     await tester.pump();
@@ -188,5 +200,55 @@ void main() {
     final state2 = tester.state(find.byType(AiInputBar).first);
     expect(identical(state1, state2), isTrue,
         reason: 'AiReady→AiReady 消息追加不应重建输入区（select 隔离）');
+  });
+
+  // ── 激活期消费（AI 助手为常驻 tab，GoRouter 对非激活分支置 TickerMode(false)）──
+  testWidgets('非激活 tab 应不渲染页面内容（激活期消费：不 watch/不 listen）', (tester) async {
+    final container = _makeContainer();
+    // 与 GoRouter 非激活分支包裹一致：Offstage + TickerMode(enabled: false)
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(
+            body: TickerMode(enabled: false, child: AiAssistantPage()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // 页面主体（消息列表 / 输入栏）不应构建
+    expect(find.byType(ListView), findsNothing,
+        reason: '非激活时不应构建消息列表（避免 offstage 随流式 chunk 重建）');
+    expect(find.byType(AiInputBar), findsNothing,
+        reason: '非激活时不应构建输入栏');
+  });
+
+  testWidgets('切回激活（TickerMode 打开）应恢复内容渲染', (tester) async {
+    final container = _makeContainer();
+
+    Future<void> pumpWith({required bool enabled}) async {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: Scaffold(
+              body: TickerMode(enabled: enabled, child: const AiAssistantPage()),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    await pumpWith(enabled: false);
+    expect(find.byType(AiInputBar), findsNothing);
+
+    await pumpWith(enabled: true);
+    expect(find.byType(AiInputBar), findsOneWidget,
+        reason: '切回 tab 后应一帧还原内容（state 由常驻 notifier 提供）');
   });
 }

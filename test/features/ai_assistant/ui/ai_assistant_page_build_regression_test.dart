@@ -123,7 +123,11 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(theme: AppTheme.dark, home: const AiAssistantPage()),
+        // AI 页已 shell 化（不自带 Scaffold/AppBar，由 HomePage 提供）：测试需补 Scaffold 祖先。
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(body: AiAssistantPage()),
+        ),
       ),
     );
     await tester.pump(const Duration(milliseconds: 50));

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:nebula_flutter/core/constants/route_paths.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_entry_provider.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/persona_provider.dart'
     show currentPersonaProvider;
@@ -38,7 +39,16 @@ class AiAssistantEntryItem extends ConsumerWidget {
 
     // 导航副作用统一由 ViewModel 状态驱动，符合项目 MVN 约定（login/register 等同款）。
     ref.listen<AiAssistantEntryState>(aiAssistantEntryProvider, (_, next) {
-      if (next is AiAssistantEntryNavigate) context.push(next.route);
+      if (next is! AiAssistantEntryNavigate) return;
+      // AI 助手页已是 shell 中间分支（底部 tab）：用 go 切分支，
+      // push 会重复压入 shell（该路径已在路由树内）。模型设置等顶层全屏
+      // 路由保持 push（保留返回栈）。
+      // 过渡说明：本入口在导航栏中心钮落地后移除，届时统一由 goBranch 切换。
+      if (next.route == RoutePaths.aiAssistant) {
+        context.go(next.route);
+        return;
+      }
+      context.push(next.route);
     });
 
     final persona = ref.watch(currentPersonaProvider).value;

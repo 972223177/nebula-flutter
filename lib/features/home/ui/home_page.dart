@@ -11,6 +11,7 @@ import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
 import 'package:nebula_flutter/core/widgets/nebula_sheet.dart';
 import 'package:nebula_flutter/core/widgets/network_banner.dart';
 import 'package:nebula_flutter/router/root_back_handler.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_clear_action.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/features/contact/ui/contacts_drawer.dart';
 
@@ -67,11 +68,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         // 抽屉开合联动 [_drawerOpen]，使返回优先关闭抽屉而非触发退出守卫。
         onDrawerChanged: (open) => _drawerOpen.value = open,
         drawer: const ContactsDrawerPage(),
-        appBar: NebulaAppBar(
-          // 菜单按钮 + 未读红点独立 ConsumerWidget，红点变化只重建按钮本身。
-          leading: const _DrawerMenuButton(),
-          actions: [NebulaPrimaryCta(onTap: _showCreateSheet)],
-        ),
+        appBar: _buildAppBar(),
         body: NetworkBanner(child: widget.navigationShell),
         bottomNavigationBar: NebulaNavigationBar(
           currentIndex: widget.navigationShell.currentIndex,
@@ -84,6 +81,14 @@ class _HomePageState extends ConsumerState<HomePage> {
               icon: Icon(Icons.chat_bubble_outline),
               selectedIcon: NebulaTabPill(icon: Icons.chat_bubble),
               label: '消息',
+            ),
+            // AI 助手（居中位）：聚光/星芒语义图标，与助手定位一致。
+            // 注：突出化的「中心凸起」样式在后续批次落地，本批次先保证
+            // 3 tab 结构与分支切换正确。
+            NavigationDestination(
+              icon: Icon(Icons.auto_awesome_outlined),
+              selectedIcon: NebulaTabPill(icon: Icons.auto_awesome),
+              label: 'AI 助手',
             ),
             NavigationDestination(
               icon: Icon(Icons.person_outline),
@@ -117,6 +122,23 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   void _onTabChanged(int index) {
     widget.navigationShell.goBranch(index);
+  }
+
+  /// 按当前分支定制 AppBar（单层 Scaffold 架构）。
+  ///
+  /// - **AI 助手分支（index 1）**：标题 + [AiAssistantClearAction]——原 AI 页
+  ///   自带 `NebulaAppBar` 的 title/action 迁至此处（AI 页 shell 化为纯 body）；
+  /// - **其余分支**：抽屉入口 + 新建 CTA（原行为，抽屉入口全 tab 可用）。
+  NebulaAppBar _buildAppBar() {
+    final isAiTab = widget.navigationShell.currentIndex == 1;
+    return NebulaAppBar(
+      // 菜单按钮 + 未读红点独立 ConsumerWidget，红点变化只重建按钮本身。
+      leading: const _DrawerMenuButton(),
+      title: isAiTab ? const Text('Nebula 助手') : null,
+      actions: isAiTab
+          ? const [AiAssistantClearAction()]
+          : [NebulaPrimaryCta(onTap: _showCreateSheet)],
+    );
   }
 
   void _showCreateSheet() {
