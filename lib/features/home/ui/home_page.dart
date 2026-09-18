@@ -11,7 +11,9 @@ import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
 import 'package:nebula_flutter/core/widgets/nebula_sheet.dart';
 import 'package:nebula_flutter/core/widgets/network_banner.dart';
 import 'package:nebula_flutter/router/root_back_handler.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_center_tab_button.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_clear_action.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_persona_action.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/features/contact/ui/contacts_drawer.dart';
 
@@ -73,6 +75,15 @@ class _HomePageState extends ConsumerState<HomePage> {
         bottomNavigationBar: NebulaNavigationBar(
           currentIndex: widget.navigationShell.currentIndex,
           onDestinationSelected: _onTabChanged,
+          // 中间槽浮起圆钮（AI 助手）：品牌渐变 + 光晕 + 当前人格 emoji，
+          // 单击切 tab、长按切角色；与两侧 pill tab 形成突出化对比。
+          centerItem: AiAssistantCenterTabButton(
+            selected: widget.navigationShell.currentIndex == 1,
+            onTap: () => _onTabChanged(1),
+          ),
+          // 轻微上浮形成「浮起」层次；如需更强凸出（notch 效果）可调大，
+          // 但需同步给列表底部加 inset 以免遮挡内容。
+          centerLift: 6,
           destinations: const [
             // 暗色极光主场：tab 选中态用 aurora gradient pill + 主色 glow，
             // 与 chat_input_bar 发送按钮、_HomeCreateCta 视觉同源（NebulaTabPill）。
@@ -136,7 +147,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       leading: const _DrawerMenuButton(),
       title: isAiTab ? const Text('Nebula 助手') : null,
       actions: isAiTab
-          ? const [AiAssistantClearAction()]
+          ? const [AiAssistantPersonaAction(), AiAssistantClearAction()]
           : [NebulaPrimaryCta(onTap: _showCreateSheet)],
     );
   }

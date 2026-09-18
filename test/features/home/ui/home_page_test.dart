@@ -9,6 +9,7 @@ import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_center_tab_button.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/features/home/ui/home_page.dart';
 
@@ -131,8 +132,12 @@ void main() {
     expect(find.text('CONV_BRANCH_STUB'), findsOneWidget);
     expect(find.text('AI_BRANCH_STUB'), findsNothing);
 
-    // 点击 AI 助手 tab → goBranch(1)，切到中间分支
-    await tester.tap(find.text('AI 助手'));
+    // 中间槽为 AI 浮起圆钮（突出化样式），label 仍保留在圆钮下方
+    expect(find.byType(AiAssistantCenterTabButton), findsOneWidget,
+        reason: '底部导航中间槽应为 AI 助手浮起圆钮');
+
+    // 点击中心圆钮 → goBranch(1)，切到中间分支
+    await tester.tap(find.byType(AiAssistantCenterTabButton));
     await tester.pumpAndSettle();
 
     expect(find.text('AI_BRANCH_STUB'), findsOneWidget,

@@ -434,9 +434,9 @@ void main() {
     });
 
     test('suggestedQuestionsFor 未知角色回退到 default', () async {
-      final result = notifier.suggestedQuestionsFor('不存在的角色');
+      final result = AIAssistantNotifier.suggestedQuestionsFor('不存在的角色');
       expect(result, isNotEmpty);
-      expect(result, notifier.suggestedQuestionsFor('default'));
+      expect(result, AIAssistantNotifier.suggestedQuestionsFor('default'));
     });
   });
 

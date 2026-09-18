@@ -43,6 +43,8 @@ import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_sessi
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/repositories/assistant_session_repo.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/memory/in_session_memory_store.dart';
+import 'package:nebula_flutter/features/ai_assistant/providers/persona_provider.dart'
+    show currentPersonaProvider;
 import 'package:nebula_flutter/features/ai_assistant/data/services/assistant_service.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/assistant_model_loader.dart'
     show AssistantModelLoader, LlmReadyResult;
@@ -173,6 +175,16 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
     // 「setState during build」（实测：always cloud 必现）。ref.watch 建立真实依赖，
     // 首建发生在 build 帧内且无 watcher 竞态，listen 回调再 read 不再首建。
     ref.watch(localLlmResourceManagerProvider);
+
+    // 人格变更就地应用:AI 助手已是常驻底部 tab，notifier 常驻存活——
+    // switchPersona 只写 SP + invalidate currentPersonaProvider，本监听把新人格
+    // 就地写入 state，避免 invalidate notifier 触发 build() 重跑 + 历史重载
+    // （本地 DB 重读 / 恢复态闪烁）。notifier 未创建时无需处理，下次 build 会从
+    // SP 读取最新人格（原路径不变）。
+    ref.listen(currentPersonaProvider, (_, next) {
+      final persona = next.value;
+      if (persona != null) _applyPersonaInPlace(persona);
+    });
 
     // T11：审批桥接--经 globalNavigatorKeyProvider 弹 ApprovalDialog（仿
     // smart_reply_provider），使人格化聊天首调经 ApprovalManager 决策。
@@ -660,6 +672,67 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
       character: _currentPersona!,
     );
   }
+
+  /// 就地应用新人格（不重跑 [build]、不重载历史）。
+  ///
+  /// 由 `ref.listen(currentPersonaProvider)` 驱动（见 [build]）：角色面板
+  /// `switchPersona` 只写 SP + invalidate `currentPersonaProvider`，本方法把
+  /// 结果就地写入 state。语义与 [selectCharacter] 一致（保留会话与消息，
+  /// 仅换 character / 欢迎态文案），但**不**重读人格表、**不**写 SP——
+  /// 那是调用方（面板）的职责。
+  ///
+  /// 同 id 直接返回：`currentPersonaProvider` 失效或人格表刷新会重复派发，
+  /// 避免无谓重建。
+  void _applyPersonaInPlace(AssistantPersona persona) {
+    if (_currentPersona?.id == persona.id) return;
+    _currentPersona = persona;
+    state = applyPersonaToState(state, persona);
+  }
+
+  /// 就地把人格应用到 [state]（纯函数，覆盖各状态分支，便于单测）。
+  ///
+  /// - 有 character 的状态（Ready/Generating/Error）：换 character，**保留**
+  ///   sessionId 与 messages（会话跨角色共享）；
+  /// - 欢迎态：人物文案与推荐问题随人格更新（与 [selectCharacter] 同款）；
+  /// - 无 character 的状态（Restoring/ModelLoading）：原样返回，恢复完成后
+  ///   由后续流程读取 `_currentPersona`。
+  @visibleForTesting
+  static AiChatState applyPersonaToState(
+    AiChatState state,
+    AssistantPersona persona,
+  ) =>
+      switch (state) {
+        AiReady(:final sessionId, :final messages) => AiReady(
+            sessionId: sessionId,
+            messages: messages,
+            character: persona,
+          ),
+        AiGenerating(:final sessionId, :final messages) => AiGenerating(
+            sessionId: sessionId,
+            messages: messages,
+            character: persona,
+          ),
+        AiError(
+          :final sessionId,
+          :final messages,
+          :final errorMessage,
+          :final guide
+        ) =>
+          AiError(
+            sessionId: sessionId,
+            messages: messages,
+            errorMessage: errorMessage,
+            character: persona,
+            guide: guide,
+          ),
+        AiWelcome(:final sessionId) => AiWelcome(
+            sessionId: sessionId,
+            characterName: persona.name,
+            characterEmoji: persona.avatarEmoji,
+            suggestedQuestions: suggestedQuestionsFor(persona.name),
+          ),
+        _ => state,
+      };
 
   /// 切换当前人格（持久化到 SP）。
   Future<void> selectCharacter(String personaId) async {
@@ -1215,7 +1288,10 @@ class AIAssistantNotifier extends Notifier<AiChatState> {
   // --- 工具方法（保留） ---
 
   /// 根据角色名返回推荐问题。
-  List<String> suggestedQuestionsFor(String characterName) {
+  ///
+  /// 纯函数（只读 [_suggestedQuestions] 常量表）——static 以便被
+  /// [applyPersonaToState] 等静态工具复用。
+  static List<String> suggestedQuestionsFor(String characterName) {
     return _suggestedQuestions[characterName] ?? _suggestedQuestions['default']!;
   }
 

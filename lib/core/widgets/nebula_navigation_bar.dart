@@ -27,23 +27,80 @@ class NebulaNavigationBar extends StatelessWidget {
   /// 目标项列表（透传至 [NavigationBar.destinations]）。
   final List<NavigationDestination> destinations;
 
+  /// 中间槽的浮起内容（可选）。
+  ///
+  /// 提供时组件会把 [destinations] 中 [centerIndex] 项的图标替换为
+  /// 透明占位（仅占位保等宽），并在该槽上方叠加 [centerItem]——
+  /// 由调用方（feature 侧）提供带品牌样式的按钮，core 不感知业务。
+  final Widget? centerItem;
+
+  /// 中间槽索引（默认 1，即 3 槽布局的中间位）。
+  final int centerIndex;
+
+  /// [centerItem] 相对栏顶的上浮距离（0 = 完全落在栏内）。
+  final double centerLift;
+
   const NebulaNavigationBar({
     super.key,
     required this.currentIndex,
     required this.onDestinationSelected,
     required this.destinations,
+    this.centerItem,
+    this.centerIndex = 1,
+    this.centerLift = 0,
   });
 
   @override
   Widget build(BuildContext context) {
-    // 选中项的 `selectedIcon` 由调用方传 [NebulaTabPill] 实现 aurora pill；
-    // 本组件只负责包装 NavigationBar 并透明透传三个 dumb 参数。
-    return NavigationBar(
-      selectedIndex: currentIndex,
-      onDestinationSelected: onDestinationSelected,
-      destinations: destinations,
+    final center = centerItem;
+    // 无浮起项：保持原行为（直接透传）。
+    if (center == null) {
+      return NavigationBar(
+        selectedIndex: currentIndex,
+        onDestinationSelected: onDestinationSelected,
+        destinations: destinations,
+      );
+    }
+
+    // 中间槽替换为透明占位：仅隐藏 icon（等宽槽位保留），**保留 label**——
+    // 浮起圆钮落在图标槽、label 仍显示在圆钮下方，可发现性更好。
+    final slots = <NavigationDestination>[
+      for (var i = 0; i < destinations.length; i++)
+        if (i == centerIndex)
+          NavigationDestination(
+            icon: const SizedBox.shrink(),
+            selectedIcon: const SizedBox.shrink(),
+            label: destinations[i].label,
+            tooltip: destinations[i].tooltip,
+          )
+        else
+          destinations[i],
+    ];
+
+    return Stack(
+      // 浮起项允许超出栏体上边界（不裁剪）。
+      clipBehavior: Clip.none,
+      children: [
+        NavigationBar(
+          selectedIndex: currentIndex,
+          onDestinationSelected: onDestinationSelected,
+          destinations: slots,
+        ),
+        // 圆钮对齐 M3 图标槽（而非栏中心），避免遮挡下方 label；
+        // centerLift 让圆钮进一步上浮出栏体形成「浮起」层次。
+        Positioned(
+          left: 0,
+          right: 0,
+          top: _iconSlotTop - centerLift,
+          child: Center(child: center),
+        ),
+      ],
     );
   }
+
+  /// 图标槽顶部偏移（M3 [NavigationBar] 高 80、图标指示器区 12..44，
+  /// 约 52dp 的中心圆钮居中对齐图标区时的顶部位置）。
+  static const double _iconSlotTop = 2;
 }
 
 /// 暗色极光主场 tab 选中态 pill — aurora 渐变 + 主色 glow（D-13-03 抽取源）。

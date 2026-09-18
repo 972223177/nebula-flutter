@@ -15,17 +15,20 @@ import 'package:nebula_flutter/features/ai_assistant/providers/persona_provider.
 import 'package:nebula_flutter/features/ai_assistant/ui/character_create_page.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/character_picker.dart';
 
-/// 切换人格（**独立于 [AIAssistantNotifier]**）：写 SP 持久化当前人格 id，
-/// 并失效相关 provider。与 local 模型加载无关——切换人格不触发模型重载。
+/// 切换人格：写 SP 持久化当前人格 id，并失效 [currentPersonaProvider]。
+/// 与 local 模型加载无关——切换人格不触发模型重载。
 ///
-/// 会话列表 AI 助手条目（tile）与 AI 助手页共用此入口；调用时
-/// [aiAssistantNotifierProvider] 通常已 dispose（页面不在栈），invalidate 仅
-/// 确保「若 notifier 意外存活」下次进入页面时重建并读取新人格，无副作用。
+/// **不 invalidate [aiAssistantNotifierProvider]**：AI 助手已是常驻底部 tab，
+/// notifier 常驻存活——`AIAssistantNotifier` 内部 `ref.listen(
+/// currentPersonaProvider)` 会把新人格**就地**写入 state（保留会话与消息，
+/// 不重跑 build、不重载历史）。若 notifier 尚未创建（如从会话列表入口进入
+/// 面板），下次 build 从 SP 读取最新人格，行为与旧实现一致。
+///
+/// 中心圆钮长按 / AI 页 AppBar 人格按钮共用本入口。
 Future<void> switchPersona(WidgetRef ref, String personaId) async {
   final prefs = ref.read(sharedPreferencesProvider);
   await prefs.setString('ai_assistant_current_persona', personaId);
   ref.invalidate(currentPersonaProvider);
-  ref.invalidate(aiAssistantNotifierProvider);
 }
 
 /// 角色选择面板（选择 + 创建 + 编辑 + 删除），会话列表 tile 与 AI 助手页共用。
