@@ -223,8 +223,8 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
   ///   `unread_count = unread_count + delta` 原子累加(并发 push 不丢更新);
   ///   `name` 为 null 时保留 DB 原值(COALESCE);
   /// - [unreadDelta] > 0 时 `last_updated_at` 取 `serverClock.nowMs()`
-  ///   (与原 [incrementUnread] 语义一致——未读 bump 让会话以"到达时刻"
-  ///   排序),否则用 `model.lastUpdatedAt`(消息 serverTs)。
+  ///   (沿用旧 push 路径 incrementUnread 的语义——未读 bump 让会话以
+  ///   "到达时刻"排序),否则用 `model.lastUpdatedAt`(消息 serverTs)。
   ///
   /// [model] 的 `unreadCount` 字段被忽略——未读完全由 [unreadDelta] 接管,
   /// 与"upsert 覆盖 unreadCount"的历史 bug 隔离。

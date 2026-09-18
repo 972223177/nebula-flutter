@@ -16,7 +16,7 @@ import 'package:nebula_flutter/core/widgets/refresh_button.dart';
 ///   [AlwaysScrollableScrollPhysics] 的 [SingleChildScrollView]，确保
 ///   空列表状态下仍可下拉刷新。
 /// - 桌面端（鼠标无法 overscroll 触发下拉）若 [onRefresh] 且 [showDesktopButton]，
-///   右下角叠加一个半透明刷新按钮，保留原 [AppRefreshIndicator] 的交互兜底。
+///   右下角叠加一个半透明刷新按钮（[RefreshButton]），保留桌面端刷新兜底。
 /// - 子组件自行管理 [ScrollController]（如 `reverse: true` 的聊天列表滚底）。
 ///
 /// 用法：

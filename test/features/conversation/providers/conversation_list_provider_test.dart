@@ -377,7 +377,7 @@ void main() {
 
       final conv = await db.conversationsDao.findById('c1');
       expect(conv!.unreadCount, equals(10),
-          reason: '原子 incrementUnread 不应在并发下丢更新');
+          reason: '单条原子 UPSERT 的冲突累加不应在并发下丢更新');
     });
 
     test('单条 push 应只触发一次 conversations Stream 重发 (缺陷 C-1)', () async {
