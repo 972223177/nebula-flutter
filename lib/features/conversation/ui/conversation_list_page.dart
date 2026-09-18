@@ -11,15 +11,16 @@ import 'package:nebula_flutter/core/widgets/entrance.dart';
 import 'package:nebula_flutter/core/widgets/nebula_refreshable.dart';
 import 'package:nebula_flutter/core/widgets/shimmer_list.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
-import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_entry_item.dart';
 import 'package:nebula_flutter/features/conversation/ui/conversation_tile.dart';
 
 /// 会话列表页（纯 UI）。
 ///
-/// 软分组（plan 极光主题 C）：AI 助手虚拟条目 + 所有会话 tile 由
-/// [NebulaGroup] 软分组容器包裹（固定底色 + 圆角归属），替代原
-/// [ListView.separated] + [NebulaDivider] 硬分割线，消除"满屏极光分割线"
-/// 视觉割裂。
+/// 软分组（plan 极光主题 C）：所有会话 tile 由 [NebulaGroup] 软分组容器
+/// 包裹（固定底色 + 圆角归属），替代原 [ListView.separated] + [NebulaDivider]
+/// 硬分割线，消除"满屏极光分割线"视觉割裂。
+///
+/// AI 助手入口已迁至底部导航中间 tab（[HomePage] 的中心浮起圆钮），本页
+/// 只渲染真实会话；零会话时呈现「暂无会话」空态（`emptyBuilder`）。
 class ConversationListPage extends ConsumerWidget {
   const ConversationListPage({super.key});
 
@@ -71,39 +72,27 @@ class ConversationListPage extends ConsumerWidget {
           child: SlidableAutoCloseBehavior(
             child: ListView.builder(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-              itemCount: ids.length + 1, // +1: AI 助手虚拟条目
+              // 注：AI 助手已迁至底部导航中间 tab（本页不再有虚拟条目）；
+              // 零会话时由 emptyBuilder 呈现「暂无会话」空态。
+              itemCount: ids.length,
                 itemBuilder: (context, index) {
                   final delay = AppMotion.staggerDelay(index.clamp(0, 15));
-                  // 机器人助手永久第 1 条（index=0），与会话 tile 共组软分组：
-                  // AI 助手为组首（顶部圆角），最后一个会话为组尾（底部圆角）。
-                  final totalItems = ids.length + 1;
                   final isFirst = index == 0;
-                  final isLast = index == totalItems - 1;
-                  final child = index == 0
-                      ? Entrance(
-                          key: const ValueKey('ai_assistant_entry'),
-                          delay: delay,
-                          slideBegin: const Offset(0, 0.25),
-                          child: AiAssistantEntryItem(
-                            isFirstInGroup: true,
-                            isLastInGroup: totalItems == 1,
-                          ),
-                        ) as Widget
-                      : Entrance(
-                          key: ValueKey(ids[index - 1]),
-                          delay: delay,
-                          slideBegin: const Offset(0, 0.25),
-                          child: _LiveConversationTile(
-                            conversationId: ids[index - 1],
-                            isFirstInGroup: isFirst,
-                            isLastInGroup: isLast,
-                            onTap: () => context.push(
-                              '${RoutePaths.conversations}/${ids[index - 1]}',
-                            ),
-                            onDelete: () =>
-                                vm.deleteConversation(ids[index - 1]),
-                          ),
-                        );
+                  final isLast = index == ids.length - 1;
+                  final child = Entrance(
+                    key: ValueKey(ids[index]),
+                    delay: delay,
+                    slideBegin: const Offset(0, 0.25),
+                    child: _LiveConversationTile(
+                      conversationId: ids[index],
+                      isFirstInGroup: isFirst,
+                      isLastInGroup: isLast,
+                      onTap: () => context.push(
+                        '${RoutePaths.conversations}/${ids[index]}',
+                      ),
+                      onDelete: () => vm.deleteConversation(ids[index]),
+                    ),
+                  );
                   return Container(
                     margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
                     child: child,

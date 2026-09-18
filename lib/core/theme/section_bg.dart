@@ -10,8 +10,8 @@ import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 ///
 /// **light 下**：保持 `surfaceContainerLow @ surfaceScrim` 不变。
 ///
-/// 6 处调用（conversation_tile / ai_assistant_entry_tile / friend_request_page /
-/// add_friend_page / user_search_delegate / settings_page 三 section）已统一。
+/// 5 处调用（conversation_tile / friend_request_page / add_friend_page /
+/// user_search_delegate / settings_page 三 section）已统一。
 Color sectionBg(BuildContext context) {
   final theme = Theme.of(context);
   final scheme = theme.colorScheme;

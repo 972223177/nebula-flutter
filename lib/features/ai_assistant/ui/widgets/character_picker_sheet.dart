@@ -31,7 +31,10 @@ Future<void> switchPersona(WidgetRef ref, String personaId) async {
   ref.invalidate(currentPersonaProvider);
 }
 
-/// 角色选择面板（选择 + 创建 + 编辑 + 删除），会话列表 tile 与 AI 助手页共用。
+/// 角色选择面板（选择 + 创建 + 编辑 + 删除）。
+///
+/// 两个入口共用：底部导航中心圆钮长按（`AiAssistantCenterTabButton`）与
+/// AI 页 AppBar 人格按钮（`AiAssistantPersonaAction`）。
 ///
 /// 与旧页面内 [_showCharacterPicker] 等价，但切人格改为 [switchPersona]
 /// （写 SP + invalidate，不依赖 notifier），从根上避免「切人格时 notifier 已

@@ -43,7 +43,7 @@ class AiAssistantCenterTabButton extends ConsumerWidget {
     final aurora = isDark ? theme.extension<AuroraColors>() : null;
 
     final persona = ref.watch(currentPersonaProvider).value;
-    // 空 emoji 兜底（与 AiAssistantEntryItem 同款防御：存量人格可能 avatarEmoji=''）。
+    // 空 emoji 兜底（存量人格可能 avatarEmoji=''，与 AI 页/AppBar 入口同款防御）。
     final emoji = (persona?.avatarEmoji.isNotEmpty ?? false)
         ? persona!.avatarEmoji
         : '🤖';

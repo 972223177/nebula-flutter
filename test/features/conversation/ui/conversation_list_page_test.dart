@@ -9,7 +9,6 @@ import 'package:nebula_flutter/core/widgets/nebula_divider.dart';
 import 'package:nebula_flutter/core/models/conversation_model.dart';
 import 'package:nebula_flutter/features/conversation/providers/conversation_list_provider.dart';
 import 'package:nebula_flutter/features/conversation/ui/conversation_list_page.dart';
-import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 
 ConversationModel _conv({String id = 'c1', String name = '测试会话'}) =>
     ConversationModel(conversationId: id, userId: 1, name: name);
@@ -23,6 +22,12 @@ class _FakeListNotifier extends ConversationListNotifier {
       _conv(id: 'c3', name: '会话 3'),
     ],
   );
+}
+
+/// 零会话（新账号注册进入）——AI 助手已迁至底部导航 tab，本页应显示空态。
+class _EmptyListNotifier extends ConversationListNotifier {
+  @override
+  ConversationListState build() => const ConvListLoaded(conversations: []);
 }
 
 void main() {
@@ -39,9 +44,6 @@ void main() {
       ProviderScope(
         overrides: [
           conversationListProvider.overrideWith(() => _FakeListNotifier()),
-          // 隔离 AiAssistantEntryItem 对 aiChatAvailableProvider 的 watch
-          // 依赖（其底层用 SharedPreferences，需要 AppInit 初始化）。
-          aiChatAvailableProvider.overrideWithValue(false),
         ],
         child: MaterialApp(
           theme: AppTheme.dark,
@@ -74,7 +76,6 @@ void main() {
       ProviderScope(
         overrides: [
           conversationListProvider.overrideWith(() => _FakeListNotifier()),
-          aiChatAvailableProvider.overrideWithValue(false),
         ],
         child: MaterialApp(
           theme: AppTheme.dark,
@@ -99,7 +100,6 @@ void main() {
       ProviderScope(
         overrides: [
           conversationListProvider.overrideWith(() => _FakeListNotifier()),
-          aiChatAvailableProvider.overrideWithValue(false),
         ],
         child: MaterialApp(
           theme: AppTheme.dark,
@@ -120,5 +120,31 @@ void main() {
       findsNothing,
       reason: 'plan 极光主题 C：列表 tile 之间用 groupColor 软分组替代 NebulaDivider',
     );
+  });
+
+  // ── 零会话（AI 助手已迁至底部导航 tab，本页只渲染真实会话）──
+  testWidgets('零会话应显示「暂无会话」空态，且不再有 AI 助手虚拟条目', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          conversationListProvider.overrideWith(() => _EmptyListNotifier()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const SizedBox(
+            height: 600,
+            child: ConversationListPage(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    expect(find.text('暂无会话'), findsOneWidget,
+        reason: '零会话应呈现空态（AI 入口在导航栏，不占列表）');
+    expect(find.byType(Slidable), findsNothing,
+        reason: '空态无会话 tile,不应出现左滑删除');
   });
 }
