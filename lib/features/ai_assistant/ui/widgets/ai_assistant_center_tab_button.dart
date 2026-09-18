@@ -8,30 +8,25 @@ import 'package:nebula_flutter/features/ai_assistant/providers/persona_provider.
     show currentPersonaProvider;
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/character_picker_sheet.dart';
 
-/// 底部导航中间槽的 AI 助手浮起圆钮（突出化样式，区别于两侧 tab）。
+/// 底部导航中间槽的 AI 助手入口浮起圆钮（突出化样式，区别于两侧 tab）。
 ///
 /// 交互：
-/// - **单击** → [onTap]（调用方 `goBranch(1)` 切到 AI 助手 tab）；
-/// - **长按** → 打开角色选择面板（[showCharacterPickerSheet]）——与
-///   「点 AI 助手条目头像切角色」等价的快捷入口；显式入口另在 AI 页 AppBar
-///   （`AiAssistantPersonaAction`），避免长按手势不可发现。
+/// - **单击** → [onTap]（调用方 push AI 助手二级页面，全屏遮盖底部导航）；
+/// - **长按** → 打开角色选择面板（[showCharacterPickerSheet]）；显式入口另在
+///   AI 页 AppBar（`AiAssistantPersonaAction`），避免长按手势不可发现。
+///
+/// 形态说明：入口本身**不承载选中态**（二级页面 push 后本圆钮被遮盖），
+/// 故无 `selected` 视觉分支——底部 `currentIndex` 也不会落在中间槽。
 ///
 /// 视觉：圆钮内容 = 当前人格 emoji（[currentPersonaProvider]），头像即角色；
 /// 渐变/光晕遵循极光派生铁律——暗色取 [AuroraColors.auroraGradient] + glow，
 /// light 模式回落 M3 主色实色渐变（不写死 hex）。
 class AiAssistantCenterTabButton extends ConsumerWidget {
-  /// 选中态（加强光晕 + 描边）。
-  ///
-  /// 当前形态为二级页面入口（push 全屏后本入口被遮盖），恒为 `false`；
-  /// 保留参数以支持将来若回归「常驻 tab」形态时的选中态视觉。
-  final bool selected;
-
   /// 单击回调（打开 AI 助手二级页面）。
   final VoidCallback onTap;
 
   const AiAssistantCenterTabButton({
     super.key,
-    this.selected = false,
     required this.onTap,
   });
 
@@ -55,11 +50,9 @@ class AiAssistantCenterTabButton extends ConsumerWidget {
     final gradient = aurora?.auroraGradient ??
         LinearGradient(colors: <Color>[scheme.primary, scheme.primary]);
     final glowColor = aurora?.aurora ?? scheme.primary;
-    final ringColor = aurora?.onDeep ?? scheme.onPrimary;
 
     return Semantics(
       button: true,
-      selected: selected,
       label: 'AI 助手',
       child: GestureDetector(
         onTap: onTap,
@@ -73,14 +66,7 @@ class AiAssistantCenterTabButton extends ConsumerWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: gradient,
-            border: selected
-                ? Border.all(color: ringColor.withValues(alpha: 0.9), width: 2)
-                : null,
-            boxShadow: AppElevation.glow(
-              glowColor,
-              opacity: selected ? 0.55 : 0.28,
-              blur: selected ? 20 : 12,
-            ),
+            boxShadow: AppElevation.glow(glowColor, opacity: 0.28, blur: 12),
           ),
           child: Text(emoji, style: const TextStyle(fontSize: 24)),
         ),

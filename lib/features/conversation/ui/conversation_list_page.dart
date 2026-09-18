@@ -72,7 +72,7 @@ class ConversationListPage extends ConsumerWidget {
           child: SlidableAutoCloseBehavior(
             child: ListView.builder(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-              // 注：AI 助手已迁至底部导航中间 tab（本页不再有虚拟条目）；
+              // 注：AI 助手入口在底部导航中间槽（push 二级页面，本页不再有虚拟条目）；
               // 零会话时由 emptyBuilder 呈现「暂无会话」空态。
               itemCount: ids.length,
                 itemBuilder: (context, index) {

@@ -55,8 +55,8 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _stateSub = ref.listenManual(aiAssistantNotifierProvider, (prev, next) {
-        // 清空聊天记录后重置入场动画记录（原页面内 _confirmClear 的副作用，
-        // 清空入口迁至 HomePage AppBar 后由状态变化兜住）。
+        // 清空聊天记录后重置入场动画记录（本页 AppBar 的清空入口不直接
+        // 触达动画状态，由「消息清空」这一状态变化兜住）。
         if (_messagesOf(next).isEmpty) _enteredMessageIds.clear();
         // 生成结束震动反馈（二级页面形态下页面存在即前台，直接反馈）。
         if (!mounted) return;

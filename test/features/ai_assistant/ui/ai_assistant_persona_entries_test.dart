@@ -62,7 +62,7 @@ void main() {
     testWidgets('应展示当前人格 emoji', (tester) async {
       await _pumpEntry(
         tester,
-        AiAssistantCenterTabButton(selected: false, onTap: () {}),
+        AiAssistantCenterTabButton(onTap: () {}),
       );
 
       expect(find.text('✨'), findsOneWidget);
@@ -71,18 +71,18 @@ void main() {
     testWidgets('人格 emoji 为空应回落 🤖（存量人格防御）', (tester) async {
       await _pumpEntry(
         tester,
-        AiAssistantCenterTabButton(selected: false, onTap: () {}),
+        AiAssistantCenterTabButton(onTap: () {}),
         persona: _emptyEmojiPersona,
       );
 
       expect(find.text('🤖'), findsOneWidget);
     });
 
-    testWidgets('单击应触发 onTap（切 tab）', (tester) async {
+    testWidgets('单击应触发 onTap（打开二级页面）', (tester) async {
       var taps = 0;
       await _pumpEntry(
         tester,
-        AiAssistantCenterTabButton(selected: false, onTap: () => taps++),
+        AiAssistantCenterTabButton(onTap: () => taps++),
       );
 
       await tester.tap(find.byType(AiAssistantCenterTabButton));
@@ -94,7 +94,7 @@ void main() {
     testWidgets('长按应打开角色选择面板', (tester) async {
       await _pumpEntry(
         tester,
-        AiAssistantCenterTabButton(selected: true, onTap: () {}),
+        AiAssistantCenterTabButton(onTap: () {}),
       );
 
       await tester.longPress(find.byType(AiAssistantCenterTabButton));

@@ -6,9 +6,6 @@ import 'package:go_router/go_router.dart';
 
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 
-import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
-import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
-import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_center_tab_button.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/features/home/ui/home_page.dart';
@@ -19,29 +16,6 @@ class _FakeContactNotifier extends ContactNotifier {
   ContactState build() => const ContactLoaded(friends: [], groupedFriends: {});
 }
 
-/// 仅用于测试：AI 助手 tab 的 AppBar action 会读该 provider，
-/// 用空消息的 AiReady 避免真实 notifier 走 DB / 模型初始化。
-class _FakeAiNotifier extends AIAssistantNotifier {
-  @override
-  AiChatState build() => const AiReady(
-        sessionId: 's1',
-        messages: [],
-        character: AssistantPersona(
-          id: 'builtin_default',
-          userId: '0',
-          name: '默认',
-          avatarEmoji: '🤖',
-          createdAt: 0,
-        ),
-      );
-}
-
-/// 用真实 [HomePage] 搭一个最小 GoRouter：StatefulShellRoute 自动提供
-/// [StatefulNavigationShell]，branch 页用可辨识 stub 文本（空 widget 无法
-/// 断言分支切换），避免引入额外 Scaffold。
-///
-/// AI 助手为**二级页面**（顶层路由，由底部中心入口 push），故以顶层
-/// stub 路由 `/ai-assistant` 呈现，用于断言「入口点击 → 打开二级页面」。
 GoRouter _buildRouter() => GoRouter(
       initialLocation: '/conversations',
       routes: [
@@ -114,7 +88,6 @@ void main() {
       ProviderScope(
         overrides: [
           contactNotifierProvider.overrideWith(() => _FakeContactNotifier()),
-          aiAssistantNotifierProvider.overrideWith(() => _FakeAiNotifier()),
         ],
         child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
       ),
@@ -158,7 +131,6 @@ void main() {
       ProviderScope(
         overrides: [
           contactNotifierProvider.overrideWith(() => _FakeContactNotifier()),
-          aiAssistantNotifierProvider.overrideWith(() => _FakeAiNotifier()),
         ],
         child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
       ),

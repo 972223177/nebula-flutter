@@ -187,7 +187,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         ],
       ),
       // ── 顶层全屏路由（遮盖底部 Tab） ──
-      // 顶层全屏路由统一走 [_platformPage]：iOS/macOS 用 CupertinoPage（自带边缘/
+      // 顶层全屏路由统一走 [platformPage]：iOS/macOS 用 CupertinoPage（自带边缘/
       // 触控板滑动返回手势 + Cupertino 动画），Android 保持 MaterialPage（主题
       // PredictiveSlide 动画 + 系统预测返回，由 PopScope/root_back_handler 接线），
       // Win/Linux 走 MaterialPage（主题 FadeThrough，桌面无标准返回手势）。

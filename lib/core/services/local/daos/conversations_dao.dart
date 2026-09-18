@@ -35,9 +35,13 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
   /// 写入或更新(PK 冲突覆盖)
   ///
   /// [preserveUnreadCount] 默认 false:会写入 model.unreadCount(覆盖数据库原值)。
-  /// push 路径设 true:用 `updateMetadata` 等价语义,只更新元数据不覆盖 unreadCount。
-  /// (必须用 updateMetadata 才能保留 unreadCount,因为 Drift 的 `insertOnConflictUpdate`
+  /// 需要在**不覆盖未读**的前提下改元数据时设 true(如群组 push 的补名:
+  /// `handleGroupCreated` / `handleGroupInvited`)——走 [updateMetadata] 等价语义。
+  /// (必须走 UPDATE 才能保留 unreadCount,因为 Drift 的 `insertOnConflictUpdate`
   /// 走 INSERT OR REPLACE 语义,所有字段都会被覆盖。)
+  ///
+  /// **push 消息到达请用 [upsertForPush]**:它额外承担未读原子累加,并把
+  /// "创建/元数据/未读"收敛为单条 UPSERT(见其文档)。
   ///
   /// **实现说明**:Drift 的 `insertOnConflictUpdate` + `Companion` 的字段语义是
   /// "Value(x) 写入 / Value.absent() 保留原值",而我们用 `Value(m.unreadCount)`
@@ -46,8 +50,8 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
   Future<void> upsert(ConversationModel model, {bool preserveUnreadCount = false}) {
     if (preserveUnreadCount) {
       // 仅更新元数据,不读 unreadCount,完全不影响未读计数。
-      // 若会话不存在(无 row),updateMetadata 影响 0 行 → 后续 incrementUnread
-      // 也 no-op,需要兜底"会话创建"在调用方处理。
+      // 注意:会话不存在时 updateMetadata 影响 0 行(no-op),调用方需自行
+      // 处理"会话创建"——push 路径用 upsertForPush 已内建 INSERT 分支。
       return updateMetadata(
         conversationId: model.conversationId,
         lastMessagePreview: model.lastMessagePreview,
@@ -94,33 +98,6 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
     return (update(conversations)
           ..where((c) => c.conversationId.equals(conversationId)))
         .write(const ConversationsCompanion(unreadCount: Value(0)));
-  }
-
-  Future<int> incrementUnread(
-    String conversationId, {
-    int delta = 1,
-  }) {
-    final now = serverClock.nowMs();
-    return customUpdate(
-      'UPDATE conversations '
-      'SET unread_count = unread_count + ?1, last_updated_at = ?2 '
-      'WHERE conversation_id = ?3',
-      variables: [
-        Variable.withInt(delta),
-        Variable.withInt(now),
-        Variable.withString(conversationId),
-      ],
-      updates: {conversations},
-    );
-  }
-
-  Future<int> resetUnread(String conversationId) {
-    return customUpdate(
-      'UPDATE conversations SET unread_count = 0 '
-      'WHERE conversation_id = ?',
-      variables: [Variable.withString(conversationId)],
-      updates: {conversations},
-    );
   }
 
   // ── 元数据增量更新 ──
@@ -178,15 +155,16 @@ class ConversationsDao extends DatabaseAccessor<AppDatabase>
   /// 仅更新会话的展示元数据(lastMessagePreview / lastMessageTs /
   /// lastUpdatedAt / name),**不动** unreadCount。
   ///
-  /// 关键设计:`upsert` 会用传入的 unreadCount 覆盖数据库原值,而 push
-  /// 路径上的"未读"应由 [incrementUnread]/[resetUnread] 原子维护,与
-  /// 元数据写入是两条独立链路。混在一起会出现"upsert 写入 0 → 覆盖
-  /// 之前 incrementUnread 累加的值"的 bug。
+  /// 关键设计:`upsert` 会用传入的 unreadCount 覆盖数据库原值,而未读的
+  /// 维护必须原子(`+delta`),与元数据写入是两条独立链路——混在一起会
+  /// 出现"upsert 写入 0 → 覆盖已累加未读"的 bug。
   ///
-  /// 若会话不存在,本方法**不会**创建新行(无副作用),调用方应
-  /// 在 push 路径中先用 `upsert(model with unreadCount=0)` 创建会话,
-  /// 再调本方法更新元数据 —— 但更简单的做法是:首次创建时用普通
-  /// [upsert],后续 push 都走本方法。
+  /// 若会话不存在,本方法**不会**创建新行(无副作用)。
+  ///
+  /// 相关方法选择:
+  /// - push 消息到达(需要成对维护元数据 + 未读)→ [upsertForPush];
+  /// - 仅补名/改元数据、未读交由别处维护 → 本方法,或
+  ///   `upsert(..., preserveUnreadCount: true)`(见 [upsert])。
   Future<int> updateMetadata({
     required String conversationId,
     required String? lastMessagePreview,

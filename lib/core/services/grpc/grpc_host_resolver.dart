@@ -6,6 +6,9 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 ///
 /// 回落优先级：custom host（SP / 设置页）→ 打包构建（非 debug）内置默认
 /// → 真机内置默认 → Android 模拟器 10.0.2.2 → localhost。
+///
+/// 任何平台都有可用回落（[builtinDefaultHost]），**不存在**「必须手工配置
+/// IP 才能连接」的门禁——`ip_config_page` 仅用于覆盖成自建开发机地址。
 class GrpcHostResolver {
   static const int _defaultPort = 9090;
 
@@ -43,17 +46,6 @@ class GrpcHostResolver {
   /// - `false`：模拟器
   /// - `null`：未检测（桌面端或检测超时）
   bool? isPhysicalDevice;
-
-  /// 是否需要用户手动配置开发机 IP。
-  ///
-  /// 仅移动端且真机/检测超时、且未通过 SP/code 配置 IP 时返回 `true`。
-  /// 桌面端 _isMobile=false，直接跳过。
-  ///
-  /// **注意**：未配置时 [resolve] 会回落 [builtinDefaultHost]（内置默认
-  /// 服务器，见类顶部说明），连接可用不依赖本标志——本标志仅表示"用户尚未
-  /// 自定义地址"，不再作为"必须手工配置"的门禁。
-  bool get needsManualConfig =>
-      _isMobile && isPhysicalDevice != false && _customHost == null;
 
   /// 设置自定义 host，覆盖平台默认值。
   void setCustomHost(String host) {

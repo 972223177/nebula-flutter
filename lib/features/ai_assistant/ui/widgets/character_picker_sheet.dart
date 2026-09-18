@@ -36,7 +36,7 @@ Future<void> switchPersona(WidgetRef ref, String personaId) async {
 /// 两个入口共用：底部导航中心圆钮长按（`AiAssistantCenterTabButton`）与
 /// AI 页 AppBar 人格按钮（`AiAssistantPersonaAction`）。
 ///
-/// 与旧页面内 [_showCharacterPicker] 等价，但切人格改为 [switchPersona]
+/// 切人格统一走 [switchPersona]（就地换角色，不重载历史会话）
 /// （写 SP + invalidate，不依赖 notifier），从根上避免「切人格时 notifier 已
 /// dispose 却仍用旧 ref」的 provider disposed 报错。
 ///
