@@ -89,4 +89,42 @@ void main() {
       expect(resolver.resolve(), equals('192.168.1.5:8888'));
     });
   });
+
+  // ── 打包构建（profile/release）全平台内置默认 ──
+  group('GrpcHostResolver 打包构建默认地址', () {
+    test('非 debug 构建 → 桌面端也使用内置默认地址', () {
+      // 测试宿主为 macOS 桌面：isDebugMode=false 即 profile/release 打包行为
+      final r = GrpcHostResolver(isDebugMode: false);
+
+      expect(
+        r.resolve(),
+        equals('${GrpcHostResolver.builtinDefaultHost}:9090'),
+        reason: 'macOS profile 包装机后不应回落 localhost',
+      );
+    });
+
+    test('非 debug 构建 + 移动真机 → 内置默认地址', () {
+      final r = GrpcHostResolver(isDebugMode: false)
+        ..markAsMobile()
+        ..isPhysicalDevice = true;
+
+      expect(
+        r.resolve(),
+        equals('${GrpcHostResolver.builtinDefaultHost}:9090'),
+      );
+    });
+
+    test('非 debug 构建下 custom host 仍最高优先', () {
+      final r = GrpcHostResolver(isDebugMode: false)
+        ..setCustomHost('10.0.0.9:1234');
+
+      expect(r.resolve(), equals('10.0.0.9:1234'));
+    });
+
+    test('debug 桌面 → 仍回落 localhost（本地开发不受影响）', () {
+      final r = GrpcHostResolver(isDebugMode: true);
+
+      expect(r.resolve(), equals('localhost:9090'));
+    });
+  });
 }
