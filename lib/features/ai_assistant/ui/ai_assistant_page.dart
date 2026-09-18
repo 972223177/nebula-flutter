@@ -9,11 +9,15 @@ import 'package:nebula_flutter/core/constants/route_paths.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/widgets/entrance.dart';
+import 'package:nebula_flutter/core/widgets/nebula_app_bar.dart';
+import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
 import 'package:nebula_flutter/core/widgets/top_notification.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/ai_chat_state.dart';
 import 'package:nebula_flutter/features/ai_assistant/data/models/assistant_session_model.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_notifier.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/ai_assistant_partial_text_provider.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_clear_action.dart';
+import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_persona_action.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_input_bar.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_message_bubble.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/model_ready_banner.dart';
@@ -54,9 +58,8 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
         // 清空聊天记录后重置入场动画记录（原页面内 _confirmClear 的副作用，
         // 清空入口迁至 HomePage AppBar 后由状态变化兜住）。
         if (_messagesOf(next).isEmpty) _enteredMessageIds.clear();
-        // 生成结束震动反馈：AI 助手为常驻 tab，用户可能在别的 tab 上——
-        // 非激活时不反馈（与「激活期消费」一致，避免莫名震动）。
-        if (!mounted || !TickerMode.valuesOf(context).enabled) return;
+        // 生成结束震动反馈（二级页面形态下页面存在即前台，直接反馈）。
+        if (!mounted) return;
         if (prev is AiGenerating && next is AiReady) {
           HapticFeedback.lightImpact();
         }
@@ -144,15 +147,6 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
 
   @override
   Widget build(BuildContext context) {
-    // 激活期消费（AI 助手现为常驻 tab）：
-    // GoRouter 对**非激活** shell 分支包裹 `Offstage + TickerMode(enabled:false)`
-    // （go_router 17.x route.dart），Offstage 只停 paint/hit-test/ticker，
-    // **不停 build**——若不拦截，流式生成期间用户在别的 tab 时本页仍会随每个
-    // chunk 重建（触发 Markdown 全量重解析）且执行不可见的滚动跟随。
-    // 故非激活时直接返回空，不 watch/listen 任何 AI provider。
-    // 切回本 tab 时 TickerMode 变化会经 InheritedWidget 依赖触发重建，一帧还原。
-    if (!TickerMode.valuesOf(context).enabled) return const SizedBox.shrink();
-
     // PERF-05：父级不再 watch 整个 AiChatState——拆成局部 Consumer 细粒度订阅。
     // 消息追加/状态切换只重建真正依赖它的子树（Body），AppBar / InputSection
     // 仅在其 select 派生值变化时才 rebuild，避免每次消息变化整页重建。
@@ -164,9 +158,24 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
       _followStreamingIfNeeded();
     });
 
-    // 页面只返回 body 内容：Scaffold / AppBar（标题 + 清空入口）由
-    // [HomePage] 按当前分支提供（AI 助手为 shell 中间 tab，单层 Scaffold）。
-    return Column(
+    // 二级页面（底部中间入口 push，全屏遮盖底部导航）：自带 Scaffold/AppBar，
+    // 每次进入重建页面——AI 依赖的 LLM 设置变更由 provider 依赖图感知
+    // （runtime/provider listen → 重建 AgentHub 等），页面重建保证订阅/UI 全新。
+    return NebulaScaffold(
+      resizeToAvoidBottomInset: true,
+      appBar: NebulaAppBar(
+        title: Text(
+          'Nebula 助手',
+          style: TextStyle(color: isDark ? auroraColors?.onDeep : null),
+        ),
+        actions: const [
+          // 角色切换（显式入口，与底部入口长按共用同一面板）。
+          AiAssistantPersonaAction(),
+          // 清空聊天记录（原 AI 页 AppBar action）。
+          AiAssistantClearAction(),
+        ],
+      ),
+      body: Column(
         children: [
           if (isDark && auroraColors != null)
             Container(
@@ -223,6 +232,7 @@ class _AiAssistantPageState extends ConsumerState<AiAssistantPage> {
             },
           ),
         ],
+      ),
     );
   }
 

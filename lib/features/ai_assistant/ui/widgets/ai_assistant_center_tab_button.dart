@@ -20,15 +20,18 @@ import 'package:nebula_flutter/features/ai_assistant/ui/widgets/character_picker
 /// 渐变/光晕遵循极光派生铁律——暗色取 [AuroraColors.auroraGradient] + glow，
 /// light 模式回落 M3 主色实色渐变（不写死 hex）。
 class AiAssistantCenterTabButton extends ConsumerWidget {
-  /// 当前是否处于 AI 助手 tab（选中态加强光晕 + 描边）。
+  /// 选中态（加强光晕 + 描边）。
+  ///
+  /// 当前形态为二级页面入口（push 全屏后本入口被遮盖），恒为 `false`；
+  /// 保留参数以支持将来若回归「常驻 tab」形态时的选中态视觉。
   final bool selected;
 
-  /// 单击回调（切 tab）。
+  /// 单击回调（打开 AI 助手二级页面）。
   final VoidCallback onTap;
 
   const AiAssistantCenterTabButton({
     super.key,
-    required this.selected,
+    this.selected = false,
     required this.onTap,
   });
 

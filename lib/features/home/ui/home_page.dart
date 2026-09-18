@@ -12,8 +12,6 @@ import 'package:nebula_flutter/core/widgets/nebula_sheet.dart';
 import 'package:nebula_flutter/core/widgets/network_banner.dart';
 import 'package:nebula_flutter/router/root_back_handler.dart';
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_center_tab_button.dart';
-import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_clear_action.dart';
-import 'package:nebula_flutter/features/ai_assistant/ui/widgets/ai_assistant_persona_action.dart';
 import 'package:nebula_flutter/features/contact/providers/contact_notifier.dart';
 import 'package:nebula_flutter/features/contact/ui/contacts_drawer.dart';
 
@@ -73,14 +71,13 @@ class _HomePageState extends ConsumerState<HomePage> {
         appBar: _buildAppBar(),
         body: NetworkBanner(child: widget.navigationShell),
         bottomNavigationBar: NebulaNavigationBar(
-          currentIndex: widget.navigationShell.currentIndex,
-          onDestinationSelected: _onTabChanged,
-          // 中间槽浮起圆钮（AI 助手）：品牌渐变 + 光晕 + 当前人格 emoji，
-          // 单击切 tab、长按切角色；与两侧 pill tab 形成突出化对比。
-          centerItem: AiAssistantCenterTabButton(
-            selected: widget.navigationShell.currentIndex == 1,
-            onTap: () => _onTabChanged(1),
-          ),
+          // 槽位映射：shell 分支 0(消息) → 槽 0；分支 1(我的) → 槽 2。
+          // 槽 1 是 AI 助手入口（非 shell 分支，未选中态）。
+          currentIndex: _navSlotForBranch(widget.navigationShell.currentIndex),
+          onDestinationSelected: _onDestinationSelected,
+          // 中间槽浮起圆钮（AI 助手入口）：品牌渐变 + 光晕 + 当前人格 emoji。
+          // 单击 push 二级页面、长按切角色（见 AiAssistantCenterTabButton）。
+          centerItem: AiAssistantCenterTabButton(onTap: _openAiAssistant),
           // 轻微上浮形成「浮起」层次；如需更强凸出（notch 效果）可调大，
           // 但需同步给列表底部加 inset 以免遮挡内容。
           centerLift: 6,
@@ -93,9 +90,8 @@ class _HomePageState extends ConsumerState<HomePage> {
               selectedIcon: NebulaTabPill(icon: Icons.chat_bubble),
               label: '消息',
             ),
-            // AI 助手（居中位）：聚光/星芒语义图标，与助手定位一致。
-            // 注：突出化的「中心凸起」样式在后续批次落地，本批次先保证
-            // 3 tab 结构与分支切换正确。
+            // AI 助手入口槽：icon 由 centerItem（浮起圆钮）承担，本槽仅占位
+            // 保等宽 + 保留 label（见 NebulaNavigationBar.centerItem 契约）。
             NavigationDestination(
               icon: Icon(Icons.auto_awesome_outlined),
               selectedIcon: NebulaTabPill(icon: Icons.auto_awesome),
@@ -131,24 +127,42 @@ class _HomePageState extends ConsumerState<HomePage> {
     handleRootBack(container);
   }
 
-  void _onTabChanged(int index) {
-    widget.navigationShell.goBranch(index);
+  /// shell 分支索引 → 底部槽位索引（槽 1 为 AI 助手入口，不参与分支映射）。
+  static int _navSlotForBranch(int branchIndex) => branchIndex == 1 ? 2 : 0;
+
+  /// 底部槽位点击 → 分支切换；中心槽（1）是二级页面入口，不切分支。
+  void _onDestinationSelected(int navSlot) {
+    if (navSlot == 1) {
+      _openAiAssistant();
+      return;
+    }
+    widget.navigationShell.goBranch(navSlot == 0 ? 0 : 1);
   }
 
-  /// 按当前分支定制 AppBar（单层 Scaffold 架构）。
+  /// 打开 AI 助手二级页面（push 全屏，遮盖底部导航）。
   ///
-  /// - **AI 助手分支（index 1）**：标题 + [AiAssistantClearAction]——原 AI 页
-  ///   自带 `NebulaAppBar` 的 title/action 迁至此处（AI 页 shell 化为纯 body）；
-  /// - **其余分支**：抽屉入口 + 新建 CTA（原行为，抽屉入口全 tab 可用）。
+  /// 二级页面形态（2026-09-18 决策）：AI 助手依赖 LLM 设置（runtime /
+  /// provider / 模型），每次进入重建页面即可拿到最新设置与全新订阅；
+  /// 设置变更的"实时感知"仍由 provider 依赖图承担（如
+  /// `activeLlmRuntimeProvider` listen → 重建 AgentHub），与导航形态无关。
+  /// 底部中间入口保留一键直达与长按切角色。
+  void _openAiAssistant() {
+    // 防重入：导航栏仅在二级页面关闭时可见，但同帧内连点可能重复 push。
+    if (GoRouterState.of(context).matchedLocation == RoutePaths.aiAssistant) {
+      return;
+    }
+    context.push(RoutePaths.aiAssistant);
+  }
+
+  /// 顶部 AppBar（单一形态）：抽屉入口 + 新建 CTA。
+  ///
+  /// AI 助手为二级页面（自带 `NebulaAppBar`，见 ai_assistant_page），
+  /// 不再由本页按分支定制。
   NebulaAppBar _buildAppBar() {
-    final isAiTab = widget.navigationShell.currentIndex == 1;
     return NebulaAppBar(
       // 菜单按钮 + 未读红点独立 ConsumerWidget，红点变化只重建按钮本身。
       leading: const _DrawerMenuButton(),
-      title: isAiTab ? const Text('Nebula 助手') : null,
-      actions: isAiTab
-          ? const [AiAssistantPersonaAction(), AiAssistantClearAction()]
-          : [NebulaPrimaryCta(onTap: _showCreateSheet)],
+      actions: [NebulaPrimaryCta(onTap: _showCreateSheet)],
     );
   }
 

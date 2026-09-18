@@ -39,6 +39,9 @@ class _FakeAiNotifier extends AIAssistantNotifier {
 /// 用真实 [HomePage] 搭一个最小 GoRouter：StatefulShellRoute 自动提供
 /// [StatefulNavigationShell]，branch 页用可辨识 stub 文本（空 widget 无法
 /// 断言分支切换），避免引入额外 Scaffold。
+///
+/// AI 助手为**二级页面**（顶层路由，由底部中心入口 push），故以顶层
+/// stub 路由 `/ai-assistant` 呈现，用于断言「入口点击 → 打开二级页面」。
 GoRouter _buildRouter() => GoRouter(
       initialLocation: '/conversations',
       routes: [
@@ -56,20 +59,16 @@ GoRouter _buildRouter() => GoRouter(
             StatefulShellBranch(
               routes: [
                 GoRoute(
-                  path: '/ai-assistant',
-                  builder: (_, _) => const Text('AI_BRANCH_STUB'),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
                   path: '/profile',
                   builder: (_, _) => const Text('PROFILE_BRANCH_STUB'),
                 ),
               ],
             ),
           ],
+        ),
+        GoRoute(
+          path: '/ai-assistant',
+          builder: (_, _) => const Text('AI_PAGE_STUB'),
         ),
       ],
     );
@@ -108,7 +107,7 @@ void main() {
     expect(find.text('联系人'), findsWidgets);
   });
 
-  testWidgets('底部导航应为 3 tab（消息 | AI 助手 | 我的），点击 AI 切到中间分支',
+  testWidgets('底部导航 3 槽（消息 | AI 助手 | 我的）：中心入口 push 二级页面',
       (tester) async {
     final router = _buildRouter();
     await tester.pumpWidget(
@@ -122,30 +121,61 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 结构：3 个 destination，AI 助手居中
+    // 结构：3 个 slot（消息 / AI 助手入口 / 我的），AI 居中
     expect(find.byType(NavigationDestination), findsNWidgets(3));
     expect(find.text('消息'), findsOneWidget);
     expect(find.text('AI 助手'), findsOneWidget);
     expect(find.text('我的'), findsOneWidget);
 
-    // 初始在消息分支（AI 分支 offstage）
+    // 初始在消息分支
     expect(find.text('CONV_BRANCH_STUB'), findsOneWidget);
-    expect(find.text('AI_BRANCH_STUB'), findsNothing);
+    expect(find.text('AI_PAGE_STUB'), findsNothing);
 
     // 中间槽为 AI 浮起圆钮（突出化样式），label 仍保留在圆钮下方
     expect(find.byType(AiAssistantCenterTabButton), findsOneWidget,
         reason: '底部导航中间槽应为 AI 助手浮起圆钮');
 
-    // 点击中心圆钮 → goBranch(1)，切到中间分支
+    // 点击中心圆钮 → push AI 助手二级页面（非切分支）
     await tester.tap(find.byType(AiAssistantCenterTabButton));
     await tester.pumpAndSettle();
 
-    expect(find.text('AI_BRANCH_STUB'), findsOneWidget,
-        reason: '点击 AI 助手应切换到中间分支');
+    expect(find.text('AI_PAGE_STUB'), findsOneWidget,
+        reason: '点击中心入口应打开 AI 助手二级页面');
     expect(find.text('CONV_BRANCH_STUB'), findsNothing,
-        reason: '原分支应 offstage');
-    // AI 分支 AppBar：标题来自 HomePage 按分支定制
-    expect(find.text('Nebula 助手'), findsOneWidget);
+        reason: '二级页面全屏遮盖，原分支不再可见');
+
+    // 二级页面返回 → 回到原分支（消息），壳层状态未被破坏
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('CONV_BRANCH_STUB'), findsOneWidget,
+        reason: '关闭二级页面应回到进入前的 tab');
+  });
+
+  testWidgets('槽位↔分支映射正确：我的 → 分支 1，返回后消息 → 分支 0',
+      (tester) async {
+    final router = _buildRouter();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          contactNotifierProvider.overrideWith(() => _FakeContactNotifier()),
+          aiAssistantNotifierProvider.overrideWith(() => _FakeAiNotifier()),
+        ],
+        child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 槽 2（我的）→ shell 分支 1
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    expect(find.text('PROFILE_BRANCH_STUB'), findsOneWidget);
+    expect(find.text('CONV_BRANCH_STUB'), findsNothing);
+
+    // 槽 0（消息）→ shell 分支 0
+    await tester.tap(find.text('消息'));
+    await tester.pumpAndSettle();
+    expect(find.text('CONV_BRANCH_STUB'), findsOneWidget);
+    expect(find.text('PROFILE_BRANCH_STUB'), findsNothing);
   });
 
   testWidgets('根路由系统返回应被 PopScope 拦截、不退出（二次返回才退出）',

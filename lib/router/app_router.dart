@@ -128,18 +128,19 @@ Page<void> platformPage({
 /// | /auth/login | LoginPage | 已登录→/conversations |
 /// | /auth/register | RegisterPage | 已登录→/conversations |
 /// | /conversations | HomePage (StatefulShellRoute) | 未登录→/auth/login |
-/// | /ai-assistant | AiAssistantPage（shell 中间分支，底部 Tab） | 未登录→/auth/login |
+/// | /ai-assistant | AiAssistantPage（二级页面，底部中间入口 push） | 未登录→/auth/login |
 /// | /conversations/:conversationId | ChatPage（顶层全屏） | 未登录→/auth/login |
-/// | 其余顶层全屏路由 | Settings / 群组 / 联系人 / 法律文档 等 | 见各 GoRoute |
+/// | 其余顶层全屏路由 | Settings / 群组 / 联系人 / 模型设置 / 法律文档 等 | 见各 GoRoute |
 /// | /ai-skills | AISkillsSettingsPage（AI Skill 信任管理） | 未登录→/auth/login |
 /// | /ai-providers | AIProvidersSettingsPage（云端 AI Provider 配置） | 未登录→/auth/login |
 ///
 /// # AuthGuard 逻辑
 /// /splash 不拦截 → unknown 不拦截 → unauthenticated 重定向 → authenticated 在 auth 页重定向。
 ///
-/// Tab: 0 消息 | 1 AI 助手（居中） | 2 我的。联系人抽屉由 [Scaffold.drawer]
-/// （[ContactsDrawerPage]）承载，不在路由表中。ChatPage / SettingsPage 是顶层
-/// 全屏路由，遮盖底部导航。
+/// Tab: 0 消息 | 2 我的；**槽位 1 为 AI 助手入口**（`AiAssistantCenterTabButton`
+/// 中心浮起圆钮，push 二级页面，非 shell 分支；长按弹角色面板）。联系人抽屉由
+/// [Scaffold.drawer]（[ContactsDrawerPage]）承载，不在路由表中。AI 助手 /
+/// ChatPage / SettingsPage 是顶层全屏路由，遮盖底部导航。
 /// 顶层全屏路由统一经 [platformPage] 工厂：iOS/macOS 用 CupertinoPage（边缘/
 /// 触控板滑动返回手势），Android/Win/Linux 用 MaterialPage（动画由
 /// pageTransitionsTheme 按平台分发，Android 预测返回走系统级 API）。
@@ -162,7 +163,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         name: 'register',
         pageBuilder: (context, state) => _authPage(const RegisterPage()),
       ),
-      // Shell: 底部 Tab（顺序：0 消息 | 1 AI 助手 | 2 我的，AI 居中）
+      // Shell: 底部 Tab（0 消息 | 2 我的；槽位 1 为 AI 助手入口，非 shell 分支）
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
             HomePage(navigationShell: navigationShell),
@@ -172,17 +173,6 @@ final goRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: RoutePaths.conversations,
                 builder: (context, state) => const ConversationListPage(),
-              ),
-            ],
-          ),
-          // AI 助手：常驻 tab（中间位）。点击底部中心入口切本分支，
-          // 不再是顶层全屏 push——原有 `open()` 的「无模型跳模型设置」由
-          // AI 页内引导承接（见 ai_assistant_page）。
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: RoutePaths.aiAssistant,
-                builder: (context, state) => const AiAssistantPage(),
               ),
             ],
           ),
@@ -302,8 +292,18 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) =>
             platformPage(key: state.pageKey, child: const ModelSetupPage(), name: state.matchedLocation, arguments: state.extra),
       ),
-      // 注：AI 助手页已迁入 shell 中间分支（见上方 StatefulShellBranch），
-      // 不再是顶层全屏路由——同路径不可重复注册。
+      // ── AI 助手（二级页面） ──
+      // 由底部导航中间入口 push（HomePage 中心圆钮）：全屏遮盖底部导航，
+      // **每次进入重建页面**——AI 依赖 LLM 设置（runtime/provider/模型），
+      // 二级页面形态下无需 shell 常驻即可保证进入时 widget/订阅全新；
+      // 设置变更的感知仍由 provider 依赖图承担（activeLlmRuntimeProvider
+      // listen 重建 AgentHub 等，见 ai_assistant_notifier）。
+      GoRoute(
+        path: RoutePaths.aiAssistant,
+        name: 'aiAssistant',
+        pageBuilder: (context, state) =>
+            platformPage(key: state.pageKey, child: const AiAssistantPage(), name: state.matchedLocation, arguments: state.extra),
+      ),
       GoRoute(
         path: RoutePaths.characterCreate,
         pageBuilder: (context, state) =>
