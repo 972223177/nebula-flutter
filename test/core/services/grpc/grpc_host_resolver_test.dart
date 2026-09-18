@@ -43,4 +43,50 @@ void main() {
       expect(resolver.resolve(), equals('custom.com:9090'));
     });
   });
+
+  // ── 内置默认服务器（真机免手工配置）──
+  group('GrpcHostResolver 内置默认服务器', () {
+    late GrpcHostResolver resolver;
+
+    setUp(() {
+      resolver = GrpcHostResolver();
+    });
+
+    test('内置默认地址为 116.196.96.146（可用 dart-define 覆盖）', () {
+      // 无 --dart-define=NEBULA_GRPC_HOST 时锁定该默认值
+      expect(GrpcHostResolver.builtinDefaultHost, equals('116.196.96.146'));
+    });
+
+    test('真机未配置 custom host → 使用内置默认地址（不再回落 localhost）', () {
+      resolver.markAsMobile();
+      resolver.isPhysicalDevice = true;
+
+      expect(
+        resolver.resolve(),
+        equals('${GrpcHostResolver.builtinDefaultHost}:9090'),
+      );
+    });
+
+    test('设备检测超时（isPhysicalDevice=null）→ 同样使用内置默认地址', () {
+      resolver.markAsMobile();
+      // isPhysicalDevice 保持 null（检测超时/未识别）
+      expect(
+        resolver.resolve(),
+        equals('${GrpcHostResolver.builtinDefaultHost}:9090'),
+      );
+    });
+
+    test('桌面端（非移动平台）→ 仍回落 localhost，不受内置默认影响', () {
+      // 不调用 markAsMobile()，_isMobile 保持 false
+      expect(resolver.resolve(), equals('localhost:9090'));
+    });
+
+    test('custom host 优先于内置默认（含端口原样保留）', () {
+      resolver.markAsMobile();
+      resolver.isPhysicalDevice = true;
+      resolver.setCustomHost('192.168.1.5:8888');
+
+      expect(resolver.resolve(), equals('192.168.1.5:8888'));
+    });
+  });
 }
