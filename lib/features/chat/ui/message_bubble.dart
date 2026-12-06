@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/nebula_sheet.dart';
 import 'package:nebula_flutter/core/widgets/top_notification.dart';
 import 'package:nebula_flutter/core/models/message_model.dart';
@@ -90,7 +90,7 @@ class MessageBubble extends StatelessWidget {
                             bottomLeft: Radius.circular(AppSpacing.radiusLg),
                             bottomRight: Radius.circular(AppSpacing.xs),
                           ),
-                          boxShadow: AppElevation.glow(
+                          boxShadow: context.elevationTokens.glow(
                             auroraColors.aurora,
                             opacity: 0.35,
                             blur: 16,
@@ -107,7 +107,7 @@ class MessageBubble extends StatelessWidget {
                           border: Border.all(color: borderColor, width: 0.5),
                           // 中庸版：对方气泡保持中性填充，仅补极弱极光光晕呼应主题，
                           // 不抢我方渐变、不破坏「我 vs 对方」层级。
-                          boxShadow: AppElevation.glow(
+                          boxShadow: context.elevationTokens.glow(
                             auroraColors!.aurora,
                             opacity: 0.1,
                             blur: 14,

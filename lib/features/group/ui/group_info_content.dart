@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
 import 'package:nebula_flutter/core/widgets/nebula_refreshable.dart';
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/models/group_member_model.dart';
 import 'package:nebula_flutter/features/group/data/models/group_model.dart';
 import 'package:nebula_flutter/features/group/providers/group_info_view_model.dart';
@@ -136,7 +136,7 @@ class GroupInfoContent extends StatelessWidget {
                         borderRadius: BorderRadius.circular(
                           AppSpacing.radiusLg,
                         ),
-                        boxShadow: AppElevation.glow(
+                        boxShadow: context.elevationTokens.glow(
                           theme.colorScheme.primary,
                           opacity: 0.35,
                           blur: 18,

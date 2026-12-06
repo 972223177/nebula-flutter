@@ -14,7 +14,7 @@ import 'package:nebula_flutter/core/widgets/nebula_icon.dart';
 /// `destinations`，**不**耦合 GoRouter（[StatefulNavigationShell] 切换逻辑
 /// 留在调用页级）。选中 pill 的渐变取自 [AuroraColors.auroraGradient]
 /// 主题扩展，消除 `home_page` 中 `AppColors.auroraGradient` 的死令牌硬编码；
-/// 光晕取自 [AppElevation.glow]，与发送按钮 / CTA 视觉同源。
+/// 光晕取自 [ElevationTokens.glow]，与发送按钮 / CTA 视觉同源。
 ///
 /// 视觉规格（与 `_AuroraTabPill` 同款）：64×32 / 圆角 16dp pill 包裹 20dp
 /// 白色 Icon；暗色极光主场下 pill 即为选中指示符，替代 M3 stock indicator。
@@ -108,7 +108,7 @@ class NebulaNavigationBar extends StatelessWidget {
 ///
 /// 64×32 / 圆角 16dp pill 包裹 20dp 白色 Icon；渐变取自
 /// `Theme.of(context).extension<AuroraColors>()?.auroraGradient`，光晕取自
-/// [AppElevation.glow]，与 `NebulaNavigationBar` / `_HomeCreateCta` / 发送按钮
+/// [ElevationTokens.glow]，与 `NebulaNavigationBar` / `_HomeCreateCta` / 发送按钮
 /// 视觉同源，强化暗色极光视觉语汇。
 ///
 /// 作为 [NavigationDestination.selectedIcon] 使用，故为公开组件。

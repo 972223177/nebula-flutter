@@ -10,7 +10,7 @@ import 'package:nebula_flutter/core/theme/theme_profile.dart';
 /// 统一承载暗色极光主场「焦点头像」的**品牌主色外发光**与可选**右下角在线点**，
 /// 替代散落在业务页的 `Container(shape: BoxShape.circle) + 手写 glow` 私有实现。
 ///
-/// - 外发光取自 [AppElevation.glow]（默认品牌主色 `ColorScheme.primary`，
+/// - 外发光取自 [ElevationTokens.glow]（默认品牌主色 `ColorScheme.primary`，
 ///   不在此硬编码；hero 大头像用 [glowSpread]=0 让光晕真正外扩）。
 /// - 在线点颜色来自 [AuroraColors.presence] token（CORE-08 统一在线绿点色），
 ///   杜绝 `AppColors.success` 硬编码。

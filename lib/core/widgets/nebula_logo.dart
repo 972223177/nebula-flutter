@@ -8,7 +8,7 @@ import 'package:nebula_flutter/core/theme/theme_profile.dart';
 /// 极光 Logo 块（Nebula Chat 品牌标识视觉单元）。
 ///
 /// 100×100 圆角方块：以 [AuroraColors.auroraGradient] 为渐变底、
-/// [AppElevation.glow] 取 [AuroraColors.aurora] 作柔光晕，中心放置
+/// [ElevationTokens.glow] 取 [AuroraColors.aurora] 作柔光晕，中心放置
 /// 聊天气泡图标。渐变与光晕自动随 light/dark 主题切换（取自
 /// [AuroraColors] 扩展，不硬编码 [AppColors] 死令牌，符合 INJECT-05）。
 ///

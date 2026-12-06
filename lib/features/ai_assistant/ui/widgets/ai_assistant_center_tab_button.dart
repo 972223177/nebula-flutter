@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_motion.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/features/ai_assistant/providers/persona_provider.dart'
     show currentPersonaProvider;
 import 'package:nebula_flutter/features/ai_assistant/ui/widgets/character_picker_sheet.dart';
@@ -66,7 +66,7 @@ class AiAssistantCenterTabButton extends ConsumerWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: gradient,
-            boxShadow: AppElevation.glow(glowColor, opacity: 0.28, blur: 12),
+            boxShadow: context.elevationTokens.glow(glowColor, opacity: 0.28, blur: 12),
           ),
           child: Text(emoji, style: const TextStyle(fontSize: 24)),
         ),

@@ -3,10 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:nebula_flutter/core/constants/route_paths.dart';
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_icon_size.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/empty_state.dart';
 import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
 import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
@@ -186,12 +186,12 @@ class _GroupEntry extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
           // 群组入口：暗色极光下用 aurora 微光；light 保持 tertiary 品牌色。
           boxShadow: useAurora
-              ? AppElevation.glow(
+              ? context.elevationTokens.glow(
                   auroraColors.aurora,
                   opacity: 0.28,
                   blur: 12,
                 )
-              : AppElevation.glow(
+              : context.elevationTokens.glow(
                   scheme.tertiary,
                   opacity: 0.28,
                   blur: 12,
@@ -240,12 +240,12 @@ class _RequestEntry extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
           // 好友申请入口：暗色极光下用 aurora 微光；light 保持 primary 品牌色。
           boxShadow: useAurora
-              ? AppElevation.glow(
+              ? context.elevationTokens.glow(
                   auroraColors.aurora,
                   opacity: 0.3,
                   blur: 12,
                 )
-              : AppElevation.glow(scheme.primary, opacity: 0.3, blur: 12),
+              : context.elevationTokens.glow(scheme.primary, opacity: 0.3, blur: 12),
         ),
         child: Icon(
           Icons.person_add_outlined,

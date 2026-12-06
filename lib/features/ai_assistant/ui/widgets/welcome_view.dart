@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/router/route_observer.dart';
 
 /// 欢迎页：角色 emoji + 标题 + 推荐问题 chip。
@@ -191,13 +191,13 @@ class _FloatingEmojiState extends ConsumerState<_FloatingEmoji>
           // 暗色极光：欢迎页角色头像（进场第一眼 hero）外裹品牌主色光晕。
           // 21-ai-aurora-home: spread -6 内缩收敛（避免外扩光环与背景对比过大）。
           boxShadow: isDark && auroraColors != null
-              ? AppElevation.glow(
+              ? context.elevationTokens.glow(
                   auroraColors.aurora,
                   opacity: 0.35,
                   blur: 22,
                   spread: -6,
                 )
-              : AppElevation.glow(
+              : context.elevationTokens.glow(
                   scheme.primary,
                   opacity: 0.35,
                   blur: 22,

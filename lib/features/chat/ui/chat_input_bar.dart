@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/nebula_icon_cta.dart';
 
 /// 输入栏组件。
@@ -176,14 +176,14 @@ class _ChatInputBarState extends State<ChatInputBar> {
                 // AI 可用且面板展开时：品牌色实底高亮，示意「关闭面板」。
                 // 展开时 boxShadow 增强；未展开时保持可用微光（终极扫尾已走 aurora）。
                 boxShadow: (widget.aiAvailable && widget.aiPanelOpen)
-                    ? AppElevation.glow(
+                    ? context.elevationTokens.glow(
                         loadingColor,
                         opacity: 0.5,
                         blur: 16,
                         spread: -4,
                       )
                     : widget.aiAvailable
-                        ? AppElevation.glow(loadingColor, opacity: 0.3, blur: 12)
+                        ? context.elevationTokens.glow(loadingColor, opacity: 0.3, blur: 12)
                         : null,
               ),
               child: IconButton(
