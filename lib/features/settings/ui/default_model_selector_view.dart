@@ -6,6 +6,7 @@ import 'package:nebula_flutter/core/services/llm/provider/default_model_selector
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/theme/section_bg.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 
 /// 默认模型选择策略 UI 段（CLOUD-06 / D-12 顶部）。
 ///
@@ -39,7 +40,7 @@ class DefaultModelSelectorView extends ConsumerWidget {
       margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: context.shapeTokens.radiusMd,
         border: Border.all(
           color: isDark
               ? colors?.aurora.withValues(alpha: 0.4) ?? Colors.transparent
@@ -227,13 +228,13 @@ class _PrimaryChip extends StatelessWidget {
             : scheme.outlineVariant);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: context.shapeTokens.radiusSm,
       child: Container(
         height: AppSpacing.textButtonHeight,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: context.shapeTokens.radiusSm,
           border: Border.all(color: border, width: selected ? 1.5 : 1),
         ),
         child: Text(
@@ -282,7 +283,7 @@ class _Chip extends StatelessWidget {
             : scheme.outlineVariant);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: context.shapeTokens.radiusSm,
       child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,
@@ -290,7 +291,7 @@ class _Chip extends StatelessWidget {
         ),
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: context.shapeTokens.radiusSm,
           border: Border.all(color: border, width: selected ? 1.5 : 1),
         ),
         child: Text(

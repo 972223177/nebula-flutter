@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:nebula_flutter/core/widgets/nebula_avatar.dart';
 import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 
 /// 骨架屏列表组件。
 ///
@@ -88,14 +89,14 @@ class ShimmerMessageBubble extends StatelessWidget {
           decoration: BoxDecoration(
             color: scheme.primary.withValues(alpha: 0.08),
             borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(12),
-              topRight: const Radius.circular(12),
+              topLeft: Radius.circular(context.shapeTokens.md),
+              topRight: Radius.circular(context.shapeTokens.md),
               bottomLeft: isMe
-                  ? const Radius.circular(12)
-                  : const Radius.circular(2),
+                  ? Radius.circular(context.shapeTokens.md)
+                  : Radius.circular(context.shapeTokens.xxs),
               bottomRight: isMe
-                  ? const Radius.circular(2)
-                  : const Radius.circular(12),
+                  ? Radius.circular(context.shapeTokens.xxs)
+                  : Radius.circular(context.shapeTokens.md),
             ),
           ),
         ),

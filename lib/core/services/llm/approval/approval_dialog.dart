@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:nebula_flutter/core/services/llm/approval/approval_manager.dart';
 import 'package:nebula_flutter/core/services/llm/core/skill.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 
 /// 人工审批弹窗（Phase 1b D2，Phase 4 升级三按钮）。
 ///
@@ -78,7 +79,7 @@ class ApprovalDialog extends StatelessWidget {
               color: isDark && auroraColors != null
                   ? auroraColors.onDeep.withValues(alpha: 0.08)
                   : scheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: context.shapeTokens.radiusSm,
             ),
             child: Text(_previewInput(call.input), style: textTheme.bodySmall),
           ),

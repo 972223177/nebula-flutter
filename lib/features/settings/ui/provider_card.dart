@@ -8,6 +8,7 @@ import 'package:nebula_flutter/core/services/llm/provider/default_model_selector
 import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
 import 'package:nebula_flutter/core/widgets/top_notification.dart';
 import 'package:nebula_flutter/features/settings/providers/cloud_provider_notifier.dart';
@@ -43,7 +44,7 @@ class ProviderCard extends ConsumerWidget {
         color: isDark
             ? cardColor
             : Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: context.shapeTokens.radiusMd,
         border: isDefault
             ? Border.all(
                 color: isDark ? colors!.aurora : scheme.primary,

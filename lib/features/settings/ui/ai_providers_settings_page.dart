@@ -6,6 +6,7 @@ import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/theme/app_opacity.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/nebula_app_bar.dart';
 import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
 import 'package:nebula_flutter/features/settings/providers/cloud_provider_notifier.dart';
@@ -174,7 +175,7 @@ class _AdvancedSettingsSection extends StatelessWidget {
                 vertical: 2,
               ),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: context.shapeTokens.radiusXs,
                 border: Border.all(color: mutedFg),
               ),
               child: Text(

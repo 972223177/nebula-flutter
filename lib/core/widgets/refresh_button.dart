@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/app_glow.dart';
 import 'package:nebula_flutter/core/widgets/stroke_icon.dart';
 import 'package:nebula_flutter/core/widgets/nebula_icon.dart';
@@ -124,7 +125,7 @@ class _RefreshButtonState extends State<RefreshButton>
         glowColor: loadingColor,
         opacity: 0.3,
         blur: 20,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: context.shapeTokens.radiusFull,
         child: button,
       );
     }

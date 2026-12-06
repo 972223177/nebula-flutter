@@ -7,6 +7,7 @@ import 'package:nebula_flutter/core/services/llm/provider/openai_protocol.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/theme/section_bg.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/nebula_sheet.dart';
 import 'package:nebula_flutter/core/widgets/top_notification.dart';
 import 'package:nebula_flutter/features/settings/providers/cloud_provider_notifier.dart';
@@ -344,7 +345,7 @@ class _ProviderEditSheetState extends ConsumerState<ProviderEditSheet> {
         Container(
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: context.shapeTokens.radiusMd,
           ),
           padding: const EdgeInsets.all(AppSpacing.sm),
           child: Column(
@@ -426,7 +427,7 @@ class _ProtocolOption extends StatelessWidget {
         : scheme.onSurfaceVariant;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: context.shapeTokens.radiusSm,
       child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.sm,
@@ -438,7 +439,7 @@ class _ProtocolOption extends StatelessWidget {
                   ? colors?.onDeep.withValues(alpha: 0.12)
                   : scheme.primaryContainer.withValues(alpha: 0.4))
               : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: context.shapeTokens.radiusSm,
         ),
         child: Row(
           children: [

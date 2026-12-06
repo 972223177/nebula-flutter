@@ -17,7 +17,10 @@ import 'package:nebula_flutter/core/theme/app_spacing.dart';
 /// 后，换 profile 即可整体改圆角风格（如方角 / 更圆）。
 @immutable
 class ShapeTokens extends ThemeExtension<ShapeTokens> {
-  /// 超小圆角（2dp）。
+  /// 极微圆角（2dp，骨架 / 提示条）。
+  final double xxs;
+
+  /// 超小圆角（4dp，小徽标）。
   final double xs;
 
   /// 小圆角（8dp，Chip / 小按钮）。
@@ -32,29 +35,39 @@ class ShapeTokens extends ThemeExtension<ShapeTokens> {
   /// 超大圆角（28dp，Dialog / Sheet / Drawer）。
   final double xl;
 
+  /// 满圆角（999dp，胶囊 / 圆形按钮）。
+  final double full;
+
   /// 是否允许使用品牌渐变装饰（P3 可整体关掉「满屏渐变」观感）。
   final bool gradientEnabled;
 
   const ShapeTokens({
+    required this.xxs,
     required this.xs,
     required this.sm,
     required this.md,
     required this.lg,
     required this.xl,
+    required this.full,
     required this.gradientEnabled,
   });
 
   /// 现有 Material 3 观感（与 [AppSpacing] 圆角令牌一致）。
   static const ShapeTokens standard = ShapeTokens(
+    xxs: AppSpacing.radiusXxs,
     xs: AppSpacing.radiusXs,
     sm: AppSpacing.radiusSm,
     md: AppSpacing.radiusMd,
     lg: AppSpacing.radiusLg,
     xl: AppSpacing.radiusXl,
+    full: AppSpacing.radiusFull,
     gradientEnabled: true,
   );
 
-  /// [xs] 的圆角对象（省去调用方 `BorderRadius.circular(tokens.xs)`）。
+  /// [xxs] 的圆角对象（省去调用方 `BorderRadius.circular(tokens.xxs)`）。
+  BorderRadius get radiusXxs => BorderRadius.circular(xxs);
+
+  /// [xs] 的圆角对象。
   BorderRadius get radiusXs => BorderRadius.circular(xs);
 
   /// [sm] 的圆角对象。
@@ -69,21 +82,28 @@ class ShapeTokens extends ThemeExtension<ShapeTokens> {
   /// [xl] 的圆角对象。
   BorderRadius get radiusXl => BorderRadius.circular(xl);
 
+  /// [full] 的圆角对象（胶囊 / 圆形）。
+  BorderRadius get radiusFull => BorderRadius.circular(full);
+
   @override
   ShapeTokens copyWith({
+    double? xxs,
     double? xs,
     double? sm,
     double? md,
     double? lg,
     double? xl,
+    double? full,
     bool? gradientEnabled,
   }) {
     return ShapeTokens(
+      xxs: xxs ?? this.xxs,
       xs: xs ?? this.xs,
       sm: sm ?? this.sm,
       md: md ?? this.md,
       lg: lg ?? this.lg,
       xl: xl ?? this.xl,
+      full: full ?? this.full,
       gradientEnabled: gradientEnabled ?? this.gradientEnabled,
     );
   }
@@ -92,11 +112,13 @@ class ShapeTokens extends ThemeExtension<ShapeTokens> {
   ShapeTokens lerp(ThemeExtension<ShapeTokens>? other, double t) {
     if (other is! ShapeTokens) return this;
     return ShapeTokens(
+      xxs: lerpDouble(xxs, other.xxs, t)!,
       xs: lerpDouble(xs, other.xs, t)!,
       sm: lerpDouble(sm, other.sm, t)!,
       md: lerpDouble(md, other.md, t)!,
       lg: lerpDouble(lg, other.lg, t)!,
       xl: lerpDouble(xl, other.xl, t)!,
+      full: lerpDouble(full, other.full, t)!,
       // 布尔开关不做插值：过半即切换。
       gradientEnabled: t < 0.5 ? gradientEnabled : other.gradientEnabled,
     );
@@ -208,4 +230,19 @@ class ThemeProfile {
       elevation: elevation ?? this.elevation,
     );
   }
+}
+
+/// 令牌读取便捷入口：`context.shapeTokens` / `context.elevationTokens`。
+///
+/// `AppTheme.build` 始终注册两个扩展，故正常路径不会走 fallback；fallback 到
+/// `standard` 只用于「裸 MaterialApp / 自定义替身主题」这类非项目主题场景，
+/// 避免组件在缺扩展时崩溃。
+extension ThemeTokensX on BuildContext {
+  /// 当前主题的形状令牌。
+  ShapeTokens get shapeTokens =>
+      Theme.of(this).extension<ShapeTokens>() ?? ShapeTokens.standard;
+
+  /// 当前主题的高程令牌。
+  ElevationTokens get elevationTokens =>
+      Theme.of(this).extension<ElevationTokens>() ?? ElevationTokens.standard;
 }

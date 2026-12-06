@@ -10,7 +10,9 @@ import 'package:nebula_flutter/core/theme/theme_profile.dart';
 void main() {
   group('ShapeTokens', () {
     test('standard 应与 AppSpacing 圆角令牌一致', () {
+      expect(ShapeTokens.standard.xxs, AppSpacing.radiusXxs);
       expect(ShapeTokens.standard.xs, AppSpacing.radiusXs);
+      expect(ShapeTokens.standard.full, AppSpacing.radiusFull);
       expect(ShapeTokens.standard.sm, AppSpacing.radiusSm);
       expect(ShapeTokens.standard.md, AppSpacing.radiusMd);
       expect(ShapeTokens.standard.lg, AppSpacing.radiusLg);
@@ -20,18 +22,22 @@ void main() {
 
     test('圆角 getter 应 与对应数值等值', () {
       const tokens = ShapeTokens(
-        xs: 2,
+        xxs: 2,
+        xs: 4,
         sm: 8,
         md: 12,
         lg: 16,
         xl: 28,
+        full: 999,
         gradientEnabled: true,
       );
-      expect(tokens.radiusXs, BorderRadius.circular(2));
+      expect(tokens.radiusXxs, BorderRadius.circular(2));
+      expect(tokens.radiusXs, BorderRadius.circular(4));
       expect(tokens.radiusSm, BorderRadius.circular(8));
       expect(tokens.radiusMd, BorderRadius.circular(12));
       expect(tokens.radiusLg, BorderRadius.circular(16));
       expect(tokens.radiusXl, BorderRadius.circular(28));
+      expect(tokens.radiusFull, BorderRadius.circular(999));
     });
 
     test('copyWith 应 只改指定字段', () {
@@ -45,20 +51,22 @@ void main() {
 
     test('lerp 应 插值数值、过半切换布尔开关', () {
       const square = ShapeTokens(
+        xxs: 0,
         xs: 0,
         sm: 0,
         md: 0,
         lg: 0,
         xl: 0,
+        full: 0,
         gradientEnabled: false,
       );
 
-      final mid = ShapeTokens.standard.lerp(square, 0.5)!;
+      final mid = ShapeTokens.standard.lerp(square, 0.5);
       expect(mid.md, AppSpacing.radiusMd / 2);
       // 布尔开关在 t >= 0.5 时切到目标值（不做插值）
       expect(mid.gradientEnabled, isFalse);
 
-      final early = ShapeTokens.standard.lerp(square, 0.49)!;
+      final early = ShapeTokens.standard.lerp(square, 0.49);
       expect(early.gradientEnabled, isTrue);
     });
 
@@ -104,11 +112,11 @@ void main() {
       expect(next.intensity, 0.25);
       expect(next.glowEnabled, isTrue);
 
-      final mid = ElevationTokens.standard.lerp(ElevationTokens.flat, 0.5)!;
+      final mid = ElevationTokens.standard.lerp(ElevationTokens.flat, 0.5);
       expect(mid.intensity, 0.5);
       expect(mid.glowEnabled, isFalse);
       expect(
-        ElevationTokens.standard.lerp(ElevationTokens.flat, 0.49)!.glowEnabled,
+        ElevationTokens.standard.lerp(ElevationTokens.flat, 0.49).glowEnabled,
         isTrue,
       );
       expect(ElevationTokens.standard.lerp(null, 0.5), ElevationTokens.standard);
@@ -129,11 +137,13 @@ void main() {
       const profile = ThemeProfile(
         palette: AppPalette.ink,
         shape: ShapeTokens(
-          xs: 0,
-          sm: 4,
+          xxs: 0,
+          xs: 4,
+          sm: 8,
           md: 8,
           lg: 12,
           xl: 16,
+          full: 999,
           gradientEnabled: false,
         ),
         elevation: ElevationTokens.flat,
