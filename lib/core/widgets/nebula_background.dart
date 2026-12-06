@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'package:nebula_flutter/core/theme/app_colors.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
 /// 全屏背景层 — 中性墨底 + 单层极光微光晕。
@@ -28,8 +27,9 @@ class NebulaBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // accent 随调色板变化：默认调色板下与 AppColors.aurora 同值。
-    final accent = theme.extension<AuroraColors>()?.aurora ?? AppColors.aurora;
+    // accent 随调色板变化（色板切换时光晕跟随）；扩展缺失回落 scheme.tertiary。
+    final accent =
+        theme.extension<AuroraColors>()?.aurora ?? theme.colorScheme.tertiary;
     return RepaintBoundary(
       child: Stack(
         fit: StackFit.expand,
