@@ -2,24 +2,23 @@ import 'package:flutter/material.dart';
 
 import 'package:nebula_flutter/core/theme/app_colors.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
-import 'package:nebula_flutter/core/widgets/app_glow.dart';
 
-/// 全屏暗色极光背景层 — 与应用图标（`nebula_icon.svg`）同源的深紫极光底。
+/// 全屏背景层 — 中性墨底 + 单层极光微光晕。
 ///
-/// 由三层叠加组成（自下而上）：
-/// 1. [AuroraGradient] — 主品牌色 → 亮紫 → 极光青绿的对角线性渐变；
-/// 2. **顶部 seed 微光晕** — `AppColors.seed` 在左上的弱径向高光；
-/// 3. **右下 aurora 微光晕** — `AppColors.aurora` 在右下的弱径向高光；
-/// 4. [child] — 调用方传入的页面内容（铺满整屏）。
+/// 由两层组成（自下而上）：
+/// 1. **中性墨底** — 取 `Theme.of(context).scaffoldBackgroundColor`
+///    （暗色 = `AppPalette.background`，所有调色板共享；light = `scheme.surface`）；
+/// 2. **左上极光微光晕** — 当前调色板 accent 的弱径向高光（alpha 0.10），
+///    只保留一点品牌色温度，不再铺整屏品牌渐变；
+/// 3. [child] — 调用方传入的页面内容（铺满整屏）。
 ///
-/// 整树包 [RepaintBoundary]，避免 [BackdropFilter] / [AuroraGradient] 在
-/// 子树重建时连带整页重绘。仅 dark mode 注入（light 模式由 [AppTheme] 走
-/// `scheme.surface` 平涂）。
+/// 视觉取舍（P3「去 AI 味」）：旧版是「整屏 主色→亮紫→青绿 对角渐变 + 左右两个
+/// 光晕」，任何页面都会带上一层紫调、且与列表面板反复叠加显得「发光过度」。
+/// 现在底色恒定中性、品牌色只在一角以极低透明度出现，品牌感靠 CTA / 选中态 /
+/// 头像渐变承载，而不是靠整屏氛围。
 ///
-/// **使用场景**：作为 `MaterialApp.builder` 内 child 的外层容器（参考
-/// `lib/main.dart`），让所有页面浮在极光底上，与启动期 5 端底色
-/// （commit `3906751`）和 Android 12+ SplashScreen（commit `433c78b`）保持
-/// 视觉一致。
+/// 整树包 [RepaintBoundary]，避免子树重建时连带整页重绘。仅 dark mode 注入
+/// （light 模式由 [AppTheme] 走 `scheme.surface` 平涂）。
 class NebulaBackground extends StatelessWidget {
   /// 子组件（页面内容）。
   final Widget child;
@@ -28,26 +27,18 @@ class NebulaBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 极光色随调色板（AppPalette）变化：halo 取 AuroraColors 扩展的 seedDeep /
-    // aurora，默认调色板下与既有 AppColors.seedDeep / aurora 像素等价。
-    final auroraColors = Theme.of(context).extension<AuroraColors>();
-    final seedColor = auroraColors?.seedDeep ?? AppColors.seedDeep;
-    final auroraColor = auroraColors?.aurora ?? AppColors.aurora;
+    final theme = Theme.of(context);
+    // accent 随调色板变化：默认调色板下与 AppColors.aurora 同值。
+    final accent = theme.extension<AuroraColors>()?.aurora ?? AppColors.aurora;
     return RepaintBoundary(
       child: Stack(
+        fit: StackFit.expand,
         children: [
-          const Positioned.fill(child: AuroraGradient()),
+          ColoredBox(color: theme.scaffoldBackgroundColor),
           Positioned(
-            top: -120,
-            left: -80,
-            child: IgnorePointer(child: _AuroraHalo(seedColor, 0.18, 280)),
-          ),
-          Positioned(
-            bottom: -100,
-            right: -60,
-            child: IgnorePointer(
-              child: _AuroraHalo(auroraColor, 0.12, 260),
-            ),
+            top: -180,
+            left: -140,
+            child: IgnorePointer(child: _AuroraHalo(accent, 0.10, 320)),
           ),
           child,
         ],
@@ -56,7 +47,7 @@ class NebulaBackground extends StatelessWidget {
   }
 }
 
-/// 极光氛围光晕 — 单层径向渐变圆形。
+/// 极光微光晕 — 单层径向渐变圆形。
 ///
 /// 仅视觉装饰、不可交互（[IgnorePointer]）。
 class _AuroraHalo extends StatelessWidget {

@@ -10,7 +10,6 @@ import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/core/theme/app_palette.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/section_bg.dart';
-import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
 import 'package:nebula_flutter/core/widgets/nebula_scaffold.dart';
@@ -136,11 +135,6 @@ class _AppearanceSection extends ConsumerWidget {
               // 主题模式是本分支暗色极光的落点：图标外裹品牌主色微光。
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                boxShadow: context.elevationTokens.glow(
-                  scheme.primary,
-                  opacity: 0.3,
-                  blur: 12,
-                ),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(AppSpacing.xs),
@@ -342,11 +336,6 @@ class _AiSection extends ConsumerWidget {
               // AI 智能回复：auto_awesome 图标外裹品牌主色微光，呼应聊天 AI 按钮。
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                boxShadow: context.elevationTokens.glow(
-                  scheme.primary,
-                  opacity: 0.3,
-                  blur: 12,
-                ),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(AppSpacing.xs),

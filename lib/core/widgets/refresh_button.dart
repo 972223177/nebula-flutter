@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
-import 'package:nebula_flutter/core/theme/theme_profile.dart';
-import 'package:nebula_flutter/core/widgets/app_glow.dart';
 import 'package:nebula_flutter/core/widgets/stroke_icon.dart';
 import 'package:nebula_flutter/core/widgets/nebula_icon.dart';
 
@@ -119,16 +117,6 @@ class _RefreshButtonState extends State<RefreshButton>
       tooltip: _loading ? '刷新中…' : widget.tooltip,
       onPressed: _loading ? null : _onTap,
     );
-    // 桌面端悬浮刷新按钮：裹一层品牌主色光晕，暗色极光风格下强化悬浮层次。
-    if (widget.showBackground) {
-      return AppGlow(
-        glowColor: loadingColor,
-        opacity: 0.3,
-        blur: 20,
-        borderRadius: context.shapeTokens.radiusFull,
-        child: button,
-      );
-    }
     return button;
   }
 

@@ -67,7 +67,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/nebula_group_dark',
+          '../../docs/_ui_baseline/v3/nebula_group_dark',
         );
       });
 
@@ -82,7 +82,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/nebula_group_light',
+          '../../docs/_ui_baseline/v3/nebula_group_light',
         );
       });
     },

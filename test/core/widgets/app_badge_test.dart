@@ -22,7 +22,7 @@ void main() {
           reason: 'count=0 不应渲染 Container 背景');
     });
 
-    testWidgets('count=3 应 渲染 primary 背景 + 数字 + glow',
+    testWidgets('count=3 应 渲染 primary 背景 + 数字（无外发光）',
         (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -38,9 +38,8 @@ void main() {
       expect(decoration.color, AppTheme.dark.colorScheme.primary);
       // 12dp 圆角（AppSpacing.md = 12）
       expect(decoration.borderRadius, BorderRadius.circular(12));
-      // glow
-      expect(decoration.boxShadow, isNotNull);
-      expect(decoration.boxShadow!.length, 1);
+      // P3 去装饰化：小徽标不再外发光，避免列表里一堆「发光小圆点」
+      expect(decoration.boxShadow, isNull);
     });
 
     testWidgets('count=150 应 渲染 99+ 截断', (tester) async {

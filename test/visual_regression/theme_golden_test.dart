@@ -106,7 +106,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/chat_input_bar_dark',
+          '../../docs/_ui_baseline/v3/chat_input_bar_dark',
         );
       });
 
@@ -125,7 +125,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/chat_input_bar_light',
+          '../../docs/_ui_baseline/v3/chat_input_bar_light',
         );
       });
 
@@ -147,7 +147,7 @@ void main() {
         await tester.pumpAndSettle();
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/chat_input_bar_active_dark',
+          '../../docs/_ui_baseline/v3/chat_input_bar_active_dark',
         );
       });
 
@@ -163,7 +163,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/ai_input_bar_dark',
+          '../../docs/_ui_baseline/v3/ai_input_bar_dark',
         );
       });
 
@@ -178,7 +178,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/ai_input_bar_light',
+          '../../docs/_ui_baseline/v3/ai_input_bar_light',
         );
       });
 
@@ -191,7 +191,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/nebula_list_tile_dark',
+          '../../docs/_ui_baseline/v3/nebula_list_tile_dark',
         );
       });
 
@@ -203,7 +203,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/nebula_list_tile_light',
+          '../../docs/_ui_baseline/v3/nebula_list_tile_light',
         );
       });
 
@@ -216,7 +216,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/auth_input_dark',
+          '../../docs/_ui_baseline/v3/auth_input_dark',
         );
       });
     },

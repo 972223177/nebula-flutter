@@ -93,6 +93,8 @@ test/**/*.png
 # （.github/workflows/visual-regression.yml 跑 flutter test test/visual_regression/）。
 # 注意：下条否定模式仅重新纳入具体 png 文件，不影响其它 test 下 png 仍被忽略。
 !test/docs/_ui_baseline/before-v2/*.png
+# v3 = 阶段 4（去 AI 味视觉收敛）后的新基线：入库以支持 CI 可视化回归。
+!test/docs/_ui_baseline/v3/*.png
 
 # All Markdown docs are local personal resources — never tracked or committed
 *.md

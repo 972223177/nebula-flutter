@@ -37,8 +37,8 @@ for (final brightness in [Brightness.light, Brightness.dark]) {
           tester.element(find.byType(NebulaLogo)),
         ).extension<AuroraColors>()!;
         expect(decoration.gradient, equals(expected.auroraGradient));
-        expect(decoration.boxShadow!.single.color,
-            expected.aurora.withValues(alpha: 0.5));
+        // P3 去装饰化：品牌方块不再外发光（渐变本身已足够表达品牌感）。
+        expect(decoration.boxShadow, isNull);
       });
     }
 

@@ -30,24 +30,17 @@ void main() {
         // 组件渲染成功、无抛错。
         expect(find.byType(NebulaAvatar), findsOneWidget);
 
-        // 外发光取自对应亮度的 ColorScheme.primary（AppElevation.glow 语义色）。
-        // 注意：NebulaAvatar 子树含 2 个 Container（外层 glow 容器 + CircleAvatar
-        // 内部 Container），取 depth-first 首个即外层 glow 容器。
-        final glowed = tester.widget<Container>(
+        // P3 去装饰化：头像不再外发光（列表里一排发光圆点过于「AI 味」），
+        // 层次改由底色 / presence 点表达。此处断言外层容器仍为圆形且无阴影。
+        final outer = tester.widget<Container>(
           find.descendant(
             of: find.byType(NebulaAvatar),
             matching: find.byType(Container),
           ).first,
         );
-        final deco = glowed.decoration! as BoxDecoration;
+        final deco = outer.decoration! as BoxDecoration;
         expect(deco.shape, equals(BoxShape.circle));
-        final expected = Theme.of(
-          tester.element(find.byType(NebulaAvatar)),
-        ).colorScheme.primary;
-        expect(
-          (deco.boxShadow!.single.color).withValues(alpha: 1),
-          equals(expected),
-        );
+        expect(deco.boxShadow, isNull);
       });
 
       testWidgets('$label: 头像 glow 包 RepaintBoundary（PERF-09 静态 layer 隔离）',

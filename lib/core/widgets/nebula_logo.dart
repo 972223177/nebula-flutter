@@ -2,12 +2,11 @@ import 'package:flutter/material.dart';
 
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
-import 'package:nebula_flutter/core/theme/theme_profile.dart';
 
 /// 极光 Logo 块（Nebula Chat 品牌标识视觉单元）。
 ///
 /// 100×100 圆角方块：以 [AuroraColors.auroraGradient] 为渐变底、
-/// [ElevationTokens.glow] 取 [AuroraColors.aurora] 作柔光晕，中心放置
+/// 品牌渐变方块，中心放置
 /// 聊天气泡图标。渐变与光晕自动随 light/dark 主题切换（取自
 /// [AuroraColors] 扩展，不硬编码 [AppColors] 死令牌，符合 INJECT-05）。
 ///
@@ -38,7 +37,6 @@ class NebulaLogo extends StatelessWidget {
     // 扩展缺省时回落 scheme 主色实色渐变，避免强解扩展崩溃。
     final gradient = aurora?.auroraGradient ??
         LinearGradient(colors: <Color>[scheme.primary, scheme.primary]);
-    final glowColor = aurora?.aurora ?? scheme.primary;
     final side = size ?? 100;
     return Container(
       width: side,
@@ -47,13 +45,6 @@ class NebulaLogo extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: gradient,
         borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
-        boxShadow: context.elevationTokens.glow(
-          glowColor,
-          opacity: 0.5,
-          blur: 36,
-          spread: -4,
-          offset: const Offset(0, 10),
-        ),
       ),
       child: Icon(
         icon,

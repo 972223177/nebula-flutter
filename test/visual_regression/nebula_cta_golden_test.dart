@@ -50,7 +50,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/nebula_primary_cta_dark',
+          '../../docs/_ui_baseline/v3/nebula_primary_cta_dark',
         );
       });
 
@@ -68,7 +68,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/nebula_primary_cta_light',
+          '../../docs/_ui_baseline/v3/nebula_primary_cta_light',
         );
       });
 
@@ -90,7 +90,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/nebula_icon_cta_active_dark',
+          '../../docs/_ui_baseline/v3/nebula_icon_cta_active_dark',
         );
       });
 
@@ -112,7 +112,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/before-v2/nebula_icon_cta_disabled_dark',
+          '../../docs/_ui_baseline/v3/nebula_icon_cta_disabled_dark',
         );
       });
     },

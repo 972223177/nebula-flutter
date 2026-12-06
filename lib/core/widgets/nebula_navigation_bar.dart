@@ -133,12 +133,6 @@ class NebulaTabPill extends StatelessWidget {
         gradient: aurora,
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         // 选中态光晕：与发送按钮同款 aurora glow（窄 pill 适配，blur 略小）。
-        boxShadow: context.elevationTokens.glow(
-          Theme.of(context).extension<AuroraColors>()?.aurora ??
-              Theme.of(context).colorScheme.primary,
-          opacity: 0.4,
-          blur: 12,
-        ),
       ),
       // 白色 Icon 在 aurora 渐变（亮色三段）上对比度稳定（不像 onPrimary
       // 在暗色极光主题下是深紫）。

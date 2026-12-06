@@ -169,7 +169,7 @@ class NebulaAppState extends ConsumerState<NebulaApp> {
       themeAnimationCurve: AppMotion.standard,
       builder: (context, child) {
         // 暗色极光主场（commit ui-dark-aurora）：让所有页面浮在
-        // NebulaBackground（Stack[AuroraGradient + 双 halo + child]）之上，
+        // NebulaBackground（Stack[中性墨底 + 单层极光微光晕 + child]）之上，
         // 与启动期 5 端底色 / Android SplashScreen（commit 3906751 / 433c78b）
         // 视觉一致。light 模式走 stock `scheme.surface` 平涂。
         //

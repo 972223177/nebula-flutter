@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:nebula_flutter/core/theme/app_motion.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
-import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/entrance.dart';
 import 'package:nebula_flutter/core/widgets/nebula_icon.dart';
 
@@ -59,12 +58,6 @@ class EmptyState extends StatelessWidget {
                   shape: BoxShape.circle,
                   // 渐变取 AuroraColors 扩展（随调色板切换）；未注入时不设渐变。
                   gradient: auroraColors?.auroraGradient,
-                  boxShadow: isDark
-                      ? context.elevationTokens.auroraGlow(
-                          auroraColors?.aurora ?? scheme.tertiary,
-                          opacity: 0.4,
-                        )
-                      : null,
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(3),

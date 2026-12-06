@@ -42,7 +42,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/after-v2/nebula_chat_banner_sync_error_dark',
+          '../../docs/_ui_baseline/v3/nebula_chat_banner_sync_error_dark',
         );
       });
 
@@ -61,7 +61,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/after-v2/nebula_chat_banner_sync_error_light',
+          '../../docs/_ui_baseline/v3/nebula_chat_banner_sync_error_light',
         );
       });
 
@@ -80,7 +80,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/after-v2/nebula_chat_banner_error_dark',
+          '../../docs/_ui_baseline/v3/nebula_chat_banner_error_dark',
         );
       });
 
@@ -99,7 +99,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/after-v2/nebula_chat_banner_error_light',
+          '../../docs/_ui_baseline/v3/nebula_chat_banner_error_light',
         );
       });
 
@@ -119,7 +119,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/after-v2/nebula_chat_banner_oom_dark',
+          '../../docs/_ui_baseline/v3/nebula_chat_banner_oom_dark',
         );
       });
 
@@ -139,7 +139,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/after-v2/nebula_chat_banner_oom_light',
+          '../../docs/_ui_baseline/v3/nebula_chat_banner_oom_light',
         );
       });
 
@@ -164,7 +164,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/after-v2/loading_barrier_error_dark',
+          '../../docs/_ui_baseline/v3/loading_barrier_error_dark',
         );
       });
 
@@ -185,7 +185,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/after-v2/loading_barrier_error_light',
+          '../../docs/_ui_baseline/v3/loading_barrier_error_light',
         );
       });
 
@@ -214,7 +214,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/after-v2/nebula_app_bar_dark',
+          '../../docs/_ui_baseline/v3/nebula_app_bar_dark',
         );
       });
 
@@ -241,7 +241,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/after-v2/nebula_app_bar_light',
+          '../../docs/_ui_baseline/v3/nebula_app_bar_light',
         );
       });
 
@@ -262,7 +262,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/after-v2/aurora_orbit_glyph_dark',
+          '../../docs/_ui_baseline/v3/aurora_orbit_glyph_dark',
         );
       });
 
@@ -281,7 +281,7 @@ void main() {
         );
         await screenMatchesGolden(
           tester,
-          '../../docs/_ui_baseline/after-v2/aurora_orbit_glyph_light',
+          '../../docs/_ui_baseline/v3/aurora_orbit_glyph_light',
         );
       });
     },

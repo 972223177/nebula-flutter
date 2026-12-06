@@ -86,12 +86,6 @@ class NebulaAvatar extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          boxShadow: context.elevationTokens.glow(
-            scheme.primary,
-            opacity: glowOpacity,
-            blur: glowBlur,
-            spread: glowSpread,
-          ),
         ),
         child: avatar,
       ),
