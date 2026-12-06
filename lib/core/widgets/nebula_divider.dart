@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'package:nebula_flutter/core/theme/app_colors.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
@@ -46,15 +45,17 @@ class NebulaDivider extends StatelessWidget {
   /// 内边距（控制 hairline 起点和终点）。
   final EdgeInsetsGeometry padding;
 
-  /// 渐变色（默认 auroraGradient 三色）。
-  final List<Color> colors;
+  /// 渐变色；为 `null` 时取当前主题的
+  /// [AuroraColors.auroraGradientColors]（随调色板切换），主题未注册扩展时
+  /// 回落 `tertiary → primary`。默认值不再写死品牌常量。
+  final List<Color>? colors;
 
   /// 列表 tile separator（默认 left 16dp）。
   const NebulaDivider({
     super.key,
     this.height = 1,
     this.padding = const EdgeInsets.only(left: AppSpacing.lg),
-    this.colors = AppColors.auroraGradient,
+    this.colors,
   });
 
   /// 横贯分隔线（无内边距）。
@@ -64,7 +65,7 @@ class NebulaDivider extends StatelessWidget {
   const NebulaDivider.fullWidth({
     super.key,
     this.height = 1,
-    this.colors = AppColors.auroraGradient,
+    this.colors,
   }) : padding = EdgeInsets.zero;
 
   /// 自定义左侧缩进的分隔线。
@@ -78,18 +79,18 @@ class NebulaDivider extends StatelessWidget {
     double left, {
     super.key,
     this.height = 1,
-    this.colors = AppColors.auroraGradient,
+    this.colors,
   }) : padding = EdgeInsets.only(left: left);
 
   @override
   Widget build(BuildContext context) {
-    // 当 colors 使用默认值时，从 AuroraColors 扩展取色以支持主题切换；
-    // 保留 const 默认参数为 AppColors.auroraGradient（const 表达式合法）。
-    final effectiveColors = identical(colors, AppColors.auroraGradient)
-        ? (Theme.of(context).extension<AuroraColors>()?.auroraGradient
-                as List<Color>?) ??
-            AppColors.auroraGradient
-        : colors;
+    // 未显式传色时从主题扩展取色（支持换肤）；扩展缺失再回落 scheme 语义色，
+    // 全程不做 Gradient → List<Color> 的强转。
+    final theme = Theme.of(context);
+    final effectiveColors =
+        colors ??
+        theme.extension<AuroraColors>()?.auroraGradientColors ??
+        <Color>[theme.colorScheme.tertiary, theme.colorScheme.primary];
     return Padding(
       padding: padding,
       child: SizedBox(

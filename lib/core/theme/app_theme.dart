@@ -50,6 +50,11 @@ class AppTheme {
       onTertiaryContainer: palette.accent,
     );
     final bool isDark = brightness == Brightness.dark;
+    // 换肤取色点：一律取当前 [AppPalette]，不写死品牌常量——换色板时
+    // 底栏选中色 / 面板底色 / 光标选区 / 高亮会整站跟随。
+    final Color accent = palette.accent;
+    final Color deepSurface = palette.seedDeep;
+    final Color scrimColor = palette.barrierDark;
     final textTheme = AppTypography.build(scheme, brightness);
     // 全栈级派生: 暗色下 TextField 默认填充色用 auroraColors.onDeep @ 0.08
     // （与终极扫尾的 inputBg 同模式）；light 保持 M3 stock surfaceContainerHighest。
@@ -239,7 +244,7 @@ class AppTheme {
         elevation: 0,
         type: BottomNavigationBarType.fixed,
         backgroundColor: isDark ? AppColors.transparent : scheme.surface,
-        selectedItemColor: AppColors.aurora,
+        selectedItemColor: accent,
         unselectedItemColor: scheme.onSurfaceVariant,
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -249,7 +254,7 @@ class AppTheme {
         iconTheme: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return IconThemeData(
-              color: isDark ? AppColors.aurora : scheme.onSurface,
+              color: isDark ? accent : scheme.onSurface,
               size: AppIconSize.lg,
             );
           }
@@ -259,7 +264,7 @@ class AppTheme {
           final base = AppTypography.build(scheme, brightness).labelMedium;
           if (states.contains(WidgetState.selected)) {
             return base?.copyWith(
-              color: isDark ? AppColors.aurora : scheme.onSurface,
+              color: isDark ? accent : scheme.onSurface,
             );
           }
           return base?.copyWith(color: scheme.onSurfaceVariant);
@@ -304,9 +309,9 @@ class AppTheme {
       // light 模式走 stock M3 surfaceContainerHigh（drawer 同理）。
       dialogTheme: DialogThemeData(
         backgroundColor: isDark
-            ? AppColors.seedDeep.withValues(alpha: 0.95)
+            ? deepSurface.withValues(alpha: 0.95)
             : null,
-        barrierColor: isDark ? AppColors.barrierDark : null,
+        barrierColor: isDark ? scrimColor : null,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         ),
@@ -315,7 +320,7 @@ class AppTheme {
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: isDark
-            ? AppColors.seedDeep.withValues(alpha: 0.95)
+            ? deepSurface.withValues(alpha: 0.95)
             : null,
         // 注：BottomSheetThemeData 没有 barrierColor 字段，
         // showModalBottomSheet 的遮罩需调用方显式传 barrierColor。
@@ -329,7 +334,7 @@ class AppTheme {
       ),
       drawerTheme: DrawerThemeData(
         backgroundColor: isDark
-            ? AppColors.seedDeep.withValues(alpha: 0.95)
+            ? deepSurface.withValues(alpha: 0.95)
             : null,
         elevation: isDark ? 8 : 16,
         shadowColor: isDark ? scheme.primary.withValues(alpha: 0.18) : null,
@@ -361,7 +366,7 @@ class AppTheme {
       tabBarTheme: TabBarThemeData(
         labelColor: scheme.onSurface,
         unselectedLabelColor: scheme.onSurfaceVariant,
-        indicatorColor: AppColors.aurora,
+        indicatorColor: accent,
         dividerColor: scheme.outlineVariant,
       ),
       tooltipTheme: TooltipThemeData(
@@ -381,12 +386,12 @@ class AppTheme {
         textStyle: TextStyle(color: scheme.onSurface),
       ),
       textSelectionTheme: TextSelectionThemeData(
-        cursorColor: AppColors.aurora,
-        selectionColor: AppColors.aurora.withValues(alpha: 0.3),
-        selectionHandleColor: AppColors.aurora,
+        cursorColor: accent,
+        selectionColor: accent.withValues(alpha: 0.3),
+        selectionHandleColor: accent,
       ),
       splashFactory: InkRipple.splashFactory,
-      highlightColor: AppColors.aurora.withValues(alpha: 0.12),
+      highlightColor: accent.withValues(alpha: 0.12),
 
       // ── 图标 ──
       iconTheme: IconThemeData(color: scheme.onSurface, size: AppIconSize.md),
@@ -432,31 +437,6 @@ class AppTheme {
       extensions: <ThemeExtension<dynamic>>[
         AuroraColors.fromPalette(palette, brightness),
       ],
-    );
-  }
-
-  /// AppBar 底部 1px 极光渐变下边线 — 暗色极光主场视觉锚点。
-  ///
-  /// 嵌入位置：作为 `AppBar.bottom`（`PreferredSizeWidget`）。
-  /// - **仅暗色下视觉有效**：渐变色（`AppColors.auroraGradient`）在 light
-  ///   surface 上对比度不足，故 light 模式由调用方在 dark 判断下注入；
-  /// - **1px 视觉权重**：与列表项分隔线（`AppSpacing.divider` 0.5dp）
-  ///   形成「极光 1dp 顶 → 内容 → 极光 1dp 底」的纵向骨架；
-  /// - **不影响 AppBar 高度统计**：PreferredSize 高度 1 + toolbarHeight
-  ///   64 = 65dp，加 `actionsPadding` 后整体仍接近原生 AppBar 视觉尺寸。
-  ///
-  /// **不接管任何返回 / 路由行为**：仅作为视觉装饰 widget，不拦截 hitTest、
-  /// 不挂 Navigator observer，与 7dbdf7f / 31c4099 / 871af10 / 3af0715
-  /// 已建立的返回链路完全解耦。
-  static PreferredSizeWidget appBarBottomHairline() {
-    return const PreferredSize(
-      preferredSize: Size.fromHeight(1),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(colors: AppColors.auroraGradient),
-        ),
-        child: SizedBox(height: 1),
-      ),
     );
   }
 }

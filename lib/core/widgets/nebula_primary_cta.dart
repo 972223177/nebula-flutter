@@ -27,8 +27,14 @@ class NebulaPrimaryCta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final aurora = Theme.of(context).extension<AuroraColors>()!;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final aurora = theme.extension<AuroraColors>();
+    // 扩展缺省（如裸 MaterialApp / 未来替身主题）时回落 scheme 主色实色渐变，
+    // 不写死品牌常量，也不强解扩展。
+    final gradient = aurora?.auroraGradient ??
+        LinearGradient(colors: <Color>[scheme.primary, scheme.primary]);
+    final glowColor = aurora?.aurora ?? scheme.primary;
     return Padding(
       padding: const EdgeInsets.only(right: AppSpacing.sm),
       child: NebulaSpringEffect(
@@ -38,10 +44,10 @@ class NebulaPrimaryCta extends StatelessWidget {
           height: 36,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            gradient: aurora.auroraGradient,
+            gradient: gradient,
             shape: BoxShape.circle,
             boxShadow: AppElevation.glow(
-              aurora.aurora,
+              glowColor,
               opacity: 0.4,
               blur: 14,
             ),

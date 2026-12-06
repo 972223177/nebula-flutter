@@ -169,6 +169,18 @@ class AuroraColors extends ThemeExtension<AuroraColors> {
   static final AuroraColors light =
       AuroraColors.fromPalette(AppPalette.aurora, Brightness.light);
 
+  /// [auroraGradient] 的色值列表投影。
+  ///
+  /// [auroraGradient] 的声明类型是 [Gradient]，但实现恒为 [LinearGradient]。
+  /// 只接受 `List<Color>` 的场景（如渐变分隔线）经本 getter 取色，避免把
+  /// [Gradient] 直接强转 `List<Color>` 触发运行时 `_TypeError`。
+  List<Color> get auroraGradientColors {
+    final gradient = auroraGradient;
+    return gradient is LinearGradient
+        ? gradient.colors
+        : <Color>[aurora, seedDeep];
+  }
+
   @override
   AuroraColors copyWith({
     Color? seedDeep,

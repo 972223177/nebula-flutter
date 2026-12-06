@@ -1,14 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nebula_flutter/core/theme/app_colors.dart';
+import 'package:nebula_flutter/core/theme/app_theme.dart';
+import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/widgets/nebula_divider.dart';
+
+LinearGradient _dividerGradient(WidgetTester tester) =>
+    (tester.widget<DecoratedBox>(find.byType(DecoratedBox)).decoration
+            as BoxDecoration)
+        .gradient! as LinearGradient;
 
 void main() {
   group('NebulaDivider', () {
-    testWidgets('默认 1dp 高度 + 16dp left padding + auroraGradient', (
-      tester,
-    ) async {
+    testWidgets('默认 1dp 高度 + 16dp left padding，无扩展时渲染不崩', (tester) async {
+      // 裸 MaterialApp 不注册 AuroraColors 扩展：验证扩展缺失时的回落分支
+      // 可用（历史实现把 Gradient 强转 List<Color>，该分支会抛 _TypeError）。
       await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: NebulaDivider())),
       );
@@ -21,13 +27,8 @@ void main() {
       final sizedBox = tester.widget<SizedBox>(find.byType(SizedBox));
       expect(sizedBox.height, 1);
 
-      // DecoratedBox 内嵌 LinearGradient(colors: auroraGradient)
-      final decoratedBox = tester.widget<DecoratedBox>(
-        find.byType(DecoratedBox),
-      );
-      final gradient =
-          (decoratedBox.decoration as BoxDecoration).gradient as LinearGradient;
-      expect(gradient.colors, AppColors.auroraGradient);
+      expect(_dividerGradient(tester).colors, isNotEmpty);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('应 可定制 height / padding / colors', (tester) async {
@@ -49,36 +50,37 @@ void main() {
 
       final sizedBox = tester.widget<SizedBox>(find.byType(SizedBox));
       expect(sizedBox.height, 2);
-
-      final gradient =
-          (tester.widget<DecoratedBox>(find.byType(DecoratedBox)).decoration
-                      as BoxDecoration)
-                  .gradient
-              as LinearGradient;
-      expect(gradient.colors, customColors);
+      expect(_dividerGradient(tester).colors, customColors);
     });
 
-    testWidgets('auroraGradient 极光色应 至少出现一次', (tester) async {
-      // 用于回归测试：auroraGradient 包含 5B5BD6 (主品牌色)、7B5CF0 (亮紫)、
-      // 00B8A9 (极光青绿) 三色。验证 NebulaDivider 至少使用其中之一。
+    testWidgets('暗色主题下默认色应取 AuroraColors.auroraGradientColors', (tester) async {
       await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: NebulaDivider())),
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(body: NebulaDivider()),
+        ),
       );
 
-      final gradient =
-          (tester.widget<DecoratedBox>(find.byType(DecoratedBox)).decoration
-                      as BoxDecoration)
-                  .gradient
-              as LinearGradient;
-
-      final hasAuroraSeed = gradient.colors.contains(const Color(0xFF5B5BD6));
-      final hasAuroraGlow = gradient.colors.contains(const Color(0xFF7B5CF0));
-      final hasAuroraTeal = gradient.colors.contains(const Color(0xFF00B8A9));
       expect(
-        hasAuroraSeed || hasAuroraGlow || hasAuroraTeal,
-        isTrue,
-        reason: 'NebulaDivider 默认渐变应含 auroraGradient 至少一种色',
+        _dividerGradient(tester).colors,
+        AuroraColors.dark.auroraGradientColors,
       );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('浅色主题下默认色应取 AuroraColors.auroraGradientColors', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(body: NebulaDivider()),
+        ),
+      );
+
+      expect(
+        _dividerGradient(tester).colors,
+        AuroraColors.light.auroraGradientColors,
+      );
+      expect(tester.takeException(), isNull);
     });
   });
 

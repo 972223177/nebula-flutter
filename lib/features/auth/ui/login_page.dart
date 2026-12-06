@@ -129,10 +129,16 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         // 1 帧多次创建 Shader 是 09-08 性能 profile 中观察到的次要开销点。
                         child: RepaintBoundary(
                           child: ShaderMask(
-                            shaderCallback: (bounds) => Theme.of(context)
-                                .extension<AuroraColors>()!
-                                .auroraGradient
-                                .createShader(bounds),
+                            // 扩展缺省时回落 scheme 语义色渐变，避免强解崩溃。
+                            shaderCallback: (bounds) =>
+                                (theme.extension<AuroraColors>()?.auroraGradient ??
+                                        LinearGradient(
+                                          colors: <Color>[
+                                            scheme.tertiary,
+                                            scheme.primary,
+                                          ],
+                                        ))
+                                    .createShader(bounds),
                             child: Text(
                               'Nebula Chat',
                               textAlign: TextAlign.center,

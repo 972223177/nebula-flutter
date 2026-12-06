@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nebula_flutter/core/theme/app_colors.dart';
+import 'package:nebula_flutter/core/theme/app_palette.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 
 /// 渲染弹窗（dialogTheme / bottomSheetTheme 的实际 widget），断言
@@ -32,7 +32,7 @@ void main() {
         await tester.pumpWidget(_probeDialogTheme(AppTheme.dark));
 
         // 通过 Theme.of(context).dialogTheme.backgroundColor 反查。
-        final expected = AppColors.seedDeep.withValues(alpha: 0.95);
+        final expected = AppPalette.aurora.seedDeep.withValues(alpha: 0.95);
 
         final ctx = tester.element(find.byType(Scaffold));
         final actual = Theme.of(ctx).dialogTheme.backgroundColor;
@@ -74,7 +74,7 @@ void main() {
 
         final ctx = tester.element(find.byType(Scaffold));
         final actual = Theme.of(ctx).bottomSheetTheme.backgroundColor;
-        expect(actual, AppColors.seedDeep.withValues(alpha: 0.95));
+        expect(actual, AppPalette.aurora.seedDeep.withValues(alpha: 0.95));
       },
     );
 
@@ -134,7 +134,7 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      final expectedArgb = AppColors.seedDeep
+      final expectedArgb = AppPalette.aurora.seedDeep
           .withValues(alpha: 0.95)
           .toARGB32();
       expect(captured, expectedArgb);

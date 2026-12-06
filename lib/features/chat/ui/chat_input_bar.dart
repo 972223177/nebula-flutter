@@ -100,16 +100,16 @@ class _ChatInputBarState extends State<ChatInputBar> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     // 终极扫尾: TextField 填充 / AI 按钮容器 / 光晕/icon 统一 isDark 守卫派生。
-    final auroraColors = theme.extension<AuroraColors>()!;
     final isDark = theme.brightness == Brightness.dark;
-    final inputBg = isDark
+    final auroraColors = theme.extension<AuroraColors>();
+    final useAurora = isDark && auroraColors != null;
+    final inputBg = useAurora
         ? auroraColors.onDeep.withValues(alpha: 0.08)
         : scheme.surfaceContainerHighest;
-    final aiBtnBg = isDark
+    final aiBtnBg = useAurora
         ? auroraColors.onDeep.withValues(alpha: 0.16)
         : scheme.surfaceContainerHighest;
-    final loadingColor =
-        isDark ? auroraColors.aurora : scheme.primary;
+    final loadingColor = useAurora ? auroraColors.aurora : scheme.primary;
     final bottom = MediaQuery.of(context).padding.bottom;
 
     return Container(
@@ -117,9 +117,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
         // 暗色极光主场：与 Scaffold 背景同源（extension<AuroraColors>().seedDeep，随当前调色板），
         // 让输入栏视觉融入背景层，靠 outlineVariant 上边线划分（plan PR1A 后续）。
         // light 模式保持 scheme.surface（stock M3）。
-        color: Theme.of(context).brightness == Brightness.dark
-            ? Theme.of(context).extension<AuroraColors>()!.seedDeep
-            : scheme.surface,
+        color: useAurora ? auroraColors.seedDeep : scheme.surface,
         border: Border(top: BorderSide(color: scheme.outlineVariant)),
       ),
       // M3: 输入栏 12dp 左 / 8dp 右 / 8dp 上 / 8dp + 安全区下

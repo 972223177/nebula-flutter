@@ -32,17 +32,23 @@ class NebulaLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final aurora = Theme.of(context).extension<AuroraColors>()!;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final aurora = theme.extension<AuroraColors>();
+    // 扩展缺省时回落 scheme 主色实色渐变，避免强解扩展崩溃。
+    final gradient = aurora?.auroraGradient ??
+        LinearGradient(colors: <Color>[scheme.primary, scheme.primary]);
+    final glowColor = aurora?.aurora ?? scheme.primary;
     final side = size ?? 100;
     return Container(
       width: side,
       height: side,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        gradient: aurora.auroraGradient,
+        gradient: gradient,
         borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         boxShadow: AppElevation.glow(
-          aurora.aurora,
+          glowColor,
           opacity: 0.5,
           blur: 36,
           spread: -4,

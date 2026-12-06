@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'package:nebula_flutter/core/theme/app_colors.dart';
 import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 
@@ -80,14 +79,20 @@ class AuroraGradient extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final auroraColors = Theme.of(context).extension<AuroraColors>();
+    final theme = Theme.of(context);
+    final auroraColors = theme.extension<AuroraColors>();
     return DecoratedBox(
       decoration: BoxDecoration(
+        // 主题扩展缺省时回落 scheme 语义色（tertiary 即当前调色板 accent），
+        // 不写死品牌常量。
         gradient: auroraColors?.auroraGradient ??
             LinearGradient(
               begin: begin,
               end: end,
-              colors: AppColors.auroraGradient,
+              colors: <Color>[
+                theme.colorScheme.tertiary,
+                theme.colorScheme.primary,
+              ],
             ),
       ),
       child: child,

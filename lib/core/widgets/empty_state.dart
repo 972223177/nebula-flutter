@@ -59,8 +59,12 @@ class EmptyState extends StatelessWidget {
                   shape: BoxShape.circle,
                   // 渐变取 AuroraColors 扩展（随调色板切换）；未注入时不设渐变。
                   gradient: auroraColors?.auroraGradient,
-                  boxShadow:
-                      isDark ? AppElevation.auroraGlow(opacity: 0.4) : null,
+                  boxShadow: isDark
+                      ? AppElevation.auroraGlow(
+                          auroraColors?.aurora ?? scheme.tertiary,
+                          opacity: 0.4,
+                        )
+                      : null,
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(3),

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nebula_flutter/core/theme/app_colors.dart';
+import 'package:nebula_flutter/core/theme/app_palette.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 
 ThemeData _darkTheme() => AppTheme.dark;
@@ -26,7 +26,7 @@ void main() {
 
       final ctx = tester.element(find.byType(Scaffold));
       final actual = Theme.of(ctx).drawerTheme.backgroundColor;
-      expect(actual, AppColors.seedDeep.withValues(alpha: 0.95));
+      expect(actual, AppPalette.aurora.seedDeep.withValues(alpha: 0.95));
     });
 
     testWidgets('light DrawerTheme.backgroundColor 应 走 null（stock M3）', (
@@ -66,7 +66,7 @@ void main() {
 
       final ctx = tester.element(find.byType(Scaffold));
       final actual = Theme.of(ctx).dialogTheme.barrierColor;
-      expect(actual, const Color(0x33000000));
+      expect(actual, AppPalette.aurora.barrierDark);
     });
 
     testWidgets('light DialogTheme.barrierColor 应 走 null（stock M3 black54）', (
@@ -130,7 +130,7 @@ void main() {
       // 取 ColoredBox 的 color 验证是 0x33000000
       final coloredBox = tester.widgetList<ColoredBox>(modalBarrier).first;
       final color = coloredBox.color;
-      expect(color.toARGB32(), const Color(0x33000000).toARGB32());
+      expect(color.toARGB32(), AppPalette.aurora.barrierDark.toARGB32());
     });
 
     testWidgets('BottomSheetThemeData 不暴露 barrierColor 字段（SDK 限制，调用方显式传）', (

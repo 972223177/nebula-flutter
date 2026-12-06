@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'package:nebula_flutter/core/theme/app_colors.dart';
 import 'package:nebula_flutter/core/theme/app_typography.dart';
 
 /// 语义字号枚举（THEME-03）。
@@ -48,11 +47,14 @@ class AppText {
   TextStyle get titleLarge =>
       AppTypography.build(scheme, brightness).titleLarge ?? const TextStyle();
 
-  /// 链接样式（aurora 强调色）。
+  /// 链接样式（极光强调色）。
+  ///
+  /// 取 `colorScheme.tertiary`（主题层已注入当前调色板的 accent），
+  /// 不写死品牌常量，换肤后自动跟随。
   static TextStyle link(ColorScheme scheme) =>
       (AppTypography.build(scheme, scheme.brightness).bodyMedium ??
               const TextStyle())
-          .copyWith(color: AppColors.aurora);
+          .copyWith(color: scheme.tertiary);
 
   /// 错误样式（scheme.error）。
   static TextStyle error(ColorScheme scheme) =>

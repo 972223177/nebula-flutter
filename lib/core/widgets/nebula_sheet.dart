@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:nebula_flutter/core/theme/app_colors.dart';
 import 'package:nebula_flutter/core/theme/app_shape.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
@@ -641,9 +640,11 @@ class _DraggableHalfPanelState<T> extends State<_DraggableHalfPanel<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textTheme = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final auroraColors = theme.extension<AuroraColors>();
+    final textTheme = theme.textTheme;
     final disableAnimations = MediaQuery.of(context).disableAnimations;
     final snapDuration = disableAnimations
         ? Duration.zero
@@ -668,8 +669,8 @@ class _DraggableHalfPanelState<T> extends State<_DraggableHalfPanel<T>> {
             // bottomSheetTheme / drawerTheme 同源（见 AppTheme），保留微弱透出
             // 让背景层极光渐变在面板边缘外圈可见，避免"扁平灰 mask"观感；
             // light 模式回落 stock M3 scheme.surface。
-            color: isDark
-                ? AppColors.seedDeep.withValues(alpha: 0.95)
+            color: (isDark && auroraColors != null)
+                ? auroraColors.seedDeep.withValues(alpha: 0.95)
                 : scheme.surface,
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(AppShape.sheet),

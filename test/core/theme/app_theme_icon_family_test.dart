@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:nebula_flutter/core/theme/app_colors.dart';
+import 'package:nebula_flutter/core/theme/app_palette.dart';
 import 'package:nebula_flutter/core/theme/app_icon_size.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 
@@ -28,7 +28,10 @@ void main() {
     expect(theme.iconButtonTheme.style?.iconSize?.resolve({}), AppIconSize.lg);
 
     // 底部导航选中色 = 极光、未选中 = onSurfaceVariant
-    expect(theme.bottomNavigationBarTheme.selectedItemColor, AppColors.aurora);
+    expect(
+      theme.bottomNavigationBarTheme.selectedItemColor,
+      AppPalette.aurora.accent,
+    );
     expect(
       theme.bottomNavigationBarTheme.unselectedItemColor,
       theme.colorScheme.onSurfaceVariant,
