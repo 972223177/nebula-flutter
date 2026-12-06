@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_icon_size.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/nebula_spring_effect.dart';
 
 /// 主 CTA「新建」按钮（CTA-01）：36×36 极光渐变圆 + 弹簧回弹。
@@ -46,7 +46,7 @@ class NebulaPrimaryCta extends StatelessWidget {
           decoration: BoxDecoration(
             gradient: gradient,
             shape: BoxShape.circle,
-            boxShadow: AppElevation.glow(
+            boxShadow: context.elevationTokens.glow(
               glowColor,
               opacity: 0.4,
               blur: 14,

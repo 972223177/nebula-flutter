@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_motion.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 
 /// 字母索引导航条 — 联系人列表右侧快速跳转控件。
 ///
@@ -54,7 +54,7 @@ class LetterIndexBar extends StatelessWidget {
                         ? BoxDecoration(
                             color: theme.colorScheme.primary.withValues(alpha: 0.18),
                             shape: BoxShape.circle,
-                            boxShadow: AppElevation.glow(
+                            boxShadow: context.elevationTokens.glow(
                               theme.colorScheme.primary,
                               opacity: 0.35,
                               blur: 12,

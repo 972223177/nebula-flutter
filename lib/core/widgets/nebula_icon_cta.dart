@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_icon_size.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/nebula_spring_effect.dart';
 
 /// 通用图标 CTA 按钮（CTA-02）：配置化图标按钮 + 弹簧回弹 + 多状态。
@@ -93,7 +93,7 @@ class NebulaIconCta extends StatelessWidget {
           gradient: isActive ? activeGradient : null,
           color: isActive ? null : disabledColor,
           boxShadow: isActive
-              ? AppElevation.glow(
+              ? context.elevationTokens.glow(
                   loadingColor,
                   opacity: 0.4,
                   blur: 14,

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 
 /// 极光柔光容器 — 暗色极光风格的层次表达。
 ///
@@ -46,7 +46,7 @@ class AppGlow extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: borderRadius,
-        boxShadow: AppElevation.glow(
+        boxShadow: context.elevationTokens.glow(
           glowColor,
           opacity: opacity,
           blur: blur,

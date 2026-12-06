@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 
 /// 极光 Logo 块（Nebula Chat 品牌标识视觉单元）。
 ///
@@ -47,7 +48,7 @@ class NebulaLogo extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: gradient,
         borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
-        boxShadow: AppElevation.glow(
+        boxShadow: context.elevationTokens.glow(
           glowColor,
           opacity: 0.5,
           blur: 36,

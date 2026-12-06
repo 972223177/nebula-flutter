@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:nebula_flutter/router/app_router.dart';
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/top_notification.dart';
 
 // ──────────────────────────────────────────────
@@ -330,7 +330,7 @@ class _DebugToolFabState extends ConsumerState<DebugToolFab>
                 decoration: BoxDecoration(
                   color: scheme.primaryContainer,
                   borderRadius: BorderRadius.circular(_cornerRadius),
-                  boxShadow: AppElevation.glow(
+                  boxShadow: context.elevationTokens.glow(
                     scheme.primary,
                     opacity: 0.3,
                     blur: 16,

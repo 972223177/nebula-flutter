@@ -4,6 +4,7 @@ import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/theme/app_icon_size.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/nebula_icon.dart';
 
 /// 极光选中态底部导航栏 — 包装 M3 [NavigationBar] 并在选中项内绘制
@@ -133,7 +134,7 @@ class NebulaTabPill extends StatelessWidget {
         gradient: aurora,
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         // 选中态光晕：与发送按钮同款 aurora glow（窄 pill 适配，blur 略小）。
-        boxShadow: AppElevation.glow(
+        boxShadow: context.elevationTokens.glow(
           Theme.of(context).extension<AuroraColors>()?.aurora ??
               Theme.of(context).colorScheme.primary,
           opacity: 0.4,

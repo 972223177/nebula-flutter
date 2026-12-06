@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/app_icon_size.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/nebula_icon.dart';
 
 /// 语义通知块：统一的「语义色容器 + 图标 + 文案 + 可选动作」展示组件。
@@ -129,7 +129,7 @@ class NoticeBox extends StatelessWidget {
                   color: scheme.outlineVariant.withValues(alpha: 0.3),
                 ),
               ),
-        boxShadow: isBlock ? AppElevation.glow(fg, opacity: 0.1, blur: 16) : null,
+        boxShadow: isBlock ? context.elevationTokens.glow(fg, opacity: 0.1, blur: 16) : null,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

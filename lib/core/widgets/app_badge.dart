@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'package:nebula_flutter/core/theme/app_elevation.dart';
 import 'package:nebula_flutter/core/theme/app_shape.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 
 /// 暗色极光品牌徽标 — 数字胶囊（独立 widget）或红点（依附 child）。
 ///
@@ -88,7 +88,7 @@ class _CountBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: color,
         borderRadius: BorderRadius.circular(AppShape.medium),
-        boxShadow: AppElevation.glow(color, opacity: 0.45, blur: 14),
+        boxShadow: context.elevationTokens.glow(color, opacity: 0.45, blur: 14),
       ),
       child: Text(
         count >= 99 ? '99+' : '$count',
@@ -119,7 +119,7 @@ class _DotBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: color,
         shape: BoxShape.circle,
-        boxShadow: AppElevation.glow(color, opacity: 0.45, blur: 6),
+        boxShadow: context.elevationTokens.glow(color, opacity: 0.45, blur: 6),
       ),
     );
 
