@@ -5,6 +5,7 @@ import 'package:golden_toolkit/golden_toolkit.dart';
 import 'package:nebula_flutter/core/theme/app_palette.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/widgets/empty_state.dart';
 import 'package:nebula_flutter/core/widgets/nebula_divider.dart';
 import 'package:nebula_flutter/core/widgets/nebula_icon_cta.dart';
@@ -69,6 +70,39 @@ void main() {
       const NebulaLogo(size: 72, iconSize: 32),
     ],
   );
+
+  // profile 级开关可用性：方角 + 无光晕（阶段 4「去 AI 味」的两种极端）
+  testWidgets('方角 + 关闭光晕 profile 应 正常渲染', (tester) async {
+    final theme = AppTheme.build(
+      const ThemeProfile(
+        palette: AppPalette.aurora,
+        shape: ShapeTokens(
+          xxs: 0,
+          xs: 0,
+          sm: 0,
+          md: 0,
+          lg: 0,
+          xl: 0,
+          full: 0,
+          gradientEnabled: false,
+        ),
+        elevation: ElevationTokens.flat,
+      ),
+      Brightness.dark,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(body: subject()),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(NebulaPrimaryCta), findsOneWidget);
+  });
 
   for (final palette in AppPalette.values) {
     for (final brightness in Brightness.values) {
