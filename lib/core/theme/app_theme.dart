@@ -9,6 +9,7 @@ import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/app_colors.dart';
 import 'package:nebula_flutter/core/theme/app_palette.dart';
 import 'package:nebula_flutter/core/theme/app_typography.dart';
+import 'package:nebula_flutter/core/theme/theme_profile.dart';
 import 'package:nebula_flutter/core/theme/aurora_colors.dart';
 import 'package:nebula_flutter/core/theme/app_icon_size.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
@@ -20,24 +21,30 @@ import 'package:nebula_flutter/router/route_transitions.dart';
 /// [AppColors.seed]，并注入极光青绿 [AppColors.aurora] 作为 tertiary 互补色，
 /// 构成"暗色极光 / Glow"视觉体系。暗色为默认主题，光晕替代硬投影。
 class AppTheme {
-  /// 浅色主题（默认调色板）。
-  static ThemeData get light => _build(Brightness.light);
+  /// 浅色主题（默认 `ThemeProfile`）。
+  static ThemeData get light =>
+      build(const ThemeProfile(palette: AppPalette.aurora), Brightness.light);
 
-  /// 暗色主题（默认调色板，极光视觉主场）。
-  static ThemeData get dark => _build(Brightness.dark);
+  /// 暗色主题（默认 `ThemeProfile`，视觉主场）。
+  static ThemeData get dark =>
+      build(const ThemeProfile(palette: AppPalette.aurora), Brightness.dark);
 
-  /// 由 (亮度, 调色板) 构建主题。默认 [AppPalette.aurora] 保证与既有
-  /// [light]/[dark] 像素等价；后续 phase 传入不同 [AppPalette] 即可换肤。
+  /// 便捷构造：仅换调色板（形状 / 高程用默认 [ThemeProfile] 取值）。
+  ///
+  /// 默认 [AppPalette.aurora] 保证与既有 [light]/[dark] 像素等价。
   static ThemeData fromPalette(
     Brightness brightness, [
     AppPalette palette = AppPalette.aurora,
   ]) =>
-      _build(brightness, palette);
+      build(ThemeProfile(palette: palette), brightness);
 
-  static ThemeData _build(
-    Brightness brightness, [
-    AppPalette palette = AppPalette.aurora,
-  ]) {
+  /// 由「主题档案 + 亮度」构建主题。
+  ///
+  /// [profile] 决定品牌色族（[AppPalette]）与形状 / 高程令牌
+  /// （[ShapeTokens] / [ElevationTokens]）；三者都以 [ThemeExtension] 注册，
+  /// 组件经 `Theme.of(context).extension<...>()` 读取，换档案无需改业务代码。
+  static ThemeData build(ThemeProfile profile, Brightness brightness) {
+    final palette = profile.palette;
     final base = ColorScheme.fromSeed(
       seedColor: palette.seed,
       brightness: brightness,
@@ -438,6 +445,8 @@ class AppTheme {
       // / 前景 / 遮罩，替代散落的 AppColors.seedDeep / Color(0x...) 硬编码。
       extensions: <ThemeExtension<dynamic>>[
         AuroraColors.fromPalette(palette, brightness),
+        profile.shape,
+        profile.elevation,
       ],
     );
   }
