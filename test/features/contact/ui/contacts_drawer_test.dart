@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:nebula_flutter/core/theme/app_palette.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/core/widgets/nebula_list_tile.dart';
 import 'package:nebula_flutter/features/contact/ui/contacts_drawer.dart';
@@ -61,7 +62,7 @@ void main() {
     });
 
     testWidgets(
-      'dark mode drawerTheme.backgroundColor 应 seedDeep @ 95% alpha',
+      'dark mode drawerTheme.backgroundColor 应 共享背景 @ 95% alpha',
       (tester) async {
         await tester.pumpWidget(_wrap(themeMode: ThemeMode.dark));
 
@@ -69,7 +70,9 @@ void main() {
         final drawerTheme = Theme.of(ctx).drawerTheme;
         expect(
           drawerTheme.backgroundColor!.toARGB32(),
-          const Color(0xF21A1545).toARGB32(),
+          AppPalette.aurora.background
+              .withValues(alpha: 0.95)
+              .toARGB32(),
         );
       },
     );

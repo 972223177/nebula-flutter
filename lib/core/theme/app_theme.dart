@@ -53,7 +53,8 @@ class AppTheme {
     // 换肤取色点：一律取当前 [AppPalette]，不写死品牌常量——换色板时
     // 底栏选中色 / 面板底色 / 光标选区 / 高亮会整站跟随。
     final Color accent = palette.accent;
-    final Color deepSurface = palette.seedDeep;
+    // 页面 / 面板底色：所有调色板共享的中性墨底（换肤不换底）。
+    final Color background = palette.background;
     final Color scrimColor = palette.barrierDark;
     final textTheme = AppTypography.build(scheme, brightness);
     // 全栈级派生: 暗色下 TextField 默认填充色用 auroraColors.onDeep @ 0.08
@@ -65,11 +66,11 @@ class AppTheme {
       useMaterial3: true,
       colorScheme: scheme,
       textTheme: textTheme,
-      // 暗色极光主场：scaffold 背景与 AppColors.seedDeep 同源（与启动期
-      // 5 端底色 commit 3906751、Android SplashScreen commit 433c78b
-      // 保持视觉一致，避免 splash → home 颜色跳变）。
+      // 暗色主场背景 = 调色板共享的中性墨底 [AppPalette.background]（非品牌
+      // 深紫）：换肤只换品牌色族，底色恒定，启动链（Android/iOS 原生 splash、
+      // Flutter splash）因此无需跟随调色板，也不会出现启动跳变。
       // light 模式保持 stock M3 `scheme.surface` 平涂。
-      scaffoldBackgroundColor: isDark ? palette.seedDeep : scheme.surface,
+      scaffoldBackgroundColor: isDark ? background : scheme.surface,
 
       // ── AppBar ──
       appBarTheme: AppBarTheme(
@@ -297,10 +298,11 @@ class AppTheme {
         ),
       ),
 
-      // ── Dialog / Sheet / Drawer（统一 28dp 圆角 + 暗色极光主场）──
-      // 暗色极光主场：
-      // - 弹窗/底部 sheet/drawer 底色走 seedDeep @ 95% alpha（与背景层同源
-      //   但保留微弱透出，让背景层极光渐变在面板边缘外圈可见）。
+      // ── Dialog / Sheet / Drawer（统一 28dp 圆角 + 暗色主场）──
+      // 暗色主场：
+      // - 弹窗/底部 sheet/drawer 底色走中性墨底 [AppPalette.background] @ 95%
+      //   alpha（与页面底同源但保留微弱透出，让背景层极光光晕在面板边缘外圈
+      //   可见）。不再用品牌深紫 seedDeep——面板底色不该随调色板漂移。
       // - 弹窗遮罩（barrierColor）改为 Color(0x33000000)（20% 黑）让背景
       //   层极光渐变不被完全遮黑；M3 默认 Colors.black54（32%）太厚，
       //   视觉上"遮罩透明但看上去很黑"。
@@ -309,7 +311,7 @@ class AppTheme {
       // light 模式走 stock M3 surfaceContainerHigh（drawer 同理）。
       dialogTheme: DialogThemeData(
         backgroundColor: isDark
-            ? deepSurface.withValues(alpha: 0.95)
+            ? background.withValues(alpha: 0.95)
             : null,
         barrierColor: isDark ? scrimColor : null,
         shape: RoundedRectangleBorder(
@@ -320,7 +322,7 @@ class AppTheme {
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: isDark
-            ? deepSurface.withValues(alpha: 0.95)
+            ? background.withValues(alpha: 0.95)
             : null,
         // 注：BottomSheetThemeData 没有 barrierColor 字段，
         // showModalBottomSheet 的遮罩需调用方显式传 barrierColor。
@@ -334,7 +336,7 @@ class AppTheme {
       ),
       drawerTheme: DrawerThemeData(
         backgroundColor: isDark
-            ? deepSurface.withValues(alpha: 0.95)
+            ? background.withValues(alpha: 0.95)
             : null,
         elevation: isDark ? 8 : 16,
         shadowColor: isDark ? scheme.primary.withValues(alpha: 0.18) : null,
@@ -471,14 +473,18 @@ class ThemeNotifier extends Notifier<ThemeMode> {
   }
 }
 
-/// 当前品牌调色板 Provider。默认 [AppPalette.aurora]；后续 phase 可由设置页
-/// 切换并持久化（SharedPreferences），切换后主题随 [AppTheme.fromPalette] 重建。
+/// 当前品牌调色板 Provider。默认 [AppPalette.aurora]；设置页「外观 → 主题色」
+/// 切换后写入 SharedPreferences 并立即生效（主题随 [AppTheme.fromPalette] 重建）。
 ///
 /// 与 [themeProvider]（明暗）正交：二者组合决定最终视觉，消费方无需感知。
 final paletteProvider = NotifierProvider<PaletteNotifier, AppPalette>(
   PaletteNotifier.new,
 );
 
+/// 品牌调色板偏好的读写。
+///
+/// 容错策略：无持久化记录（首次启动）或记录已失效（未知 id，如降级 / 手改
+/// SharedPreferences）**一律回退 [AppPalette.aurora]**，不抛异常、不留空态。
 class PaletteNotifier extends Notifier<AppPalette> {
   static const String _prefsKey = 'app_palette_id';
 
@@ -487,10 +493,7 @@ class PaletteNotifier extends Notifier<AppPalette> {
     final prefs = ref.watch(sharedPreferencesProvider);
     final saved = prefs.getString(_prefsKey);
     if (saved == null) return AppPalette.aurora;
-    return AppPalette.values.firstWhere(
-      (p) => p.id == saved,
-      orElse: () => AppPalette.aurora,
-    );
+    return AppPalette.byId(saved) ?? AppPalette.aurora;
   }
 
   /// 切换品牌调色板并持久化偏好。

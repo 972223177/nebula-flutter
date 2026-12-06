@@ -180,6 +180,7 @@ class _ConnectionStatusPillState extends ConsumerState<ConnectionStatusPill>
       isDark: isDark,
       auroraColors: auroraColors,
       scheme: scheme,
+      background: theme.scaffoldBackgroundColor,
     );
 
     return Positioned(
@@ -225,14 +226,15 @@ class _ConnectionStatusPillState extends ConsumerState<ConnectionStatusPill>
     required bool isDark,
     required AuroraColors? auroraColors,
     required ColorScheme scheme,
+    required Color background,
   }) {
     final bg = switch (_state) {
-      // 鉴权失败：亮色下用 errorContainer 染色突出「需操作」，暗色下仍走 seedDeep 底。
+      // 鉴权失败：亮色下用 errorContainer 染色突出「需操作」，暗色下仍走主场底色。
       _PillState.authError => isDark && auroraColors != null
-          ? auroraColors.seedDeep.withValues(alpha: 0.95)
+          ? background.withValues(alpha: 0.95)
           : scheme.errorContainer,
       _ => isDark && auroraColors != null
-          ? auroraColors.seedDeep.withValues(alpha: 0.95)
+          ? background.withValues(alpha: 0.95)
           : scheme.surface,
     };
     final fg = switch (_state) {

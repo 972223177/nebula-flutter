@@ -114,10 +114,9 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
     return Container(
       decoration: BoxDecoration(
-        // 暗色极光主场：与 Scaffold 背景同源（extension<AuroraColors>().seedDeep，随当前调色板），
-        // 让输入栏视觉融入背景层，靠 outlineVariant 上边线划分（plan PR1A 后续）。
-        // light 模式保持 scheme.surface（stock M3）。
-        color: useAurora ? auroraColors.seedDeep : scheme.surface,
+        // 与 Scaffold 背景同源（暗色 = 调色板共享中性墨底，light =
+        // scheme.surface），让输入栏融入页面底，靠 outlineVariant 上边线划分。
+        color: theme.scaffoldBackgroundColor,
         border: Border(top: BorderSide(color: scheme.outlineVariant)),
       ),
       // M3: 输入栏 12dp 左 / 8dp 右 / 8dp 上 / 8dp + 安全区下

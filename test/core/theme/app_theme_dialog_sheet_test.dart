@@ -27,12 +27,12 @@ Widget _probeDialogTheme(ThemeData theme) {
 void main() {
   group('AppTheme 弹窗底色（plan PR1A 后续修复）', () {
     testWidgets(
-      'dark mode DialogTheme.backgroundColor 应 seedDeep @ 95% alpha',
+      'dark mode DialogTheme.backgroundColor 应 共享背景 @ 95% alpha',
       (tester) async {
         await tester.pumpWidget(_probeDialogTheme(AppTheme.dark));
 
         // 通过 Theme.of(context).dialogTheme.backgroundColor 反查。
-        final expected = AppPalette.aurora.seedDeep.withValues(alpha: 0.95);
+        final expected = AppPalette.aurora.background.withValues(alpha: 0.95);
 
         final ctx = tester.element(find.byType(Scaffold));
         final actual = Theme.of(ctx).dialogTheme.backgroundColor;
@@ -56,7 +56,7 @@ void main() {
     );
 
     testWidgets(
-      'dark mode BottomSheetTheme.backgroundColor 应 seedDeep @ 95% alpha',
+      'dark mode BottomSheetTheme.backgroundColor 应 共享背景 @ 95% alpha',
       (tester) async {
         await tester.pumpWidget(
           MaterialApp(
@@ -74,7 +74,7 @@ void main() {
 
         final ctx = tester.element(find.byType(Scaffold));
         final actual = Theme.of(ctx).bottomSheetTheme.backgroundColor;
-        expect(actual, AppPalette.aurora.seedDeep.withValues(alpha: 0.95));
+        expect(actual, AppPalette.aurora.background.withValues(alpha: 0.95));
       },
     );
 
@@ -134,7 +134,7 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      final expectedArgb = AppPalette.aurora.seedDeep
+      final expectedArgb = AppPalette.aurora.background
           .withValues(alpha: 0.95)
           .toARGB32();
       expect(captured, expectedArgb);

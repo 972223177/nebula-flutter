@@ -99,13 +99,9 @@ class _AiInputBarState extends State<AiInputBar> {
           ),
         Container(
           decoration: BoxDecoration(
-            // 暗色极光主场：与 Scaffold 背景同源（extension<AuroraColors>().seedDeep，随当前调色板），
-            // 让输入栏视觉融入背景层，靠上方的极光渐变线划分。
-            // light 模式保持 scheme.surface（stock M3）。
-            // 21-ai-aurora-home: 强解 isDark 必有（AppTheme 始终注册 AuroraColors 扩展）。
-            color: isDark
-                ? auroraColors!.seedDeep
-                : scheme.surface,
+            // 与 Scaffold 背景同源（暗色 = 调色板共享中性墨底，light =
+            // scheme.surface），让输入栏融入页面底，靠上方极光渐变线划分。
+            color: theme.scaffoldBackgroundColor,
           ),
           padding: const EdgeInsets.only(
             left: AppSpacing.lg,

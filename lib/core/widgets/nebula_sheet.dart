@@ -75,20 +75,22 @@ class NebulaSheet {
       showDragHandle: true,
       builder: (ctx) => _SheetScaffold(
         title: title,
-        child: RadioGroup<T>(
-          groupValue: initial,
-          onChanged: (value) {
-            if (value == null) return;
-            Navigator.pop(ctx, value);
-          },
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: values.map((v) {
-              return RadioListTile<T>(
-                value: v.$2,
-                title: Text(v.$1),
-              );
-            }).toList(),
+        child: _SheetScrollBody(
+          child: RadioGroup<T>(
+            groupValue: initial,
+            onChanged: (value) {
+              if (value == null) return;
+              Navigator.pop(ctx, value);
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: values.map((v) {
+                return RadioListTile<T>(
+                  value: v.$2,
+                  title: Text(v.$1),
+                );
+              }).toList(),
+            ),
           ),
         ),
       ),
@@ -168,21 +170,23 @@ class NebulaSheet {
       showDragHandle: true,
       builder: (ctx) => _SheetScaffold(
         title: title,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: items.map((item) {
-            return ListTile(
-              leading: item.icon != null
-                  ? NebulaIcon(item.icon, color: menuIconColor)
-                  : null,
-              title: Text(item.title),
-              subtitle: item.subtitle != null ? Text(item.subtitle!) : null,
-              onTap: () {
-                Navigator.pop(ctx);
-                item.onTap();
-              },
-            );
-          }).toList(),
+        child: _SheetScrollBody(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: items.map((item) {
+              return ListTile(
+                leading: item.icon != null
+                    ? NebulaIcon(item.icon, color: menuIconColor)
+                    : null,
+                title: Text(item.title),
+                subtitle: item.subtitle != null ? Text(item.subtitle!) : null,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  item.onTap();
+                },
+              );
+            }).toList(),
+          ),
         ),
       ),
     );
@@ -482,21 +486,23 @@ class _SingleSelectAsyncSheetState<T>
         : theme.colorScheme.primary;
     switch (_stage) {
       case _AsyncStage.init:
-        return RadioGroup<T>(
-          groupValue: widget.initial,
-          onChanged: (value) {
-            if (value == null) return;
-            _selectedValue = value;
-            _handleSelect(value);
-          },
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: widget.values.map((v) {
-              return RadioListTile<T>(
-                value: v.$2,
-                title: Text(v.$1),
-              );
-            }).toList(),
+        return _SheetScrollBody(
+          child: RadioGroup<T>(
+            groupValue: widget.initial,
+            onChanged: (value) {
+              if (value == null) return;
+              _selectedValue = value;
+              _handleSelect(value);
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: widget.values.map((v) {
+                return RadioListTile<T>(
+                  value: v.$2,
+                  title: Text(v.$1),
+                );
+              }).toList(),
+            ),
           ),
         );
       case _AsyncStage.loading:
@@ -561,6 +567,26 @@ class _SingleSelectAsyncSheetState<T>
 }
 
 // ─── 内部骨架 ───
+
+/// sheet 列表体的标准化外壳：空间足够时按内容高度排布，空间不足时内部滚动。
+///
+/// [_SheetScaffold] / 异步单选 sheet 的 Column 都是 `mainAxisSize.min`，在
+/// `showModalBottomSheet` 的 9/16 屏高上限下，项数较多（如 4 项主题色 + 标题）
+/// 或横屏 / 分屏矮视口时会触发 RenderFlex overflow。用 [Flexible]（loose）+
+/// [SingleChildScrollView] 让列表体在受限高度内滚动；高度够时布局与直接放
+/// Column 完全一致（不引入额外留白）。
+class _SheetScrollBody extends StatelessWidget {
+  final Widget child;
+
+  const _SheetScrollBody({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Flexible(
+      child: SingleChildScrollView(child: child),
+    );
+  }
+}
 
 class _SheetScaffold extends StatelessWidget {
   final String? title;
@@ -643,7 +669,6 @@ class _DraggableHalfPanelState<T> extends State<_DraggableHalfPanel<T>> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final auroraColors = theme.extension<AuroraColors>();
     final textTheme = theme.textTheme;
     final disableAnimations = MediaQuery.of(context).disableAnimations;
     final snapDuration = disableAnimations
@@ -665,12 +690,12 @@ class _DraggableHalfPanelState<T> extends State<_DraggableHalfPanel<T>> {
         expand: false,
         builder: (ctx, _) => Container(
           decoration: BoxDecoration(
-            // 暗色极光主场：面板底色走 seedDeep @ 95% alpha，与 dialogTheme /
+            // 面板底色走 Scaffold 背景 @ 95% alpha，与 dialogTheme /
             // bottomSheetTheme / drawerTheme 同源（见 AppTheme），保留微弱透出
-            // 让背景层极光渐变在面板边缘外圈可见，避免"扁平灰 mask"观感；
+            // 让背景层极光光晕在面板边缘外圈可见，避免"扁平灰 mask"观感；
             // light 模式回落 stock M3 scheme.surface。
-            color: (isDark && auroraColors != null)
-                ? auroraColors.seedDeep.withValues(alpha: 0.95)
+            color: isDark
+                ? theme.scaffoldBackgroundColor.withValues(alpha: 0.95)
                 : scheme.surface,
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(AppShape.sheet),

@@ -62,14 +62,11 @@ class LoadingBarrier extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final aurora = theme.extension<AuroraColors>();
 
-    // 暗色极光：遮罩底色用 seedDeep（与 Scaffold 底色同源），
-    // 避免 M3 `scheme.surface`（偏灰）与极光视觉断层。
-    final barrierColor = (isDark
-            ? (aurora?.seedDeep ?? scheme.surface)
-            : scheme.surface)
-        .withValues(alpha: 0.92);
+    // 遮罩底色取当前 Scaffold 背景（暗色 = 调色板共享的中性墨底，light =
+    // scheme.surface），保证遮罩与页面底同源、换肤不换底。
+    final barrierColor = theme.scaffoldBackgroundColor.withValues(alpha: 0.92);
 
-    // 箭头/文字颜色：暗色下对 seedDeep 背景用 onDeep，light 回落 scheme。
+    // 箭头/文字颜色：暗色下对深底用 onDeep，light 回落 scheme。
     final onBarrier = isDark ? (aurora?.onDeep ?? scheme.onSurface) : scheme.onSurface;
     final accent = isDark ? (aurora?.aurora ?? scheme.primary) : scheme.primary;
 

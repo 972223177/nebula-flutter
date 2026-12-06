@@ -124,9 +124,8 @@ class _CharacterCreatePageState extends ConsumerState<CharacterCreatePage> {
     final isEdit = widget.editPersona != null;
 
     return NebulaScaffold(
-      backgroundColor: isDark && auroraColors != null
-          ? auroraColors.seedDeep
-          : scheme.surface,
+      // 与页面底同源（暗色 = 调色板共享中性墨底；light = scheme.surface）。
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: NebulaAppBar(
         titleText: isEdit ? '编辑角色' : '创建角色',
         actions: [

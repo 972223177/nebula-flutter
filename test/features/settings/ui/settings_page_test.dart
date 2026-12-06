@@ -14,6 +14,7 @@ import 'package:nebula_flutter/core/utils/providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_storage_repository.dart';
 import 'package:nebula_flutter/features/model_management/providers/model_provider.dart';
 import 'package:nebula_flutter/features/settings/providers/privacy_notifier.dart';
+import 'package:nebula_flutter/core/theme/app_palette.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/features/settings/ui/settings_page.dart';
 
@@ -336,13 +337,49 @@ void main() {
     // plan 极光主题 C：原 SwitchListTile 改为 NebulaListTile+Switch，
     // NebulaListTile.onTap 同步转发到 _onContextToggle，整行可点击
     // 触发与原 SwitchListTile 等价的行为。
+    // 外观分组新增「主题色」后该行落在测试视口下方，先滚动到可见再点。
+    await tester.ensureVisible(find.text('禁用聊天记录上下文'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('禁用聊天记录上下文'));
     await tester.pumpAndSettle();
     expect(find.text('已禁用聊天记录上下文'), findsOneWidget);
 
-    // 关闭 AI：直接 disableAi → 反馈
-    await tester.tap(find.byKey(const Key('aiEnabledSwitch')));
+    // 关闭 AI：直接 disableAi → 反馈（开关同样需先滚动回可见区）
+    final aiSwitch = find.byKey(const Key('aiEnabledSwitch'));
+    await tester.ensureVisible(aiSwitch);
+    await tester.pumpAndSettle();
+    await tester.tap(aiSwitch);
     await tester.pumpAndSettle();
     expect(find.text('已关闭 AI 智能回复'), findsOneWidget);
+  });
+
+  testWidgets('外观 · 主题色 应 展示当前色板并切换生效 + 持久化', (tester) async {
+    await tester.pumpWidget(await _scope(supported: true));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsPage)),
+    );
+
+    // 默认 aurora，副标题显示「极光」
+    expect(find.text('主题色'), findsOneWidget);
+    expect(find.text(AppPalette.aurora.label), findsOneWidget);
+
+    await tester.tap(find.text('主题色'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择主题色'), findsOneWidget);
+    for (final palette in AppPalette.values) {
+      expect(find.text(palette.label), findsWidgets);
+    }
+
+    // sheet 内 4 项超出 9/16 屏高，末项需滚动到可见后再点（列表体可滚动）。
+    final mossItem = find.text(AppPalette.moss.label).last;
+    await tester.ensureVisible(mossItem);
+    await tester.pumpAndSettle();
+    await tester.tap(mossItem);
+    await tester.pumpAndSettle();
+
+    expect(container.read(paletteProvider), AppPalette.moss);
+    expect(find.text(AppPalette.moss.label), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('app_palette_id'), AppPalette.moss.id);
   });
 }

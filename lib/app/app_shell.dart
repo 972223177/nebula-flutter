@@ -189,17 +189,19 @@ class NebulaAppState extends ConsumerState<NebulaApp> {
   }
 
   Widget _buildSplashPage() {
-    // 启动页是品牌视觉锚点，不跟随系统亮度切换：
-    //   · 底色固定为 `AppColors.seedDeep`，与 Android 系统 splash
-    //     (LaunchTheme.windowSplashScreenBackground = #1A1545) 同源，
-    //     保证「系统 splash -> Flutter splash」过渡无视觉跳变；
+    // 启动页是视觉锚点，**不跟随调色板 / 系统亮度**切换：
+    //   · 底色固定为中性墨底 [AppColors.background]——所有 [AppPalette] 的
+    //     `background` 共享该值，且与 Android `launch_background_color` /
+    //     iOS `LaunchScreen.storyboard` 同源，保证「系统 splash → Flutter
+    //     splash → 主界面」无颜色跳变（换肤也不会跳，因为换的是品牌色不是底）；
     //   · 避开 FlutterActivity 第一帧前 `MediaQuery.platformBrightnessOf`
     //     未稳定导致的亮色 surface 渗漏（曾表现为 splash 显示白底）。
-    // 文字与加载指示固定取 onDeep（白色）与极光青绿强调，与底色高对比。
+    // 品牌 glyph 仍用固定品牌色（seed / aurora），文字与加载指示取 onDeep
+    // （白色）与极光青绿强调，与底色高对比。
     return const Directionality(
       textDirection: TextDirection.ltr,
       child: Material(
-        color: AppColors.seedDeep,
+        color: AppColors.background,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -237,13 +239,11 @@ class NebulaAppState extends ConsumerState<NebulaApp> {
 
   Widget _buildErrorPage() => Directionality(
     textDirection: TextDirection.ltr,
-    // 启动失败页背景与 splash / 主 app 一致（AppColors.seedDeep），
-    // 避免「系统 splash（seedDeep） → Flutter splash（seedDeep） →
-    // 启动失败页（原本 AppColors.seed）→ 主 app（seedDeep）」之间的
-    // 颜色跳变。三处全部 seedDeep（commit 3906751 / 433c78b 已为
-    // splash / 启动页 glyph 打下基础，本 PR 收口启动失败页 + 主 app）。
+    // 启动失败页背景与 splash / 主界面一致（[AppColors.background] 中性墨底），
+    // 避免「系统 splash → Flutter splash → 启动失败页 → 主界面」之间出现色差
+    // （历史上启动失败页曾用 AppColors.seed，与相邻页明显跳变）。
     child: Material(
-      color: AppColors.seedDeep,
+      color: AppColors.background,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,

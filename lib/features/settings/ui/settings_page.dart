@@ -8,6 +8,7 @@ import 'package:nebula_flutter/core/services/llm/llm_providers.dart';
 import 'package:nebula_flutter/core/services/llm/model_manager.dart';
 import 'package:nebula_flutter/core/theme/app_theme.dart';
 import 'package:nebula_flutter/core/theme/app_elevation.dart';
+import 'package:nebula_flutter/core/theme/app_palette.dart';
 import 'package:nebula_flutter/core/theme/app_spacing.dart';
 import 'package:nebula_flutter/core/theme/section_bg.dart';
 import 'package:nebula_flutter/core/utils/providers.dart';
@@ -107,17 +108,18 @@ String _approvalLabel(FriendApprovalMode mode) => switch (mode) {
   _ => '等待同意',
 };
 
-/// 外观分组：仅依赖 [themeProvider]。主题变化时只有本分组重建。
+/// 外观分组：依赖 [themeProvider]（明暗）与 [paletteProvider]（花色板）。
 ///
-/// 软分组（plan 极光主题 C）：section 内只有 1 个 ListTile，作为"独立项"
-/// 四周圆角（`isFirstInGroup` + `isLastInGroup` 同时为 true），共享
-/// [groupColor] 形成分组容器。
+/// 软分组（plan 极光主题 C）：section 内 2 个 ListTile 组成一段分组——首项
+/// `isFirstInGroup` 圆上角、末项 `isLastInGroup` 圆下角，共享 [sectionBg]
+/// 形成分组容器。
 class _AppearanceSection extends ConsumerWidget {
   const _AppearanceSection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeProvider);
+    final palette = ref.watch(paletteProvider);
     final scheme = Theme.of(context).colorScheme;
     final bg = sectionBg(context);
     return Column(
@@ -129,27 +131,42 @@ class _AppearanceSection extends ConsumerWidget {
           child: NebulaListTile(
             backgroundColor: bg,
             isFirstInGroup: true,
-            isLastInGroup: true,
-          leading: Container(
-            // 主题模式是本分支暗色极光的落点：图标外裹品牌主色微光。
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              boxShadow: AppElevation.glow(
-                scheme.primary,
-                opacity: 0.3,
-                blur: 12,
+            isLastInGroup: false,
+            leading: Container(
+              // 主题模式是本分支暗色极光的落点：图标外裹品牌主色微光。
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: AppElevation.glow(
+                  scheme.primary,
+                  opacity: 0.3,
+                  blur: 12,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.xs),
+                child: Icon(Icons.dark_mode, color: scheme.onSurfaceVariant),
               ),
             ),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.xs),
-              child: Icon(Icons.dark_mode, color: scheme.onSurfaceVariant),
-            ),
+            title: const Text('主题模式'),
+            subtitle: Text(_themeLabel(themeMode)),
+            onTap: () => _showThemePicker(context, ref, themeMode),
           ),
-          title: const Text('主题模式'),
-          subtitle: Text(_themeLabel(themeMode)),
-          onTap: () => _showThemePicker(context, ref, themeMode),
-            ),  // NebulaListTile
-        ),  // Container
+        ),
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: NebulaListTile(
+            backgroundColor: bg,
+            isFirstInGroup: false,
+            isLastInGroup: true,
+            leading: Icon(
+              Icons.palette_outlined,
+              color: scheme.onSurfaceVariant,
+            ),
+            title: const Text('主题色'),
+            subtitle: Text(palette.label),
+            onTap: () => _showPalettePicker(context, ref, palette),
+          ),
+        ),
       ],
     );
   }
@@ -171,6 +188,27 @@ class _AppearanceSection extends ConsumerWidget {
     );
     if (mode != null) {
       ref.read(themeProvider.notifier).setMode(mode);
+    }
+  }
+
+  /// 主题色选择：4 套 [AppPalette]（默认「极光」+ 石墨 / 墨蓝 / 苔绿）。
+  ///
+  /// 选中后立即生效（[paletteProvider] 驱动主题重建）并写入 SharedPreferences。
+  Future<void> _showPalettePicker(
+    BuildContext context,
+    WidgetRef ref,
+    AppPalette current,
+  ) async {
+    final selected = await NebulaSheet.singleSelect<AppPalette>(
+      context,
+      title: '选择主题色',
+      initial: current,
+      values: [
+        for (final palette in AppPalette.values) (palette.label, palette),
+      ],
+    );
+    if (selected != null) {
+      ref.read(paletteProvider.notifier).setPalette(selected);
     }
   }
 }

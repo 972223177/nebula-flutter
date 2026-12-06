@@ -62,12 +62,12 @@ class _DebugOverlayState extends ConsumerState<DebugOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final aurora = Theme.of(context).extension<AuroraColors>();
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final aurora = theme.extension<AuroraColors>();
     return Scaffold(
-      backgroundColor: isDark
-          ? (aurora?.seedDeep ?? Theme.of(context).colorScheme.surface)
-          : null,
+      // 暗色下与页面底同源（调色板共享中性墨底）；light 交给 stock M3。
+      backgroundColor: isDark ? theme.scaffoldBackgroundColor : null,
       appBar: AppBar(
         title: const Text('Trace 调试'),
         backgroundColor: Colors.transparent,

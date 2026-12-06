@@ -24,8 +24,10 @@ void main() {
 
     test('aurora.id 为持久化稳定值且已注册', () {
       expect(AppPalette.aurora.id, 'aurora');
+      expect(AppPalette.aurora.label, '极光');
+      expect(AppPalette.aurora.background, AppColors.background);
       expect(AppPalette.values, contains(AppPalette.aurora));
-      expect(AppPalette.values.length, 1);
+      expect(AppPalette.values.length, 4);
     });
 
     test('AuroraColors.fromPalette 与 dark/light 静态等价', () {

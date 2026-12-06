@@ -25,6 +25,18 @@ abstract final class AppColors {
   /// 互补强调色（极光青绿），用于 glow 渐变 / tertiary 派生。
   static const Color aurora = Color(0xFF00B8A9);
 
+  /// 中性墨底 — **所有调色板共享**的暗色主场背景（非品牌色）。
+  ///
+  /// 用途与 [seedDeep] 分离：本色是「页面底 / 面板底 / 启动底」的中性深墨，
+  /// 换肤时保持不变（换的是品牌色族，不是底色）；[seedDeep] 只保留给品牌
+  /// 深底场景（气泡渐变收敛端、光晕、启动 glyph 等）。
+  ///
+  /// 启动链硬编码同源：Android `launch_background_color`、iOS
+  /// `LaunchScreen.storyboard` 背景色、Flutter splash / 启动失败页
+  /// （`app_shell.dart`）全部取本常量，保证「系统 splash → Flutter splash
+  /// → 主界面」无颜色跳变，且与用户所选调色板无关。
+  static const Color background = Color(0xFF0E1013);
+
   /// [aurora] 上的对比前景色（on-tertiary / 极光主色上的文字与图标）。
   ///
   /// 仅允许在主题层（[AppTheme]）作为 `onTertiary` 取色点引用；

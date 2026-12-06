@@ -9,7 +9,7 @@ ThemeData _lightTheme() => AppTheme.light;
 
 void main() {
   group('AppTheme drawer / barrierColor（plan 后续修复）', () {
-    testWidgets('dark DrawerTheme.backgroundColor 应 seedDeep @ 95% alpha', (
+    testWidgets('dark DrawerTheme.backgroundColor 应 共享背景 @ 95% alpha', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -26,7 +26,7 @@ void main() {
 
       final ctx = tester.element(find.byType(Scaffold));
       final actual = Theme.of(ctx).drawerTheme.backgroundColor;
-      expect(actual, AppPalette.aurora.seedDeep.withValues(alpha: 0.95));
+      expect(actual, AppPalette.aurora.background.withValues(alpha: 0.95));
     });
 
     testWidgets('light DrawerTheme.backgroundColor 应 走 null（stock M3）', (

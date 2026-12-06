@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 启动屏背景：极光深紫（与 AppColors.seed 暗化版 #1A1545 对齐，
-         见 tools/generate_app_icon.py 的暗色极光底；与图标主稿同源）。 -->
-    <color name="launch_background_color">#1A1545</color>
+    <!-- 启动屏背景：中性墨底（与 Flutter 侧 AppColors.background 严格同值）。
+         所有主题调色板共享该底色，换肤不改启动底，故此处不随调色板变化。
+         注意：应用图标自身的深紫渐变底（ic_launcher_background）属品牌锚点，
+         与启动底色无关，不要同步修改。 -->
+    <color name="launch_background_color">#0E1013</color>
 </resources>
